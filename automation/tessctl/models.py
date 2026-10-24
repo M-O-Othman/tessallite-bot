@@ -1,0 +1,69 @@
+"""Shared data types.
+
+Kept separate from :mod:`tessctl.config` so that the worker runner and the
+agent adapters can be copied to a worker host on their own, without dragging
+the whole configuration loader along.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Mapping
+
+__all__ = ["ConfigError", "AgentConfig", "AgentContext"]
+
+
+class ConfigError(Exception):
+    """Raised when the configuration is missing, malformed or incomplete."""
+
+
+@dataclass(frozen=True)
+class AgentConfig:
+    """How to invoke one coding-agent CLI.
+
+    ``args`` is a template list.  Placeholders are substituted from the
+    execution context; unknown placeholders are an error, never silently
+    emptied.
+    """
+
+    name: str
+    command: str
+    args: tuple[str, ...]
+    prompt_via: str  # "stdin" | "arg" | "file"
+    workdir: str | None
+    sandbox_by_mode: dict[str, str]
+    extra_args_by_mode: dict[str, tuple[str, ...]]
+    timeout_seconds: int | None
+    message_file: bool  # True when args write the final message to {message_file}
+    env: dict[str, str] = field(default_factory=dict)
+
+    def args_for_mode(self, mode: str) -> tuple[str, ...]:
+        return tuple(self.args) + tuple(self.extra_args_by_mode.get(mode, ()))
+
+
+@dataclass
+class AgentContext:
+    """Everything a configured template may refer to."""
+
+    repo: str
+    mode: str
+    plan_id: str
+    job_id: str
+    prompt_file: str
+    message_file: str
+    log_file: str
+    plan_file: str
+    sandbox: str = ""
+
+    def as_mapping(self) -> dict[str, str]:
+        return {
+            "repo": self.repo,
+            "mode": self.mode,
+            "sandbox": self.sandbox,
+            "prompt_file": self.prompt_file,
+            "message_file": self.message_file,
+            "log_file": self.log_file,
+            "plan_id": self.plan_id,
+            "job_id": self.job_id,
+            "plan_file": self.plan_file,
+        }

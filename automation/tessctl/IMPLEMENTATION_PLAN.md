@@ -4,7 +4,38 @@ Prepared from `docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md` (rev 2.
 against the **live** environment on 24 Oct 2026. Every fact below was verified by inspection,
 not carried over from the 19 October handout.
 
-Status: **ready to implement** — one bounded task, no phases, no ceremonies.
+Status: **implemented** — one bounded task, no phases, no ceremonies.
+Design principle: **every machine, host, repository, agent, flag template, policy and
+timeout is configuration; the code contains no site facts.**
+
+---
+
+## 0. The configuration contract (the governing rule)
+
+`automation/tessctl/` contains **no** host name, no repository path, no agent name, no port,
+no default timeout and no default policy. Every such fact is read from one TOML file
+(`config.example.toml` is the annotated template). A missing declaration raises
+`ConfigError` and nothing is executed — the tool never guesses.
+
+| Fact | Where it lives |
+|---|---|
+| host / SSH target / SSH user / SSH options | `[machines.*] ssh`, `ssh_user`, `ssh_options` |
+| each host's checkout path and remote state dir | `[machines.*] repo`, `remote_state_dir` |
+| which agents exist on which host | `[machines.*] agents` |
+| agent binary + argument template + prompt delivery | `[agents.*] command`, `args`, `prompt_via` |
+| sandbox / extra flags per task mode | `[agents.*] sandbox_by_mode`, `extra_args_by_mode` |
+| the authoritative remote and the allowed-remote list | `[git] remote_url`, `allowed_remotes` |
+| task boundaries (write / branch / main) | `[modes.*] writes`, `allows_branch_creation`, `allows_main` |
+| planner agent + system prompt + pass limit | `[planner]` |
+| review bridge command and arguments | `[gpt]` |
+| scheduler limits, poll interval, SSH timeouts | `[dispatch]` |
+| validation rules (allowed modes, branch-in-plan, …) | `[validation]` |
+| state, plan and artefact locations | `[paths]` |
+| the words the user uses for machines | `[aliases]` |
+
+The prompt templates, the planner instruction, the worker prompt extras and the review
+invocation are all configuration text — not code. `tests/test_orchestrator.py` asserts that
+no site name appears anywhere in the package source.
 
 ---
 
@@ -135,14 +166,16 @@ automation/tessctl/
   README.md              operational help: 3 copyable plan examples (§11.9)
   __init__.py
   __main__.py            python -m tessctl
+  bin/tessctl            one entry point (runs the package from this tree)
   cli.py                 argparse: run | amend | status | logs | stop | resume
-  config.py              TOML load/merge, machine aliases, remote allow-list
+  config.py              TOML load/validate, machine aliases, remote allow-list
+  models.py              shared types (AgentConfig, AgentContext, ConfigError)
   planner.py             one coding-agent CLI call → validated job JSON
   coordinator.py         SQLite state, event loop, dispatch, locks, recovery
   worker.py              runs ON the target host: lock, repo checks, agent, result.json
-  agents.py              codex / claude / pi / opencode argv builders
-  gpt_bridge.py          GPT "<exact user text>" --out <artifact>; empty ⇒ BLOCKED
-  config.example.toml
+  agents.py              argv templates + process execution (no agent-specific code)
+  gpt_bridge.py          configured review tool; empty output ⇒ BLOCKED
+  config.example.toml    the annotated template (copy to ~/.config/tessctl/config.toml)
   tests/test_orchestrator.py
 ```
 
@@ -198,24 +231,32 @@ State root: `~/.local/share/tessctl/` with the artifact layout from §9
 6. Collect: `end_sha`, `git status --porcelain` paths, produced artifacts, exit code.
 7. Write `result.json` **atomically** (tmp file + `os.replace`) and release the lock.
 
-### 3.5 Agent adapters (verified flags, per §1.2)
+### 3.5 Agent adapters (§1.2)
 
-| Agent | argv sketch | Mode → permissions |
+The adapters are **templates**, not agent-specific code. `[agents.*] args` is rendered with
+`{repo} {mode} {sandbox} {prompt_file} {message_file} {log_file} {plan_id} {job_id}
+{plan_file}`; the prompt is delivered by stdin, an argument or a file exactly as the
+configuration says, and is never interpolated into a shell string.
+
+The verified CLIs are pre-rendered **in the example configuration** (that is where a flag
+template belongs):
+
+| Agent | template in `config.example.toml` | mode → permissions |
 |---|---|---|
-| codex | `codex exec -C <dir> -s <read-only\|workspace-write> --output-last-message <file> --json -` | `read` ⇒ `read-only`; `code`/`main-write` ⇒ `workspace-write` (never `danger-full-access` by default) |
-| claude | `claude -p --output-format stream-json --verbose` (+ `--allowedTools`/`--permission-mode` per mode) | `read` ⇒ no edit/write tools; else default tools |
-| pi | `pi -p --mode json --no-session` (+ `-t`/`-xt` per mode) | `read` ⇒ `-xt edit write` |
-| opencode | `opencode run --dir <dir> --format json` (+ `-f <prompt-file>`) | `read` ⇒ `--agent plan` where available |
+| codex | `codex exec -C {repo} -s {sandbox} --output-last-message {message_file} -` | `read` ⇒ `read-only`; `code`/`main-write` ⇒ `workspace-write` (never `danger-full-access` by default) |
+| claude | `claude -p` (stdin) | `read` ⇒ `--allowedTools Read,Grep,Glob,Bash(git *)` |
+| pi | `pi -p --mode json --no-session` (stdin) | |
+| opencode | `opencode run --dir {repo} --format json` (prompt via file) | |
 
-Prompt = *the original plan text* + *the job's assigned excerpt* + the machine's governing
-instruction files (referenced, not inlined wholesale) + the artefact paths.
+Prompt = *the original plan text* + *the job's assigned excerpt* + the governing files the
+agent must read + the configured worker extra instructions.
 
 ### 3.6 GPT bridge (spec §8)
 
-Run on a host that has `GPT`. Command: `GPT "<user's exact review text>" --out <plan>/reviews/<name>/review-output.md`.
-Record the reviewed base/head SHA and exit code. If the output file is missing/empty ⇒ job
-state `BLOCKED` with `error="no review output"`. Never synthesise a verdict, prompt template
-or severity policy.
+Runs on a host that has the configured review tool. The command, its arguments and the
+prompt delivery come from `[gpt]`; the user's exact review text is used verbatim. Record the
+reviewed base/head SHA and the exit code. If the output file is missing or empty ⇒ job
+state `BLOCKED`. Never synthesise a verdict, prompt template or severity policy.
 
 ### 3.7 Merge / integration (spec §8)
 
@@ -228,53 +269,44 @@ Git work and report the resulting SHA.
 
 ## 4. Configuration
 
-`~/.config/tessctl/config.toml` (copy from `config.example.toml`):
+The single file is `~/.config/tessctl/config.toml` (or `$TESSCTL_CONFIG`). The annotated
+template is `automation/tessctl/config.example.toml`; §1 records the values used to seed it
+for this site. No secrets belong in it.
 
 ```toml
+[paths]
+state_root = "~/.local/share/tessctl"
+
 [git]
 repository = "M-O-Othman/tessallite-workspace-mirror"
 remote_url  = "https://github.com/M-O-Othman/tessallite-workspace-mirror.git"
-allowed_remotes = [
-  "https://github.com/M-O-Othman/tessallite-workspace-mirror.git",
-  "git@github.com:M-O-Othman/tessallite-workspace-mirror.git",
-  "https://git.tessallite.io/tessallite/tessallite-workspace.git",
-]
+allowed_remotes = [ ... ]        # a worker refuses any other origin
 
 [planner]
 agent = "codex"
+system_prompt = """ ... """      # the planner instruction lives in the config
 
-[state]
-root = "~/.local/share/tessctl"
-
-[machines.linuxOX]
-ssh = "linuxox"
-repo = "/media/oz/work/my-code/tessallite-workspace/tessallite-workspace"
-agents = ["codex", "claude", "pi", "opencode"]
-gpt = true
-local = true
+[agents.codex]
+command = "codex"
+args = ["exec", "-C", "{repo}", "-s", "{sandbox}", "--output-last-message", "{message_file}", "-"]
+prompt_via = "stdin"
 
 [machines.cleo]
 ssh = "cleo"
 repo = "/work/my-code/tessallite-workspace/tessallite-workspace"
 agents = ["codex", "claude"]
-gpt = false
-
-[machines.roshmagicbook]
-ssh = "roshmagicbook"
-repo = ""
-agents = []
-enabled = false            # unreachable: publickey denied
 ```
 
-No secrets in this file. `ISSUE_HUB_TOKEN` and provider keys stay on each worker.
+Secrets stay on each worker. `ISSUE_HUB_TOKEN` and provider keys are never written to the
+plan, the job JSON, the database or the logs.
 
 ---
 
-## 5. Implementation order (single pass)
+## 5. Implementation order (single pass) — DONE
 
-1. `config.py`, `cli.py` skeleton, SQLite schema + `state.sqlite3` init.
-2. `planner.py` (prompt, CLI call, validation) with a fake-CLI test.
-3. `agents.py` argv builders + unit tests per agent/mode.
+1. `config.py`, `models.py`, `cli.py` skeleton, SQLite schema + `state.sqlite3` init.
+2. `planner.py` (prompt from config, CLI call, validation) with a fake-CLI test.
+3. `agents.py` argv templating + execution.
 4. `worker.py` (lock, repo verification, agent launch, `result.json`).
 5. `coordinator.py` (dispatch loop, machine/branch locks, SSH, recovery, amendments,
    deferred planner pass).
@@ -282,7 +314,11 @@ No secrets in this file. `ISSUE_HUB_TOKEN` and provider keys stay on each worker
 7. `tests/test_orchestrator.py` — the six failure paths the spec names (§11.10):
    fake CLI output · wrong Git remote · two writers to one branch · occupied host ·
    restart without double-launch · missing GPT findings file.
-8. `README.md` (help + examples) and `config.example.toml`.
+8. `README.md` (help + examples), `config.example.toml`, `bin/tessctl`.
+
+**Verification performed:** 18 unit tests pass; an end-to-end smoke run
+(`run` → planner → dispatch → worker → agent → `result.json` → `DONE`) succeeds against a
+temporary configuration; `amend`, `stop`, `resume` and `logs` were exercised on that run.
 
 ---
 

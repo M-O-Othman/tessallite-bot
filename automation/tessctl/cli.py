@@ -1,0 +1,207 @@
+"""tessctl command line.
+
+One entry point, five management commands::
+
+    tessctl run    --text '...' | --plan FILE
+    tessctl amend  PLAN_ID --text '...' | --plan FILE
+    tessctl status [PLAN_ID]
+    tessctl logs   PLAN_ID [--job J1] [--follow]
+    tessctl stop   PLAN_ID [--job J1]
+    tessctl resume PLAN_ID
+
+The configuration file decides everything about the machines, repositories and
+agents; the command line only chooses what to run.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+from .config import ConfigError, load_config
+from .coordinator import Coordinator, PlanView
+
+__all__ = ["main", "build_parser"]
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="tessctl",
+        description="Execute a natural-language Tessallite workplan across configured machines.",
+    )
+    parser.add_argument("--config", default=None, help="path to the TOML configuration file")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    run = sub.add_parser("run", help="interpret and execute a workplan")
+    source = run.add_mutually_exclusive_group(required=True)
+    source.add_argument("--text", help="the complete workplan, inline")
+    source.add_argument("--plan", help="path to a Markdown workplan file")
+    run.add_argument(
+        "--detach",
+        action="store_true",
+        help="dispatch the plan and return immediately (run the coordinator under tmux)",
+    )
+    run.add_argument(
+        "--no-wait",
+        action="store_true",
+        help="dispatch the plan and return without following the jobs",
+    )
+
+    amend = sub.add_parser("amend", help="attach an amendment to an existing plan")
+    amend.add_argument("plan_id")
+    source = amend.add_mutually_exclusive_group(required=True)
+    source.add_argument("--text")
+    source.add_argument("--plan")
+
+    status = sub.add_parser("status", help="show plan and job state")
+    status.add_argument("plan_id", nargs="?", default=None)
+
+    logs = sub.add_parser("logs", help="show the captured output of a plan's jobs")
+    logs.add_argument("plan_id")
+    logs.add_argument("--job", default=None)
+    logs.add_argument("--follow", action="store_true")
+
+    stop = sub.add_parser("stop", help="stop a plan or one of its jobs")
+    stop.add_argument("plan_id")
+    stop.add_argument("--job", default=None)
+
+    resume = sub.add_parser("resume", help="resume a stopped plan")
+    resume.add_argument("plan_id")
+
+    return parser
+
+
+def _read_plan(args: argparse.Namespace) -> str:
+    if getattr(args, "text", None):
+        return args.text
+    path = Path(args.plan).expanduser()
+    if not path.is_file():
+        raise ConfigError(f"plan file not found: {path}")
+    return path.read_text(encoding="utf-8")
+
+
+def _print_summary(plan: PlanView, interpretation) -> None:
+    print(f"plan {plan.id} (revision {plan.revision}) — {plan.state}")
+    print("interpreted assignment summary:")
+    for job in plan.jobs:
+        branch = f" branch={job.branch}" if job.branch else ""
+        deps = f" after={','.join(job.depends_on)}" if job.depends_on else ""
+        print(
+            f"  {job.short_id}: {job.agent} on {job.machine} [{job.mode}]{branch}{deps}"
+            f" -> {job.state}"
+        )
+        result = None
+        if interpretation is not None:
+            for candidate in interpretation.jobs:
+                if candidate.id == job.short_id:
+                    result = candidate
+        if result and result.problems:
+            for problem in result.problems:
+                print(f"      blocked: {problem}")
+    if interpretation is not None and interpretation.error and not interpretation.jobs:
+        print(f"  interpretation error: {interpretation.error}")
+
+
+def _print_status(plan: PlanView) -> None:
+    print(f"plan {plan.id}  revision={plan.revision}  state={plan.state}")
+    print(f"  workplan: {plan.raw_plan_path}")
+    for job in plan.jobs:
+        branch = f" branch={job.branch}" if job.branch else ""
+        print(f"  {job.short_id} {job.agent}@{job.machine} [{job.mode}]{branch} -> {job.state}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        config = load_config(args.config)
+    except ConfigError as exc:
+        print(f"tessctl: configuration error: {exc}", file=sys.stderr)
+        return 2
+
+    coordinator = Coordinator(config)
+    try:
+        if args.command == "run":
+            plan_text = _read_plan(args)
+            plan, interpretation = coordinator.create_plan(plan_text)
+            _print_summary(plan, interpretation)
+            if args.detach:
+                print(
+                    "dispatching; keep the coordinator running under tmux for unattended "
+                    "execution",
+                )
+                return 0
+            if args.no_wait:
+                coordinator.tick()
+                _print_status(coordinator.plan(plan.id))
+                return 0
+            return _follow(coordinator, plan.id)
+
+        if args.command == "amend":
+            amendment = _read_plan(args)
+            plan, interpretation = coordinator.amend(args.plan_id, amendment)
+            _print_summary(plan, interpretation)
+            coordinator.tick()
+            _print_status(coordinator.plan(plan.id))
+            return 0
+
+        if args.command == "status":
+            if args.plan_id:
+                plan = coordinator.plan(args.plan_id)
+                if plan is None:
+                    print(f"tessctl: unknown plan {args.plan_id!r}", file=sys.stderr)
+                    return 2
+                _print_status(plan)
+            else:
+                for plan in coordinator.plans():
+                    _print_status(plan)
+            return 0
+
+        if args.command == "logs":
+            if args.follow:
+                while True:
+                    print(coordinator.logs(args.plan_id, args.job), flush=True)
+                    time.sleep(config.dispatch.result_poll_seconds)
+            print(coordinator.logs(args.plan_id, args.job))
+            return 0
+
+        if args.command == "stop":
+            stopped = coordinator.stop(args.plan_id, args.job)
+            print(f"stopped: {', '.join(stopped) if stopped else 'nothing was running'}")
+            return 0
+
+        if args.command == "resume":
+            resumed = coordinator.resume(args.plan_id)
+            print(f"resumed: {', '.join(resumed) if resumed else 'nothing to resume'}")
+            coordinator.tick()
+            return 0
+    except ConfigError as exc:
+        print(f"tessctl: {exc}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:  # pragma: no cover
+        print("interrupted", file=sys.stderr)
+        return 130
+    finally:
+        coordinator.close()
+    return 0
+
+
+def _follow(coordinator: Coordinator, plan_id: str) -> int:
+    """Dispatch and follow the plan until every job reaches a terminal state."""
+    interval = coordinator.config.dispatch.poll_interval_seconds
+    while True:
+        coordinator.tick()
+        plan = coordinator.plan(plan_id)
+        if plan is None:
+            return 2
+        pending = [j for j in plan.jobs if j.state in {"QUEUED", "RUNNING"}]
+        if not pending:
+            _print_status(plan)
+            return 0
+        time.sleep(interval)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

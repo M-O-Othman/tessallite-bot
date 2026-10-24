@@ -22,6 +22,21 @@ docs/
 
 ## Status
 
-Preparation complete; implementation pending. See
-[`automation/tessctl/IMPLEMENTATION_PLAN.md`](automation/tessctl/IMPLEMENTATION_PLAN.md)
-for the verified facts, the design and the open questions that need an owner ruling.
+Implemented. `tessctl` is configuration-driven: every machine, host, repository, agent,
+flag template, policy and timeout comes from `~/.config/tessctl/config.toml`
+(template: `automation/tessctl/config.example.toml`). The package contains no site facts.
+
+* `automation/tessctl/IMPLEMENTATION_PLAN.md` — verified environment facts, the
+  configuration contract, the component design and the open questions.
+* `automation/tessctl/README.md` — operational help and copyable plan examples.
+
+Quick start:
+
+```bash
+cp automation/tessctl/config.example.toml ~/.config/tessctl/config.toml
+$EDITOR ~/.config/tessctl/config.toml          # machines, repos, agents, policies
+automation/tessctl/bin/tessctl status
+automation/tessctl/bin/tessctl run --text 'Use Codex on cleo to list the open issues.'
+```
+
+Tests: `cd automation && python3 -m unittest tessctl.tests.test_orchestrator -v`

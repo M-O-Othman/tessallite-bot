@@ -1,0 +1,285 @@
+# tessctl configuration — EXAMPLE
+#
+# Copy this file to ~/.config/tessctl/config.toml (or point TESSCTL_CONFIG at it)
+# and edit it.  tessctl has **no built-in defaults** for machines, repositories,
+# agents, flag templates, policies or timeouts: everything it needs must be
+# declared here, and a missing declaration is an error, never a guess.
+#
+#   cp config.example.toml ~/.config/tessctl/config.toml
+#
+# Secrets (Git tokens, provider keys, ISSUE_HUB_TOKEN) do NOT belong in this
+# file.  They stay on each worker and are read by the worker itself.
+
+# --------------------------------------------------------------------------
+# [paths] — where the coordinator keeps its state and artefacts
+# --------------------------------------------------------------------------
+[paths]
+state_root    = "~/.local/share/tessctl"
+database      = "~/.local/share/tessctl/state.sqlite3"
+plans_dir     = "~/.local/share/tessctl/plans"
+local_work_dir = "~/.local/share/tessctl/work"
+
+# --------------------------------------------------------------------------
+# [git] — the shared code authority
+# --------------------------------------------------------------------------
+[git]
+# Human-readable repository identity (recorded in artefacts and prompts).
+repository = "M-O-Othman/tessallite-workspace-mirror"
+
+# The remote the workers are expected to be attached to.
+remote_url = "https://github.com/M-O-Othman/tessallite-workspace-mirror.git"
+
+# A worker refuses to act when its `origin` is not in this list.
+allowed_remotes = [
+  "https://github.com/M-O-Othman/tessallite-workspace-mirror.git",
+  "git@github.com:M-O-Othman/tessallite-workspace-mirror.git",
+  "https://git.tessallite.io/tessallite/tessallite-workspace.git",
+]
+
+# Fetch the remote before a job starts.
+fetch_before_run = false
+
+# When false, a job on a dirty worktree is blocked instead of being reported.
+allow_dirty_worktree = false
+
+# --------------------------------------------------------------------------
+# [planner] — the single planning pass
+# --------------------------------------------------------------------------
+[planner]
+# Which configured agent interprets the workplan.
+agent = "codex"
+
+# How many interpretation passes a plan may use (1 = one pass; 2 allows one
+# follow-up pass once a dependency has produced real results).
+max_passes = 2
+
+timeout_seconds = 900
+
+# The instruction given to the planner.  It must state that the JSON job list
+# is the only output and that the workplan is the only authority.
+system_prompt = """
+You are the plan interpreter of tessctl.  You turn ONE user workplan into a small
+JSON job list.  You never execute anything and you never widen the plan.
+
+Rules:
+- The user workplan is the only authority.  Never invent work, machines, agents,
+  branches, issue numbers, commit SHAs or test commands.
+- "get the issues" means retrieve and report issues, not fix, close, push, review
+  or merge them.
+- A job that writes code, creates a branch, pushes, invokes a review or touches
+  the main branch requires an explicit instruction in the workplan.  If the
+  workplan does not name the target, use the most restrictive mode that still
+  lets the job report what it found.
+- Use only the machines, agents and modes listed below.
+- `depends_on` may only reference job ids from this same list.
+- `instructions` is the exact task for that worker, in the user's own words
+  where possible.  It may not exceed the workplan.
+
+Output ONLY a JSON object, no prose, no markdown fence:
+
+{
+  "jobs": [
+    {
+      "id": "J1",
+      "machine": "<machine name from the list below>",
+      "agent": "<agent installed on that machine>",
+      "mode": "<one of the modes listed below>",
+      "branch": null,
+      "depends_on": [],
+      "instructions": "<the task for this worker>"
+    }
+  ]
+}
+
+If the workplan needs a decision that depends on an earlier job's real result,
+express that with `depends_on` and keep the later job's instructions generic
+enough to be completed from the real result.  If a JSON job list is impossible,
+return {"jobs": []}.
+"""
+
+extra_instructions = ""
+
+# --------------------------------------------------------------------------
+# [worker] — what the worker runner puts into the agent prompt
+# --------------------------------------------------------------------------
+[worker]
+# Governing files the agent must read in the checkout before acting.
+governing_files = ["AGENTS.md", "CLAUDE.md"]
+
+# Extra guidance appended to every worker prompt.
+extra_instructions = ""
+
+# Give the worker the complete original workplan alongside its own excerpt.
+include_full_plan = true
+
+# Refuse to run when the checkout's `origin` is not an authorised mirror.
+verify_remote_before_run = true
+
+# Refuse to run on a dirty worktree (never reset or stash it).
+require_clean_worktree = false
+
+# Names of the remote-side files.
+result_file = "result.json"
+lock_file = "machine.lock"
+
+# How long a worker waits for the machine lock before giving up (0 = fail fast).
+lock_wait_seconds = 0.0
+
+# --------------------------------------------------------------------------
+# [dispatch] — scheduling behaviour
+# --------------------------------------------------------------------------
+[dispatch]
+poll_interval_seconds   = 5.0
+max_jobs_per_machine    = 1
+ssh_connect_timeout     = 15
+remote_command_timeout  = 120
+result_poll_seconds     = 5.0
+
+# --------------------------------------------------------------------------
+# [validation] — what the coordinator enforces on the planner's output
+# --------------------------------------------------------------------------
+[validation]
+allowed_modes = ["read", "code", "main-write"]
+
+# A writing job's branch must appear verbatim in the workplan.
+require_branch_in_plan = true
+
+# A job's machine must be mentioned in the workplan.
+require_plan_mentions_machine = true
+
+max_jobs_per_plan = 32
+plan_id_prefix   = "P"
+
+# --------------------------------------------------------------------------
+# [gpt] — the optional review bridge
+# --------------------------------------------------------------------------
+[gpt]
+# The installed review entry point and its real interface.
+command = "GPT"
+args    = ["{prompt}", "--out", "{out}"]
+
+# "arg" | "stdin" | "file"
+prompt_via = "arg"
+
+timeout_seconds = 3600
+
+# --------------------------------------------------------------------------
+# [modes.*] — coarse task boundaries
+# --------------------------------------------------------------------------
+[modes.read]
+writes = false
+allows_branch_creation = false
+allows_main = false
+requires_named_branch = false
+
+[modes.code]
+writes = true
+allows_branch_creation = false
+allows_main = false
+requires_named_branch = true
+
+[modes.main-write]
+writes = true
+allows_branch_creation = false
+allows_main = true
+requires_named_branch = true
+
+# --------------------------------------------------------------------------
+# [agents.*] — how each coding-agent CLI is invoked
+#
+# Placeholders: {repo} {mode} {sandbox} {prompt_file} {message_file} {log_file}
+#               {plan_id} {job_id} {plan_file}
+# --------------------------------------------------------------------------
+[agents.codex]
+command = "codex"
+args = [
+  "exec",
+  "-C", "{repo}",
+  "-s", "{sandbox}",
+  "--output-last-message", "{message_file}",
+  "-",
+]
+prompt_via = "stdin"
+message_file = true
+timeout_seconds = 3600
+
+[agents.codex.sandbox_by_mode]
+read = "read-only"
+code = "workspace-write"
+"main-write" = "workspace-write"
+
+[agents.claude]
+command = "claude"
+args = ["-p"]
+prompt_via = "stdin"
+message_file = false
+timeout_seconds = 3600
+
+[agents.claude.extra_args_by_mode]
+read = ["--allowedTools", "Read,Grep,Glob,Bash(git *)"]
+code = []
+"main-write" = []
+
+[agents.pi]
+command = "pi"
+args = ["-p", "--mode", "json", "--no-session"]
+prompt_via = "stdin"
+message_file = false
+timeout_seconds = 3600
+
+[agents.opencode]
+command = "opencode"
+args = ["run", "--dir", "{repo}", "--format", "json"]
+prompt_via = "file"
+message_file = false
+timeout_seconds = 3600
+
+# --------------------------------------------------------------------------
+# [machines.*] — worker hosts
+#
+# `agents` lists the agent names that are actually installed on that host.
+# `repo` is that host's own checkout of the authoritative mirror.
+# --------------------------------------------------------------------------
+[machines.linuxOX]
+enabled = true
+ssh = "linuxox"
+ssh_user = "oz"
+ssh_options = []
+repo = "/media/oz/work/my-code/tessallite-workspace/tessallite-workspace"
+agents = ["codex", "claude", "pi", "opencode"]
+gpt = true
+python = "python3"
+remote_state_dir = "~/.local/share/tessctl"
+local = false
+
+[machines.cleo]
+enabled = true
+ssh = "cleo"
+ssh_user = "oz"
+ssh_options = []
+repo = "/work/my-code/tessallite-workspace/tessallite-workspace"
+agents = ["codex", "claude"]
+gpt = false
+python = "python3"
+remote_state_dir = "~/.local/share/tessctl"
+local = false
+
+[machines.roshmagicbook]
+enabled = false          # SSH key not installed: publickey denied
+ssh = "roshmagicbook"
+ssh_user = "oz"
+ssh_options = []
+repo = ""
+agents = []
+gpt = false
+python = "python3"
+remote_state_dir = "~/.local/share/tessctl"
+local = false
+
+# --------------------------------------------------------------------------
+# [aliases] — the words the user uses for the machines above
+# --------------------------------------------------------------------------
+[aliases]
+"machine 1" = "cleo"
+"machine 2" = "linuxOX"
+"workstation" = "linuxOX"
