@@ -305,3 +305,18 @@ local = false
 "machine 1" = "cleo"
 "machine 2" = "linuxOX"
 "workstation" = "linuxOX"
+
+# --------------------------------------------------------------------------
+# [web] — the web UI and REST API server
+# --------------------------------------------------------------------------
+[web]
+# Host to bind to: machine hostname or 127.0.0.1 or 0.0.0.0 for all interfaces
+host = "127.0.0.1"
+port = 8123
+
+# Optional machine-to-machine authentication token (Bearer token).
+# If unset or null, unauthenticated access on the local network is allowed.
+# token = "secret-orchestrator-token"
+
+# Allowed CORS origins for cross-machine browser requests
+cors_origins = ["*"]

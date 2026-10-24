@@ -1,0 +1,367 @@
+"""Tests for tessctl web REST API and dashboard."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+from starlette.testclient import TestClient
+
+from tessctl.config import Config, WebConfig, load_config
+from tessctl.coordinator import Coordinator
+from tessctl.web.app import create_app
+
+FAKE_PLANNER = """\
+#!/usr/bin/env python3
+import sys
+sys.stdout.write({payload!r})
+"""
+
+FAKE_AGENT = """\
+#!/usr/bin/env python3
+import sys
+sys.stdout.write("agent output\\n")
+sys.exit(0)
+"""
+
+
+def write_executable(path: Path, body: str) -> Path:
+    path.write_text(body, encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def build_test_config(tmp: Path, token: str | None = None) -> Config:
+    state_root = tmp / "state"
+    planner_bin = write_executable(
+        tmp / "fakeplanner",
+        FAKE_PLANNER.format(
+            payload=json.dumps(
+                {
+                    "jobs": [
+                        {
+                            "id": "J1",
+                            "machine": "localtest",
+                            "agent": "fakeagent",
+                            "mode": "read",
+                            "branch": None,
+                            "depends_on": [],
+                            "instructions": "list issues",
+                        }
+                    ]
+                }
+            )
+        ),
+    )
+    agent_bin = write_executable(tmp / "fakeagent", FAKE_AGENT)
+    repo = tmp / "checkout"
+    repo.mkdir(parents=True, exist_ok=True)
+
+    token_line = f'token = "{token}"' if token else ""
+
+    config_text = textwrap.dedent(
+        f"""
+        [paths]
+        state_root = "{state_root}"
+        database = "{state_root}/state.sqlite3"
+        plans_dir = "{state_root}/plans"
+        local_work_dir = "{state_root}/work"
+
+        [git]
+        repository = "example/test"
+        remote_url = "https://example.invalid/test.git"
+        allowed_remotes = ["https://example.invalid/test.git"]
+        fetch_before_run = false
+        allow_dirty_worktree = true
+
+        [planner]
+        agent = "fakeplanner"
+        max_passes = 1
+        timeout_seconds = 30
+        system_prompt = "Interpret into JSON."
+
+        [gpt]
+        command = "fakegpt"
+        args = ["{{prompt}}"]
+        timeout_seconds = 30
+        prompt_via = "arg"
+
+        [worker]
+        governing_files = []
+        extra_instructions = ""
+        include_full_plan = false
+        verify_remote_before_run = false
+        require_clean_worktree = false
+        result_file = "result.json"
+        lock_file = "machine.lock"
+        lock_wait_seconds = 0.0
+
+        [dispatch]
+        poll_interval_seconds = 0.05
+        max_jobs_per_machine = 1
+        ssh_connect_timeout = 2
+        remote_command_timeout = 5
+        result_poll_seconds = 0.05
+
+        [validation]
+        allowed_modes = ["read", "code"]
+        require_branch_in_plan = false
+        require_plan_mentions_machine = false
+        max_jobs_per_plan = 8
+        plan_id_prefix = "T"
+
+        [modes.read]
+        writes = false
+        allows_branch_creation = false
+        allows_main = false
+        requires_named_branch = false
+
+        [modes.code]
+        writes = true
+        allows_branch_creation = false
+        allows_main = false
+        requires_named_branch = true
+
+        [agents.fakeplanner]
+        command = "{planner_bin}"
+        args = []
+        prompt_via = "stdin"
+        message_file = false
+
+        [agents.fakeagent]
+        command = "{agent_bin}"
+        args = []
+        prompt_via = "stdin"
+        message_file = false
+
+        [machines.localtest]
+        enabled = true
+        local = true
+        repo = "{repo}"
+        agents = ["fakeagent"]
+        python = "python3"
+
+        [web]
+        host = "127.0.0.1"
+        port = 8123
+        {token_line}
+        """
+    )
+    config_file = tmp / "config.toml"
+    config_file.write_text(config_body := config_text, encoding="utf-8")
+    return load_config(config_file)
+
+
+class TestWebAPI(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="tessctl-web-test-"))
+        self.config = build_test_config(self.tmp)
+        self.coordinator = Coordinator(self.config)
+        self.app = create_app(self.config, self.coordinator)
+        self.client = TestClient(self.app)
+
+    def tearDown(self):
+        self.coordinator.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_static_index_serves_html(self):
+        resp = self.client.get("/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("tessctl", resp.text)
+        self.assertIn("Runtime Workplan Orchestrator", resp.text)
+
+    def test_static_assets(self):
+        resp = self.client.get("/static/app.css")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("--bg-app", resp.text)
+
+        resp = self.client.get("/static/app.js")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("apiRequest", resp.text)
+
+    def test_get_system_status(self):
+        resp = self.client.get("/api/system")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertIn("hostname", data)
+        self.assertEqual(data["planner_agent"], "fakeplanner")
+        self.assertIn("localtest", data["machines"])
+        self.assertEqual(data["machines"]["localtest"]["enabled"], True)
+
+    def test_plan_lifecycle_and_details(self):
+        # Initial empty plans
+        resp = self.client.get("/api/plans")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), [])
+
+        # Create plan with empty text -> 400
+        resp = self.client.post("/api/plans", json={"plan_text": "   "})
+        self.assertEqual(resp.status_code, 400)
+
+        # Create valid plan
+        resp = self.client.post("/api/plans", json={"plan_text": "read issues on localtest"})
+        self.assertEqual(resp.status_code, 200)
+        created = resp.json()["plan"]
+        plan_id = created["id"]
+        self.assertTrue(plan_id.startswith("T-"))
+        self.assertEqual(len(created["jobs"]), 1)
+        self.assertEqual(created["jobs"][0]["agent"], "fakeagent")
+
+        # Get plan detail
+        resp = self.client.get(f"/api/plans/{plan_id}")
+        self.assertEqual(resp.status_code, 200)
+        detail = resp.json()
+        self.assertEqual(detail["id"], plan_id)
+        self.assertEqual(detail["raw_plan_text"], "read issues on localtest")
+
+        # Stop plan
+        resp = self.client.post(f"/api/plans/{plan_id}/stop")
+        self.assertEqual(resp.status_code, 200)
+        plan_after_stop = self.client.get(f"/api/plans/{plan_id}").json()
+        self.assertEqual(plan_after_stop["state"], "STOPPED")
+
+        # Resume plan
+        resp = self.client.post(f"/api/plans/{plan_id}/resume")
+        self.assertEqual(resp.status_code, 200)
+        plan_after_resume = self.client.get(f"/api/plans/{plan_id}").json()
+        self.assertEqual(plan_after_resume["state"], "RUNNING")
+
+        # Logs endpoint
+        resp = self.client.get(f"/api/plans/{plan_id}/logs")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("logs", resp.json())
+
+    def test_amend_plan(self):
+        resp = self.client.post("/api/plans", json={"plan_text": "read issues on localtest"})
+        plan_id = resp.json()["plan"]["id"]
+
+        resp = self.client.post(
+            f"/api/plans/{plan_id}/amend", json={"amendment_text": "check logs"}
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["plan"]
+        self.assertEqual(data["revision"], 2)
+        self.assertEqual(len(data["amendments"]), 1)
+        self.assertEqual(data["amendments"][0]["name"], "001.md")
+
+    def test_coordinator_tick(self):
+        resp = self.client.post("/api/coordinator/tick")
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["tick_success"])
+
+    def test_config_retrieval_and_update(self):
+        resp = self.client.get("/api/config")
+        self.assertEqual(resp.status_code, 200)
+        config_data = resp.json()
+        self.assertIn("raw_toml", config_data)
+        self.assertIn("parsed", config_data)
+        self.assertEqual(config_data["parsed"]["web"]["port"], 8123)
+
+        # Invalid TOML update -> 400
+        resp = self.client.put("/api/config", json={"config_toml": "bad [ toml {"})
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("Configuration validation failed", resp.json()["detail"])
+
+        # Valid TOML update (change max_jobs_per_plan)
+        valid_toml = config_data["raw_toml"].replace("max_jobs_per_plan = 8", "max_jobs_per_plan = 16")
+        resp = self.client.put("/api/config", json={"config_toml": valid_toml})
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["success"])
+        self.assertIsNotNone(resp.json()["backup"])
+
+        # Verify config was reloaded
+        resp = self.client.get("/api/config")
+        self.assertEqual(resp.json()["parsed"]["validation"]["max_jobs_per_plan"], 16)
+
+    def test_machine_diagnostics(self):
+        resp = self.client.post("/api/machines/localtest/test")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["machine"], "localtest")
+        self.assertTrue(data["enabled"])
+        self.assertEqual(data["exit_code"], 0)
+
+        # Non-existent machine -> 404
+        resp = self.client.post("/api/machines/ghostmachine/test")
+        self.assertEqual(resp.status_code, 404)
+
+    def test_plan_preview(self):
+        resp = self.client.post("/api/plans/preview", json={"plan_text": "read issues on localtest"})
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["success"])
+        self.assertEqual(len(data["jobs"]), 1)
+        self.assertEqual(data["jobs"][0]["agent"], "fakeagent")
+
+    def test_config_backups_list_and_restore(self):
+        # Initial config update creates a backup
+        cfg_resp = self.client.get("/api/config")
+        raw_toml = cfg_resp.json()["raw_toml"]
+        updated_toml = raw_toml.replace("max_jobs_per_plan = 8", "max_jobs_per_plan = 12")
+        self.client.put("/api/config", json={"config_toml": updated_toml})
+
+        # List backups
+        resp = self.client.get("/api/config/backups")
+        self.assertEqual(resp.status_code, 200)
+        backups = resp.json()
+        self.assertGreaterEqual(len(backups), 1)
+
+        # Restore from backup
+        restore_resp = self.client.post(
+            "/api/config/backups/restore", json={"backup_file": backups[0]["path"]}
+        )
+        self.assertEqual(restore_resp.status_code, 200)
+        self.assertTrue(restore_resp.json()["success"])
+
+        # Verify restored value
+        reloaded = self.client.get("/api/config").json()
+        self.assertEqual(reloaded["parsed"]["validation"]["max_jobs_per_plan"], 8)
+
+    def test_machines_test_all(self):
+        resp = self.client.post("/api/machines/test-all")
+        self.assertEqual(resp.status_code, 200)
+        results = resp.json()["results"]
+        self.assertIn("localtest", results)
+        self.assertTrue(results["localtest"]["success"])
+
+
+class TestWebAuthentication(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="tessctl-web-auth-"))
+        self.config = build_test_config(self.tmp, token="secret-token-123")
+        self.coordinator = Coordinator(self.config)
+        self.app = create_app(self.config, self.coordinator)
+        self.client = TestClient(self.app)
+
+    def tearDown(self):
+        self.coordinator.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_unauthorized_without_token(self):
+        resp = self.client.get("/api/system")
+        self.assertEqual(resp.status_code, 401)
+
+    def test_authorized_with_bearer_header(self):
+        resp = self.client.get(
+            "/api/system", headers={"Authorization": "Bearer secret-token-123"}
+        )
+        self.assertEqual(resp.status_code, 200)
+
+    def test_authorized_with_x_api_token_header(self):
+        resp = self.client.get(
+            "/api/system", headers={"X-API-Token": "secret-token-123"}
+        )
+        self.assertEqual(resp.status_code, 200)
+
+    def test_authorized_with_query_param(self):
+        resp = self.client.get("/api/system?token=secret-token-123")
+        self.assertEqual(resp.status_code, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

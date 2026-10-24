@@ -95,7 +95,7 @@ class Coordinator:
         self.config.paths.state_root.mkdir(parents=True, exist_ok=True)
         self.config.paths.plans_dir.mkdir(parents=True, exist_ok=True)
         self.config.paths.local_work_dir.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(self.config.paths.database)
+        self.db = sqlite3.connect(self.config.paths.database, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         self.db.commit()

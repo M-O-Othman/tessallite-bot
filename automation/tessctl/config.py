@@ -38,6 +38,7 @@ __all__ = [
     "GptConfig",
     "ValidationConfig",
     "WorkerConfig",
+    "WebConfig",
     "Config",
     "load_config",
 ]
@@ -146,6 +147,14 @@ class PathsConfig:
 
 
 @dataclass(frozen=True)
+class WebConfig:
+    host: str = "127.0.0.1"
+    port: int = 8123
+    token: str | None = None
+    cors_origins: tuple[str, ...] = ("*",)
+
+
+@dataclass(frozen=True)
 class Config:
     source: Path
     git: GitConfig
@@ -159,6 +168,7 @@ class Config:
     modes: dict[str, ModeConfig]
     machines: dict[str, MachineConfig]
     aliases: dict[str, str]
+    web: WebConfig = field(default_factory=WebConfig)
 
     # -- lookups ----------------------------------------------------------
     def agent(self, name: str) -> AgentConfig:
@@ -452,6 +462,13 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
     modes = _parse_modes(raw.get("modes") or {})
     machines = _parse_machines(raw.get("machines") or {})
     aliases = {str(k): str(v) for k, v in (raw.get("aliases") or {}).items()}
+    web_raw = raw.get("web") or {}
+    web = WebConfig(
+        host=_str(web_raw, "host", "web", "127.0.0.1"),
+        port=_int(web_raw, "port", "web", 8123) or 8123,
+        token=str(web_raw["token"]) if "token" in web_raw and web_raw["token"] is not None else None,
+        cors_origins=_str_tuple(web_raw.get("cors_origins", ["*"]), "web.cors_origins"),
+    )
 
     config = Config(
         source=config_path,
@@ -466,6 +483,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         modes=modes,
         machines=machines,
         aliases=aliases,
+        web=web,
     )
 
     _cross_validate(config)

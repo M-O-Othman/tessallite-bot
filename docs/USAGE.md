@@ -308,7 +308,25 @@ job that would reuse an existing id is renamed rather than dropped.
 
 ---
 
-## 8. Where things are
+## 8. Web Dashboard & Cross-Machine Access
+
+Start the web service to control plans, inspect logs, and manage configuration from any browser:
+
+```bash
+tessctl web                                # defaults to 127.0.0.1:8123
+tessctl web --host 0.0.0.0 --port 8123     # allow LAN access
+```
+
+Access the UI at `http://localhost:8123` or `http://<hostname>:8123`.
+
+* **Plans & Graph**: Visual dependency DAG of job assignments, interactive stop, resume, and amendment authoring.
+* **Live SSE Log Streaming**: Real-time terminal log viewer without manual polling.
+* **Full Configuration Authority**: Edit and validate `config.toml` in-browser with automated timestamped backups.
+* **Machine Diagnostics**: Test remote SSH reachability and agent installations with a single click.
+
+---
+
+## 9. Where things are
 
 ```
 ~/.local/share/tessctl/
@@ -320,11 +338,12 @@ job that would reuse an existing id is renamed rather than dropped.
     J1/instructions.txt      the exact task the agent received
     J1/agent.log             the agent's stdout/stderr
     J1/result.json           exit codes, SHAs, changed paths, error
+  backups/                   automatic timestamped configuration backups
 ```
 
 ---
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Symptom | Cause | Action |
 |---|---|---|

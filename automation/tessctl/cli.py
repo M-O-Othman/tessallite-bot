@@ -1,6 +1,6 @@
 """tessctl command line.
 
-One entry point, five management commands::
+One entry point, management and web commands::
 
     tessctl run    --text '...' | --plan FILE
     tessctl amend  PLAN_ID --text '...' | --plan FILE
@@ -8,6 +8,8 @@ One entry point, five management commands::
     tessctl logs   PLAN_ID [--job J1] [--follow]
     tessctl stop   PLAN_ID [--job J1]
     tessctl resume PLAN_ID
+    tessctl watch  [--once]
+    tessctl web    [--host H] [--port P]
 
 The configuration file decides everything about the machines, repositories and
 agents; the command line only chooses what to run.
@@ -77,6 +79,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     watch.add_argument(
         "--once", action="store_true", help="perform a single scheduler pass and exit"
+    )
+
+    web = sub.add_parser(
+        "web",
+        help="start the web dashboard and REST API server",
+    )
+    web.add_argument(
+        "--host", default=None, help="host to bind (default: from config or 127.0.0.1)"
+    )
+    web.add_argument(
+        "--port", type=int, default=None, help="port to bind (default: from config or 8123)"
     )
 
     return parser
@@ -204,6 +217,12 @@ def main(argv: list[str] | None = None) -> int:
                 coordinator.run_forever()
             except KeyboardInterrupt:  # pragma: no cover
                 print("stopped")
+            return 0
+
+        if args.command == "web":
+            from .web import run_web_server
+
+            run_web_server(config, host=args.host, port=args.port, coordinator=coordinator)
             return 0
     except ConfigError as exc:
         print(f"tessctl: {exc}", file=sys.stderr)

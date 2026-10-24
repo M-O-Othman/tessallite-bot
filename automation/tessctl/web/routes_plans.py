@@ -1,0 +1,250 @@
+"""FastAPI routes for workplans, jobs, logs, and execution state."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+
+from ..coordinator import Coordinator, JobView, PlanView
+
+router = APIRouter(prefix="/api/plans", tags=["plans"])
+
+
+class CreatePlanRequest(BaseModel):
+    plan_text: str
+
+
+class AmendPlanRequest(BaseModel):
+    amendment_text: str
+
+
+class StopJobRequest(BaseModel):
+    job_id: str | None = None
+
+
+def _serialize_job(job: JobView, coordinator: Coordinator) -> dict[str, Any]:
+    res: dict[str, Any] = {
+        "id": job.id,
+        "short_id": job.short_id,
+        "plan_id": job.plan_id,
+        "machine": job.machine,
+        "agent": job.agent,
+        "branch": job.branch,
+        "mode": job.mode,
+        "depends_on": job.depends_on,
+        "state": job.state,
+        "result_path": job.result_path,
+        "remote_pid": job.remote_pid,
+    }
+    result = coordinator.job_result(job)
+    if result is not None:
+        res["result"] = result
+    return res
+
+
+def _serialize_plan(plan: PlanView, coordinator: Coordinator, include_detail: bool = False) -> dict[str, Any]:
+    plan_dir = coordinator.plan_dir(plan.id)
+    error_file = plan_dir / "interpretation-error.txt"
+    error = error_file.read_text(encoding="utf-8").strip() if error_file.is_file() else None
+
+    raw_plan_text = ""
+    raw_path = Path(plan.raw_plan_path)
+    if raw_path.is_file():
+        try:
+            raw_plan_text = raw_path.read_text(encoding="utf-8")
+        except OSError:
+            raw_plan_text = ""
+
+    amendments: list[dict[str, str]] = []
+    amendments_dir = plan_dir / "amendments"
+    if amendments_dir.is_dir():
+        for f in sorted(amendments_dir.glob("*.md")):
+            try:
+                amendments.append({"name": f.name, "text": f.read_text(encoding="utf-8")})
+            except OSError:
+                continue
+
+    data: dict[str, Any] = {
+        "id": plan.id,
+        "revision": plan.revision,
+        "state": plan.state,
+        "created_utc": plan.created_utc,
+        "raw_plan_path": plan.raw_plan_path,
+        "job_count": len(plan.jobs),
+        "jobs": [_serialize_job(j, coordinator) for j in plan.jobs],
+        "interpretation_error": error,
+    }
+
+    if include_detail:
+        data["raw_plan_text"] = raw_plan_text
+        data["amendments"] = amendments
+
+    return data
+
+
+@router.get("")
+def list_plans(request: Request) -> list[dict[str, Any]]:
+    coordinator: Coordinator = request.app.state.coordinator
+    plans = coordinator.plans()
+    return [_serialize_plan(p, coordinator, include_detail=False) for p in reversed(plans)]
+
+
+@router.get("/{plan_id}")
+def get_plan(plan_id: str, request: Request) -> dict[str, Any]:
+    coordinator: Coordinator = request.app.state.coordinator
+    plan = coordinator.plan(plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail=f"Plan {plan_id!r} not found")
+    return _serialize_plan(plan, coordinator, include_detail=True)
+
+
+@router.post("/preview")
+def preview_plan(payload: CreatePlanRequest, request: Request) -> dict[str, Any]:
+    text = payload.plan_text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Plan text cannot be empty")
+    coordinator: Coordinator = request.app.state.coordinator
+    preview_dir = coordinator.config.paths.local_work_dir / "preview"
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        from ..planner import interpret_plan
+
+        interpretation = interpret_plan(coordinator.config, text, preview_dir)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    jobs_summary = []
+    problems = []
+    if interpretation.jobs:
+        for j in interpretation.jobs:
+            jobs_summary.append({
+                "id": j.id,
+                "machine": j.machine,
+                "agent": j.agent,
+                "mode": j.mode,
+                "branch": j.branch,
+                "depends_on": j.depends_on,
+                "instructions": j.instructions,
+                "problems": j.problems,
+            })
+            if j.problems:
+                problems.extend(j.problems)
+
+    return {
+        "success": bool(interpretation.jobs and not interpretation.error),
+        "jobs": jobs_summary,
+        "problems": problems,
+        "interpretation_error": interpretation.error,
+    }
+
+
+@router.post("")
+def create_plan(payload: CreatePlanRequest, request: Request) -> dict[str, Any]:
+    text = payload.plan_text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Plan text cannot be empty")
+    coordinator: Coordinator = request.app.state.coordinator
+    try:
+        plan, interpretation = coordinator.create_plan(text)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    problems = []
+    if interpretation and interpretation.jobs:
+        for j in interpretation.jobs:
+            if j.problems:
+                problems.extend(j.problems)
+
+    return {
+        "plan": _serialize_plan(plan, coordinator, include_detail=True),
+        "interpretation_error": interpretation.error if interpretation else None,
+        "problems": problems,
+    }
+
+
+@router.post("/{plan_id}/amend")
+def amend_plan(plan_id: str, payload: AmendPlanRequest, request: Request) -> dict[str, Any]:
+    text = payload.amendment_text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Amendment text cannot be empty")
+    coordinator: Coordinator = request.app.state.coordinator
+    plan = coordinator.plan(plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail=f"Plan {plan_id!r} not found")
+
+    try:
+        updated_plan, interpretation = coordinator.amend(plan_id, text)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    return {
+        "plan": _serialize_plan(updated_plan, coordinator, include_detail=True),
+        "interpretation_error": interpretation.error if interpretation else None,
+    }
+
+
+@router.post("/{plan_id}/stop")
+def stop_plan(plan_id: str, request: Request, payload: StopJobRequest | None = None) -> dict[str, Any]:
+    coordinator: Coordinator = request.app.state.coordinator
+    plan = coordinator.plan(plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail=f"Plan {plan_id!r} not found")
+    job_id = payload.job_id if payload else None
+    stopped = coordinator.stop(plan_id, job_id)
+    return {"plan_id": plan_id, "stopped": stopped}
+
+
+@router.post("/{plan_id}/resume")
+def resume_plan(plan_id: str, request: Request) -> dict[str, Any]:
+    coordinator: Coordinator = request.app.state.coordinator
+    plan = coordinator.plan(plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail=f"Plan {plan_id!r} not found")
+    resumed = coordinator.resume(plan_id)
+    return {"plan_id": plan_id, "resumed": resumed}
+
+
+@router.get("/{plan_id}/logs")
+def get_logs(plan_id: str, request: Request, job: str | None = Query(default=None)) -> dict[str, Any]:
+    coordinator: Coordinator = request.app.state.coordinator
+    plan = coordinator.plan(plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail=f"Plan {plan_id!r} not found")
+    logs = coordinator.logs(plan_id, job)
+    return {"plan_id": plan_id, "job": job, "logs": logs}
+
+
+@router.get("/{plan_id}/logs/stream")
+async def stream_logs(
+    plan_id: str,
+    request: Request,
+    job: str | None = Query(default=None),
+) -> StreamingResponse:
+    coordinator: Coordinator = request.app.state.coordinator
+    plan = coordinator.plan(plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail=f"Plan {plan_id!r} not found")
+
+    async def event_generator():
+        last_log = ""
+        while True:
+            if await request.is_disconnected():
+                break
+            current_log = coordinator.logs(plan_id, job)
+            if current_log != last_log:
+                last_log = current_log
+                yield f"data: {json.dumps({'logs': current_log})}\n\n"
+
+            p = coordinator.plan(plan_id)
+            if p is None or p.state in {"DONE", "FAILED", "STOPPED", "BLOCKED"}:
+                yield f"data: {json.dumps({'logs': current_log, 'finished': True, 'state': p.state if p else 'UNKNOWN'})}\n\n"
+                break
+            await asyncio.sleep(2.0)
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")

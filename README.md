@@ -29,16 +29,17 @@ and refuses to guess a missing declaration.
 
 ```
 automation/tessctl/
-  cli.py          the six commands
-  config.py       load and cross-validate the configuration
+  cli.py          the commands: run, amend, status, logs, stop, resume, watch, web
+  config.py       load and cross-validate the configuration (including [web])
   models.py       shared types
   planner.py      one planning pass, then deterministic validation
   coordinator.py  the scheduler: state, locks, dispatch, recovery, amendments
   worker.py       runs on the target host: lock, checks, agent, result.json
   agents.py       argument-template driven adapters
   gpt_bridge.py   the optional review bridge
+  web/            FastAPI server and minimalist corporate dashboard UI
   config.example.toml   the annotated configuration template
-  tests/          22 unit tests of the orchestrator itself
+  tests/          unit tests for orchestrator and web API
 docs/             usage, architecture, verification log, the governing spec
 ```
 
@@ -50,9 +51,12 @@ $EDITOR ~/.config/tessctl/config.toml          # machines, repos, agents, polici
 
 automation/tessctl/bin/tessctl status
 automation/tessctl/bin/tessctl run --text 'Use Codex on cleo to list the open issues.'
+
+# Start the web dashboard and REST API (binds to host or 127.0.0.1, port 8123)
+automation/tessctl/bin/tessctl web
 ```
 
-Tests: `cd automation && python3 -m unittest tessctl.tests.test_orchestrator -v`
+Tests: `cd automation && python3 -m unittest discover -s tessctl/tests -v`
 
 ## Status
 

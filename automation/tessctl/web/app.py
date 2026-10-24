@@ -1,0 +1,79 @@
+"""FastAPI application factory for tessctl."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Callable
+
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from ..config import Config
+from ..coordinator import Coordinator
+from .routes_plans import router as plans_router
+from .routes_system import router as system_router
+
+
+def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAPI:
+    """Build and configure the FastAPI application."""
+    if coordinator is None:
+        coordinator = Coordinator(config)
+
+    app = FastAPI(
+        title="tessctl Workplan Orchestrator",
+        description="Corporate Workplan Orchestration & Multi-Machine Agent Dispatch API",
+        version="2.0.0",
+    )
+    app.state.config = config
+    app.state.coordinator = coordinator
+
+    # CORS middleware
+    origins = list(config.web.cors_origins) if config.web.cors_origins else ["*"]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # Authentication middleware
+    @app.middleware("http")
+    async def auth_middleware(request: Request, call_next: Callable) -> Response:
+        expected_token = request.app.state.config.web.token
+        if expected_token and request.url.path.startswith("/api/"):
+            # Check Authorization header, X-API-Token, or ?token= query parameter
+            auth_header = request.headers.get("Authorization", "")
+            token = None
+            if auth_header.startswith("Bearer "):
+                token = auth_header[7:].strip()
+            elif "X-API-Token" in request.headers:
+                token = request.headers["X-API-Token"].strip()
+            elif "token" in request.query_params:
+                token = request.query_params["token"].strip()
+
+            if token != expected_token:
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Invalid or missing authentication token"},
+                )
+
+        return await call_next(request)
+
+    # Register API routers
+    app.include_router(system_router)
+    app.include_router(plans_router)
+
+    # Static assets mount
+    static_dir = Path(__file__).parent / "static"
+    if static_dir.is_dir():
+        app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
+        @app.get("/")
+        async def index() -> FileResponse:
+            index_path = static_dir / "index.html"
+            return FileResponse(str(index_path))
+
+    return app

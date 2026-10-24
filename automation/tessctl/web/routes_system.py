@@ -1,0 +1,335 @@
+"""FastAPI routes for system status, configuration management, and diagnostics."""
+
+from __future__ import annotations
+
+import os
+import platform
+import socket
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+
+from ..config import ConfigError, load_config
+from ..coordinator import Coordinator
+
+router = APIRouter(prefix="/api", tags=["system"])
+
+
+class UpdateConfigRequest(BaseModel):
+    config_toml: str
+
+
+@router.get("/system")
+def get_system_status(request: Request) -> dict[str, Any]:
+    coordinator: Coordinator = request.app.state.coordinator
+    cfg = coordinator.config
+    machines_summary = {}
+    for name, m in cfg.machines.items():
+        machines_summary[name] = {
+            "enabled": m.enabled,
+            "ssh": m.ssh,
+            "ssh_user": m.ssh_user,
+            "repo": m.repo,
+            "agents": list(m.agents),
+            "gpt": m.gpt,
+            "local": m.local,
+        }
+
+    return {
+        "hostname": socket.gethostname(),
+        "platform": platform.platform(),
+        "python_version": sys.version.split()[0],
+        "config_source": str(cfg.source),
+        "database": str(cfg.paths.database),
+        "plans_dir": str(cfg.paths.plans_dir),
+        "local_work_dir": str(cfg.paths.local_work_dir),
+        "machines": machines_summary,
+        "agents": list(cfg.agents.keys()),
+        "modes": list(cfg.modes.keys()),
+        "planner_agent": cfg.planner.agent,
+    }
+
+
+@router.get("/config")
+def get_config(request: Request) -> dict[str, Any]:
+    coordinator: Coordinator = request.app.state.coordinator
+    cfg = coordinator.config
+    raw_text = ""
+    if cfg.source.is_file():
+        try:
+            raw_text = cfg.source.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"Cannot read config: {exc}") from None
+
+    parsed: dict[str, Any] = {
+        "git": {
+            "repository": cfg.git.repository,
+            "remote_url": cfg.git.remote_url,
+            "allowed_remotes": list(cfg.git.allowed_remotes),
+            "fetch_before_run": cfg.git.fetch_before_run,
+            "allow_dirty_worktree": cfg.git.allow_dirty_worktree,
+        },
+        "planner": {
+            "agent": cfg.planner.agent,
+            "system_prompt": cfg.planner.system_prompt,
+            "max_passes": cfg.planner.max_passes,
+            "timeout_seconds": cfg.planner.timeout_seconds,
+            "extra_instructions": cfg.planner.extra_instructions,
+        },
+        "worker": {
+            "governing_files": list(cfg.worker.governing_files),
+            "extra_instructions": cfg.worker.extra_instructions,
+            "include_full_plan": cfg.worker.include_full_plan,
+            "verify_remote_before_run": cfg.worker.verify_remote_before_run,
+            "require_clean_worktree": cfg.worker.require_clean_worktree,
+            "lock_wait_seconds": cfg.worker.lock_wait_seconds,
+        },
+        "dispatch": {
+            "poll_interval_seconds": cfg.dispatch.poll_interval_seconds,
+            "max_jobs_per_machine": cfg.dispatch.max_jobs_per_machine,
+            "ssh_connect_timeout": cfg.dispatch.ssh_connect_timeout,
+            "remote_command_timeout": cfg.dispatch.remote_command_timeout,
+            "result_poll_seconds": cfg.dispatch.result_poll_seconds,
+        },
+        "validation": {
+            "allowed_modes": list(cfg.validation.allowed_modes),
+            "require_branch_in_plan": cfg.validation.require_branch_in_plan,
+            "require_plan_mentions_machine": cfg.validation.require_plan_mentions_machine,
+            "max_jobs_per_plan": cfg.validation.max_jobs_per_plan,
+            "plan_id_prefix": cfg.validation.plan_id_prefix,
+        },
+        "web": {
+            "host": cfg.web.host,
+            "port": cfg.web.port,
+            "token": cfg.web.token,
+            "cors_origins": list(cfg.web.cors_origins),
+        },
+        "machines": {
+            name: {
+                "name": m.name,
+                "enabled": m.enabled,
+                "ssh": m.ssh,
+                "ssh_user": m.ssh_user,
+                "repo": m.repo,
+                "worktree_root": m.worktree_root,
+                "create_worktree": m.create_worktree,
+                "cleanup_worktree": m.cleanup_worktree,
+                "agents": list(m.agents),
+                "gpt": m.gpt,
+                "python": m.python,
+                "remote_state_dir": m.remote_state_dir,
+                "local": m.local,
+            }
+            for name, m in cfg.machines.items()
+        },
+        "agents": {
+            name: {
+                "name": a.name,
+                "command": a.command,
+                "args": list(a.args),
+                "prompt_via": a.prompt_via,
+                "workdir": a.workdir,
+                "sandbox_by_mode": a.sandbox_by_mode,
+                "extra_args_by_mode": {k: list(v) for k, v in a.extra_args_by_mode.items()},
+                "timeout_seconds": a.timeout_seconds,
+                "message_file": a.message_file,
+                "output_file": a.output_file,
+                "require_nonempty_output": a.require_nonempty_output,
+                "prompt_content": a.prompt_content,
+            }
+            for name, a in cfg.agents.items()
+        },
+        "modes": {
+            name: {
+                "name": m.name,
+                "writes": m.writes,
+                "allows_branch_creation": m.allows_branch_creation,
+                "allows_main": m.allows_main,
+                "requires_named_branch": m.requires_named_branch,
+            }
+            for name, m in cfg.modes.items()
+        },
+        "aliases": dict(cfg.aliases),
+    }
+
+    return {
+        "source": str(cfg.source),
+        "raw_toml": raw_text,
+        "parsed": parsed,
+    }
+
+
+@router.put("/config")
+def update_config(payload: UpdateConfigRequest, request: Request) -> dict[str, Any]:
+    raw_toml = payload.config_toml.strip()
+    if not raw_toml:
+        raise HTTPException(status_code=400, detail="Configuration TOML cannot be empty")
+
+    coordinator: Coordinator = request.app.state.coordinator
+    current_source = coordinator.config.source
+
+    with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False, encoding="utf-8") as tf:
+        tf.write(raw_toml)
+        temp_path = Path(tf.name)
+
+    try:
+        new_config = load_config(temp_path)
+    except ConfigError as exc:
+        if temp_path.is_file():
+            temp_path.unlink()
+        raise HTTPException(status_code=400, detail=f"Configuration validation failed: {exc}") from None
+    finally:
+        if temp_path.is_file():
+            temp_path.unlink()
+
+    backup_name = None
+    if current_source.is_file():
+        backups_dir = coordinator.config.paths.state_root / "backups"
+        backups_dir.mkdir(parents=True, exist_ok=True)
+        now_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        backup_file = backups_dir / f"config_{now_str}.toml"
+        try:
+            backup_file.write_text(current_source.read_text(encoding="utf-8"), encoding="utf-8")
+            backup_name = str(backup_file)
+        except OSError:
+            pass
+
+    try:
+        current_source.parent.mkdir(parents=True, exist_ok=True)
+        current_source.write_text(raw_toml, encoding="utf-8")
+        reloaded = load_config(current_source)
+        coordinator.config = reloaded
+        request.app.state.coordinator = coordinator
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to write configuration: {exc}") from None
+
+    return {
+        "success": True,
+        "message": "Configuration successfully validated, saved, and reloaded.",
+        "backup": backup_name,
+    }
+
+
+class RestoreBackupRequest(BaseModel):
+    backup_file: str
+
+
+@router.get("/config/backups")
+def list_config_backups(request: Request) -> list[dict[str, Any]]:
+    coordinator: Coordinator = request.app.state.coordinator
+    backups_dir = coordinator.config.paths.state_root / "backups"
+    if not backups_dir.is_dir():
+        return []
+    backups = []
+    for f in sorted(backups_dir.glob("config_*.toml"), reverse=True):
+        try:
+            stat = f.stat()
+            backups.append({
+                "path": str(f),
+                "filename": f.name,
+                "size_bytes": stat.st_size,
+                "modified_utc": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
+            })
+        except OSError:
+            continue
+    return backups
+
+
+@router.post("/config/backups/restore")
+def restore_config_backup(payload: RestoreBackupRequest, request: Request) -> dict[str, Any]:
+    coordinator: Coordinator = request.app.state.coordinator
+    backup_path = Path(payload.backup_file)
+    if not backup_path.is_file():
+        raise HTTPException(status_code=404, detail="Backup file not found")
+
+    try:
+        content = backup_path.read_text(encoding="utf-8")
+        temp_file = coordinator.config.paths.state_root / "temp_restore.toml"
+        temp_file.write_text(content, encoding="utf-8")
+        try:
+            load_config(temp_file)
+        finally:
+            if temp_file.is_file():
+                temp_file.unlink()
+
+        coordinator.config.source.write_text(content, encoding="utf-8")
+        coordinator.config = load_config(coordinator.config.source)
+        request.app.state.coordinator = coordinator
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to restore backup: {exc}") from None
+
+    return {"success": True, "message": f"Successfully restored configuration from {backup_path.name}"}
+
+
+@router.post("/machines/test-all")
+def test_all_machines(request: Request) -> dict[str, Any]:
+    coordinator: Coordinator = request.app.state.coordinator
+    results = {}
+    for name, machine in coordinator.config.machines.items():
+        if not machine.enabled:
+            results[name] = {"enabled": False, "success": False, "message": "Disabled in configuration"}
+            continue
+        agent_probes = []
+        for agent_name in machine.agents:
+            agent_cfg = coordinator.config.agents.get(agent_name)
+            cmd_target = agent_cfg.command if agent_cfg else agent_name
+            agent_probes.append(f"(command -v {cmd_target} >/dev/null 2>&1 || test -x {cmd_target})")
+        agent_cmds = " && ".join(agent_probes) if agent_probes else "true"
+        check_cmd = f"uname -a && python3 --version && {agent_cmds}"
+        code, stdout, stderr = coordinator._run_remote(machine, check_cmd, timeout=10)
+        results[name] = {
+            "enabled": True,
+            "success": code == 0,
+            "exit_code": code,
+            "stdout": stdout.strip(),
+            "stderr": stderr.strip(),
+        }
+    return {"results": results}
+
+
+@router.post("/machines/{machine_name}/test")
+def test_machine_connectivity(machine_name: str, request: Request) -> dict[str, Any]:
+    coordinator: Coordinator = request.app.state.coordinator
+    try:
+        machine = coordinator.config.machine(machine_name)
+    except ConfigError:
+        raise HTTPException(status_code=404, detail=f"Machine {machine_name!r} is not configured") from None
+
+    if not machine.enabled:
+        return {
+            "machine": machine_name,
+            "enabled": False,
+            "success": False,
+            "message": "Machine is disabled in configuration.",
+        }
+
+    agent_probes = []
+    for agent_name in machine.agents:
+        agent_cfg = coordinator.config.agents.get(agent_name)
+        cmd_target = agent_cfg.command if agent_cfg else agent_name
+        agent_probes.append(f"(command -v {cmd_target} >/dev/null 2>&1 || test -x {cmd_target})")
+
+    agent_cmds = " && ".join(agent_probes) if agent_probes else "true"
+    check_cmd = f"uname -a && python3 --version && {agent_cmds}"
+
+    code, stdout, stderr = coordinator._run_remote(machine, check_cmd, timeout=10)
+    return {
+        "machine": machine_name,
+        "enabled": True,
+        "success": code == 0,
+        "exit_code": code,
+        "stdout": stdout.strip(),
+        "stderr": stderr.strip(),
+    }
+
+
+@router.post("/coordinator/tick")
+def trigger_coordinator_tick(request: Request) -> dict[str, Any]:
+    coordinator: Coordinator = request.app.state.coordinator
+    dispatched = coordinator.tick()
+    return {"tick_success": True, "dispatched_or_updated": dispatched}
