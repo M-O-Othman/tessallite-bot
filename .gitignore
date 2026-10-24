@@ -3,3 +3,10 @@ __pycache__/
 .pytest_cache/
 *.sqlite3
 .venv/
+
+# Local, site-specific tessctl configuration (never committed)
+automation/tessctl/config.toml
+
+# Local test material: a real codebase used to exercise tessctl (not part of
+# this repository's own source)
+sample-project/

@@ -394,6 +394,29 @@ class TestWorkerRepositoryGuards(ConfigDrivenTestCase):
         self.assertTrue(Path(result["worktree"]).is_dir())
         self.assertEqual(result["start_sha"], result["end_sha"])
 
+    def test_worker_artefacts_never_land_in_the_checkout(self):
+        repo = self._make_repo("repo-clean", "https://example.invalid/mirror.git")
+        write_executable(
+            self.tmp / "out-agent",
+            "#!/usr/bin/env python3\n"
+            "import sys\n"
+            "out = sys.argv[sys.argv.index('--out') + 1]\n"
+            "open(out, 'w').write('agent report\\n')\n",
+        )
+        payload = self._payload(repo)
+        payload["agent"].update(
+            command=str(self.tmp / "out-agent"),
+            args=["--out", "{message_file}"],
+            message_file=True,
+        )
+        job_dir = self.tmp / "job-clean"
+        result = execute_job(payload, job_dir)
+        self.assertEqual(result["state"], "DONE")
+        # the agent's message file is written beside the job, not into the repo
+        self.assertTrue((job_dir / "agent-message.txt").is_file())
+        self.assertFalse((repo / "agent-message.txt").exists())
+        self.assertEqual(result["changed_paths"], [])
+
     def test_occupied_host_leaves_the_job_queued(self):
         repo = self._make_repo("repo-lock", "https://example.invalid/mirror.git")
         lock_path = self.tmp / "busy.lock"

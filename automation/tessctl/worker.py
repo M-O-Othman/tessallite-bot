@@ -77,7 +77,7 @@ def _release_lock(handle) -> None:
 
 def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
     """Run the job described by ``payload`` and return the result document."""
-    job_dir = Path(job_dir)
+    job_dir = Path(job_dir).expanduser().resolve()
     job_dir.mkdir(parents=True, exist_ok=True)
 
     machine = payload["machine"]
@@ -302,9 +302,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--job-dir", default=None, help="directory for logs and results")
     args = parser.parse_args(argv)
 
-    payload_path = Path(args.payload)
+    payload_path = Path(args.payload).expanduser()
+    if not payload_path.is_absolute():
+        payload_path = (Path.cwd() / payload_path).resolve()
     payload = json.loads(payload_path.read_text(encoding="utf-8"))
-    job_dir = Path(args.job_dir) if args.job_dir else payload_path.parent
+    job_dir = Path(args.job_dir).expanduser() if args.job_dir else payload_path.parent
+    job_dir = job_dir.resolve()
 
     result = execute_job(payload, job_dir)
     result_file = job_dir / (payload.get("worker", {}).get("result_file") or "result.json")

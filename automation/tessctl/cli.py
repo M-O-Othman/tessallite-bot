@@ -91,7 +91,7 @@ def _read_plan(args: argparse.Namespace) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def _print_summary(plan: PlanView, interpretation) -> None:
+def _print_summary(plan: PlanView, interpretation, plans_dir) -> None:
     print(f"plan {plan.id} (revision {plan.revision}) — {plan.state}")
     print("interpreted assignment summary:")
     for job in plan.jobs:
@@ -109,6 +109,12 @@ def _print_summary(plan: PlanView, interpretation) -> None:
         if result and result.problems:
             for problem in result.problems:
                 print(f"      blocked: {problem}")
+    if not plan.jobs:
+        reason = "no job was produced for this plan"
+        error_file = Path(plans_dir) / plan.id / "interpretation-error.txt"
+        if error_file.is_file():
+            reason = error_file.read_text(encoding="utf-8").strip()
+        print(f"  ! {reason}")
     if interpretation is not None and interpretation.error and not interpretation.jobs:
         print(f"  interpretation error: {interpretation.error}")
 
@@ -134,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "run":
             plan_text = _read_plan(args)
             plan, interpretation = coordinator.create_plan(plan_text)
-            _print_summary(plan, interpretation)
+            _print_summary(plan, interpretation, config.paths.plans_dir)
             if args.detach:
                 coordinator.tick()
                 print(
@@ -152,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "amend":
             amendment = _read_plan(args)
             plan, interpretation = coordinator.amend(args.plan_id, amendment)
-            _print_summary(plan, interpretation)
+            _print_summary(plan, interpretation, config.paths.plans_dir)
             coordinator.tick()
             _print_status(coordinator.plan(plan.id))
             return 0

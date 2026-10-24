@@ -194,6 +194,7 @@ requires_named_branch = true
 command = "codex"
 args = [
   "exec",
+  "--skip-git-repo-check",
   "-C", "{repo}",
   "-s", "{sandbox}",
   "--output-last-message", "{message_file}",
@@ -222,15 +223,15 @@ code = []
 
 [agents.pi]
 command = "pi"
-args = ["-p", "--mode", "json", "--no-session"]
-prompt_via = "stdin"
+args = ["-p", "--no-session"]
+prompt_via = "arg"
 message_file = false
 timeout_seconds = 3600
 
 [agents.opencode]
 command = "opencode"
 args = ["run", "--dir", "{repo}", "--format", "json"]
-prompt_via = "file"
+prompt_via = "arg"
 message_file = false
 timeout_seconds = 3600
 

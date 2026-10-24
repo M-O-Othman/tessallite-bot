@@ -313,12 +313,18 @@ plan, the job JSON, the database or the logs.
 6. `gpt_bridge.py`.
 7. `tests/test_orchestrator.py` — the six failure paths the spec names (§11.10):
    fake CLI output · wrong Git remote · two writers to one branch · occupied host ·
-   restart without double-launch · missing GPT findings file.
+   restart without double-launch · missing GPT findings file — plus the configuration
+   contract, worktree isolation and the "artefacts never land in the checkout" guarantee.
 8. `README.md` (help + examples), `config.example.toml`, `bin/tessctl`.
+9. `docs/USAGE.md`, `docs/ARCHITECTURE.md`, `docs/VERIFICATION_LOG.md`.
 
-**Verification performed:** 18 unit tests pass; an end-to-end smoke run
-(`run` → planner → dispatch → worker → agent → `result.json` → `DONE`) succeeds against a
-temporary configuration; `amend`, `stop`, `resume` and `logs` were exercised on that run.
+**Verification performed:** 22 unit tests pass; the whole pipeline was exercised live on a
+real codebase (File-Commander) with the real agent CLIs — codex, Claude Code and pi all
+completed read-only jobs with real exit codes and unchanged SHAs, and the sample checkout
+was left clean. The runs found and fixed four defects (a planner that could not start
+outside a git repository, a relative job path that dropped an agent artefact into the
+user's repository, a `pi` prompt-delivery mismatch, and a refused plan that reported
+success). Full evidence: `docs/VERIFICATION_LOG.md`.
 
 ---
 

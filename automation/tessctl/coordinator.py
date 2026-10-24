@@ -129,9 +129,20 @@ class Coordinator:
         )
         (plan_dir / "passes.json").write_text(json.dumps({"passes": 1}), encoding="utf-8")
 
+        # a plan that could not be interpreted is not a plan that is running
+        state = "RUNNING"
+        if not interpretation.jobs:
+            state = "FAILED"
+            reason = interpretation.error or (
+                "the planner produced no executable job for this plan; the requested "
+                "machine, agent or operation may not be available"
+            )
+            (plan_dir / "interpretation-error.txt").write_text(reason, encoding="utf-8")
+            interpretation.error = reason
+
         self.db.execute(
             "INSERT INTO plans (id, revision, raw_plan_path, state, created_utc) VALUES (?,?,?,?,?)",
-            (plan_id, 1, str(plan_file), "RUNNING", _now()),
+            (plan_id, 1, str(plan_file), state, _now()),
         )
         self._insert_jobs(plan_id, interpretation.jobs)
         self.db.commit()

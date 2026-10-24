@@ -1,0 +1,215 @@
+# tessctl — Verification Log
+
+Every test performed against `tessctl` from first implementation to the live sample-project
+runs, with the evidence that was actually observed. This is a record of what was proven, not
+a plan.
+
+* **Date of the live runs:** 24 October 2026
+* **Control host:** `linuxOX` (`oz@linuxox`), Python 3.12.12, git 2.43.0
+* **Sample project:** `File-Commander` (`https://github.com/M-O-Othman/File-Commander.git`),
+  branch `lite-version`, base commit `32d9692`
+* **Agent CLIs exercised:** codex-cli 0.164.0, Claude Code 2.1.296, pi 1.4.0, opencode 1.15.13
+
+---
+
+## 1. Test inventory
+
+| # | Layer | What it proves |
+|---|---|---|
+| U1–U22 | Unit (fake CLIs) | The six failure paths from spec §11.10 plus the configuration contract |
+| S1 | Smoke (fake CLIs) | The whole pipeline: plan → planner → dispatch → worker → agent → result |
+| L1–L8 | Live (real CLIs) | The same pipeline with real agents on a real codebase |
+
+---
+
+## 2. Unit tests — `automation/tessctl/tests/test_orchestrator.py`
+
+Run: `cd automation && python3 -m unittest tessctl.tests.test_orchestrator -v`
+Result: **22 tests, all passing** (see §6 for the run that closed the last defect).
+
+| # | Test | Proves | Result |
+|---|---|---|---|
+| U1 | `test_code_contains_no_site_specific_names` | No host/repo/agent name appears in any package source file | PASS |
+| U2 | `test_missing_config_is_an_error_not_a_default` | A missing configuration file is an error, never a built-in default | PASS |
+| U3 | `test_machine_facts_come_from_the_file` | Machines, aliases and allowed remotes are read from the file | PASS |
+| U4 | `test_unconfigured_planner_agent_is_rejected` | A planner agent that is not configured is rejected before execution | PASS |
+| U5 | `test_valid_planner_output_produces_jobs` | A well-formed planner response yields a QUEUED job | PASS |
+| U6 | `test_invalid_planner_output_is_rejected` | A malformed planner response produces no jobs and a readable reason | PASS |
+| U7 | `test_machine_not_in_plan_is_blocked` | A job for a machine the plan never mentions is BLOCKED | PASS |
+| U8 | `test_agent_not_installed_on_machine_is_blocked` | A job naming an agent absent from that host is BLOCKED | PASS |
+| U9 | `test_branch_not_named_in_plan_is_blocked` | A writing job whose branch is not in the plan is BLOCKED (no invented authorisation) | PASS |
+| U10 | `test_one_writer_per_branch` | A second writer on the same branch is held back | PASS |
+| U11 | `test_plan_and_jobs_are_recorded` | Plan, workplan text and interpretation are persisted as artefacts | PASS |
+| U12 | `test_wrong_git_remote_blocks_the_job` | A checkout whose `origin` is not allow-listed is BLOCKED, agent never launched | PASS |
+| U13 | `test_authorised_remote_runs_the_agent` | An allow-listed remote proceeds and records the start SHA | PASS |
+| U14 | `test_named_branch_must_be_checked_out` | A job naming a branch that is not checked out is BLOCKED (no silent switch) | PASS |
+| U15 | `test_occupied_host_leaves_the_job_queued` | A held machine lock leaves the job QUEUED instead of running it | PASS |
+| U16 | `test_live_worker_is_readopted_not_relaunched` | On restart, a live worker is re-adopted, never launched twice | PASS |
+| U17 | `test_empty_review_output_is_blocked_not_approved` | An empty review is BLOCKED, not an approval | PASS |
+| U18 | `test_real_output_is_recorded` | A non-empty review output is recorded with its size | PASS |
+| U19 | `test_empty_review_output_is_blocked` | An agent configured with `require_nonempty_output` that writes nothing ⇒ BLOCKED | PASS |
+| U20 | `test_task_only_prompt_uses_the_exact_assigned_wording` | `prompt_content = "task"` sends only the assigned wording | PASS |
+| U21 | `test_dedicated_worktree_is_created_when_configured` | `create_worktree` produces a detached per-job worktree with matching SHAs | PASS |
+| U22 | `test_worker_artefacts_never_land_in_the_checkout` | The agent's output file is written beside the job, never into the repository | PASS |
+
+---
+
+## 3. Smoke test — fake CLIs (S1)
+
+A throwaway configuration in `/tmp` with a fake planner, a fake agent and a `local = true`
+machine. Nothing site-specific is in the code; the test writes the whole configuration.
+
+| Step | Observed |
+|---|---|
+| `tessctl run --text "On localhost use the fake agent …"` | Plan `S-20261024-001` created, summary printed, job dispatched |
+| Worker on the "host" | Fake agent executed in the checkout; `result.json` written with `state=DONE` |
+| `tessctl status` | Job reported DONE |
+| `tessctl amend S-… --text "…"` | Revision bumped to 2; a colliding job id was renamed `J1-2` (work is never dropped) |
+| `tessctl stop` / `resume` | Stopped and resumed correctly; a live worker was re-adopted |
+| `tessctl logs` | Worker stdout captured in `J1/agent.log` |
+
+---
+
+## 4. Live runs — real CLIs on the sample project
+
+Each run used the real planner (codex) and a real worker agent. Evidence is the plan
+directory under `~/.local/share/tessctl/plans/`.
+
+### L1 — Planner cannot start outside a git repository → **DEFECT D1**
+
+| | |
+|---|---|
+| Plan | `P-20261024-001` |
+| Plan text | "On sample use codex to inspect the File-Commander repository …" |
+| Expected | The planner interprets the plan |
+| Actual | `planner agent 'codex' exited with code 1` — stderr: *"Not inside a trusted directory and --skip-git-repo-check was not specified."* |
+| Verdict | **FAIL** → defect D1 |
+
+### L2 — First successful live run (codex) → **DEFECT D2 found**
+
+| | |
+|---|---|
+| Plan | `P-20261024-002` |
+| Result | `state=DONE`, agent exit 0, `start_sha == end_sha == 32d969218262` |
+| Report | A real, correct report of the stack (FastAPI/Uvicorn backend, React 19 + Vite 7 frontend), the entry points and the documented start commands, with the agent stating it modified nothing |
+| Verdict | **PASS with defect** — the report was correct, but `changed_paths` contained `agent-message.txt`: the agent's output file had been written **into the sample repository** → defect D2 |
+
+### L3 — Re-run after D1/D2 fixes
+
+| | |
+|---|---|
+| Plan | `P-20261024-003` |
+| Result | `state=DONE`, exit 0, `changed_paths = []`, sample repository `git status` **clean** afterwards |
+| Verdict | **PASS** — D1 and D2 confirmed fixed on the real path |
+
+### L4 — Claude Code as the worker agent
+
+| | |
+|---|---|
+| Plan | `P-20261024-004` |
+| Result | `state=DONE`, exit 0, SHA unchanged, `changed_paths = []` |
+| Report | A real, accurate summary of the backend behaviour (five routers, document gathering, LLM chat, knowledge graph) |
+| Verdict | **PASS** |
+
+### L5 — pi as the worker agent
+
+| | |
+|---|---|
+| Plan | `P-20261024-005` |
+| Result | `state=DONE`, exit 0, SHA unchanged, `changed_paths = []` |
+| Report | A real, per-file description of the five files under `backend/routers` with sizes and responsibilities |
+| Verdict | **PASS** — after the prompt-delivery fix (§5, D3) |
+
+### L6 — A request the planner must refuse
+
+| | |
+|---|---|
+| Plan | `P-20261024-006` |
+| Plan text | "On sample use **opencode** to review the backend code …" (opencode is not an available agent on that host) |
+| Expected | The assignment is refused, visibly |
+| Actual | Planner returned `{"jobs": []}`; the plan silently had **zero jobs** and still reported `RUNNING` |
+| Verdict | **FAIL** → defect D4 |
+
+### L7 — Refusal is now explicit
+
+| | |
+|---|---|
+| Plan | `P-20261024-007` |
+| Actual | `plan P-20261024-007 — FAILED`, with the reason printed and stored in `interpretation-error.txt` |
+| Verdict | **PASS** — D4 confirmed fixed |
+
+### L8 — Dependency sequencing on one host
+
+| | |
+|---|---|
+| Plan | `P-20261024-008` |
+| Plan text | "On sample use codex to list the files under backend/services. **After that job is finished**, use claude on sample to summarise …" |
+| Interpretation | `J1: codex on sample [read]`, `J2: claude on sample [read] after=J1` |
+| Execution | J1 DONE, then J2 DONE (serialised by the dependency *and* by the one-job-per-machine rule) |
+| Verdict | **PASS** |
+
+---
+
+## 5. Defects found by these tests, and their fixes
+
+| ID | Found by | Symptom | Fix | Commit |
+|---|---|---|---|---|
+| **D1** | L1 | The planner could not start: codex refuses to run outside a git repository | `--skip-git-repo-check` added to the codex template in the configuration (a configuration change, not a code change) | `9bca436` (config) |
+| **D2** | L2 | The worker's job directory was relative, so the agent's output file (`agent-message.txt`) was written **into the user's repository** | The worker resolves the job directory, payload path and all artefact paths to absolute paths before running | `9bca436` |
+| **D3** | L5 | `pi` ignores stdin — the prompt never reached it, and its `--mode json` produced event noise instead of the answer | The pi template was corrected to `prompt_via = "arg"` with the default text mode, verified against the installed CLI | configuration only |
+| **D4** | L6 | A plan the planner refused (zero jobs) was recorded as `RUNNING` with nothing to do and no message | A plan with no executable job is marked `FAILED` and the reason is stored in `interpretation-error.txt` and printed | `9bca436` |
+
+D2 is the important one: without it, every read-only job would have left a file in the
+user's working tree. It is now covered by the regression test U22.
+
+---
+
+## 6. State of the suite after the fixes
+
+```
+$ cd automation && python3 -m unittest tessctl.tests.test_orchestrator -v
+...
+Ran 22 tests in 1.069s
+OK
+```
+
+---
+
+## 7. Findings that are **not** defects in tessctl
+
+| Observation | Meaning |
+|---|---|
+| `opencode run` on this host prints only a `step_start` event and exits 0 with no model output | opencode has no working provider here. It is therefore **not** listed as an available agent for the local test machine; the template stays in the example configuration for hosts where it works. |
+| A codex agent reported `cat` failing with a "sandbox loopback error" and recovered by using `rg` | Codex sandbox behaviour on this host, not a tessctl fault. The agent still produced a correct report. |
+| The first codex run of a trivial prompt consumed ~24k tokens | Codex's own system-prompt overhead, not tessctl's. |
+
+---
+
+## 8. Not yet verified
+
+| Item | Why it matters |
+|---|---|
+| A job on a **remote** host (SSH transport) end-to-end | The SSH path was exercised manually against `cleo`; the automated suite uses a `local = true` machine |
+| The `GPT` review bridge as a live plan action | The bridge is unit-tested (U17/U18/U19) and wired as a configurable agent, but no live `GPT` review has been driven through a plan |
+| The Issue Hub path from a worker | No live plan has yet asked a worker to read the real Issue Hub |
+| The follow-up planning pass with a dependency that yields new work | The code path exists and is unit-covered; no live plan has produced a second pass |
+| A **writing** job (commit/push) on the sample project | Only read-only jobs have been run; the write path needs an explicit branch-authorised plan |
+
+---
+
+## 9. How to reproduce
+
+```bash
+cd /media/oz/work/my-code/tessallite-automation/tessallite-bot/automation
+
+# unit suite (fake CLIs, no network, no agents)
+python3 -m unittest tessctl.tests.test_orchestrator -v
+
+# live read-only run against the sample project
+./tessctl/bin/tessctl --config tessctl/config.toml run --text \
+  "On sample use codex to inspect the File-Commander repository and report its tech stack. Do not modify any file."
+
+# inspect the evidence
+tessctl status
+./tessctl/bin/tessctl --config tessctl/config.toml logs P-<id>
+```

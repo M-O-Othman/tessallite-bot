@@ -2,7 +2,7 @@
 
 `tessctl` — Tessallite Runtime Workplan Orchestrator.
 
-A small Python CLI that executes a **single free-form workplan** across independent machines:
+A small Python CLI that executes **one free-form workplan** across independent machines:
 the user says what should happen (which coding agent, on which host, which issues, which
 tests, whether to push, review or merge), and the coordinator interprets that plan into
 concrete job assignments, dispatches them over SSH, and reports actual results.
@@ -10,33 +10,53 @@ concrete job assignments, dispatches them over SSH, and reports actual results.
 There is **no** predefined review/fix/merge workflow: review and merge are actions the user
 may include in a plan or add later as an amendment.
 
+Everything about the sites — hosts, repositories, agents, agent flags, task policies,
+limits — is **configuration**. The package contains no machine, repository or agent fact
+and refuses to guess a missing declaration.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/USAGE.md](docs/USAGE.md) | install, configure, write plans, run, observe, intervene, troubleshoot |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | components, the life of a plan, concurrency, recovery, extension points |
+| [docs/VERIFICATION_LOG.md](docs/VERIFICATION_LOG.md) | every test performed, with evidence and the defects it found |
+| [docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md](docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md) | the governing specification (rev 2.0) |
+| [automation/tessctl/IMPLEMENTATION_PLAN.md](automation/tessctl/IMPLEMENTATION_PLAN.md) | verified environment facts and the design decisions behind the code |
+| [automation/tessctl/README.md](automation/tessctl/README.md) | package quick reference |
+
 ## Layout
 
 ```
-automation/tessctl/          the package (see IMPLEMENTATION_PLAN.md)
-  IMPLEMENTATION_PLAN.md    verified environment facts + component design
-  README.md                 operational help (written at implementation time)
-docs/
-  Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md   governing spec (rev 2.0)
+automation/tessctl/
+  cli.py          the six commands
+  config.py       load and cross-validate the configuration
+  models.py       shared types
+  planner.py      one planning pass, then deterministic validation
+  coordinator.py  the scheduler: state, locks, dispatch, recovery, amendments
+  worker.py       runs on the target host: lock, checks, agent, result.json
+  agents.py       argument-template driven adapters
+  gpt_bridge.py   the optional review bridge
+  config.example.toml   the annotated configuration template
+  tests/          22 unit tests of the orchestrator itself
+docs/             usage, architecture, verification log, the governing spec
 ```
 
-## Status
-
-Implemented. `tessctl` is configuration-driven: every machine, host, repository, agent,
-flag template, policy and timeout comes from `~/.config/tessctl/config.toml`
-(template: `automation/tessctl/config.example.toml`). The package contains no site facts.
-
-* `automation/tessctl/IMPLEMENTATION_PLAN.md` — verified environment facts, the
-  configuration contract, the component design and the open questions.
-* `automation/tessctl/README.md` — operational help and copyable plan examples.
-
-Quick start:
+## Quick start
 
 ```bash
 cp automation/tessctl/config.example.toml ~/.config/tessctl/config.toml
 $EDITOR ~/.config/tessctl/config.toml          # machines, repos, agents, policies
+
 automation/tessctl/bin/tessctl status
 automation/tessctl/bin/tessctl run --text 'Use Codex on cleo to list the open issues.'
 ```
 
 Tests: `cd automation && python3 -m unittest tessctl.tests.test_orchestrator -v`
+
+## Status
+
+Implemented and exercised on a real codebase with the real agent CLIs (codex, Claude Code,
+pi) — see [docs/VERIFICATION_LOG.md](docs/VERIFICATION_LOG.md) for the evidence, the four
+defects the runs found, and what is still unverified (SSH transport end-to-end, a live
+review action, the Issue Hub path, a writing job).
