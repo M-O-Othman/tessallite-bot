@@ -71,6 +71,14 @@ def build_parser() -> argparse.ArgumentParser:
     resume = sub.add_parser("resume", help="resume a stopped plan")
     resume.add_argument("plan_id")
 
+    watch = sub.add_parser(
+        "watch",
+        help="run the coordinator loop over every running plan (use under tmux)",
+    )
+    watch.add_argument(
+        "--once", action="store_true", help="perform a single scheduler pass and exit"
+    )
+
     return parser
 
 
@@ -128,9 +136,11 @@ def main(argv: list[str] | None = None) -> int:
             plan, interpretation = coordinator.create_plan(plan_text)
             _print_summary(plan, interpretation)
             if args.detach:
+                coordinator.tick()
                 print(
-                    "dispatching; keep the coordinator running under tmux for unattended "
-                    "execution",
+                    "dispatched; the jobs run detached on their hosts.\n"
+                    "Keep a coordinator alive to collect their results:\n"
+                    "  tmux new -d -s tessctl 'tessctl watch'"
                 )
                 return 0
             if args.no_wait:
@@ -176,6 +186,18 @@ def main(argv: list[str] | None = None) -> int:
             resumed = coordinator.resume(args.plan_id)
             print(f"resumed: {', '.join(resumed) if resumed else 'nothing to resume'}")
             coordinator.tick()
+            return 0
+        if args.command == "watch":
+            if args.once:
+                coordinator.tick()
+                for plan in coordinator.plans():
+                    _print_status(plan)
+                return 0
+            print("coordinator running; Ctrl-C to stop")
+            try:
+                coordinator.run_forever()
+            except KeyboardInterrupt:  # pragma: no cover
+                print("stopped")
             return 0
     except ConfigError as exc:
         print(f"tessctl: {exc}", file=sys.stderr)

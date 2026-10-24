@@ -36,6 +36,9 @@ class AgentConfig:
     timeout_seconds: int | None
     message_file: bool  # True when args write the final message to {message_file}
     env: dict[str, str] = field(default_factory=dict)
+    output_file: str | None = None
+    require_nonempty_output: bool = False
+    prompt_content: str = "full"  # "full" (plan + excerpt) | "task" (excerpt only)
 
     def args_for_mode(self, mode: str) -> tuple[str, ...]:
         return tuple(self.args) + tuple(self.extra_args_by_mode.get(mode, ()))

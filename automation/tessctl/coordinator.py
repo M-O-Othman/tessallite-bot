@@ -382,13 +382,18 @@ class Coordinator:
             "mode": job.mode,
             "branch": job.branch,
             "repo": machine.repo,
+            "worktree_root": machine.worktree_root,
+            "create_worktree": machine.create_worktree,
+            "cleanup_worktree": machine.cleanup_worktree,
             "prompt": prompt,
+            "instructions": self._job_instructions(plan, job),
             "plan_file": plan.raw_plan_path,
             "lock_path": str(
                 Path(machine.remote_state_dir).expanduser() / self.config.worker.lock_file
             ),
             "git": {
                 "allowed_remotes": list(self.config.git.allowed_remotes),
+                "remote_url": self.config.git.remote_url,
                 "fetch_before_run": self.config.git.fetch_before_run,
             },
             "worker": {
@@ -409,6 +414,9 @@ class Coordinator:
                 "sandbox": agent.sandbox_by_mode.get(job.mode, ""),
                 "timeout_seconds": agent.timeout_seconds,
                 "message_file": agent.message_file,
+                "output_file": agent.output_file,
+                "require_nonempty_output": agent.require_nonempty_output,
+                "prompt_content": agent.prompt_content,
                 "env": dict(agent.env),
             },
             "writes": mode_cfg.writes,
@@ -555,6 +563,21 @@ class Coordinator:
         )
         if code == 0 and log_text.strip():
             (local_dir / "agent.log").write_text(log_text, encoding="utf-8", errors="replace")
+        # and the agent's own output artefact (e.g. a review findings file)
+        output_artifact = result.get("output_artifact")
+        if output_artifact:
+            remote_output = remote_dir / Path(output_artifact).name
+            code, output_text, _ = self._run_remote(
+                machine, f"cat {shlex.quote(str(remote_output))} 2>/dev/null"
+            )
+            if code == 0:
+                (local_dir / Path(output_artifact).name).write_text(
+                    output_text, encoding="utf-8", errors="replace"
+                )
+        # the agent's final message feeds the follow-up planning pass
+        message = result.get("agent_message")
+        if message:
+            result["summary"] = message[:8000]
         state = result.get("state", "FAILED")
         if state not in JOB_STATES:
             state = "FAILED"

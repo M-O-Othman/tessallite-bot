@@ -347,6 +347,53 @@ class TestWorkerRepositoryGuards(ConfigDrivenTestCase):
         self.assertEqual(result["state"], "BLOCKED")
         self.assertIn(current, result["error"])
 
+    def test_empty_review_output_is_blocked(self):
+        repo = self._make_repo("repo-review", "https://example.invalid/mirror.git")
+        write_executable(
+            self.tmp / "empty-review",
+            "#!/usr/bin/env python3\n"
+            "import sys\n"
+            "open(sys.argv[sys.argv.index('--out') + 1], 'w').write('')\n",
+        )
+        payload = self._payload(repo)
+        payload["agent"].update(
+            command=str(self.tmp / "empty-review"),
+            args=["--out", "{message_file}"],
+            message_file=True,
+            output_file="Deep-review findings.md",
+            require_nonempty_output=True,
+            prompt_content="task",
+        )
+        payload["prompt"] = "the whole plan text"
+        payload["instructions"] = "review exactly this"
+        result = execute_job(payload, self.tmp / "job-review")
+        self.assertEqual(result["state"], "BLOCKED")
+        self.assertIn("not an approval", result["error"])
+
+    def test_task_only_prompt_uses_the_exact_assigned_wording(self):
+        repo = self._make_repo("repo-task", "https://example.invalid/mirror.git")
+        payload = self._payload(repo)
+        payload["agent"].update(prompt_content="task")
+        payload["prompt"] = "the whole plan text"
+        payload["instructions"] = "review exactly this"
+        job_dir = self.tmp / "job-task"
+        execute_job(payload, job_dir)
+        self.assertEqual(
+            (job_dir / "prompt.txt").read_text(encoding="utf-8"), "review exactly this"
+        )
+
+    def test_dedicated_worktree_is_created_when_configured(self):
+        repo = self._make_repo("repo-wt", "https://example.invalid/mirror.git")
+        payload = self._payload(repo)
+        payload["worktree_root"] = str(self.tmp / "worktrees")
+        payload["create_worktree"] = True
+        payload["cleanup_worktree"] = False
+        result = execute_job(payload, self.tmp / "job-wt")
+        self.assertEqual(result["state"], "DONE")
+        self.assertTrue(result["worktree"].endswith("T-1_J1"))
+        self.assertTrue(Path(result["worktree"]).is_dir())
+        self.assertEqual(result["start_sha"], result["end_sha"])
+
     def test_occupied_host_leaves_the_job_queued(self):
         repo = self._make_repo("repo-lock", "https://example.invalid/mirror.git")
         lock_path = self.tmp / "busy.lock"

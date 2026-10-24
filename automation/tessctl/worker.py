@@ -161,8 +161,14 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         result["artifacts"].extend(changed_paths)
 
         if git_cfg.get("fetch_before_run"):
-            code, fetch_out = _git(repo, "fetch", "--all", "--prune")
-            record(["git", "-C", repo, "fetch", "--all", "--prune"], code, fetch_out)
+            named_remote = git_cfg.get("remote_url")
+            fetch_args = ["fetch", "--prune"]
+            if named_remote:
+                fetch_args.append(named_remote)
+            else:
+                fetch_args = ["fetch", "--all", "--prune"]
+            code, fetch_out = _git(repo, *fetch_args)
+            record(["git", "-C", repo, *fetch_args], code, fetch_out)
             if code != 0:
                 result["state"] = "BLOCKED"
                 result["error"] = f"git fetch failed: {fetch_out}"
@@ -172,9 +178,35 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         record(["git", "-C", repo, "rev-parse", "HEAD"], code, sha)
         result["start_sha"] = sha if code == 0 else None
 
+        # -- 2b. optional dedicated worktree --------------------------------
+        workdir = repo
+        worktree_root = payload.get("worktree_root")
+        create_worktree = bool(payload.get("create_worktree"))
+        if create_worktree and worktree_root:
+            workdir = str(
+                Path(worktree_root).expanduser() / f"{payload.get('plan_id')}_{payload.get('job_id')}"
+            )
+            ref = wanted_branch or sha
+            code, wt_out = _git(repo, "worktree", "add", "--detach", workdir, ref)
+            record(["git", "-C", repo, "worktree", "add", "--detach", workdir, ref], code, wt_out)
+            if code != 0:
+                result["state"] = "BLOCKED"
+                result["error"] = f"cannot create the dedicated worktree: {wt_out}"
+                return result
+            result["worktree"] = workdir
+            code, wt_sha = _git(workdir, "rev-parse", "HEAD")
+            record(["git", "-C", workdir, "rev-parse", "HEAD"], code, wt_sha)
+            result["start_sha"] = wt_sha if code == 0 else result["start_sha"]
+
         # -- 3. prompt -----------------------------------------------------
         prompt_file = job_dir / "prompt.txt"
-        prompt_file.write_text(payload.get("prompt", ""), encoding="utf-8")
+        prompt_content = agent_cfg.get("prompt_content", "full")
+        if prompt_content == "task":
+            # the user's exact assigned wording, without the surrounding plan
+            prompt_text = payload.get("instructions") or payload.get("prompt", "")
+        else:
+            prompt_text = payload.get("prompt", "")
+        prompt_file.write_text(prompt_text, encoding="utf-8")
 
         agent = AgentConfig(
             name=agent_cfg.get("name", payload.get("agent_name", "agent")),
@@ -187,9 +219,12 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             timeout_seconds=agent_cfg.get("timeout_seconds"),
             message_file=bool(agent_cfg.get("message_file", False)),
             env={str(k): str(v) for k, v in (agent_cfg.get("env") or {}).items()},
+            output_file=agent_cfg.get("output_file"),
+            require_nonempty_output=bool(agent_cfg.get("require_nonempty_output", False)),
+            prompt_content=agent_cfg.get("prompt_content", "full"),
         )
         context = AgentContext(
-            repo=repo,
+            repo=workdir,
             mode=mode,
             plan_id=str(payload.get("plan_id", "")),
             job_id=str(payload.get("job_id", "")),
@@ -201,20 +236,38 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         )
 
         # -- 4. run the agent ---------------------------------------------
-        run = run_agent(agent, context, cwd=repo)
+        run = run_agent(agent, context, cwd=workdir)
         record(["<agent>", agent.name], run.exit_code, run.stderr[-2000:])
 
+        # the agent's own output artefact (e.g. a review findings file)
+        output_file = agent_cfg.get("output_file")
+        if output_file:
+            artifact_path = job_dir / output_file
+            body = run.message if run.message else ""
+            artifact_path.write_text(body, encoding="utf-8")
+            result["output_artifact"] = str(artifact_path)
+            result["artifacts"].append(str(artifact_path))
+            if agent_cfg.get("require_nonempty_output") and not body.strip():
+                result["state"] = "BLOCKED"
+                result["error"] = (
+                    "the agent produced no output; an empty result is not an approval "
+                    "or a completed review"
+                )
+                result["finished_utc"] = _now()
+                return result
+
         # -- 5. collect the truth -----------------------------------------
-        code, end_sha = _git(repo, "rev-parse", "HEAD")
-        record(["git", "-C", repo, "rev-parse", "HEAD"], code, end_sha)
+        code, end_sha = _git(workdir, "rev-parse", "HEAD")
+        record(["git", "-C", workdir, "rev-parse", "HEAD"], code, end_sha)
         result["end_sha"] = end_sha if code == 0 else None
 
-        code, status = _git(repo, "status", "--porcelain")
-        record(["git", "-C", repo, "status", "--porcelain"], code, status)
+        code, status = _git(workdir, "status", "--porcelain")
+        record(["git", "-C", workdir, "status", "--porcelain"], code, status)
         result["changed_paths"] = [line[3:] for line in status.splitlines() if line.strip()]
 
         result["agent_exit_code"] = run.exit_code
         result["agent_message_path"] = context.message_file
+        result["agent_message"] = run.message[:8000]
         if run.timed_out:
             result["state"] = "FAILED"
             result["error"] = "agent timed out"
@@ -232,6 +285,8 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         return result
     finally:
         _release_lock(handle)
+        if payload.get("cleanup_worktree") and result.get("worktree"):
+            _git(result["worktree"], "worktree", "remove", "--force", result["worktree"])
 
 
 def _write_result(result: dict[str, Any], path: Path) -> None:

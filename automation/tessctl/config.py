@@ -302,6 +302,9 @@ def _parse_agents(raw: dict[str, Any]) -> dict[str, AgentConfig]:
             timeout_seconds=_int(body, "timeout_seconds", where),
             message_file=bool(body.get("message_file", False)),
             env={str(k): str(v) for k, v in (body.get("env") or {}).items()},
+            output_file=body.get("output_file"),
+            require_nonempty_output=_bool(body, "require_nonempty_output", where, False),
+            prompt_content=_str(body, "prompt_content", where, "full"),
         )
     return agents
 

@@ -33,7 +33,7 @@ The file decides:
 | `[dispatch]` | poll interval, one-job-per-machine limit, SSH timeouts |
 | `[validation]` | allowed modes, branch/plan-mention rules, plan id prefix |
 | `[gpt]` | the review bridge: real command, real arguments, timeout |
-| `[agents.*]` | each agent CLI: binary, argument template, prompt delivery, sandbox per mode |
+| `[agents.*]` | each agent CLI: binary, argument template, prompt delivery, sandbox per mode, output artefact |
 | `[modes.*]` | what each task mode may do (write, branch, main) |
 | `[machines.*]` | each host: SSH target, checkout path, installed agents, remote state dir |
 | `[aliases]` | the words you use ("machine 1") mapped to the machines above |
@@ -66,6 +66,28 @@ Placeholders: `{repo}` `{mode}` `{sandbox}` `{prompt_file}` `{message_file}` `{l
 The prompt is delivered by stdin, an argument or a file — it is never interpolated into a
 shell string.
 
+### The review bridge is just another agent
+
+The installed review tool is declared as an ordinary agent entry, so a plan can name it
+directly and the rules are configuration, not code:
+
+```toml
+[agents.gpt]
+command = "GPT"
+args = ["--out", "{message_file}"]
+prompt_via = "arg"              # the user's exact review wording is the argument
+message_file = true
+output_file = "Deep-review findings.md"
+require_nonempty_output = true  # an empty review is BLOCKED, never an approval
+prompt_content = "task"         # pass the assigned wording only, not the whole plan
+```
+
+### Per-job worktree isolation
+
+When a machine declares `create_worktree = true` (and a `worktree_root`), the worker builds
+a dedicated detached worktree per job instead of touching the checkout in `repo` — which
+matters when that checkout is dirty or shared.
+
 ---
 
 ## Commands
@@ -77,6 +99,7 @@ tessctl status [PLAN_ID]                     # plan and job state
 tessctl logs   PLAN_ID [--job J1] [--follow]  # captured worker output
 tessctl stop   PLAN_ID [--job J1]            # stop a plan or one job
 tessctl resume PLAN_ID                       # re-open, re-adopting live workers
+tessctl watch  [--once]                      # coordinator loop over running plans
 ```
 
 Run it from the source tree:
@@ -91,6 +114,13 @@ For unattended execution, run the coordinator under `tmux`:
 
 ```bash
 tmux new -d -s tessctl 'automation/tessctl/bin/tessctl --config ~/.config/tessctl/config.toml run --plan ~/workplans/today.md'
+```
+
+`run --detach` dispatches the jobs and returns; a separate `tessctl watch` loop then
+collects their results (also runnable under `tmux`):
+
+```bash
+tmux new -d -s tessctl 'automation/tessctl/bin/tessctl --config ~/.config/tessctl/config.toml watch'
 ```
 
 ---
