@@ -346,7 +346,8 @@ def _show_plan(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     plan = _find_plan(c, g.get("plan"), g.get("_project"))
     if plan is None:
         return _reply("show_plan", "There are no plans yet." if not g.get("plan") else f"There is no plan {g['plan']}.")
-    return _reply("show_plan", f"Plan {plan.id} is {plan.state}.", plan_card(c, plan))
+    summary = _plan_summary(c, plan)
+    return _reply("show_plan", f"{summary['title']}: {summary['update']}", plan_card(c, plan))
 
 
 def _list_plans(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
@@ -358,7 +359,9 @@ def _list_plans(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
                  or any(needle in (j.machine or "").lower() for j in p.jobs)]
     else:
         plans = plans[: c.config.chat.recent_plans]
-    text = f"{len(plans)} plan(s)" + (f" matching '{needle}'" if needle else ", most recent first") + "."
+    text = ("Here is the work matching your request." if needle else
+            "Here is the work I am tracking, with the latest activity first.") if plans else (
+            "I couldn\'t find any matching work." if needle else "There is no recorded work yet.")
     return _reply("list_plans", text, {"type": "plans", "filter": needle,
                                        "plans": [_plan_summary(c, p) for p in plans]})
 
@@ -471,10 +474,20 @@ def _overview(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
         "background_tick": cfg.web.background_tick,
         "utc": datetime.now(timezone.utc).isoformat(),
     }
-    recent = [_plan_summary(c, p) for p in list(reversed(plans))[: cfg.chat.recent_plans]]
-    text = f"{card['active_plans']} active plan(s), {running_jobs} job(s) running"
-    text += f", {waiting} waiting for approval." if waiting else "."
-    return _reply("overview", text, card, {"type": "plans", "filter": "", "plans": recent})
+    # A status question needs a briefing, not the entire historical plans table.
+    recent = [_plan_summary(c, p) for p in reversed(plans)
+              if p.state in {"RUNNING", "BLOCKED", "FAILED"}][:3]
+    if running_jobs:
+        text = f"{running_jobs} task(s) are currently running."
+    elif card["active_plans"]:
+        text = "There is work in progress, but no task is executing at this moment."
+    else:
+        text = "No tasks are executing right now."
+    if waiting:
+        text += f" {waiting} task(s) need your approval."
+    if recent:
+        return _reply("overview", text, card, {"type": "plans", "filter": "", "plans": recent})
+    return _reply("overview", text, card)
 
 
 def _instruction(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
