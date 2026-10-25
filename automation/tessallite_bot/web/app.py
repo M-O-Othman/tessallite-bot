@@ -135,4 +135,8 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
         async def setup_page() -> FileResponse:
             return FileResponse(str(static_dir / "setup.html"))
 
+        @app.get("/automation")
+        async def automation_page() -> FileResponse:
+            return FileResponse(str(static_dir / "automation.html"))
+
     return app

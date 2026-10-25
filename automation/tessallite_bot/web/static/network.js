@@ -148,8 +148,8 @@ function renderPicture(m) {
     '<strong>Automation</strong>' +
     '<span class="automation-sub">Assign · coordinate · review</span>' +
     '<span class="automation-link">Configure team <span aria-hidden="true">↗</span></span>');
-  hub.href = '/setup#operators';
-  hub.title = 'Open Automation setup';
+  hub.href = '/automation';
+  hub.title = 'Open Automation and project scenarios';
   field.appendChild(hub);
   const lanes = node('div','bot-lanes','');
   if (!m.bots.length) {

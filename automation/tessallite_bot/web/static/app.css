@@ -652,3 +652,55 @@ a.net-detail-link { text-decoration: underline; }
 /* ---- settings: this browser's access token and theme ---------------------- */
 .browser-settings { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end; }
 .browser-settings .field { margin: 0; }
+
+
+/* Scenario editor: a single approachable event→task→tool→outcome canvas. */
+.automation-top-links {display:flex;align-items:center;gap:15px;font-size:12.5px;}
+.automation-top-links a {text-decoration:none;color:var(--text-2);}
+.automation-top-links a:hover {color:var(--primary);}
+.automation-setup {max-width:1270px;margin:0 auto;padding:32px clamp(16px,3vw,38px) 80px;}
+.automation-intro {max-width:850px;margin:0 0 26px;}
+.automation-intro h1 {font-size:clamp(24px,3vw,32px);line-height:1.15;margin:6px 0 10px;letter-spacing:-.03em;}
+.automation-intro p {color:var(--text-2);font-size:14px;line-height:1.6;margin:0;}
+.scenario-workspace,.scenario-queue {background:var(--bg);border:1px solid var(--border);border-radius:16px;padding:22px;margin:20px 0;}
+.scenario-bar,.scenario-actions,.scenario-enroll,.scenario-queue-header {display:flex;align-items:end;gap:11px;flex-wrap:wrap;}
+.scenario-bar {align-items:center;margin-bottom:20px;}
+.scenario-bar label {display:flex;align-items:center;gap:8px;color:var(--text-2);font-size:12px;}
+.scenario-bar select {width:min(300px,60vw);}
+.scenario-metadata {display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:12px;align-items:end;}
+.scenario-metadata label,.scenario-enroll label {min-width:0;color:var(--text-2);font-size:12px;font-weight:600;display:grid;gap:5px;}
+.scenario-metadata .scenario-enabled {display:flex;align-items:center;gap:6px;margin-bottom:11px;}
+.scenario-metadata input[type="checkbox"] {width:17px;height:17px;accent-color:var(--primary);}
+.scenario-helper {margin:22px 0 13px;color:var(--muted);font-size:12.5px;line-height:1.5;}
+.scenario-column-head,.scenario-link {display:grid;grid-template-columns:minmax(90px,.9fr) minmax(180px,2.2fr) minmax(105px,.9fr) minmax(170px,1.5fr) 28px;gap:12px;align-items:start;}
+.scenario-column-head {color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:0 4px 8px;font-weight:650;}
+.scenario-link {position:relative;border:1px solid var(--border);padding:12px;border-radius:11px;background:var(--surface);margin:0 0 13px;}
+.scenario-link:not(:last-child)::after {content:"↓";position:absolute;left:50%;bottom:-15px;color:var(--primary);font-size:13px;}
+.scenario-link label {display:grid;gap:3px;font-size:11px;color:var(--muted);min-width:0;}
+.scenario-link textarea,.scenario-link input {width:100%;border:1px solid var(--border);border-radius:7px;padding:8px;font:inherit;font-size:12.5px;color:var(--text);background:var(--bg);min-width:0;}
+.scenario-link textarea {resize:vertical;min-height:45px;}
+.scenario-remove {background:transparent;border:0;color:var(--muted);cursor:pointer;font-size:21px;margin-top:15px;}
+.scenario-remove:hover {color:var(--state-failed);}
+.scenario-actions {margin-top:18px;}
+.scenario-queue h2 {font-size:18px;margin:4px 0 17px;}
+.scenario-enroll label {flex:1;min-width:190px;}
+.scenario-enroll button {margin-bottom:1px;}
+#scenarioRuns {font-size:12.5px;color:var(--text-2);margin-top:20px;}
+.scenario-run {display:grid;grid-template-columns:1fr 1.4fr auto;gap:12px;padding:12px 0;border-top:1px solid var(--border);}
+.scenario-run strong {font-weight:650;color:var(--text);}
+.scenario-state {font-size:11px;text-transform:uppercase;color:var(--primary);font-weight:700;letter-spacing:.08em;}
+.scenario-implementation-note {color:var(--muted);font-size:12px;line-height:1.6;margin-top:18px;}
+@media(max-width:900px){
+ .scenario-metadata {grid-template-columns:1fr 1fr;}
+ .scenario-column-head {display:none;}
+ .scenario-link {grid-template-columns:1fr 1fr;gap:9px;}
+ .scenario-remove {position:absolute;top:3px;right:8px;}
+}
+@media(max-width:600px){
+ .automation-top-links {gap:7px;font-size:11px;}
+ .automation-top-links a:nth-child(2),.automation-top-links a:nth-child(3){display:none;}
+ .scenario-metadata,.scenario-link {grid-template-columns:1fr;}
+ .scenario-workspace,.scenario-queue {padding:16px;}
+ .scenario-link label {font-size:12px;}
+ .scenario-remove {top:1px;}
+}
