@@ -1,14 +1,17 @@
 # tessallite-bot
 
 The Tessallite runtime workplan orchestrator. You describe the work in your own words; a
-planner turns it into jobs; each job runs one coding agent (Codex, Claude Code, pi, OpenCode,
-the GPT review bridge) on one machine of the fleet over SSH; the coordinator records what
-really happened: exit codes, commit ids, agent output.
+Team Lead (the internal planner) turns it into jobs for independent, named Bots. Each Bot
+has a permanent identity, a custom PNG avatar, an assigned machine, supported coding harnesses
+(Codex, Claude Code, pi, OpenCode, GPT), and its own working instructions. Jobs run over SSH;
+the coordinator records actual exit codes, commits and output.
 
-* **Chat page** (`/`): ask about the fleet and the plans, or give instructions. Questions are
-  answered from the coordinator's records and never start work.
-* **Configuration pages** (`/settings`): machines, agents, repositories and branches, saved
-  plans, schedules, notifications. The configuration stays one TOML file.
+* **Workspace** (`/`): brief your Bots in chat alongside the live Bot network. Moving lights
+  reflect actual running jobs, not simulated background work. Click **Automation** in the network
+  to open the Bot and machine setup wizard. Questions never start work.
+* **My Bots** (`/settings#operators`): manage each Bot, choose its machine and available
+  harnesses, and upload/replace/remove a private PNG avatar (2 MB maximum). Other settings
+  cover machines, projects, saved plans, schedules and notifications in the existing TOML file.
 * **Saved plans**: recurring workflows written in your own words and run on a schedule, with a
   helper that checks them before they are saved. No workflow is built into the code.
 * **Branch rules**: fixed or dynamic branch names; `main` and every protected branch are

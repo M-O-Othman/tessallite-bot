@@ -39,8 +39,9 @@ for example `ssh -L 8123:127.0.0.1:8123 <host>`). Five steps:
 2. **Machines**: host name (never an IP address), user, checkouts, worktree folder, and
    **Test connection**, which only checks reachability, Python, the checkouts' remotes and which
    harnesses exist.
-3. **Operators and harnesses**: name, avatar, machine, harnesses, preferred harness.
-4. **Tools and safety**: the planner harness, the review bridge command, the scheduler, and
+3. **Your Bots**: name, assigned machine, available harnesses, preferred harness and individual
+   working instructions. After saving, upload a PNG directly on each Bot profile card.
+4. **Automation**: the Team Lead harness, review bridge command, scheduler, and
    who may open the pages. Choosing the network creates a token in
    `~/.config/tessallite-bot/.env`; enter it under **Token**.
 5. **Review and save**: the configuration is checked by the coordinator's own loader before
@@ -50,21 +51,26 @@ Later, the gear (Settings) > **Setup Wizard** (or **Run the Setup Wizard** on an
 page, or typing `setup` in the chat) opens the same wizard filled in from the current
 configuration. It adds and updates; it never deletes anything, and running work is unaffected.
 
-## 1b. Projects, Operators and Live Operations
+## 1b. Projects, Bots and Live Execution
 
 * **Project** (top bar): the repository you are working on. It filters the conversation,
   answers and the panel, and new plans use it by default. **All projects** is an overview.
   The choice is kept in the address, so a link opens the same project.
-* **Operators** are named workers, for example *Atlas on cleo with Codex*. Say "Ask Atlas to
-  inspect issue 12" and the plan uses Atlas's machine and preferred harness. Edit them on
-  **Operators**. The real machine and harness are always shown beside the name.
-* **Live Agent Network** (right side): every Operator with its machine, harness and branch,
-  and three numbers above (Operators working, fix jobs completed, reviews completed). Light
-  moves along an Operator's paths only while its job really runs; a gold card waits for your
-  approval; amber is blocked. Select a card for one line of detail; select that line for the
-  logs. **Preview motion** shows labelled sample data so you can see what live work looks like.
-  Counters count recorded evidence only: a *fix job* is a finished fix with a new commit; a
-  *review* is a saved review file, not an approval.
+* **Bots** are durable working identities, for example *Atlas on cleo using Codex or Pi*.
+  Say "Ask Atlas to inspect issue 12" and the Team Lead uses Atlas's assigned machine and
+  preferred harness. Bot instructions are included in its work; per-job worktrees are placed
+  under the Bot's own namespace when worktrees are enabled. The existing fleet lock and branch
+  protection remain authoritative.
+* **PNG avatar**: open **My Bots** in Settings and press **Upload PNG** on the Bot's card.
+  A 2 MB limit and 2048-pixel maximum per dimension apply. PNGs are stored privately outside
+  the static web tree, served only through authenticated API requests. **Remove PNG** restores
+  the fallback symbol. A Bot keeps its avatar when tasks or harnesses change.
+* **Live execution** (right side): the **Automation** element represents your Team Lead and
+  links directly to Setup. Every Bot stays visible with its avatar, machine, harnesses and
+  current branch if working. Light moves only for active jobs; idle Bots stay quiet.
+  Select a Bot to see its task and a direct Edit Bot link. **Motion demo** explicitly labels
+  simulated activity and never dispatches work. Counters are evidence-based: a completed fix
+  job has a new commit; a review counts only when a review artifact is saved.
 * **Settings** (the gear, top right): the Setup Wizard, all configuration pages, and under
   *This browser* the access token and light or dark mode.
 * The ready-made prompts under the box are the questions the chat understands; select one to
@@ -101,7 +107,7 @@ Anything that is not a question is an instruction, for example:
 > On cleo use codex in code mode on a new branch: add a unit test for the parser and run the
 > tests. Do not push.
 
-The planner's interpretation appears as a card: each job, its machine, mode, branch and any
+The Team Lead's workplan appears as a card: each job, its machine, mode, branch and any
 problem. Nothing has run yet. Select **Dispatch** to start it, **Edit** to change the text, or
 **Discard**. (`[chat].confirm_before_dispatch = false` dispatches at once.)
 
@@ -169,7 +175,8 @@ channels hear `stopped` or `converged`); **Let it run again** restarts it.
 | Page | What you set |
 |---|---|
 | Machines | machines, aliases; Probe, Probe all |
-| Agents | agent command lines, the planner, the review bridge; Verify binaries |
+| Bots | bot names, machines, harnesses, working instructions and private PNG avatars |
+| Coding harnesses | command lines, the Team Lead, the review bridge; Verify binaries |
 | Repositories and branches | repositories, protected branches, writable protected branches, base branch, dynamic branch pattern; task modes |
 | Plans | saved plans (through the helper); Run now |
 | Schedules | when saved plans run; next run |
