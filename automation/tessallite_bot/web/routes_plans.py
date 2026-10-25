@@ -71,6 +71,68 @@ def _serialize_job(job: JobView, coordinator: Coordinator, include_result: bool 
     return res
 
 
+
+def _human_title(text: str, plan: PlanView, coordinator: Coordinator) -> str:
+    """A truthful, readable work title from the owner's recorded instructions."""
+    for line in text.splitlines():
+        candidate = line.strip().lstrip("#*- ").strip()
+        if not candidate or candidate.lower() in {"plan", "workplan", "instructions", "tasks", "overview"}:
+            continue
+        # Do not expose multi-paragraph instructions as a heading.
+        candidate = " ".join(candidate.split())
+        return candidate if len(candidate) <= 110 else candidate[:107].rstrip() + "…"
+    if plan.saved_plan:
+        return plan.saved_plan.replace("_", " ").replace("-", " ")
+    for job in plan.jobs:
+        task_path = coordinator.plan_dir(plan.id) / job.short_id / "instructions.txt"
+        if task_path.is_file():
+            try:
+                task = task_path.read_text(encoding="utf-8").strip().splitlines()[0].strip()
+            except (OSError, IndexError):
+                task = ""
+            if task:
+                return task if len(task) <= 110 else task[:107].rstrip() + "…"
+        if job.branch:
+            return f"Work on {job.branch}"
+    return "Untitled work"
+
+
+def _human_progress(plan: PlanView, coordinator: Coordinator) -> str:
+    """Describe observed work, never infer a phase from an unrelated timestamp."""
+    jobs = plan.jobs
+    if plan.state == "PLANNING":
+        return "The Chief of Staff is preparing the work."
+    if not jobs:
+        return "No tasks were scheduled."
+    approvals = [j for j in jobs if j.state == "QUEUED" and j.approval == "required"]
+    working = next((j for j in jobs if j.state == "RUNNING"), None)
+    if working:
+        name = (coordinator.config.operators[working.operator].display_name
+                if working.operator in coordinator.config.operators
+                else f"The {working.agent} tool")
+        actions = {"review": "reviewing", "fix": "fixing", "test": "testing",
+                   "implement": "implementing", "inspect": "inspecting",
+                   "deploy": "deploying", "merge": "merging"}
+        action = actions.get(working.purpose or "", "working on")
+        target = f" {working.branch}" if working.branch else " the assigned task"
+        return f"{name} is {action}{target}."
+    if approvals:
+        return f"{len(approvals)} task(s) need your approval before work can continue."
+    if plan.state == "RUNNING":
+        queued = sum(j.state == "QUEUED" for j in jobs)
+        if queued:
+            return f"{queued} task(s) are waiting for their turn."
+        return "Work is in progress."
+    if plan.state == "DONE":
+        return f"All {len(jobs)} task(s) completed."
+    if plan.state == "BLOCKED":
+        return "Work is blocked. Details explain what prevented progress."
+    if plan.state == "FAILED":
+        return "A task failed. Open details to see the recorded error."
+    if plan.state == "STOPPED":
+        return "Work was stopped."
+    return f"Current status: {plan.state.lower()}."
+
 def _serialize_plan(plan: PlanView, coordinator: Coordinator, include_detail: bool = False) -> dict[str, Any]:
     plan_dir = coordinator.plan_dir(plan.id)
     error_file = plan_dir / "interpretation-error.txt"
@@ -95,6 +157,8 @@ def _serialize_plan(plan: PlanView, coordinator: Coordinator, include_detail: bo
 
     data: dict[str, Any] = {
         "id": plan.id,
+        "title": _human_title(raw_plan_text, plan, coordinator),
+        "update": _human_progress(plan, coordinator),
         "revision": plan.revision,
         "state": plan.state,
         "created_utc": plan.created_utc,
