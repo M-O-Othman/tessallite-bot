@@ -20,7 +20,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
-from . import events
+from . import events, scenario_runs
 from .config import ConfigError
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -269,6 +269,10 @@ def summary(coordinator: "Coordinator", project: str | None = None, event_limit:
     return {
         "project": project,
         "projects": projects(coordinator),
+        "scenario_runs": [
+            {k: v for k, v in run.items() if k != "snapshot"}
+            for run in scenario_runs.list_runs(coordinator, project, limit=40)
+        ],
         "counts": {
             "running": sum(1 for c in active if c["state"] == "RUNNING"),
             "queued": sum(1 for c in active if c["state"] == "QUEUED" and not c["waiting_approval"]),
