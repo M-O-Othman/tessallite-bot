@@ -31,3 +31,16 @@ requirement says activating a routine never creates branches by itself.
 - A. Shadow one real Tessallite branch through this product while OpenClaw is paused for
   that branch only; then switch OpenClaw's loop off. **Recommended.**
 - B. Switch OpenClaw off first and run all branches here.
+
+## Q4. Can the Chief of Staff waive minor findings on the Tessallite integration branch? (blocks phase B profile)
+
+The two owner statements differ:
+- Workday scenario 5.1.2: the Chief of Staff may declare MEDIUM/LOW findings ceremonial or
+  insignificant and mark the integration branch trusted.
+- requirements-hl.md: "For our stricter Tessallite workday, every finding on the integration
+  branch must be resolved, including MEDIUM and LOW. The Chief of Staff cannot simply waive
+  those findings."
+
+Options:
+- A. Strict for Tessallite (no waivers); waivers allowed on other projects such as the sample.
+- B. Waivers allowed for Tessallite too, each with a written reason shown in the conversation.

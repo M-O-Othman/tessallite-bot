@@ -4,6 +4,10 @@ Status: governing. Owner requirement: [requirements-hl.md](requirements-hl.md).
 This document decides *what* the product is and *how it is built*. Every change is checked
 against it. Where an older document disagrees, this one wins:
 
+Owner's workday scenario (verbatim, 2026-10-25) is the source of section 6; where it and
+`requirements-hl.md` differ, the open point is recorded in
+[questions_team-experience.md](questions/questions_team-experience.md).
+
 | Older document | Status under v3 |
 |---|---|
 | `Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md` | Superseded for product behaviour. Its execution rules (machine isolation, Git ownership, agent templates, no guessing) remain in force through section 7. |
@@ -94,6 +98,12 @@ Tabs for the selected subject (Chief of Staff by default):
   test logs, diffs), newest first.
 - **Computer**: for a Bot, its machine, harness, worktree and live log tail of the current
   task; for the Chief of Staff, the machines and their reachability.
+
+**Live network** (owner workday point 9): a compact animated chart of the routine at work
+(Chief of Staff, review tool, fixer Bots, branches, integration branch) sits at the top of the
+*Now* tab. It moves only when a recorded event arrives, so after every completed task by the
+Chief of Staff, a review tool or a fixer the chart and the status records update together. No
+simulated motion.
 
 Configuration stays behind the gear icon. Scenario editing is one screen (section 5.4).
 
@@ -237,7 +247,7 @@ is pulled into a phase only where its story needs it, never scheduled as a phase
 |---|---|---|
 | **A. Talk and watch** | A Chief of Staff that answers everything and acts on requests (D4); the loop narrating itself in the conversation (D5); the loop as a routine with a switch (D6); markdown, identifiers behind Details; team members saying what they do. Supporting: review reports that cannot pass as clean when unreadable. | On the sample project the owner enrols demo-1 by one sentence and watches review, fix, re-review, merge and integration review narrated in the conversation, without opening settings. A branch moved during review is reported in plain words. |
 | **B. Tessallite runs here** | The Tessallite workday (section 6) running in this product, so OpenClaw can be switched off. Supporting, as needed by the workday: reviewer parity with OpenClaw, protected-branch grants, test evidence, conflict resolution, findings carry-over, priority and hold lists, timeouts with hold and WhatsApp, restart-safe progress (D1, D7). | One real Tessallite branch completes a full cycle here while OpenClaw is paused for it; then the owner switches OpenClaw's loop off and this routine on. |
-| **C. The team at a glance** | Library and Computer tabs, morning briefing, Chief of Staff avatar, mobile layout. | Owner walk-through of section 2 steps 1 to 7. |
+| **C. The team at a glance** | Live network chart driven by recorded events (3.3), Library and Computer tabs, morning briefing, Chief of Staff avatar, mobile layout. | Owner walk-through of section 2 steps 1 to 7. |
 | **D. New routines by configuration** | A second, non-branch routine (for example scheduled tests or document processing) created through configuration and conversation. Supporting: generic tool contract (D3) and policy pack extraction (D2), done here because this story needs them. | The owner describes the new routine to the Chief of Staff, confirms it, switches it on and watches its first run narrated. |
 
 ## 9. Out of scope
