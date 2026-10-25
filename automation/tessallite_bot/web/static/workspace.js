@@ -4,11 +4,13 @@ import { api, esc } from './common.js';
 import { botAvatarMarkup, hydrateBotAvatars } from './avatars.js';
 import { currentProject } from './project-selector.js';
 import { renderMarkdown } from './markdown.js';
+import { renderNetwork } from './live-network.js';
 
 const $ = (id) => document.getElementById(id);
 let selectedBot = null;
 let latest = null;
 let handle = null;
+let chiefProfile = null;
 
 function titleState(status) {
   return ({
@@ -116,71 +118,64 @@ function updateSummary(data) {
   summary.appendChild(el('p','live-secondary',
     bits.join(' · ')||'The team is ready for its next assignment.'));
 }
+// The right panel speaks in the same plain sentences as the conversation: every
+// branch line comes from the server's loop board (narrator.loop_board).
+function loopRow(entry, urgent) {
+  const row=el('div','live-item'+(urgent?' urgency':''));
+  const head=el('strong','',entry.branch);
+  if(entry.integration) head.appendChild(el('span','role-badge live-tag','integration'));
+  row.appendChild(head);
+  row.appendChild(el('p','',entry.line));
+  if(entry.reviews) row.appendChild(el('span','live-item-meta','Reviewed '+entry.reviews+' time'+(entry.reviews===1?'':'s')));
+  return row;
+}
 function renderAttention(data) {
   const box=$('attentionFeed');box.replaceChildren();
-  const blocked=(data.task_brief?.blocked||[]).slice(0,5);
+  const stuck=(data.loop||[]).filter(e=>e.tone==='attention');
+  const waiting=Number(data.counts?.waiting||0);
   const machines=(data.attention||[]).filter(a=>a.kind==='unreachable');
-  if(!blocked.length&&!machines.length){
-    box.appendChild(empty('No recorded blockers.'));return;
-  }
-  for(const task of blocked){
+  if(!stuck.length&&!waiting&&!machines.length){box.appendChild(empty('Nothing needs you right now.'));return;}
+  for(const entry of stuck.slice(0,5)) box.appendChild(loopRow(entry,true));
+  if(waiting){
     const row=el('div','live-item urgency');
-    row.appendChild(el('strong','',sentence(task.title,130)));
-    row.appendChild(el('p','',sentence(task.blocker||'Reason not recorded',175)));
-    row.appendChild(el('span','live-item-meta','Owner: '+task.owner));
+    row.appendChild(el('strong','',waiting+' task'+(waiting===1?' is':'s are')+' waiting for your approval'));
     box.appendChild(row);
   }
-  for(const item of machines.slice(0,2)){
+  for(const item of machines.slice(0,3)){
     const row=el('div','live-item urgency');
-    row.appendChild(el('strong','',sentence(item.text,160)));
+    row.appendChild(el('strong','',item.machine+' is not answering; work there waits'));
     box.appendChild(row);
   }
 }
 function renderRunning(data) {
   const box=$('runningFeed');box.replaceChildren();
-  const tasks=(data.task_brief?.running||[]).slice(0,5);
-  if(!tasks.length){box.appendChild(empty('No work executing at the moment.'));return;}
-  for(const task of tasks){
+  const active=(data.loop||[]).filter(e=>e.tone==='active');
+  const busy=(data.bots||data.operators||[]).filter(b=>b.status==='Working'&&!active.some(e=>e.bot===b.id));
+  if(!active.length&&!busy.length){box.appendChild(empty('Nobody is working on anything right now.'));return;}
+  for(const entry of active.slice(0,5)) box.appendChild(loopRow(entry,false));
+  for(const bot of busy.slice(0,4)){
     const row=el('div','live-item');
-    row.appendChild(el('strong','',sentence(task.title,130)));
-    const place=task.machine?' on '+task.machine:'';
-    const who=task.executor||'Executor not assigned';
-    row.appendChild(el('p','',sentence(who+place,140)));
-    row.appendChild(el('span','live-item-meta','Owner: '+task.owner+
-      (task.progress?' · '+sentence(task.progress,80):'')));
+    row.appendChild(el('strong','',bot.name));
+    const line=el('p','');line.innerHTML=renderMarkdown(bot.activity||'Working').replace(/^<p>|<\/p>$/g,'');
+    row.appendChild(line);
     box.appendChild(row);
   }
 }
 function renderQueue(data) {
   const box=$('queueFeed');box.replaceChildren();
-  const report=data.task_brief||{};
-  const branches=report.branches||[];
-  const next=report.next||[];
-  const trust=report.integration_trust||[];
-  if(!branches.length&&!next.length&&!trust.length){
-    box.appendChild(empty('No queued tasks or branch progress to report.'));return;
-  }
-  for(const b of branches.slice(0,6)){
-    const row=el('div','live-item');
-    row.appendChild(el('strong','',sentence(b.branch||'Unknown branch',85)));
-    const parts=[];
-    if(b.merged_into)parts.push('Merged into '+b.merged_into);
-    if(b.reviews)parts.push(b.reviews+' completed review'+(b.reviews===1?'':'s'));
-    if(b.convergence&&!b.merged_into)parts.push(b.convergence);
-    row.appendChild(el('p','',sentence(parts.join(' · ')||'Awaiting first review',190)));
-    if(b.next)row.appendChild(el('span','live-item-meta','Next: '+sentence(b.next,110)));
-    box.appendChild(row);
-  }
-  for(const gate of trust.filter(t=>!t.trusted).slice(0,2)){
-    const row=el('div','live-item urgency');
-    row.appendChild(el('strong','','Integration '+gate.branch+' is not trusted'));
-    row.appendChild(el('p','',sentence(gate.reason||'Awaiting verification',160)));
-    box.appendChild(row);
-  }
-  for(const task of next.filter(t=>!t.branch).slice(0,3)){
+  const rest=(data.loop||[]).filter(e=>e.tone==='waiting'||e.tone==='done');
+  if(!rest.length){box.appendChild(empty((data.loop||[]).length?'Every branch in the loop is shown above.':'No branches in a routine yet. Ask the Chief of Staff to add one.'));return;}
+  for(const entry of rest.slice(0,8)) box.appendChild(loopRow(entry,false));
+}
+function renderNext(data) {
+  const box=$('nextFeed');box.replaceChildren();
+  const next=(data.task_brief?.next||[]).filter(t=>!t.branch).slice(0,4);
+  if(!next.length){box.appendChild(empty('Nothing else is queued.'));return;}
+  for(const task of next){
     const row=el('div','live-item');
     row.appendChild(el('strong','',sentence(task.title,125)));
-    row.appendChild(el('p','','Next for '+task.owner));
+    const yours=/owner/i.test(task.owner||'');
+    row.appendChild(el('p','',yours?'Waiting for you':'Next for '+task.owner));
     box.appendChild(row);
   }
 }
@@ -220,6 +215,7 @@ async function refresh() {
     const project=currentProject();
     const suffix=project?'?project='+encodeURIComponent(project):'';
     latest=await api('/api/operations'+suffix);
+    if(!chiefProfile) chiefProfile=await api('/api/chief').catch(()=>null);
     $('livePanel').classList.remove('is-offline');
     renderTeam(latest.bots||latest.operators||[]);
     renderFocus(latest.bots||latest.operators||[]);
@@ -227,6 +223,8 @@ async function refresh() {
     renderAttention(latest);
     renderRunning(latest);
     renderQueue(latest);
+    renderNext(latest);
+    renderNetwork($('liveNetwork'),latest,chiefProfile);
     const routines=await api('/api/routines'+suffix);
     renderRoutines(routines.routines||[]);
   } catch(e){

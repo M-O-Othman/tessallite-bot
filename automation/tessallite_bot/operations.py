@@ -283,12 +283,14 @@ def summary(coordinator: "Coordinator", project: str | None = None, event_limit:
         task_brief = task_ledger.brief(coordinator.db, project)
         task_brief["narration"] = task_ledger.narration(task_brief)
         work_items = task_ledger.list_tasks(coordinator.db, project=project, limit=60)
+    runs = [_scenario_run(run) for run in scenario_runs.list_runs(coordinator, project, limit=40)]
     today = _now().date().isoformat()
     day_events = [e for e in events.recent(coordinator.db, project, 500) if e["utc"].startswith(today)]
     return {
         "project": project,
         "projects": projects(coordinator),
-        "scenario_runs": [_scenario_run(run) for run in scenario_runs.list_runs(coordinator, project, limit=40)],
+        "scenario_runs": runs,
+        "loop": narrator.loop_board(coordinator, runs),
         "tasks": work_items,
         "task_brief": task_brief,
         "counts": {

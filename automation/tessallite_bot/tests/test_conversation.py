@@ -99,6 +99,27 @@ class TestNarrator(ConversationCase):
         self.assertEqual(narrator.narrate(self.coordinator), 1)
 
 
+class TestLoopBoard(ConversationCase):
+    def board(self):
+        from tessallite_bot.operations import _scenario_run
+        runs = [_scenario_run(r) for r in scenario_runs.list_runs(self.coordinator, "default")]
+        return narrator.loop_board(self.coordinator, runs)
+
+    def test_each_branch_is_one_plain_line(self):
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-1", sha="f" * 40)
+        self.assertEqual(self.board()[0]["line"], "Waiting: the loop is paused")
+        routines.switch(self.coordinator, "loop", True)
+        self.assertEqual(self.board()[0]["line"], "Waiting for its review")
+        self.db.execute("UPDATE scenario_runs SET state = 'BLOCKED' WHERE id = ?", (run["id"],))
+        self.db.execute(
+            "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+            "VALUES (?,?,?,?,?,?,?)", (run["id"], "now", "queued", "review", "failed", "$blocked",
+                                        json.dumps({"error": "the review job did not finish"})))
+        entry = self.board()[0]
+        self.assertEqual(entry["tone"], "attention")
+        self.assertEqual(entry["line"], "Stopped: the review job did not finish. Ask Chief of Staff to retry it.")
+
+
 class TestRoutineSwitch(ConversationCase):
     def test_routines_start_off_and_the_queue_waits_until_switched_on(self):
         self.assertFalse(routines.is_on(self.db, "loop"))

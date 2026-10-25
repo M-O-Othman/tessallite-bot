@@ -20,7 +20,7 @@ from . import conversation
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["narrate", "sentence", "activity_line"]
+__all__ = ["narrate", "sentence", "activity_line", "loop_board"]
 
 NARRATION_FILE = Path(__file__).resolve().parent / "data" / "narration.toml"
 CURSOR = "narrator_cursor"
@@ -168,3 +168,52 @@ def activity_line(status: str, card: dict[str, Any] | None) -> str:
         return lines["unreachable" if state == "unreachable" else "idle"]
     template = lines.get(f"{state}:{card.get('purpose') or ''}") or lines.get(state) or lines["idle"]
     return template.format_map({"branch": card["branch"]})
+
+
+def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The newest run of each branch in each routine, told as one plain line.
+
+    ``runs`` are routine runs newest first, each with the ``adapter`` of its current
+    step.  Used by the right panel and the live network; no identifiers in ``line``.
+    """
+    from . import routines
+    templates = _templates()
+    lines, words = templates["loop"], templates["words"]
+    chief = coordinator.config.chief.display_name
+    seen: set[tuple[str, str]] = set()
+    board = []
+    for run in runs:
+        key = (run["scenario"], run["subject"])
+        if key in seen:
+            continue
+        seen.add(key)
+        state, adapter = run["state"], run.get("adapter") or ""
+        context = run.get("context") or {}
+        scenario = coordinator.config.scenarios.get(run["scenario"])
+        evidence = _history(coordinator, run["id"]) if state in {"BLOCKED", "PAUSED"} else {}
+        values = {
+            "chief": chief,
+            "bot": _bot(coordinator, context.get("loop_bot")) or words["bot_fallback"],
+            "severities": _severities(context.get("counts"), words),
+            "integration": (scenario.integration_branch if scenario and scenario.integration_branch
+                            else words["integration_fallback"]),
+            "routine": run["scenario"].replace("_", " "),
+            "reason": str(evidence.get("error") or evidence.get("reason") or words["reason_fallback"])[:200],
+        }
+        if state == "QUEUED" and not routines.is_on(coordinator.db, run["scenario"]):
+            template = lines["paused_routine"]
+        else:
+            template = lines.get(f"{state}:{adapter}") or lines.get(state) or lines["QUEUED:gpt_bridge"]
+        reviews = coordinator.db.execute(
+            "SELECT COUNT(*) AS n FROM scenario_history WHERE run_id IN "
+            "(SELECT id FROM scenario_runs WHERE scenario = ? AND subject = ?) AND outcome = 'reported'",
+            key).fetchone()["n"]
+        board.append({
+            "branch": run["subject"], "routine": run["scenario"], "state": state, "adapter": adapter,
+            "bot": context.get("loop_bot") if state == "RUNNING" and adapter == "fixer_bot" else None,
+            "integration": bool(scenario and scenario.integration_branch == run["subject"]),
+            "line": template.format_map(values), "reviews": reviews,
+            "tone": ("attention" if state in {"BLOCKED", "PAUSED"} else
+                     "active" if state == "RUNNING" else "done" if state == "DONE" else "waiting"),
+        })
+    return board

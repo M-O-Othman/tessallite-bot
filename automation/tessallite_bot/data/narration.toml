@@ -61,3 +61,19 @@ reason_fallback = "no reason was recorded"
 "blocked" = "Stuck on **{branch}**; needs attention"
 "idle" = "Available"
 "unreachable" = "Its machine is not answering"
+
+# One plain line per branch in a routine (right panel and live network), from the run's
+# current step.  Keys: "<STATE>:<adapter>" then "<STATE>".  Extra placeholders: {chief}.
+[loop]
+"QUEUED:gpt_bridge" = "Waiting for its review"
+"RUNNING:gpt_bridge" = "Being reviewed by GPT"
+"QUEUED:chief_of_staff" = "Review done ({severities}); {chief} will assess it next"
+"RUNNING:chief_of_staff" = "{chief} is reading its review ({severities})"
+"QUEUED:fixer_bot" = "Has findings to fix ({severities}); waiting for a free fixer"
+"RUNNING:fixer_bot" = "{bot} is fixing it ({severities})"
+"QUEUED:git_merge" = "Passed its review; waiting to merge into {integration}"
+"RUNNING:git_merge" = "Merging into {integration}"
+"BLOCKED" = "Stopped: {reason}. Ask {chief} to retry it."
+"PAUSED" = "Waiting for your decision"
+"DONE" = "Finished"
+"paused_routine" = "Waiting: the {routine} is paused"

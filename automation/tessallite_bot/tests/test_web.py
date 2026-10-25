@@ -551,7 +551,7 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn("TEAM LEAD", js)  # the planner carries the Team Lead badge
     def test_pages_and_modules_are_revalidated_after_a_deploy(self):
         # stale cached modules mixed with new ones break the page silently
-        for path in ("/", "/static/network.js", "/static/common.js"):
+        for path in ("/", "/static/live-network.js", "/static/common.js"):
             self.assertEqual(self.client.get(path).headers.get("cache-control"), "no-cache", path)
 
     def test_console_offers_the_brand_and_spec_themes(self):
@@ -608,6 +608,13 @@ class TestOperatorExperienceMarkup(unittest.TestCase):
         self.assertNotIn('src="/static/network.js"', html,
                          "the large graph should not dominate the default workspace")
         self.assertNotIn('id="netCanvas"', html)
+        # the compact live network sits in the side panel and moves only on recorded work
+        self.assertIn('id="liveNetwork"', html)
+        network = self.client.get("/static/live-network.js").text
+        self.assertIn("export function renderNetwork", network)
+        self.assertIn("prefers-reduced-motion", network)
+        for simulated in ("Demonstration", "sample", "Math.random"):
+            self.assertNotIn(simulated, network)
         header = html[html.index('<header'):html.index('</header>')]
         self.assertEqual(header.count("<a "), 2, "logo and gear only")
         for gone in ("btnMenu", "navMore", "opsPanel", "btnToken", "btnTheme"):

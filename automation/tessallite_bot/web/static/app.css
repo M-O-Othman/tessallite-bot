@@ -1008,3 +1008,24 @@ a.net-detail-link { text-decoration: underline; }
 .conversation-identity .chief-portrait .bot-avatar, .conversation-identity .chief-portrait .avatar { width: 34px; height: 34px; }
 .chief-edit { margin-left: auto; font-size: 11px; color: var(--primary); }
 .message-byline .bot-avatar, .message-byline .avatar { width: 26px; height: 26px; }
+
+/* ---------------------------------------------------------------- live network (spec 3.3) */
+.live-network { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 6px; }
+.net-svg { display: block; width: 100%; height: auto; }
+.net-edge { fill: none; stroke: var(--border-strong); stroke-width: 1.2; opacity: 0.55; }
+.net-edge.is-active { stroke: var(--primary); stroke-width: 2; opacity: 1; }
+.net-dot { fill: var(--accent); }
+.net-ring { fill: var(--bg, #fff); stroke: var(--border-strong); stroke-width: 1.4; }
+.net-node.is-active .net-ring { stroke: var(--primary); stroke-width: 2.2; }
+.net-node.is-chief .net-ring { stroke: var(--accent); stroke-width: 2; }
+.net-node.is-attention .net-ring { stroke: #b7791f; stroke-width: 2; }
+.net-node.is-done .net-ring { stroke-dasharray: 3 2; }
+.net-node.is-integration .net-ring { stroke-width: 2.2; }
+.net-initials { font-size: 10px; font-weight: 700; fill: var(--text-2); }
+.net-label { font-size: 9px; fill: var(--text-2); }
+.net-tile-text { font-size: 9px; font-weight: 600; fill: var(--text); }
+.net-empty { font-size: 10px; fill: var(--muted); }
+.net-node.pulse .net-ring { animation: net-pulse 1.6s ease-out 1; }
+@keyframes net-pulse { 0% { stroke-width: 6; stroke-opacity: 0.35; } 100% { stroke-opacity: 1; } }
+.live-tag { margin-left: 6px; font-size: 10px; font-weight: 500; vertical-align: middle; }
+@media (prefers-reduced-motion: reduce) { .net-node.pulse .net-ring { animation: none; } }
