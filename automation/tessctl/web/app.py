@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Callable
 
@@ -15,16 +18,51 @@ from ..coordinator import Coordinator
 from .routes_plans import router as plans_router
 from .routes_system import router as system_router
 
+__all__ = ["create_app", "start_background_scheduler"]
+
+
+async def start_background_scheduler(app: FastAPI) -> None:
+    """Advance the coordinator on a timer while the console is running.
+
+    The scheduler lock inside the coordinator guarantees that this loop and a
+    separate ``tessctl watch`` process never dispatch the same job twice.
+    """
+    coordinator: Coordinator = app.state.coordinator
+    interval = max(coordinator.config.web.background_tick_interval_seconds, 0.5)
+    try:
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                await asyncio.to_thread(coordinator.tick)
+            except Exception:  # pragma: no cover - the loop must never die
+                continue
+    except asyncio.CancelledError:  # pragma: no cover - shutdown path
+        raise
+
 
 def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAPI:
     """Build and configure the FastAPI application."""
     if coordinator is None:
         coordinator = Coordinator(config)
 
+    @asynccontextmanager
+    async def lifespan(application: FastAPI):
+        task = None
+        if application.state.config.web.background_tick:
+            task = asyncio.create_task(start_background_scheduler(application))
+        try:
+            yield
+        finally:
+            if task is not None:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+
     app = FastAPI(
         title="tessctl Workplan Orchestrator",
         description="Corporate Workplan Orchestration & Multi-Machine Agent Dispatch API",
         version="2.0.0",
+        lifespan=lifespan,
     )
     app.state.config = config
     app.state.coordinator = coordinator

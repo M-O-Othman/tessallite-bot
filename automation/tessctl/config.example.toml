@@ -318,5 +318,14 @@ port = 8123
 # If unset or null, unauthenticated access on the local network is allowed.
 # token = "secret-orchestrator-token"
 
+# Run the coordinator on a timer inside the web service, so a plan dispatched
+# from the console starts by itself.  The "Tick Scheduler" button always works
+# as well and forces one cycle.
+background_tick = true
+background_tick_interval_seconds = 5.0
+
+# Browser origins allowed to call the API (use a narrow list off localhost).
+cors_origins = ["*"]
+
 # Allowed CORS origins for cross-machine browser requests
 cors_origins = ["*"]

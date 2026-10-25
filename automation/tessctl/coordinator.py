@@ -22,6 +22,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+import fcntl
+
 from .config import Config, ConfigError, MachineConfig
 from .planner import PlanInterpretation, PlannedJob, interpret_plan
 
@@ -55,6 +57,41 @@ CREATE TABLE IF NOT EXISTS jobs (
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+class _FileLock:
+    """Exclusive, non-blocking file lock.
+
+    Used so that two schedulers (for example the web console's background
+    tick and a separate ``tessctl watch`` process) never dispatch the same job
+    at the same time.  If the lock is held, the caller simply skips this pass.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+        self._handle = None
+        self.acquired = False
+
+    def __enter__(self) -> "_FileLock":
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            handle = open(self.path, "a+")
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            self.acquired = False
+            return self
+        self._handle = handle
+        self.acquired = True
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        if self._handle is not None:
+            try:
+                fcntl.flock(self._handle.fileno(), fcntl.LOCK_UN)
+            finally:
+                self._handle.close()
+                self._handle = None
+                self.acquired = False
 
 
 @dataclass
@@ -496,20 +533,35 @@ class Coordinator:
         return None
 
     # -- event loop -------------------------------------------------------
-    def tick(self) -> None:
-        """One scheduler pass: collect results, then dispatch what is ready."""
-        for plan in self.plans():
-            if plan.state != "RUNNING":
-                continue
-            self._collect_results(plan)
-            self._dispatch_ready(plan)
-            self._maybe_follow_up(plan)
+    def tick(self) -> int:
+        """One scheduler pass: collect results, then dispatch what is ready.
 
-    def _collect_results(self, plan: PlanView) -> None:
+        Returns the number of jobs whose state changed (results collected,
+        jobs dispatched, jobs blocked).  The scheduler lock makes sure that a
+        web console and a separate ``tessctl watch`` process never dispatch
+        the same job twice.
+        """
+        with self._scheduler_lock():
+            changed = 0
+            for plan in self.plans():
+                if plan.state != "RUNNING":
+                    continue
+                changed += self._collect_results(plan)
+                changed += self._dispatch_ready(plan)
+                changed += self._maybe_follow_up(plan)
+            return changed
+
+    def _scheduler_lock(self):
+        """Exclusive, non-blocking scheduler lock (never blocks the caller)."""
+        return _FileLock(self.config.paths.state_root / "coordinator.lock")
+
+    def _collect_results(self, plan: PlanView) -> int:
+        changed = 0
         for job in plan.jobs:
             if job.state != "RUNNING":
                 continue
             if self._collect_job_result(plan, job):
+                changed += 1
                 continue
             # no result yet: if the worker process is gone, the job cannot finish
             if job.remote_pid and not self._worker_alive(job):
@@ -533,7 +585,9 @@ class Coordinator:
                     ),
                     encoding="utf-8",
                 )
+                changed += 1
         self.db.commit()
+        return changed
 
     def _worker_alive(self, job: JobView) -> bool:
         machine = self.config.machines.get(job.machine)
@@ -598,7 +652,8 @@ class Coordinator:
         )
         return True
 
-    def _dispatch_ready(self, plan: PlanView) -> None:
+    def _dispatch_ready(self, plan: PlanView) -> int:
+        changed = 0
         plan_text = Path(plan.raw_plan_path).read_text(encoding="utf-8")
         for job in plan.jobs:
             if job.state != "QUEUED":
@@ -633,6 +688,10 @@ class Coordinator:
                     ),
                     encoding="utf-8",
                 )
+                changed += 1
+            else:
+                changed += 1
+        return changed
 
     def _dependencies_met(self, plan: PlanView, job: JobView) -> bool:
         for dependency in job.depends_on:
@@ -642,15 +701,15 @@ class Coordinator:
                 return False
         return True
 
-    def _maybe_follow_up(self, plan: PlanView) -> None:
+    def _maybe_follow_up(self, plan: PlanView) -> int:
         """One extra planning pass when a plan's later work depends on real results."""
         passes = self._pass_count(plan)
         if passes >= self.config.planner.max_passes:
-            return
+            return 0
         if not plan.jobs:
-            return
+            return 0
         if any(job.state in {"QUEUED", "RUNNING"} for job in plan.jobs):
-            return
+            return 0
         results = {}
         for job in plan.jobs:
             result = self.job_result(job)
@@ -662,7 +721,7 @@ class Coordinator:
                     "output": (result.get("summary") or result.get("error") or "")[:4000],
                 }
         if not results:
-            return
+            return 0
         plan_text = Path(plan.raw_plan_path).read_text(encoding="utf-8")
         previous = self._interpreted(plan)
         interpretation = interpret_plan(
@@ -677,6 +736,8 @@ class Coordinator:
         if new_jobs:
             self._insert_jobs(plan.id, new_jobs, avoid_existing=True)
             self.db.commit()
+            return len(new_jobs)
+        return 0
 
     def _pass_count(self, plan: PlanView) -> int:
         path = self.plan_dir(plan.id) / "passes.json"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +29,7 @@ class StopJobRequest(BaseModel):
     job_id: str | None = None
 
 
-def _serialize_job(job: JobView, coordinator: Coordinator) -> dict[str, Any]:
+def _serialize_job(job: JobView, coordinator: Coordinator, include_result: bool = True) -> dict[str, Any]:
     res: dict[str, Any] = {
         "id": job.id,
         "short_id": job.short_id,
@@ -42,9 +43,10 @@ def _serialize_job(job: JobView, coordinator: Coordinator) -> dict[str, Any]:
         "result_path": job.result_path,
         "remote_pid": job.remote_pid,
     }
-    result = coordinator.job_result(job)
-    if result is not None:
-        res["result"] = result
+    if include_result:
+        result = coordinator.job_result(job)
+        if result is not None:
+            res["result"] = result
     return res
 
 
@@ -77,7 +79,7 @@ def _serialize_plan(plan: PlanView, coordinator: Coordinator, include_detail: bo
         "created_utc": plan.created_utc,
         "raw_plan_path": plan.raw_plan_path,
         "job_count": len(plan.jobs),
-        "jobs": [_serialize_job(j, coordinator) for j in plan.jobs],
+        "jobs": [_serialize_job(j, coordinator, include_result=include_detail) for j in plan.jobs],
         "interpretation_error": error,
     }
 
@@ -111,6 +113,9 @@ def preview_plan(payload: CreatePlanRequest, request: Request) -> dict[str, Any]
         raise HTTPException(status_code=400, detail="Plan text cannot be empty")
     coordinator: Coordinator = request.app.state.coordinator
     preview_dir = coordinator.config.paths.local_work_dir / "preview"
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    # each preview gets its own directory: concurrent previews never collide
+    preview_dir = preview_dir / f"{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S%f')}"
     preview_dir.mkdir(parents=True, exist_ok=True)
     try:
         from ..planner import interpret_plan

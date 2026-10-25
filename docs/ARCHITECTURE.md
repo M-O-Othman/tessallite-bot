@@ -171,6 +171,7 @@ production-ready. There is no hidden success threshold.
 
 | Guard | Where | Behaviour |
 |---|---|---|
+| Scheduler lock | coordinator | An exclusive `flock` on `state_root/coordinator.lock` for the duration of a tick. Two schedulers (the web console's background loop and a separate `tessctl watch`) can coexist; the second skips the pass. |
 | One job per machine | coordinator | `dispatch.max_jobs_per_machine` (default 1). The local Tessallite stack has fixed ports, so two mutating jobs must not share a host. |
 | One writer per branch | coordinator | Jobs whose mode has `writes = true` exclude each other per branch, across machines. Read-only jobs may inspect the same branch concurrently. |
 | Machine lock | worker | An OS-level `flock` on the host; a second job stays `QUEUED`. |
@@ -255,7 +256,33 @@ the plan, the job JSON, the database or the logs — credentials stay on the wor
 
 ---
 
-## 9. Deliberate non-goals
+## 9. The operations console
+
+`tessctl web` serves the same coordinator through a FastAPI application and a zero-build
+single-page console (no Node toolchain, no bundler).
+
+```
+Browser ──HTTP/JSON──► FastAPI (web/) ──► Coordinator ──► SQLite + plan artefacts
+   ▲                         │
+   └────SSE (log stream)─────┘
+```
+
+* **API surface**: the endpoints listed in the UI specification (`/api/system`,
+  `/api/plans…`, `/api/config…`, `/api/machines…`, `/api/coordinator/tick`).
+* **Scheduling**: the console advances the coordinator on a timer
+  (`[web] background_tick`); the "Tick Scheduler" button forces one cycle. Both paths go
+  through the same scheduler lock.
+* **Configuration Authority**: the console can edit `config.toml` in the browser. A save
+  is validated before anything is written, the previous file is backed up, a rejected
+  write is rolled back, and a restore is confined to the backups directory.
+* **Console facts come from the server**: the workflow snippets in the Compose tab are
+  generated from the configured machines and agents, so the client never names a host.
+* **Secrets**: the bearer token lives in the browser's `localStorage` and is never
+  written to the plan, the job JSON, the database or the logs.
+
+---
+
+## 10. Deliberate non-goals
 
 No fixed review/fix/merge workflow · no hard-coded machine-agent pairs · no automatic
 reviews or severity adjudication · no merges or `main` writes without the current plan's
@@ -265,7 +292,7 @@ or review tool.
 
 ---
 
-## 10. Where to change things
+## 11. Where to change things
 
 | To change… | Edit |
 |---|---|

@@ -152,6 +152,8 @@ class WebConfig:
     port: int = 8123
     token: str | None = None
     cors_origins: tuple[str, ...] = ("*",)
+    background_tick: bool = True
+    background_tick_interval_seconds: float = 5.0
 
 
 @dataclass(frozen=True)
@@ -468,6 +470,10 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         port=_int(web_raw, "port", "web", 8123) or 8123,
         token=str(web_raw["token"]) if "token" in web_raw and web_raw["token"] is not None else None,
         cors_origins=_str_tuple(web_raw.get("cors_origins", ["*"]), "web.cors_origins"),
+        background_tick=_bool(web_raw, "background_tick", "web", True),
+        background_tick_interval_seconds=_float(
+            web_raw, "background_tick_interval_seconds", "web", 5.0
+        ),
     )
 
     config = Config(

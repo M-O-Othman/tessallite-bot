@@ -18,9 +18,10 @@ and refuses to guess a missing declaration.
 
 | Document | Contents |
 |---|---|
-| [docs/USAGE.md](docs/USAGE.md) | install, configure, write plans, run, observe, intervene, troubleshoot |
+| [docs/USAGE.md](docs/USAGE.md) | install, configure, write plans, run, observe, intervene, troubleshoot, the web console |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | components, the life of a plan, concurrency, recovery, extension points |
 | [docs/VERIFICATION_LOG.md](docs/VERIFICATION_LOG.md) | every test performed, with evidence and the defects it found |
+| [docs/UI-SPEC-CONFORMANCE.md](docs/UI-SPEC-CONFORMANCE.md) | how the console maps to the UI design specification, section by section |
 | [docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md](docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md) | the governing specification (rev 2.0) |
 | [automation/tessctl/IMPLEMENTATION_PLAN.md](automation/tessctl/IMPLEMENTATION_PLAN.md) | verified environment facts and the design decisions behind the code |
 | [automation/tessctl/README.md](automation/tessctl/README.md) | package quick reference |
@@ -39,8 +40,8 @@ automation/tessctl/
   gpt_bridge.py   the optional review bridge
   web/            FastAPI server and minimalist corporate dashboard UI
   config.example.toml   the annotated configuration template
-  tests/          unit tests for orchestrator and web API
-docs/             usage, architecture, verification log, the governing spec
+  tests/          unit tests for orchestrator and web API (48 in total)
+docs/             usage, architecture, verification log, UI conformance, the governing spec
 ```
 
 ## Quick start

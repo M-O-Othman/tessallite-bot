@@ -7,6 +7,7 @@ import os
 import shutil
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 
@@ -328,6 +329,128 @@ class TestWebAPI(unittest.TestCase):
         results = resp.json()["results"]
         self.assertIn("localtest", results)
         self.assertTrue(results["localtest"]["success"])
+
+
+class TestUIConformance(unittest.TestCase):
+    """Conformance of the API surface with the UI design specification."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="tessctl-web-conf-"))
+        self.config = build_test_config(self.tmp)
+        self.coordinator = Coordinator(self.config)
+        self.app = create_app(self.config, self.coordinator)
+        self.client = TestClient(self.app)
+
+    def tearDown(self):
+        self.coordinator.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_tick_reports_the_number_of_changed_jobs(self):
+        resp = self.client.post("/api/coordinator/tick")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["tick_success"])
+        # the status bar renders "Dispatched/Updated: {N}" — it must be a number
+        self.assertIsInstance(data["dispatched_or_updated"], int)
+
+    def test_system_exposes_configuration_built_workflow_templates(self):
+        resp = self.client.get("/api/system")
+        self.assertEqual(resp.status_code, 200)
+        templates = resp.json()["templates"]
+        self.assertEqual(
+            [t["id"] for t in templates],
+            ["read_issues", "code_branch", "gpt_review", "multi_machine"],
+        )
+        # the snippets are built from the configured estate, not hard-coded
+        self.assertIn("localtest", templates[0]["content"])
+
+    def test_plan_list_omits_job_result_payloads(self):
+        plan_id = self.client.post(
+            "/api/plans", json={"plan_text": "read issues on localtest"}
+        ).json()["plan"]["id"]
+
+        # dispatch the job and wait for a real result to exist
+        deadline = time.time() + 20
+        detail = {}
+        while time.time() < deadline:
+            self.client.post("/api/coordinator/tick")
+            detail = self.client.get(f"/api/plans/{plan_id}").json()
+            if detail["jobs"] and detail["jobs"][0].get("result"):
+                break
+            time.sleep(0.2)
+        self.assertIn("result", detail["jobs"][0])
+
+        listing = self.client.get("/api/plans").json()
+        self.assertNotIn("result", listing[0]["jobs"][0])
+
+    def test_backup_restore_rejects_paths_outside_the_backups_directory(self):
+        secret = self.tmp / "not-a-backup.toml"
+        secret.write_text("[paths]\n", encoding="utf-8")
+        resp = self.client.post(
+            "/api/config/backups/restore", json={"backup_file": str(secret)}
+        )
+        self.assertEqual(resp.status_code, 404)
+
+        traversal = self.tmp / ".." / ".." / "etc" / "passwd"
+        resp = self.client.post(
+            "/api/config/backups/restore", json={"backup_file": str(traversal)}
+        )
+        self.assertEqual(resp.status_code, 404)
+
+    def test_saved_config_becomes_the_runtime_configuration(self):
+        raw_toml = self.client.get("/api/config").json()["raw_toml"]
+        updated = raw_toml.replace("[web]\nhost", "[web]\ntoken = \"runtime-token\"\nhost")
+        resp = self.client.put("/api/config", json={"config_toml": updated})
+        self.assertEqual(resp.status_code, 200)
+
+        # the middleware must now demand the new token
+        self.assertEqual(self.client.get("/api/system").status_code, 401)
+        self.assertEqual(
+            self.client.get(
+                "/api/system", headers={"X-API-Token": "runtime-token"}
+            ).status_code,
+            200,
+        )
+
+    def test_rejected_config_save_leaves_the_original_file_intact(self):
+        raw_toml = self.client.get("/api/config").json()["raw_toml"]
+        before = self.config.source.read_text(encoding="utf-8")
+        resp = self.client.put("/api/config", json={"config_toml": "not = [valid"})
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(self.config.source.read_text(encoding="utf-8"), before)
+
+    def test_preview_uses_an_isolated_directory_per_request(self):
+        self.client.post("/api/plans/preview", json={"plan_text": "read issues on localtest"})
+        self.client.post("/api/plans/preview", json={"plan_text": "read issues on localtest"})
+        preview_root = self.config.paths.local_work_dir / "preview"
+        self.assertGreaterEqual(len(list(preview_root.iterdir())), 2)
+
+    def test_machine_probe_uses_the_configured_python(self):
+        resp = self.client.post("/api/machines/localtest/test")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("Python", resp.json()["stdout"])
+
+    def test_background_scheduler_is_reported_and_configurable(self):
+        resp = self.client.get("/api/system")
+        self.assertIn("background_tick", resp.json())
+        self.assertTrue(resp.json()["background_tick"])
+
+    def test_console_markup_carries_the_accessibility_contract(self):
+        html = self.client.get("/").text
+        self.assertIn('role="tablist"', html)
+        self.assertIn('aria-selected="true"', html)
+        self.assertIn('role="tabpanel"', html)
+        self.assertIn('aria-live="polite"', html)
+        self.assertIn('aria-label="API bearer token"', html)
+        self.assertIn('role="log"', html)
+
+    def test_console_stylesheet_uses_local_brand_fonts(self):
+        css = self.client.get("/static/app.css").text
+        # no external stylesheet request: the console must work on an isolated LAN
+        self.assertNotIn("fonts.googleapis.com", css)
+        self.assertIn('@font-face', css)
+        self.assertIn('"Inter"', css)
+        self.assertIn("min-width: 700px", css)
 
 
 class TestWebAuthentication(unittest.TestCase):

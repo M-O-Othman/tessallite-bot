@@ -8,14 +8,17 @@ const state = {
   activeEventSource: null,
   rawLogs: '',
   system: null,
+  templates: {},
 };
 
-// Workflow templates
-const templates = {
-  read_issues: `Use Codex on cleo in read mode to list all open issues and summarize their findings. Do not create branches or commit code.`,
-  code_branch: `On linuxOX, check out branch feature/issue-fixes in code mode. Implement the necessary fixes with full tests, verify tests pass, and report modified files.`,
-  gpt_review: `Review the git diff on branch feature/issue-fixes using GPT. Report all findings, warnings, and unhandled conditions.`,
-  multi_machine: `On cleo use codex in read mode to inspect issue-group-13-EVIDENCE. On linuxOX use claude in read mode to inspect issue-group-17-PERIOD. Summarize both reports without writes.`,
+// Fallback workflow templates.  The live list is always taken from the API
+// (GET /api/system), which builds the snippets from the *configured* machines
+// and agents — the console never carries site facts of its own.
+const fallbackTemplates = {
+  read_issues: `Use Codex in read mode to list all open issues and summarize their findings. Do not create branches or commit code.`,
+  code_branch: `Check out the branch named in this plan in code mode. Implement the necessary fixes with full tests, verify the tests pass, and report the modified files. Do not push unless this plan says so.`,
+  gpt_review: `Review the git diff on the branch named in this plan using GPT. Report all findings, warnings, and unhandled conditions. Do not fix or merge anything.`,
+  multi_machine: `Use the configured agents in read mode on each host to inspect the issues assigned to it. Summarize the reports without writes.`,
 };
 
 // ANSI Escape Sequence Decoder
@@ -25,6 +28,7 @@ function decodeAnsi(text) {
   let html = '';
   let lastIndex = 0;
   let match;
+  let open = false;
 
   while ((match = ansiRegex.exec(text)) !== null) {
     const rawText = text.substring(lastIndex, match.index);
@@ -45,13 +49,16 @@ function decodeAnsi(text) {
     }
 
     if (classes.includes('ansi-reset')) {
-      html += '</span>';
+      if (open) { html += '</span>'; open = false; }
     } else if (classes.length > 0) {
+      if (open) html += '</span>';
       html += `<span class="${classes.join(' ')}">`;
+      open = true;
     }
     lastIndex = ansiRegex.lastIndex;
   }
   html += escapeHtml(text.substring(lastIndex));
+  if (open) html += '</span>';
   return html;
 }
 
@@ -81,6 +88,7 @@ async function apiRequest(url, options = {}) {
   const resp = await fetch(url, options);
   if (resp.status === 401) {
     showAlert('Authentication failed: Invalid or missing token', 'danger');
+    setCoordinatorStatus(false);
     throw new Error('Unauthorized');
   }
   if (!resp.ok) {
@@ -91,7 +99,17 @@ async function apiRequest(url, options = {}) {
     } catch (_) {}
     throw new Error(detail);
   }
+  setCoordinatorStatus(true);
   return resp.json();
+}
+
+// The status dot reflects reality: green while the coordinator answers,
+// red once an API call fails.
+function setCoordinatorStatus(online) {
+  const dot = document.querySelector('.status-indicator-dot');
+  const label = document.getElementById('statusBarState');
+  if (dot) dot.classList.toggle('status-dot-offline', !online);
+  if (label) label.textContent = online ? 'ONLINE' : 'OFFLINE';
 }
 
 function showAlert(message, type = 'info') {
@@ -104,6 +122,21 @@ function showAlert(message, type = 'info') {
   }, 6000);
 }
 
+// Loading-state helper (spec §19.3): label change, disabled, aria-busy.
+function setButtonBusy(btn, busyLabel, busy) {
+  if (!btn) return;
+  if (busy) {
+    btn.dataset.idleLabel = btn.dataset.idleLabel || btn.textContent;
+    btn.textContent = busyLabel;
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+  } else {
+    if (btn.dataset.idleLabel) btn.textContent = btn.dataset.idleLabel;
+    btn.disabled = false;
+    btn.removeAttribute('aria-busy');
+  }
+}
+
 function renderBadge(status) {
   const s = (status || '').toLowerCase();
   return `<span class="badge badge-${s}">${status || 'UNKNOWN'}</span>`;
@@ -113,14 +146,19 @@ function renderBadge(status) {
 function initNavigation() {
   document.querySelectorAll('.nav-tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.nav-tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.nav-tab-btn').forEach(b => {
+        b.classList.remove('active');
+        b.setAttribute('aria-selected', 'false');
+      });
       document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
       btn.classList.add('active');
+      btn.setAttribute('aria-selected', 'true');
       const targetId = btn.getAttribute('data-tab');
       document.getElementById(targetId).classList.add('active');
       state.activeTab = targetId;
 
       if (targetId === 'tab-dashboard') loadDashboard();
+      if (targetId === 'tab-plan-detail') loadExecutionTab();
       if (targetId === 'tab-config') loadConfig();
       if (targetId === 'tab-machines') loadMachines();
     });
@@ -136,6 +174,7 @@ function initNavigation() {
   document.getElementById('btnRefresh').addEventListener('click', () => {
     if (state.activeTab === 'tab-dashboard') loadDashboard();
     if (state.activeTab === 'tab-plan-detail' && state.selectedPlanId) loadPlanDetail(state.selectedPlanId);
+    if (state.activeTab === 'tab-plan-detail' && !state.selectedPlanId) loadExecutionTab();
     if (state.activeTab === 'tab-config') loadConfig();
     if (state.activeTab === 'tab-machines') loadMachines();
   });
@@ -172,6 +211,8 @@ async function loadDashboard() {
 
     state.system = system;
     state.plans = plans;
+
+    applyTemplates(system.templates);
 
     document.getElementById('statusBarDb').textContent = system.database;
     document.getElementById('statusBarHost').textContent = system.hostname;
@@ -245,14 +286,37 @@ function initDashboardControls() {
   });
 }
 
+// The workflow snippets come from the server, built from the configured
+// machines and agents, so the console never hard-codes a host name.
+function applyTemplates(templates) {
+  const selector = document.getElementById('templateSelector');
+  if (!selector) return;
+  const list = Array.isArray(templates) && templates.length ? templates : null;
+  if (!list) {
+    if (!state.templates.loaded) {
+      state.templates = { ...fallbackTemplates };
+      state.templates.loaded = true;
+    }
+    return;
+  }
+  const previous = selector.value;
+  selector.innerHTML = '<option value="">Workflow Snippets...</option>' +
+    list.map(t => `<option value="${t.id}">${escapeHtml(t.label)}</option>`).join('');
+  state.templates = {};
+  list.forEach(t => { state.templates[t.id] = t.content; });
+  state.templates.loaded = true;
+  if (previous && state.templates[previous]) selector.value = previous;
+}
+
 // TAB 2: Compose & Simulate
 function initNewPlan() {
   const selector = document.getElementById('templateSelector');
   const textarea = document.getElementById('planTextInput');
 
   selector.addEventListener('change', () => {
-    if (selector.value && templates[selector.value]) {
-      textarea.value = templates[selector.value];
+    const content = state.templates[selector.value] || fallbackTemplates[selector.value];
+    if (selector.value && content) {
+      textarea.value = content;
     }
   });
 
@@ -271,8 +335,7 @@ function initNewPlan() {
       return;
     }
     const btn = document.getElementById('btnPreviewPlan');
-    btn.disabled = true;
-    btn.textContent = 'Simulating...';
+    setButtonBusy(btn, 'Simulating...', true);
     try {
       const res = await apiRequest('/api/plans/preview', {
         method: 'POST',
@@ -282,8 +345,7 @@ function initNewPlan() {
     } catch (err) {
       showAlert(`Simulation error: ${err.message}`, 'danger');
     } finally {
-      btn.disabled = false;
-      btn.textContent = 'Dry Run & Simulate';
+      setButtonBusy(btn, '', false);
     }
   });
 
@@ -295,8 +357,7 @@ function initNewPlan() {
       return;
     }
     const btn = document.getElementById('btnSubmitPlan');
-    btn.disabled = true;
-    btn.textContent = 'Dispatching...';
+    setButtonBusy(btn, 'Dispatching...', true);
     try {
       const res = await apiRequest('/api/plans', {
         method: 'POST',
@@ -308,8 +369,7 @@ function initNewPlan() {
     } catch (err) {
       showAlert(`Dispatch failed: ${err.message}`, 'danger');
     } finally {
-      btn.disabled = false;
-      btn.textContent = 'Dispatch to Coordinator';
+      setButtonBusy(btn, '', false);
     }
   });
 }
@@ -366,6 +426,32 @@ function openPlanDetails(planId) {
   state.selectedPlanId = planId;
   document.querySelector('[data-tab="tab-plan-detail"]').click();
   loadPlanDetail(planId);
+}
+
+// Tab activation for Execution & Telemetry: refresh the plan list, then load
+// the selected plan (or the most recent one) into the detail view.
+async function loadExecutionTab() {
+  try {
+    const plans = await apiRequest('/api/plans');
+    state.plans = plans;
+    const select = document.getElementById('planSelectDropdown');
+    select.innerHTML = plans.map(p => `<option value="${p.id}">${p.id} (${p.state})</option>`).join('');
+    if (!plans.length) {
+      state.selectedPlanId = null;
+      document.getElementById('planMetadataSection').innerHTML =
+        '<div class="alert alert-info">No plans have been created yet. Use Compose &amp; Simulate to dispatch one.</div>';
+      document.getElementById('dagSvg').innerHTML =
+        '<text x="20" y="30" fill="#64748b" font-family="monospace" font-size="11">No jobs to display.</text>';
+      return;
+    }
+    const target = state.selectedPlanId && plans.some(p => p.id === state.selectedPlanId)
+      ? state.selectedPlanId
+      : plans[0].id;
+    state.selectedPlanId = target;
+    await loadPlanDetail(target);
+  } catch (err) {
+    showAlert(`Failed loading execution view: ${err.message}`, 'danger');
+  }
 }
 
 async function loadPlanDetail(planId) {
@@ -739,8 +825,7 @@ function initConfigControls() {
   document.getElementById('btnSaveConfig').addEventListener('click', async () => {
     const toml = document.getElementById('configTomlEditor').value;
     const btn = document.getElementById('btnSaveConfig');
-    btn.disabled = true;
-    btn.textContent = 'Validating...';
+    setButtonBusy(btn, 'Validating...', true);
     try {
       const res = await apiRequest('/api/config', {
         method: 'PUT',
@@ -751,8 +836,7 @@ function initConfigControls() {
     } catch (err) {
       showAlert(`Save failed: ${err.message}`, 'danger');
     } finally {
-      btn.disabled = false;
-      btn.textContent = 'Validate & Save';
+      setButtonBusy(btn, '', false);
     }
   });
 
@@ -804,8 +888,7 @@ async function loadMachines() {
     tbody.querySelectorAll('.btn-test-ssh').forEach(btn => {
       btn.addEventListener('click', async () => {
         const machine = btn.getAttribute('data-machine');
-        btn.disabled = true;
-        btn.textContent = 'Probing...';
+        setButtonBusy(btn, 'Probing...', true);
         try {
           const res = await apiRequest(`/api/machines/${machine}/test`, { method: 'POST' });
           const card = document.getElementById('diagnosticOutputCard');
@@ -815,8 +898,7 @@ async function loadMachines() {
         } catch (err) {
           showAlert(`Test error: ${err.message}`, 'danger');
         } finally {
-          btn.disabled = false;
-          btn.textContent = 'Probe Host';
+          setButtonBusy(btn, '', false);
         }
       });
     });
@@ -828,8 +910,7 @@ async function loadMachines() {
 function initMachinesControls() {
   document.getElementById('btnTestAllMachines').addEventListener('click', async () => {
     const btn = document.getElementById('btnTestAllMachines');
-    btn.disabled = true;
-    btn.textContent = 'Probing Fleet...';
+    setButtonBusy(btn, 'Probing Fleet...', true);
     try {
       const res = await apiRequest('/api/machines/test-all', { method: 'POST' });
       const card = document.getElementById('diagnosticOutputCard');
@@ -843,8 +924,7 @@ function initMachinesControls() {
     } catch (err) {
       showAlert(`Fleet probe error: ${err.message}`, 'danger');
     } finally {
-      btn.disabled = false;
-      btn.textContent = 'Test All Machines';
+      setButtonBusy(btn, '', false);
     }
   });
 }
@@ -853,10 +933,12 @@ function initMachinesControls() {
 function initCommandPalette() {
   const modal = document.getElementById('cmdPaletteModal');
   const input = document.getElementById('cmdPaletteInput');
+  const list = document.getElementById('cmdPaletteList');
 
   function openPalette() {
     modal.style.display = 'flex';
     input.value = '';
+    filterCommands('');
     input.focus();
   }
 
@@ -864,32 +946,85 @@ function initCommandPalette() {
     modal.style.display = 'none';
   }
 
+  function visibleItems() {
+    return Array.from(list.querySelectorAll('.cmd-item')).filter(
+      item => !item.classList.contains('cmd-item-hidden')
+    );
+  }
+
+  function setActiveItem(item) {
+    list.querySelectorAll('.cmd-item').forEach(el => el.classList.remove('cmd-item-active'));
+    if (item) {
+      item.classList.add('cmd-item-active');
+      item.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function filterCommands(query) {
+    const needle = (query || '').trim().toLowerCase();
+    let firstVisible = null;
+    list.querySelectorAll('.cmd-item').forEach(item => {
+      const label = (item.textContent || '').toLowerCase();
+      const match = !needle || label.includes(needle);
+      item.classList.toggle('cmd-item-hidden', !match);
+      if (match && !firstVisible) firstVisible = item;
+    });
+    setActiveItem(firstVisible);
+  }
+
+  function moveActive(delta) {
+    const items = visibleItems();
+    if (!items.length) return;
+    const current = items.findIndex(item => item.classList.contains('cmd-item-active'));
+    const next = current === -1
+      ? (delta > 0 ? 0 : items.length - 1)
+      : (current + delta + items.length) % items.length;
+    setActiveItem(items[next]);
+  }
+
+  function runItem(item) {
+    if (!item) return;
+    const action = item.getAttribute('data-action');
+    closePalette();
+    if (action.startsWith('tab-')) {
+      document.querySelector(`[data-tab="${action}"]`).click();
+    } else if (action === 'tick') {
+      document.getElementById('btnTick').click();
+    } else if (action === 'test-machines') {
+      document.querySelector('[data-tab="tab-machines"]').click();
+      document.getElementById('btnTestAllMachines').click();
+    }
+  }
+
   document.getElementById('btnCmdPalette').addEventListener('click', openPalette);
   document.getElementById('btnCloseCmdPalette').addEventListener('click', closePalette);
+
+  input.addEventListener('input', () => filterCommands(input.value));
 
   window.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       openPalette();
+      return;
     }
-    if (e.key === 'Escape' && modal.style.display === 'flex') {
+    if (modal.style.display !== 'flex') return;
+    if (e.key === 'Escape') {
       closePalette();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      moveActive(1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      moveActive(-1);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const active = list.querySelector('.cmd-item-active') || visibleItems()[0];
+      runItem(active);
     }
   });
 
-  document.querySelectorAll('.cmd-item').forEach(item => {
-    item.addEventListener('click', () => {
-      const action = item.getAttribute('data-action');
-      closePalette();
-      if (action.startsWith('tab-')) {
-        document.querySelector(`[data-tab="${action}"]`).click();
-      } else if (action === 'tick') {
-        document.getElementById('btnTick').click();
-      } else if (action === 'test-machines') {
-        document.querySelector('[data-tab="tab-machines"]').click();
-        document.getElementById('btnTestAllMachines').click();
-      }
-    });
+  list.querySelectorAll('.cmd-item').forEach(item => {
+    item.addEventListener('click', () => runItem(item));
   });
 }
 

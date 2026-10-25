@@ -52,7 +52,61 @@ def get_system_status(request: Request) -> dict[str, Any]:
         "agents": list(cfg.agents.keys()),
         "modes": list(cfg.modes.keys()),
         "planner_agent": cfg.planner.agent,
+        "templates": workflow_templates(cfg),
+        "background_tick": cfg.web.background_tick,
     }
+
+
+def workflow_templates(cfg: Config) -> list[dict[str, str]]:
+    """The Compose-tab workflow snippets, built from the *configured* estate.
+
+    The console must not carry site facts of its own: the machine names, the
+    agents and the branches come from the configuration file.
+    """
+    enabled = [m for m in cfg.machines.values() if m.enabled] or list(cfg.machines.values())
+    first = enabled[0].name if enabled else "the configured host"
+    second = enabled[1].name if len(enabled) > 1 else first
+    first_agents = ", ".join(enabled[0].agents) if enabled and enabled[0].agents else "the agent"
+    second_agents = ", ".join(enabled[1].agents) if len(enabled) > 1 and enabled[1].agents else "the agent"
+    planner = cfg.planner.agent
+
+    return [
+        {
+            "id": "read_issues",
+            "label": "Retrieve & Report Issues (Read Mode)",
+            "content": (
+                f"On {first} use {first_agents} in read mode to list all open issues and "
+                "summarize their findings. Do not create branches or commit code."
+            ),
+        },
+        {
+            "id": "code_branch",
+            "label": "Branch Feature Implementation (Code Mode)",
+            "content": (
+                f"On {first}, check out the branch named in this plan in code mode. Implement "
+                "the necessary fixes with full tests, verify the tests pass, and report the "
+                "modified files. Do not push unless this plan says so."
+            ),
+        },
+        {
+            "id": "gpt_review",
+            "label": "GPT Review & Verification Pass",
+            "content": (
+                "Review the git diff on the branch named in this plan using GPT. Report all "
+                "findings, warnings, and unhandled conditions. Do not fix or merge anything."
+            ),
+        },
+        {
+            "id": "multi_machine",
+            "label": "Parallel Multi-Machine Execution",
+            "content": (
+                f"On {first} use {first_agents} in read mode to inspect the issues assigned to "
+                f"{first}. On {second} use {second_agents} in read mode to inspect the issues "
+                f"assigned to {second}. Summarize both reports without writes. The planner "
+                f"agent is {planner}."
+            ),
+        },
+    ]
 
 
 @router.get("/config")
@@ -201,10 +255,17 @@ def update_config(payload: UpdateConfigRequest, request: Request) -> dict[str, A
 
     try:
         current_source.parent.mkdir(parents=True, exist_ok=True)
+        previous_text = current_source.read_text(encoding="utf-8") if current_source.is_file() else ""
         current_source.write_text(raw_toml, encoding="utf-8")
-        reloaded = load_config(current_source)
+        try:
+            reloaded = load_config(current_source)
+        except Exception:
+            # roll back: a rejected write must not leave a broken file behind
+            current_source.write_text(previous_text, encoding="utf-8")
+            raise
         coordinator.config = reloaded
         request.app.state.coordinator = coordinator
+        request.app.state.config = reloaded
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to write configuration: {exc}") from None
 
@@ -243,8 +304,15 @@ def list_config_backups(request: Request) -> list[dict[str, Any]]:
 @router.post("/config/backups/restore")
 def restore_config_backup(payload: RestoreBackupRequest, request: Request) -> dict[str, Any]:
     coordinator: Coordinator = request.app.state.coordinator
-    backup_path = Path(payload.backup_file)
-    if not backup_path.is_file():
+    backups_dir = coordinator.config.paths.state_root / "backups"
+    try:
+        backup_path = Path(payload.backup_file).resolve()
+        backups_root = backups_dir.resolve()
+    except OSError:
+        raise HTTPException(status_code=400, detail="Invalid backup path") from None
+
+    # only files that the coordinator itself wrote may be restored
+    if backups_root not in backup_path.parents or not backup_path.is_file():
         raise HTTPException(status_code=404, detail="Backup file not found")
 
     try:
@@ -257,13 +325,47 @@ def restore_config_backup(payload: RestoreBackupRequest, request: Request) -> di
             if temp_file.is_file():
                 temp_file.unlink()
 
-        coordinator.config.source.write_text(content, encoding="utf-8")
-        coordinator.config = load_config(coordinator.config.source)
+        # keep a copy of what is being replaced
+        source = coordinator.config.source
+        if source.is_file():
+            backups_dir.mkdir(parents=True, exist_ok=True)
+            now_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+            (backups_dir / f"config_{now_str}_prerestore.toml").write_text(
+                source.read_text(encoding="utf-8"), encoding="utf-8"
+            )
+
+        source.write_text(content, encoding="utf-8")
+        coordinator.config = load_config(source)
         request.app.state.coordinator = coordinator
+        request.app.state.config = coordinator.config
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Failed to restore backup: {exc}") from None
 
     return {"success": True, "message": f"Successfully restored configuration from {backup_path.name}"}
+
+
+def _probe_machine(coordinator: Coordinator, machine) -> dict[str, Any]:
+    """Run the diagnostics probe on one machine.
+
+    The command uses the machine's own configured python and the configured
+    agent binaries, so the probe answers "can this host really run the agents
+    this plan may assign to it?".
+    """
+    agent_probes = []
+    for agent_name in machine.agents:
+        agent_cfg = coordinator.config.agents.get(agent_name)
+        cmd_target = agent_cfg.command if agent_cfg else agent_name
+        agent_probes.append(f"(command -v {cmd_target} >/dev/null 2>&1 || test -x {cmd_target})")
+    agent_cmds = " && ".join(agent_probes) if agent_probes else "true"
+    check_cmd = f"uname -a && {machine.python} --version && {agent_cmds}"
+    code, stdout, stderr = coordinator._run_remote(machine, check_cmd, timeout=10)
+    return {
+        "enabled": True,
+        "success": code == 0,
+        "exit_code": code,
+        "stdout": stdout.strip(),
+        "stderr": stderr.strip(),
+    }
 
 
 @router.post("/machines/test-all")
@@ -274,21 +376,7 @@ def test_all_machines(request: Request) -> dict[str, Any]:
         if not machine.enabled:
             results[name] = {"enabled": False, "success": False, "message": "Disabled in configuration"}
             continue
-        agent_probes = []
-        for agent_name in machine.agents:
-            agent_cfg = coordinator.config.agents.get(agent_name)
-            cmd_target = agent_cfg.command if agent_cfg else agent_name
-            agent_probes.append(f"(command -v {cmd_target} >/dev/null 2>&1 || test -x {cmd_target})")
-        agent_cmds = " && ".join(agent_probes) if agent_probes else "true"
-        check_cmd = f"uname -a && python3 --version && {agent_cmds}"
-        code, stdout, stderr = coordinator._run_remote(machine, check_cmd, timeout=10)
-        results[name] = {
-            "enabled": True,
-            "success": code == 0,
-            "exit_code": code,
-            "stdout": stdout.strip(),
-            "stderr": stderr.strip(),
-        }
+        results[name] = _probe_machine(coordinator, machine)
     return {"results": results}
 
 
@@ -308,24 +396,8 @@ def test_machine_connectivity(machine_name: str, request: Request) -> dict[str, 
             "message": "Machine is disabled in configuration.",
         }
 
-    agent_probes = []
-    for agent_name in machine.agents:
-        agent_cfg = coordinator.config.agents.get(agent_name)
-        cmd_target = agent_cfg.command if agent_cfg else agent_name
-        agent_probes.append(f"(command -v {cmd_target} >/dev/null 2>&1 || test -x {cmd_target})")
-
-    agent_cmds = " && ".join(agent_probes) if agent_probes else "true"
-    check_cmd = f"uname -a && python3 --version && {agent_cmds}"
-
-    code, stdout, stderr = coordinator._run_remote(machine, check_cmd, timeout=10)
-    return {
-        "machine": machine_name,
-        "enabled": True,
-        "success": code == 0,
-        "exit_code": code,
-        "stdout": stdout.strip(),
-        "stderr": stderr.strip(),
-    }
+    probe = _probe_machine(coordinator, machine)
+    return {"machine": machine_name, **probe}
 
 
 @router.post("/coordinator/tick")

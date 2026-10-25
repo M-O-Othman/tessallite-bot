@@ -17,7 +17,7 @@
       <button id="btnCmdPalette" class="btn btn-sm" title="Press Ctrl+K">Command [Ctrl+K]</button>
       <div class="token-input-wrapper">
         <label for="authToken" class="metric-label">Token:</label>
-        <input type="password" id="authToken" class="token-input" placeholder="Bearer Token">
+        <input type="password" id="authToken" class="token-input" placeholder="Bearer Token" aria-label="API bearer token" autocomplete="off">
       </div>
       <button id="btnTick" class="btn btn-sm">Tick Scheduler</button>
       <button id="btnRefresh" class="btn btn-sm">Refresh</button>
@@ -25,20 +25,20 @@
   </header>
 
   <!-- Navigation Bar -->
-  <nav class="nav-tabs">
-    <button class="nav-tab-btn active" data-tab="tab-dashboard">Dashboard & Plans</button>
-    <button class="nav-tab-btn" data-tab="tab-new-plan">Compose & Simulate</button>
-    <button class="nav-tab-btn" data-tab="tab-plan-detail">Execution & Telemetry</button>
-    <button class="nav-tab-btn" data-tab="tab-config">Configuration Authority</button>
-    <button class="nav-tab-btn" data-tab="tab-machines">Machine Infrastructure</button>
+  <nav class="nav-tabs" role="tablist" aria-label="Console sections">
+    <button class="nav-tab-btn active" role="tab" id="tabbtn-dashboard" aria-selected="true" aria-controls="tab-dashboard" data-tab="tab-dashboard">Dashboard &amp; Plans</button>
+    <button class="nav-tab-btn" role="tab" id="tabbtn-new-plan" aria-selected="false" aria-controls="tab-new-plan" data-tab="tab-new-plan">Compose &amp; Simulate</button>
+    <button class="nav-tab-btn" role="tab" id="tabbtn-plan-detail" aria-selected="false" aria-controls="tab-plan-detail" data-tab="tab-plan-detail">Execution &amp; Telemetry</button>
+    <button class="nav-tab-btn" role="tab" id="tabbtn-config" aria-selected="false" aria-controls="tab-config" data-tab="tab-config">Configuration Authority</button>
+    <button class="nav-tab-btn" role="tab" id="tabbtn-machines" aria-selected="false" aria-controls="tab-machines" data-tab="tab-machines">Machine Infrastructure</button>
   </nav>
 
   <!-- Main View Area -->
   <main class="main-content">
-    <div id="globalAlert" style="display: none;"></div>
+    <div id="globalAlert" role="status" aria-live="polite" style="display: none;"></div>
 
     <!-- TAB 1: Plans & Dashboard -->
-    <section id="tab-dashboard" class="tab-pane active">
+    <section id="tab-dashboard" class="tab-pane active" role="tabpanel" aria-labelledby="tabbtn-dashboard">
       <div class="metrics-grid">
         <div class="metric-card">
           <div class="metric-label">Total Orchestrations</div>
@@ -85,7 +85,7 @@
     </section>
 
     <!-- TAB 2: Compose & Simulate -->
-    <section id="tab-new-plan" class="tab-pane">
+    <section id="tab-new-plan" class="tab-pane" role="tabpanel" aria-labelledby="tabbtn-new-plan">
       <div class="split-view">
         <!-- Left: Prompt Editor -->
         <div class="card">
@@ -126,7 +126,7 @@
     </section>
 
     <!-- TAB 3: Execution & Telemetry -->
-    <section id="tab-plan-detail" class="tab-pane">
+    <section id="tab-plan-detail" class="tab-pane" role="tabpanel" aria-labelledby="tabbtn-plan-detail">
       <div class="card">
         <div class="card-header">
           <div class="card-title">Orchestration Graph & Metadata</div>
@@ -170,7 +170,7 @@
             <span id="terminalStatusText" class="terminal-title">Active stream connected</span>
             <span id="terminalLineCount" class="terminal-title">0 lines</span>
           </div>
-          <div id="logTerminal" class="log-terminal">Waiting for execution logs...</div>
+          <div id="logTerminal" class="log-terminal" role="log" aria-live="polite" aria-label="Execution log output">Waiting for execution logs...</div>
         </div>
       </div>
 
@@ -189,7 +189,7 @@
     </section>
 
     <!-- TAB 4: Configuration Authority -->
-    <section id="tab-config" class="tab-pane">
+    <section id="tab-config" class="tab-pane" role="tabpanel" aria-labelledby="tabbtn-config">
       <div class="card">
         <div class="card-header">
           <div class="card-title">Configuration Authority (config.toml)</div>
@@ -266,7 +266,7 @@
     </section>
 
     <!-- TAB 5: Machine Infrastructure -->
-    <section id="tab-machines" class="tab-pane">
+    <section id="tab-machines" class="tab-pane" role="tabpanel" aria-labelledby="tabbtn-machines">
       <div class="card">
         <div class="card-header">
           <div class="card-title">Distributed Worker Fleet</div>
@@ -319,7 +319,7 @@
   </footer>
 
   <!-- Command Palette Modal -->
-  <div id="cmdPaletteModal" class="modal-overlay">
+  <div id="cmdPaletteModal" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Command palette">
     <div class="modal-content">
       <div class="modal-header">
         <span class="card-title">Command Palette</span>
