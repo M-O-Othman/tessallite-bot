@@ -26,6 +26,8 @@ Reply with exactly one JSON object and nothing else:
 actions = """
 {"type": "enrol_branch", "branch": "<branch name>", "routine": "<routine id, optional>"}
     Add a pushed branch to a routine's queue (for example "add branch demo-1 to the loop").
+    Also the way to retry a branch whose routine run is blocked: it starts a fresh run at the
+    branch's current commit; the blocked run stays in the records.
 {"type": "prepare_branch", "branch": "<new branch name>", "from": "<existing branch>", "routine": "<routine id, optional>"}
     Create a new working branch as an exact copy of an existing one and add it to a routine
     (for example "run the workday loop on lite-version as a benchmark": a copy keeps the
