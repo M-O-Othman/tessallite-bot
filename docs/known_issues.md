@@ -4,12 +4,11 @@ Paths are relative to the repository root.
 
 ## Open
 
-### ISSUE-018: GPT bridge answers lose list markers and code fences
-- **File**: external tool `/home/oz/gpt/chatgpt-cli/scripts/chatgpt.py` (`wait_for_response`)
-- **Description**: after the ISSUE-017 fix the answer text is complete, but the new ChatGPT answer markup is read as plain text: bullet markers and code fences are dropped and a code block's header labels ("Python", "Run") appear in the text.
-- **Status**: open. Fixing it needs one test prompt against ChatGPT; held back on the owner's instruction not to send further test prompts.
-
 ## Resolved (chat interface and fleet work, 25 October 2026)
+
+### ISSUE-018: GPT bridge answers lost list markers and code fences
+- **File**: external tool `/home/oz/gpt/chatgpt-cli/scripts/chatgpt.py` (`_ANSWER_TO_MARKDOWN_JS`)
+- **Resolution**: the answer is rebuilt as Markdown from the page: headings, lists, tables, inline code, links and the current code viewer (language from `data-language`, one line per `<div>`, header and buttons left out). Checked with one live prompt and offline against two saved real answers. Change in the bridge's working tree, not committed.
 
 ### ISSUE-017: The GPT review bridge did not return, and used the wrong model and effort
 - **File**: external tool `/home/oz/gpt/chatgpt-cli/scripts/chatgpt.py`, `scripts/config.py`, wrapper `~/.local/bin/GPT`
