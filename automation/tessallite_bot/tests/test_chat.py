@@ -141,6 +141,42 @@ class TestHumanNarration(ChatCase):
         self.assertEqual(self.planner_calls(), planner_before)
 
 
+
+class TestChiefConversation(ChatCase):
+    def test_unfamiliar_question_is_read_only_even_with_a_planner(self):
+        plan_id = self.dispatch_one_plan()
+        before = self.counts()
+        response = self.say("Why is the latest review queue waiting?")
+        self.assertEqual(response["intent"], "ask_chief")
+        self.assertTrue(response["read_only"])
+        self.assertEqual(self.counts(), before, "questions must not create a plan")
+        self.assertNotIn(plan_id, response["text"])
+        self.assertNotIn('"jobs"', response["text"], "planner JSON is not a chat answer")
+
+    def test_a_genuine_chief_answer_is_displayed_as_narration(self):
+        planner = Path(self.config.agents["fakeplanner"].command)
+        write_executable(planner,
+                         '#!/usr/bin/env python3\n'
+                         'print("I can see the current queue, but no review result is recorded yet.")\n')
+        response = self.say("What did the review tool discover in the last pass?")
+        self.assertEqual(response["intent"], "ask_chief")
+        self.assertTrue(response["read_only"])
+        self.assertIn("no review result", response["text"])
+        self.assertEqual(self.counts(), (0, 0))
+        folder = self.config.paths.local_work_dir / "chief-questions"
+        self.assertFalse(list(folder.glob("q-*")), "read-only prompts are not retained")
+
+    def test_action_requests_still_go_through_plan_preview(self):
+        from tessallite_bot.web.chief_chat import looks_like_question
+        from tessallite_bot.web.chat import classify
+        self.assertFalse(looks_like_question("Can you fix the failing tests?"))
+        self.assertEqual(classify(self.coordinator, "Can you fix the failing tests?")[0],
+                         "instruction")
+        self.assertEqual(classify(self.coordinator, "Implement the new dashboard")[0],
+                         "instruction")
+
+
+
 class TestActions(ChatCase):
     def test_an_instruction_is_previewed_then_dispatched_with_one_planner_call(self):
         reply = self.say("read issues on localtest")
