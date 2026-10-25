@@ -143,7 +143,7 @@ function renderPicture(m) {
   svg.classList.add('net-connections');
   svg.setAttribute('aria-hidden','true');
   const field = node('div','flow-content','');
-  const hub = node('a','automation-hub','<span class="automation-icon">✦</span>' +
+  const hub = node('a','automation-hub','<span class="automation-icon"><img src="/static/brand/tessallite-logo-submark.svg" alt=""></span>' +
     '<span class="automation-overline">TEAM LEAD</span>' +
     '<strong>Automation</strong>' +
     '<span class="automation-sub">Assign · coordinate · review</span>' +
