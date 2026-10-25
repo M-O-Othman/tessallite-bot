@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from ..config import Config
 from ..coordinator import Coordinator
+from .routes_bots import router as bots_router
 from .routes_chat import router as chat_router
 from .routes_operations import router as operations_router
 from .routes_plans import router as plans_router
@@ -112,6 +113,7 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
     app.include_router(saved_router)
     app.include_router(chat_router)
     app.include_router(operations_router)
+    app.include_router(bots_router)
     app.include_router(setup_router)
 
     # Static assets mount

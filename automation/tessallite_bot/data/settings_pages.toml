@@ -45,26 +45,27 @@ intro = "Worker hosts. Each machine is reached by its host name over SSH (or run
 
 [[pages]]
 id = "operators"
-title = "Operators"
-intro = "Named workers. An Operator is a recognisable identity over one real machine and the harnesses it may use there; it runs nothing itself, and the machine and harness are always shown beside it. Plans may say \"Ask Atlas to use Pi\"."
+title = "Bots"
+intro = "Your independent coding Bots. Give each Bot a permanent identity, machine, harnesses and work instructions."
 
   [[pages.sections]]
   table = "operators"
   kind = "collection"
-  title = "Operators"
+  title = "My Bots"
   fields = [
     { key = "display_name", type = "text", label = "Name" },
-    { key = "avatar", type = "select", label = "Avatar", options_from = "avatars" },
+    { key = "avatar", type = "select", label = "Fallback symbol", options_from = "avatars", help = "Upload a PNG on the Bot card. This symbol is used until a PNG is uploaded." },
     { key = "machine", type = "select", label = "Machine", options_from = "machines" },
     { key = "allowed_harnesses", type = "list", label = "Harnesses it may use", help = "Agent names installed on that machine. Empty means all of the machine's agents." },
     { key = "preferred_harness", type = "select", label = "Preferred harness", options_from = "agents" },
-    { key = "description", type = "text", label = "Short description", help = "For example: careful reviewer, fast implementer." },
+    { key = "description", type = "text", label = "Role", help = "For example: careful reviewer, fast implementer." },
+    { key = "instructions", type = "textarea", label = "Bot instructions", help = "Permanent working guidance for this Bot. Task instructions and repository protections take precedence." },
   ]
 
 [[pages]]
 id = "agents"
-title = "Agents"
-intro = "Coding-agent command lines. An agent is only a configuration entry: the binary, its argument template and how the prompt is delivered."
+title = "Coding harnesses"
+intro = "Coding harness commands installed on your machines and assigned to Bots."
 
   [[pages.sections]]
   table = "agents"
@@ -88,9 +89,9 @@ intro = "Coding-agent command lines. An agent is only a configuration entry: the
   [[pages.sections]]
   table = "planner"
   kind = "single"
-  title = "Planner"
+  title = "Team Lead"
   fields = [
-    { key = "agent", type = "select", label = "Planner agent", options_from = "agents" },
+    { key = "agent", type = "select", label = "Team Lead harness", options_from = "agents" },
     { key = "max_passes", type = "int", label = "Planning passes" },
     { key = "timeout_seconds", type = "int", label = "Timeout (seconds)" },
     { key = "follow_up_requires_dependency", type = "bool", label = "Follow-up pass only for plans with dependencies" },

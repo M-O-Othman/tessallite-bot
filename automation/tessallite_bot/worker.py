@@ -230,6 +230,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         "plan_id": payload.get("plan_id"),
         "job_id": payload.get("job_id"),
         "machine": machine,
+        "bot_id": payload.get("bot_id"),
         "agent": payload.get("agent_name"),
         "mode": mode,
         "state": "RUNNING",
@@ -352,9 +353,11 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         worktree_root = payload.get("worktree_root")
         create_worktree = bool(payload.get("create_worktree"))
         if create_worktree and worktree_root:
-            workdir = str(
-                Path(worktree_root).expanduser() / f"{payload.get('plan_id')}_{payload.get('job_id')}"
-            )
+            # Bot work is isolated by identity, and then by individual job.
+            bot_id = payload.get("bot_id")
+            bot_space = Path("bots") / bot_id if isinstance(bot_id, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", bot_id) else Path("unassigned")
+            workdir = str(Path(worktree_root).expanduser() / bot_space / f"{payload.get('plan_id')}_{payload.get('job_id')}")
+            Path(workdir).parent.mkdir(parents=True, exist_ok=True)
             if create_branch:
                 # a new branch, started from the configured base (or the current commit)
                 base = branch_policy.get("base_ref") or sha
@@ -434,6 +437,9 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             prompt_text = payload.get("instructions") or payload.get("prompt", "")
         else:
             prompt_text = payload.get("prompt", "")
+        bot_guidance = str(payload.get("bot_instructions") or "").strip()
+        if bot_guidance:
+            prompt_text += "\n\nBot-specific guidance (subject to job mode and repository safety rules):\n" + bot_guidance
         prompt_file.write_text(prompt_text, encoding="utf-8")
 
         agent = AgentConfig(

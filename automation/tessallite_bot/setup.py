@@ -119,7 +119,7 @@ def draft_from_config(text: str) -> dict[str, Any]:
         ],
         "operators": [
             {"id": name, **{k: body.get(k) for k in ("display_name", "avatar", "machine", "allowed_harnesses",
-                                                     "preferred_harness", "description")}}
+                                                     "preferred_harness", "description", "instructions")}}
             for name, body in (data.get("operators") or {}).items()
         ],
         "tools": {
@@ -213,6 +213,7 @@ def build_text(current: str | None, draft: dict[str, Any], bootstrap: bool) -> s
             "allowed_harnesses": _list(operator.get("allowed_harnesses")),
             "preferred_harness": operator.get("preferred_harness"),
             "description": operator.get("description"),
+            "instructions": operator.get("instructions"),
         })
         text = replace_table(text, ("operators", oid), body)
 
@@ -281,7 +282,7 @@ def check(text: str, config_dir: Path) -> dict[str, Any]:
         warnings.append("The web server would listen on the network without a token.")
     summary = (
         f"{len(config.repositories)} project(s) · {len(config.machines)} machine(s) · "
-        f"{len(config.operators)} Operator(s) · {len(config.agents)} harness(es)"
+        f"{len(config.operators)} Bot(s) · {len(config.agents)} harness(es)"
     )
     return {"ok": True, "error": "", "summary": summary, "warnings": warnings}
 

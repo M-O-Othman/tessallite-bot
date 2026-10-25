@@ -66,6 +66,7 @@ class OperatorConfig:
     allowed_harnesses: tuple[str, ...]
     preferred_harness: str | None
     description: str
+    instructions: str = ""
 
 
 @dataclass(frozen=True)
@@ -247,6 +248,7 @@ def parse_operators(raw: dict[str, Any]) -> dict[str, OperatorConfig]:
             allowed_harnesses=_strs(body, "allowed_harnesses", where),
             preferred_harness=_opt_str(body, "preferred_harness", where),
             description=str(body.get("description", "")),
+            instructions=str(body.get("instructions", "")),
         )
     return operators
 

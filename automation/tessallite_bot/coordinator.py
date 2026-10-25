@@ -719,6 +719,8 @@ class Coordinator:
             "job_id": job.short_id,
             "machine": machine.name,
             "agent_name": agent.name,
+            "bot_id": job.operator,
+            "bot_instructions": self.config.operators[job.operator].instructions if job.operator in self.config.operators else "",
             "mode": job.mode,
             "branch": job.branch,
             "repository": repo.name,
