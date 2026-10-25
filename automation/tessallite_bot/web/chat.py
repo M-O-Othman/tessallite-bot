@@ -360,7 +360,7 @@ def _list_plans(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     else:
         plans = plans[: c.config.chat.recent_plans]
     text = ("Here is the work matching your request." if needle else
-            "Here is the work I am tracking, with the latest activity first.") if plans else (
+            "Here is the work I am tracking, with active items first.") if plans else (
             "I couldn\'t find any matching work." if needle else "There is no recorded work yet.")
     return _reply("list_plans", text, {"type": "plans", "filter": needle,
                                        "plans": [_plan_summary(c, p) for p in plans]})

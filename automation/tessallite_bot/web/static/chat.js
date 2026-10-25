@@ -527,22 +527,52 @@ const CARDS = {
   },
   preview: (d) => {
     const p = d.preview;
-    const jobs = p.jobs.map(j => `<div class="job"><div class="job-line">${j.operator ? `<span class="chat-bot-portrait">${botAvatarMarkup(j.operator, 'compass', j.operator)}</span>` : ''}<span class="job-id">${esc(j.id)}</span>${j.problems.length ? badge('blocked') : badge('queued')}
-      <span class="job-where">${j.operator ? '<strong>' + esc(j.operator) + '</strong> · ' : ''}${esc(j.agent)} on <strong>${esc(j.machine)}</strong> · ${esc(j.mode)}${j.purpose ? ' · ' + esc(j.purpose) : ''}${j.branch ? ' · ' + esc(j.branch) : (j.branch_rule === 'dynamic' ? ' · new branch' : '')}${j.repository ? ' · ' + esc(j.repository) : ''}</span>
-      ${j.depends_on.length ? `<span class="card-sub">after ${esc(j.depends_on.join(', '))}</span>` : ''}${j.needs_approval ? ' <span class="badge badge-waiting">APPROVAL</span>' : ''}</div>
-      <div class="job-note">${esc(j.instructions)}</div>${j.problems.map(x => `<div class="job-error">${esc(x)}</div>`).join('')}
-      ${j.outside_project ? `<div class="job-error">This job works on project ${esc(j.repository)}, not the selected project ${esc(p.project)}.</div>` : ''}</div>`).join('');
+    const steps = p.jobs.map((j, i) => {
+      const firstLine = (j.instructions || '').split('\n').find(s => s.trim()) || 'Perform the assigned task';
+      const target = j.branch || (j.branch_rule === 'dynamic' ? 'a new branch' : '');
+      const worker = j.operator || j.agent || 'Assigned tool';
+      const route = 'Assigned to ' + worker +
+        (j.agent && j.operator ? ' using ' + j.agent : '') +
+        (j.machine && j.machine !== 'any' ? ' on ' + j.machine : '') +
+        (target ? ' · ' + target : '');
+      return '<div class="proposal-step">'+
+        '<div class="proposal-step-head"><span class="proposal-step-number">'+(i+1)+'</span>'+
+        '<strong>'+esc(firstLine)+'</strong></div>'+
+        '<div class="proposal-route">'+esc(route)+'</div>'+
+        (j.depends_on && j.depends_on.length ? '<div class="proposal-note">Runs after its prerequisite work.</div>' : '')+
+        (j.needs_approval ? '<div class="proposal-note">I will ask for your approval before this step.</div>' : '')+
+        (j.outside_project ? '<div class="job-error">This step uses project '+esc(j.repository)+
+          ', not the selected project '+esc(p.project)+'.</div>' : '')+
+        (j.problems || []).map(x=>'<div class="job-error">'+esc(x)+'</div>').join('')+
+      '</div>';
+    }).join('');
     const outside = p.jobs.some(j => j.outside_project);
-    const n = card('Team Lead workplan', 'Nothing has been recorded or started', `
-      ${p.interpretation_error ? `<div class="job-error">${esc(p.interpretation_error)}</div>` : ''}${jobs || '<div class="card-sub">No job.</div>'}`,
-      `<button class="btn btn-primary" data-go ${p.jobs.length ? '' : 'disabled'}>${outside ? 'Dispatch anyway' : 'Dispatch'}</button><button class="btn" data-edit>Edit</button><button class="btn" data-drop>Discard</button>`);
+    const n = card('Proposed approach', 'Nothing has started. Review the steps and choose when to proceed.',
+      (p.interpretation_error ? '<div class="job-error">'+esc(p.interpretation_error)+'</div>' : '')+
+      (steps || '<p class="card-sub">No actionable steps were proposed.</p>'),
+      '<button class="btn btn-primary" data-go '+(p.jobs.length?'':'disabled')+'>'+
+        (outside ? 'Start in another project' : 'Start work')+
+      '</button><button class="btn" data-edit>Adjust</button><button class="btn" data-drop>Dismiss</button>');
     n.querySelector('[data-go]').addEventListener('click', async (e) => {
       e.target.disabled = true;
-      try { addReply(await api('/api/chat/dispatch', { method: 'POST', body: { plan_text: d.plan_text, preview_id: p.preview_id, project: p.project || null } })); window.dispatchEvent(new CustomEvent('ops:refresh')); n.querySelector('.actions').innerHTML = '<span class="card-sub">Dispatched.</span>'; }
-      catch (err) { addError(err.message); e.target.disabled = false; }
+      try {
+        addReply(await api('/api/chat/dispatch', {
+          method:'POST',
+          body:{plan_text:d.plan_text,preview_id:p.preview_id,project:p.project||null}
+        }));
+        window.dispatchEvent(new CustomEvent('ops:refresh'));
+        n.querySelector('.actions').innerHTML='<span class="card-sub">Work started.</span>';
+      } catch(err) {
+        addError(err.message);
+        e.target.disabled = false;
+      }
     });
-    n.querySelector('[data-edit]').addEventListener('click', () => { input.value = d.plan_text; autoGrow(); input.focus(); });
-    n.querySelector('[data-drop]').addEventListener('click', () => { n.querySelector('.actions').innerHTML = '<span class="card-sub">Discarded.</span>'; });
+    n.querySelector('[data-edit]').addEventListener('click',()=>{
+      input.value=d.plan_text;autoGrow();input.focus();
+    });
+    n.querySelector('[data-drop]').addEventListener('click',()=>{
+      n.querySelector('.actions').innerHTML='<span class="card-sub">Proposal dismissed.</span>';
+    });
     return n;
   },
   author: () => {
