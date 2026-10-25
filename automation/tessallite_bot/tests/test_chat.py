@@ -106,6 +106,41 @@ class TestReadOnlyAnswers(ChatCase):
         self.assertEqual(card["plan"]["jobs"][0]["machine"], "localtest")
 
 
+
+class TestHumanNarration(ChatCase):
+    def test_plan_names_are_real_work_descriptions_not_database_ids(self):
+        plan_id = self.dispatch_one_plan()
+        response = self.say(f"show plan {plan_id}")
+        self.assertIn("read issues on localtest", response["text"])
+        self.assertNotIn(plan_id, response["text"])
+        plan = response["cards"][0]["plan"]
+        self.assertEqual(plan["id"], plan_id, "technical references remain available")
+        self.assertEqual(plan["title"], "read issues on localtest")
+        self.assertIn("waiting for their turn", plan["update"].replace("its turn", "their turn"))
+
+    def test_list_work_sends_titles_and_real_updates(self):
+        plan_id = self.dispatch_one_plan()
+        response = self.say("list plans")
+        self.assertEqual(response["cards"][0]["type"], "plans")
+        listing = response["cards"][0]["plans"]
+        self.assertEqual(listing[0]["id"], plan_id)
+        self.assertEqual(listing[0]["title"], "read issues on localtest")
+        self.assertTrue(listing[0]["update"])
+        self.assertNotIn(plan_id, response["text"])
+
+    def test_natural_progress_questions_are_read_only(self):
+        self.dispatch_one_plan()
+        count_before, planner_before = self.counts(), self.planner_calls()
+        for question in ("give me an update", "any progress?", "what happened today?",
+                         "what needs my attention?", "what is next?",
+                         "tell me what's happening", "how is the team doing?"):
+            answer = self.say(question)
+            self.assertTrue(answer["read_only"], question)
+            self.assertEqual(answer["intent"], "overview", question)
+        self.assertEqual(self.counts(), count_before)
+        self.assertEqual(self.planner_calls(), planner_before)
+
+
 class TestActions(ChatCase):
     def test_an_instruction_is_previewed_then_dispatched_with_one_planner_call(self):
         reply = self.say("read issues on localtest")
