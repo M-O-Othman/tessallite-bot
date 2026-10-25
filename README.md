@@ -23,6 +23,9 @@ the coordinator records actual exit codes, commits and output.
   Staff decision (checked against the scenario's own policy), fixer Bot, and a software merge
   into a trust-gated integration branch. Queue a branch from chat: `add branch <name> to the
   loop`. See docs/enhancements/scenario-contract.md.
+* **Universal tasks**: every task has an owner, status, blocker, outcome, evidence,
+  follow-up and durable history. GET /api/tasks/brief gives a PM-style update.
+  See docs/enhancements/universal-task-engine.md for the contract and caveats.
 * **Tools**: reusable capabilities in the same Automation screen (collapsed by default).
   Chief of Staff proposes typed inputs from the task. ZIP has a safe local adapter; the
   review, decision, fixer and merge adapters run only as scenario steps.

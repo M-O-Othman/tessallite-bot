@@ -80,6 +80,17 @@ configuration. It adds and updates; it never deletes anything, and running work 
 * The ready-made prompts under the box are the questions the chat understands; select one to
   ask it.
 
+## Universal task tracking
+
+Every action initiated manually, by the Chief of Staff, a Bot, an event, or
+a registered Tool is recorded as a task with an owner, execution status,
+blocker (if any), completion outcome, evidence and follow-up. Reports are
+derived from the recorded work: review cycles, remaining findings, responsible
+executor/machine, completed tasks, blockages and next assignments.
+
+The optional per-outcome evidence gates can require structured proof before
+the scenario advances. See docs/enhancements/universal-task-engine.md.
+
 ## 1c. The automation loop (scenarios)
 
 A scenario is a loop you configure: each step names a tool, and each outcome names the next
