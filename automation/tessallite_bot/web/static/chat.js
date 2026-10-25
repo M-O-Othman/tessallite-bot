@@ -44,6 +44,7 @@ function addUser(text, remember = true) {
 function addReply(reply, remember = true) {
   started();
   const node = el(`<div class="msg msg-bot ${reply.intent === 'error' ? 'msg-error' : ''}">
+    <div class="message-byline"><img src="/static/brand/tessallite-logo-submark.svg" alt="" width="26" height="26"><span>Chief of Staff</span></div>
     <div class="text">${esc(reply.text)}</div><div class="cards"></div>
     <div class="meta">${reply.read_only ? 'Answered from the records; nothing was started.' : ''}</div></div>`);
   const cards = node.querySelector('.cards');
@@ -201,10 +202,13 @@ function renderJobDetail(job) {
 
 function renderPlan(data) {
   const plan = data.plan;
-  const sub = `revision ${plan.revision} · created ${shortTime(plan.created_utc)}${plan.saved_plan ? ` · saved plan ${esc(plan.saved_plan)}` : ''}`;
-  const node = card(`Plan ${esc(plan.id)} ${badge(plan.state)}`, sub, `
+  const sub = esc(plan.update || 'Current work details');
+  const node = card(`${esc(plan.title || 'Work details')} ${badge(plan.state)}`, sub, `
     ${plan.interpretation_error ? `<div class="job-error">${esc(plan.interpretation_error)}</div>` : ''}
     <div data-jobs></div>
+    <details class="technical-details"><summary>Technical references</summary>
+      <div class="card-sub">${esc(plan.id)} · revision ${plan.revision} · created ${shortTime(plan.created_utc)}${plan.saved_plan ? ` · saved plan ${esc(plan.saved_plan)}` : ''}</div>
+    </details>
     <details><summary>Plan text${(plan.amendments || []).length ? ` and ${plan.amendments.length} amendment(s)` : ''}</summary>
       <pre class="block">${esc(plan.raw_plan_text || '')}</pre>
       ${(plan.amendments || []).map(a => `<div class="card-sub">${esc(a.name)}</div><pre class="block">${esc(a.text)}</pre>`).join('')}
@@ -248,11 +252,25 @@ function renderPlan(data) {
 // The default plan card: title, progress and one or two job rows in plain words.
 // Everything else (reports, policy, logs, amend) is behind one "Show details".
 const FINISHED = ['DONE', 'FAILED', 'BLOCKED', 'STOPPED'];
+function readableState(state) {
+  return ({RUNNING:'In progress', QUEUED:'Queued', DONE:'Completed',
+    BLOCKED:'Blocked', FAILED:'Needs attention', STOPPED:'Stopped', PLANNING:'Preparing'})[state] || state || 'Unknown';
+}
 function jobSentence(job) {
-  const who = job.operator ? `${job.operator_name || job.operator}, ` : '';
-  const what = job.purpose || job.mode;
-  const state = job.approval === 'required' && job.state === 'QUEUED' ? 'waits for your approval' : job.state.toLowerCase();
-  return `${who}${job.agent} on ${job.machine} · ${what}${job.branch ? ' · ' + job.branch : ''} — ${state}`;
+  const person = job.operator_name || job.operator || job.agent || 'A worker';
+  const branch = job.branch ? ' on ' + job.branch : '';
+  const purpose = job.purpose || '';
+  const verbs = {review:'reviewing', fix:'fixing', test:'testing',
+    implement:'implementing', inspect:'inspecting', deploy:'deploying', merge:'merging'};
+  const doing = verbs[purpose] || 'working';
+  const target = branch || ' on the assigned task';
+  if (job.approval === 'required' && job.state === 'QUEUED') return 'Your approval is needed before ' + person + ' can continue.';
+  if (job.state === 'RUNNING') return person + ' is ' + doing + target + '.';
+  if (job.state === 'DONE') return person + ' completed the task' + branch + '.';
+  if (job.state === 'QUEUED') return 'Waiting for ' + person + ' to start' + (branch ? ' work' + branch : '') + '.';
+  if (job.state === 'FAILED' || job.state === 'BLOCKED') return person + ' could not complete the task' + branch + '.';
+  if (job.state === 'STOPPED') return 'Work was stopped' + branch + '.';
+  return 'Status: ' + readableState(job.state) + '.';
 }
 
 function renderPlanCompact(data) {
@@ -260,8 +278,8 @@ function renderPlanCompact(data) {
   const jobs = plan.jobs || [];
   const finished = jobs.filter(j => FINISHED.includes(j.state)).length;
   const shown = [...jobs].sort((a, b) => (FINISHED.includes(a.state) ? 1 : 0) - (FINISHED.includes(b.state) ? 1 : 0)).slice(0, 2);
-  const node = el(`<div class="card plan-compact"><div class="card-head"><div><div class="card-title">Plan ${esc(plan.id)} ${badge(plan.state)}</div>
-      <div class="card-sub">${finished} of ${jobs.length} job${jobs.length === 1 ? '' : 's'} finished</div></div>
+  const node = el(`<div class="card plan-compact"><div class="card-head"><div><div class="card-title">${esc(plan.title || 'Current work')} ${badge(plan.state)}</div>
+      <div class="card-sub">${esc(plan.update || '')}</div>${jobs.length > 1 ? `<div class="work-progress">${finished} of ${jobs.length} tasks completed</div>` : ''}</div>
       <div class="actions"><button class="btn" type="button" data-details>Show details</button></div></div>
     <div class="progress"><span style="width:${jobs.length ? Math.round(100 * finished / jobs.length) : 0}%"></span></div>
     ${shown.map(j => `<div class="job-line plain">${j.operator ? `<span class="chat-bot-portrait">${botAvatarMarkup(j.operator, 'compass', j.operator_name || j.operator)}</span>` : ''}${badge(j.approval === 'required' && j.state === 'QUEUED' ? 'waiting' : j.state)} <span>${esc(jobSentence(j))}</span>
@@ -288,28 +306,66 @@ function renderPlanCompact(data) {
 }
 
 function renderPlans(data) {
-  const rows = data.plans.map(p => `<tr data-plan="${esc(p.id)}" data-state="${esc(p.state)}">
-    <td class="link mono">${esc(p.id)}</td><td>${badge(p.state)}</td><td>${p.job_count}</td>
-    <td>${esc(Array.from(new Set(p.jobs.map(j => j.machine))).join(', '))}</td>
-    <td class="card-sub">${shortTime(p.created_utc)}</td>
-    <td>${p.state === 'RUNNING' ? '<button class="btn btn-danger" data-stop>Stop</button>' : ''}
-        ${['STOPPED', 'FAILED', 'BLOCKED'].includes(p.state) ? '<button class="btn" data-resume>Resume</button>' : ''}</td></tr>`).join('');
-  const node = card('Plans', data.filter ? `matching ${esc(data.filter)}` : '', data.plans.length ? `
-    <input type="search" placeholder="Filter by id, state or machine" aria-label="Filter plans" style="margin-bottom:6px">
-    <div class="table-wrap"><table class="rows"><thead><tr><th>Plan</th><th>State</th><th>Jobs</th><th>Machines</th><th>Created</th><th></th></tr></thead>
-    <tbody>${rows}</tbody></table></div>` : '<div class="card-sub">No plans.</div>');
-  const filter = node.querySelector('input[type="search"]');
-  if (filter) filter.addEventListener('input', () => {
-    const needle = filter.value.trim().toLowerCase();
-    node.querySelectorAll('tbody tr').forEach(tr => { tr.hidden = needle && !tr.textContent.toLowerCase().includes(needle); });
+  const plans = data.plans || [];
+  const node = el('<div class="card work-feed"><div class="work-feed-top">'+
+    '<strong>'+esc(data.filter ? 'Matching work' : 'Work in progress and recent activity')+'</strong>'+
+    (plans.length>3?'<button type="button" class="work-show-more">Show all</button>':'')+
+    '</div><div class="work-feed-items"></div>'+
+    '<details class="work-feed-search"><summary>Find specific work</summary>'+
+    '<input type="search" placeholder="Filter by id, state or machine" aria-label="Filter work"></details></div>');
+  const list = node.querySelector('.work-feed-items');
+  const ordered = [...plans].sort((a,b) => {
+    const priority = {RUNNING:0, PLANNING:1, BLOCKED:2, FAILED:3, QUEUED:4, DONE:5, STOPPED:6};
+    return (priority[a.state] ?? 8) - (priority[b.state] ?? 8);
   });
-  node.querySelectorAll('tbody tr').forEach(tr => {
-    const id = tr.dataset.plan;
-    tr.querySelector('.link').addEventListener('click', () => send(`show plan ${id}`));
-    const stop = tr.querySelector('[data-stop]');
-    if (stop) stop.addEventListener('click', () => act({ action: 'stop', plan_id: id }, stop));
-    const resume = tr.querySelector('[data-resume]');
-    if (resume) resume.addEventListener('click', () => act({ action: 'resume', plan_id: id }, resume));
+  if (!plans.length) list.textContent = data.filter ? 'Nothing matches that request.' : 'Nothing recorded yet.';
+  ordered.forEach((plan, i) => {
+    const label = readableState(plan.state);
+    const entry = el('<article class="work-entry" data-plan="'+esc(plan.id)+'">'+
+      '<div class="work-entry-head"><strong>'+esc(plan.title || 'Untitled work')+'</strong>'+
+      '<span class="work-state" data-state="'+esc(plan.state)+'">'+esc(label)+'</span></div>'+
+      '<p class="work-entry-update">'+esc(plan.update || 'No progress reported yet.')+'</p>'+
+      '<div class="work-entry-controls"><button type="button" class="work-open">See work</button>'+
+      (plan.state==='RUNNING'?'<button type="button" data-work-stop>Stop</button>':'')+
+      (['FAILED','BLOCKED','STOPPED'].includes(plan.state)?'<button type="button" data-work-resume>Resume</button>':'')+
+      '</div><div class="work-expanded"></div></article>');
+    if (i >= 3 && !data.filter) entry.hidden = true;
+    const open = entry.querySelector('.work-open');
+    open.addEventListener('click', async () => {
+      const slot = entry.querySelector('.work-expanded');
+      if (slot.childElementCount) {
+        slot.replaceChildren(); open.textContent = 'See work'; return;
+      }
+      open.disabled = true;
+      try {
+        const details = await api('/api/chat/plan/' + encodeURIComponent(plan.id));
+        slot.replaceChildren(renderPlan(details));
+        hydrateBotAvatars(slot);
+        open.textContent = 'Hide details';
+      } catch(err) {
+        addError(err.message);
+      } finally {open.disabled = false;}
+    });
+    const stop = entry.querySelector('[data-work-stop]');
+    if (stop) stop.addEventListener('click',()=>act({action:'stop',plan_id:plan.id},stop));
+    const resume = entry.querySelector('[data-work-resume]');
+    if (resume) resume.addEventListener('click',()=>act({action:'resume',plan_id:plan.id},resume));
+    list.appendChild(entry);
+  });
+  const showMore = node.querySelector('.work-show-more');
+  if(showMore) showMore.addEventListener('click',()=>{
+    const more = showMore.textContent==='Show all';
+    list.querySelectorAll('.work-entry').forEach((entry,i)=>{entry.hidden = !data.filter && !more && i>=3;});
+    showMore.textContent = more ? 'Show less' : 'Show all';
+  });
+  const filter = node.querySelector('input[type="search"]');
+  filter.addEventListener('input', () => {
+    const needle = filter.value.trim().toLowerCase();
+    list.querySelectorAll('.work-entry').forEach(entry => {
+      const id = entry.dataset.plan.toLowerCase();
+      entry.hidden = Boolean(needle) && !(entry.textContent.toLowerCase().includes(needle)||id.includes(needle));
+    });
+    if(showMore) showMore.hidden = Boolean(needle);
   });
   return node;
 }
@@ -434,16 +490,21 @@ function renderSavedRows(rows, title) {
 }
 
 const CARDS = {
-  overview: (d) => card('Overview', `${esc(d.hostname)} · ${shortTime(d.utc)}`, `<div class="stats">
-    ${[['Plans', d.plans], ['Active plans', d.active_plans], ['Jobs running', d.running_jobs], ['Waiting for approval', d.awaiting_approval],
-       ['Machines', `${d.enabled_machines} of ${d.machines}`], ['Agents', d.agents], ['Saved plans', d.saved_plans], ['Schedules', d.schedules]]
-      .map(([k, v]) => `<div class="stat"><div class="stat-label">${k}</div><div class="stat-value">${esc(v)}</div></div>`).join('')}</div>
-    <dl class="kv" style="margin-top:8px"><dt>Team Lead</dt><dd>${esc(d.planner_agent)}</dd><dt>Scheduler</dt><dd>${d.background_tick ? 'running in the web server' : 'run tessallite-bot watch'}</dd>
-    <dt>Database</dt><dd class="mono">${esc(d.database)}</dd><dt>Configuration</dt><dd class="mono">${esc(d.config_source)}</dd></dl>`,
+  overview: (d) => card('At a glance', '', 
+    '<div class="briefing-points">'+
+    '<p><strong>'+esc(d.running_jobs)+' working</strong> · '+esc(d.awaiting_approval)+' needing approval</p>'+
+    (d.active_plans ? '<p>'+esc(d.active_plans)+' active workplan(s) are being tracked.</p>' : '<p>No active workplans right now.</p>')+
+    '<details class="technical-details"><summary>Technical details</summary>'+
+    '<dl class="kv"><dt>Coordinator</dt><dd>'+esc(d.hostname)+'</dd>'+
+    '<dt>Recorded at</dt><dd>'+esc(shortTime(d.utc))+'</dd>'+
+    '<dt>Chief of Staff harness</dt><dd>'+esc(d.planner_agent)+'</dd>'+
+    '<dt>Machines</dt><dd>'+esc(d.enabled_machines)+' of '+esc(d.machines)+'</dd>'+
+    '<dt>Database</dt><dd>'+esc(d.database)+'</dd>'+
+    '<dt>Configuration</dt><dd>'+esc(d.config_source)+'</dd></dl></details></div>',
     '<button class="btn" data-tick>Run the scheduler now</button>'),
   plans: renderPlans,
   plan: renderPlanCompact,
-  job: (d) => { const n = card(`Job ${esc(d.job.id)} ${badge(d.job.state)}`, '', ''); n.appendChild(jobRow(d.plan_id, d.job)); n.querySelector('[data-job-detail]').innerHTML = renderJobDetail(d.job); return n; },
+  job: (d) => { const n = card(`Task update ${badge(d.job.state)}`, '', ''); n.appendChild(jobRow(d.plan_id, d.job)); n.querySelector('[data-job-detail]').innerHTML = renderJobDetail(d.job); return n; },
   logs: renderLogs,
   machines: renderMachines,
   machine: renderMachine,
