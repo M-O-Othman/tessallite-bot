@@ -291,7 +291,7 @@ def record_job(coordinator: "Coordinator", job_id: str) -> dict[str, Any] | None
     ):
         return current
     try:
-        return change(
+        updated = change(
             db, task["id"], state=state,
             executor=job.operator or job.agent, machine=job.machine if job.machine != "any" else None,
             progress=("Completed on " + job.machine if state == "COMPLETED" else
@@ -304,10 +304,37 @@ def record_job(coordinator: "Coordinator", job_id: str) -> dict[str, Any] | None
             next_action="Review results" if state == "COMPLETED" else None,
             actor="coordinator", strict=False,
         )
+        if updated["parent_id"] and state in {"RUNNING", "BLOCKED", "FAILED"}:
+            parent = get(db, updated["parent_id"])
+            if parent["state"] == "RUNNING":
+                change(db, parent["id"], executor=job.operator or job.agent,
+                       machine=job.machine if job.machine != "any" else None,
+                       progress="Execution on " + job.machine if state == "RUNNING" else
+                                "Execution reported " + state.lower(),
+                       actor="coordinator")
+        return updated
     except ConfigError:
         # Corrupt external result content must never break the core coordinator.
         return get(db, task["id"])
 
+
+
+
+def link_plan(db: sqlite3.Connection, plan_id: str, parent_id: str) -> None:
+    """A scenario step owns its execution plan, avoiding double-counted PM work."""
+    parent = get(db, parent_id)
+    if parent["source_type"] != "scenario":
+        raise ConfigError("only scenario tasks may adopt execution plans")
+    for row in db.execute("SELECT id FROM jobs WHERE plan_id=?", (plan_id,)).fetchall():
+        job = by_source(db, "job:" + row["id"])
+        if not job or job["parent_id"] == parent_id:
+            continue
+        if job["parent_id"]:
+            raise ConfigError("execution job is already owned by another task")
+        db.execute("UPDATE work_tasks SET parent_id=?,updated_utc=? WHERE id=?",
+                   (parent_id, _utc(), job["id"]))
+        _history(db, job["id"], "scenario engine", "linked_to_scenario", job["state"],
+                 {"parent_task_id": parent_id, "plan_id": plan_id})
 
 def reconcile_jobs(coordinator: "Coordinator") -> int:
     """Backfill historical jobs; safe to call after restart or during status reads."""
@@ -347,7 +374,10 @@ def history(db: sqlite3.Connection, task_id: str) -> list[dict[str, Any]]:
 
 def brief(db: sqlite3.Connection, project: str | None = None) -> dict[str, Any]:
     """Materialised PM briefing. No AI inference or invented stage transitions."""
-    tasks = list_tasks(db, project=project, limit=1000)
+    # Execution jobs belonging to a scenario step are detail records; counting
+    # both the parent and the job would falsely double the team's completed work.
+    tasks = [t for t in list_tasks(db, project=project, limit=1000)
+             if not (t["source_type"] == "job" and t["parent_id"])]
     counts = {state.lower(): sum(t["state"] == state for t in tasks) for state in STATES}
     running = [t for t in tasks if t["state"] == "RUNNING"]
     blocked = [t for t in tasks if t["state"] in ("BLOCKED", "FAILED")]

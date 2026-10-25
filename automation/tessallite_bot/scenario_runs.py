@@ -332,7 +332,7 @@ def complete(
             completion=(str(evidence.get("summary") or outcome)[:200] if not failed else None),
             progress="Step finished: " + outcome,
             blocker=reason if failed else None,
-            evidence=factual if not failed else None,
+            evidence=factual,
             next_action=(next_step["task"][:250] if next_step
                          else "Workflow complete" if next_state == "DONE"
                          else "Attention required"),
@@ -369,8 +369,11 @@ def attach(coordinator: "Coordinator", run_id: int, claim_token: str, facts: dic
         if record and record["state"] == "RUNNING":
             tool_plan = facts.get("loop_plan")
             bot = facts.get("loop_bot")
+            if tool_plan:
+                task_ledger.link_plan(coordinator.db, str(tool_plan), record["id"])
             task_ledger.change(
                 coordinator.db, record["id"],
+                owner=str(bot) if bot else None,
                 progress="Executing assigned work" if tool_plan else "Tool progress recorded",
                 executor=str(bot) if bot else None,
                 next_action="Await result and verify evidence",
