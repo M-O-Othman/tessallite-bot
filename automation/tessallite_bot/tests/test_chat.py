@@ -132,8 +132,8 @@ class TestHumanNarration(ChatCase):
         self.dispatch_one_plan()
         count_before, planner_before = self.counts(), self.planner_calls()
         for question in ("give me an update", "any progress?", "what happened today?",
-                         "what needs my attention?", "what is next?",
-                         "tell me what's happening", "how is the team doing?"):
+                         "what needs my attention?", "what is next?", "what's happening?",
+                         "how are we doing?", "tell me what's happening", "how is the team doing?"):
             answer = self.say(question)
             self.assertTrue(answer["read_only"], question)
             self.assertEqual(answer["intent"], "overview", question)

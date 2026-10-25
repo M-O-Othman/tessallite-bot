@@ -51,10 +51,11 @@ function renderTeam(ops) {
     portrait.innerHTML=botAvatarMarkup(bot.id,bot.avatar,bot.name);
     const labels=el('span','member-labels');
     const name=el('strong','member-name',bot.name);
+    const role=el('span','member-role',bot.description||'Coding team member');
     const detail=el('span','member-update',bot.current?.branch
       ? sentence(bot.current.branch,38)
-      : titleState(bot.status));
-    labels.append(name,detail);
+      : bot.personality ? sentence(bot.personality.split(/[.!?]/)[0],48) : titleState(bot.status));
+    labels.append(name,role,detail);
     const dot=el('span','member-state-dot');
     dot.setAttribute('aria-hidden','true');
     button.append(portrait,labels,dot);
