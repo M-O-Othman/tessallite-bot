@@ -8,7 +8,6 @@ the whole configuration loader along.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Mapping
 
 __all__ = ["ConfigError", "AgentConfig", "AgentContext"]
 

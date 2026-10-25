@@ -12,7 +12,6 @@ templates, limits, timeouts, policy — comes from the configuration file.
 from __future__ import annotations
 
 import json
-import os
 import shlex
 import sqlite3
 import subprocess
@@ -195,6 +194,28 @@ class Coordinator:
         ).fetchone()
         return f"{prefix}-{today}-{int(row['n']) + 1:03d}"
 
+    def _reserve_plan_id(self, saved_plan: str | None) -> str:
+        """Take the next plan id before planning starts.
+
+        Planning can take minutes, and another process (the web server, a CLI
+        run, a schedule) may create a plan meanwhile.  The row is inserted at
+        once in state PLANNING, so the id is unique across processes; on a
+        clash the next id is tried.
+        """
+        for _ in range(20):
+            plan_id = self._new_plan_id()
+            try:
+                self.db.execute(
+                    "INSERT INTO plans (id, revision, raw_plan_path, state, created_utc, saved_plan) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (plan_id, 1, str(self.plan_dir(plan_id) / "original-workplan.md"), "PLANNING", _now(), saved_plan),
+                )
+                self.db.commit()
+                return plan_id
+            except sqlite3.IntegrityError:
+                self.db.rollback()
+        raise ConfigError("could not allocate a plan id; another process keeps taking them")
+
     def create_plan(
         self,
         plan_text: str,
@@ -242,7 +263,8 @@ class Coordinator:
         preview: dict[str, Any] | None = None,
         constraints: dict[str, Any] | None = None,
     ) -> tuple[PlanView, PlanInterpretation]:
-        plan_id = self._new_plan_id()
+        saved = (constraints or {}).get("saved_plan")
+        plan_id = self._reserve_plan_id(saved)
         plan_dir = self.plan_dir(plan_id)
         (plan_dir / "amendments").mkdir(parents=True, exist_ok=True)
         plan_file = plan_dir / "original-workplan.md"
@@ -252,7 +274,14 @@ class Coordinator:
                 json.dumps(constraints, indent=2, sort_keys=True), encoding="utf-8"
             )
 
-        interpretation = self._interpret(plan_text, plan_dir / "planner", preview, constraints)
+        try:
+            interpretation = self._interpret(plan_text, plan_dir / "planner", preview, constraints)
+        except Exception as exc:
+            # the reserved row must not stay PLANNING forever
+            (plan_dir / "interpretation-error.txt").write_text(f"{type(exc).__name__}: {exc}", encoding="utf-8")
+            self.db.execute("UPDATE plans SET state = 'FAILED' WHERE id = ?", (plan_id,))
+            self.db.commit()
+            raise
         (plan_dir / "interpreted-jobs.json").write_text(
             json.dumps(interpretation.raw, indent=2, sort_keys=True), encoding="utf-8"
         )
@@ -269,11 +298,9 @@ class Coordinator:
             (plan_dir / "interpretation-error.txt").write_text(reason, encoding="utf-8")
             interpretation.error = reason
 
-        saved = (constraints or {}).get("saved_plan")
         self.db.execute(
-            "INSERT INTO plans (id, revision, raw_plan_path, state, created_utc, saved_plan) "
-            "VALUES (?,?,?,?,?,?)",
-            (plan_id, 1, str(plan_file), state, _now(), saved),
+            "UPDATE plans SET raw_plan_path = ?, state = ? WHERE id = ?",
+            (str(plan_file), state, plan_id),
         )
         self._insert_jobs(plan_id, interpretation.jobs)
         self.db.commit()
@@ -647,15 +674,17 @@ class Coordinator:
         )
         return "\n".join(parts)
 
-    def _lock_path(self, machine: MachineConfig, checkout: str, job: JobView) -> str:
-        """The worker's lock: one per machine, or one per checkout when it runs several jobs."""
+    def _lock_path(self, machine: MachineConfig, checkout: str) -> str:
+        """The worker's lock: one per machine, or one per checkout when it runs several jobs.
+
+        Even with dedicated worktrees, jobs on one checkout share its branches, and the
+        worker's branch evidence covers the whole repository; so one job at a time per
+        checkout keeps that evidence sound.
+        """
         state_dir = Path(machine.remote_state_dir).expanduser()
         if self.config.machine_capacity(machine) <= 1:
             return str(state_dir / self.config.worker.lock_file)
-        key = checkout
-        if machine.create_worktree and machine.worktree_root:
-            key = f"{checkout}-{job.plan_id}-{job.short_id}"
-        safe = "".join(c if c.isalnum() else "_" for c in key).strip("_")[-120:]
+        safe = "".join(c if c.isalnum() else "_" for c in checkout).strip("_")[-120:]
         return str(state_dir / "locks" / f"{safe}.lock")
 
     def _payload(
@@ -680,7 +709,7 @@ class Coordinator:
             "prompt": prompt,
             "instructions": self._job_instructions(plan, job),
             "plan_file": str(self.plan_workplan_path(plan)),
-            "lock_path": self._lock_path(machine, checkout, job),
+            "lock_path": self._lock_path(machine, checkout),
             "git": {
                 "allowed_remotes": list(repo.allowed_remotes),
                 "remote_url": repo.remote_url,
@@ -892,8 +921,13 @@ class Coordinator:
             if self._collect_job_result(plan, job):
                 changed += 1
                 continue
-            # no result yet: if the worker process is gone, the job cannot finish
+            # no result yet: if the worker process is gone, the job cannot finish.
+            # The worker writes its result and then exits, so look once more after
+            # finding it gone: it may have finished between the two checks.
             if job.remote_pid and not self._worker_alive(job):
+                if self._collect_job_result(plan, job):
+                    changed += 1
+                    continue
                 self.db.execute(
                     "UPDATE jobs SET state = 'FAILED' WHERE id = ?", (job.id,)
                 )
@@ -986,7 +1020,6 @@ class Coordinator:
 
     def _dispatch_ready(self, plan: PlanView) -> int:
         changed = 0
-        plan_text = self.plan_workplan_path(plan).read_text(encoding="utf-8")
         allowed = (self.constraints(plan.id) or {}).get("machines") or None
         for job in plan.jobs:
             if job.state != "QUEUED":

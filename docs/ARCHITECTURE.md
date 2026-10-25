@@ -256,35 +256,49 @@ the plan, the job JSON, the database or the logs — credentials stay on the wor
 
 ---
 
-## 9. The operations console
+## 9. The web interface
 
-`tessallite-bot web` serves the same coordinator through a FastAPI application and a zero-build
-single-page console (no Node toolchain, no bundler).
+`tessallite-bot web` serves the same coordinator through a FastAPI application and two
+zero-build pages (no Node toolchain, no bundler): the chat (`/`) and the configuration
+pages (`/settings`).
 
 ```
 Browser ──HTTP/JSON──► FastAPI (web/) ──► Coordinator ──► SQLite + plan artefacts
-   ▲                         │
-   └────SSE (log stream)─────┘
+   ▲                     │   │
+   └─SSE (log stream)────┘   └──► config_store ──► the TOML file (validated, backed up)
 ```
 
-* **API surface**: the endpoints listed in the UI specification (`/api/system`,
-  `/api/plans…`, `/api/config…`, `/api/machines…`, `/api/coordinator/tick`).
-* **Scheduling**: the console advances the coordinator on a timer
-  (`[web] background_tick`); the "Tick Scheduler" button forces one cycle. Both paths go
-  through the same scheduler lock.
-* **Configuration Authority**: the console can edit `config.toml` in the browser. A save
-  is validated before anything is written, the previous file is backed up, a rejected
-  write is rolled back, and a restore is confined to the backups directory.
-* **Console facts come from the server**: the workflow snippets in the Compose tab are
-  generated from the configured machines and agents, so the client never names a host.
-* **Secrets**: the bearer token lives in the browser's `localStorage` and is never
-  written to the plan, the job JSON, the database or the logs.
+* **Chat** (`web/chat.py`): messages are classified by the patterns in
+  `data/chat_phrases.toml`. Read-only intents read the database and the configuration;
+  unrecognised text goes to the planner as a preview; Dispatch reuses that preview.
+* **Configuration pages** (`web/routes_settings.py`, `data/settings_pages.toml`): a save
+  replaces one table in the file text (`config_store.replace_table`), is validated by
+  `load_config` on a temporary copy, backs up the old file and switches the coordinator to
+  the new configuration.
+* **Scheduling**: the server advances the coordinator on a timer (`[web] background_tick`);
+  the tick also starts due saved-plan schedules. All paths take the scheduler lock.
+* **Secrets**: the bearer token lives in the browser's `localStorage` and, on the server, in
+  the file or an environment variable (`token_env`); it is never returned by the API or
+  written to plans, jobs, the database or logs.
+
+## 9a. Branches, fleet and saved plans
+
+| Concern | Owner | Rule |
+|---|---|---|
+| Protected branches | `branches.py` (also shipped to every worker) | `main` always; plus repository and worker lists (glob patterns). A write needs the mode's permission and the repository's `allow_protected_writes`. Checked by the planner validation, the coordinator before dispatch, and the worker before and after the agent. |
+| Dynamic branches | `branches.py`, coordinator, worker | named from a pattern at plan creation; created by the worker in a dedicated worktree from the repository's base branch |
+| Machine choice | `fleet.py` | named machine or `any`: enabled, has the agent, a checkout of the repository and the capabilities, below `max_jobs`, least loaded |
+| One writer per branch | `fleet.branch_owner` | a RUNNING writing job owns (repository, branch) across all plans and machines |
+| Saved plans | `saved_plans.py` | the owner's text is the authority; the coordinator enforces repository, branch rule, machines and approval points (`apply_constraints`) |
+| Schedules and series | `schedules.py` | due runs start in the tick; stop conditions end the series; `converged` when the stop word appears |
+| Approvals | coordinator | a job matching an approval point waits (`approval = required`) until approved |
+| Notifications | `notify.py` | file, command or webhook channels; failures are logged, never fatal |
 
 ---
 
 ## 10. Deliberate non-goals
 
-No fixed review/fix/merge workflow · no hard-coded machine-agent pairs · no automatic
+No review/fix/merge workflow in the code (a recurring workflow is the owner's saved text) · no hard-coded machine-agent pairs · no automatic
 reviews or severity adjudication · no merges or `main` writes without the current plan's
 instruction · no GitHub Actions, CI matrix or second issue store · no dashboard · no
 broker, queue or service layer · no rebuild of Tessallite's own tests, deployment scripts

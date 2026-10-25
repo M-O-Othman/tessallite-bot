@@ -1,16 +1,89 @@
 # Known Issues and Defect Log
 
-## Resolved Issues
+Paths are relative to the repository root.
 
-### ISSUE-001: SQLite Thread Affiliation in Asynchronous Web Frameworks
-- **File Reference**: [automation/tessallite_bot/coordinator.py](file:///media/oz/work/my-code/tessallite-automation/tessallite_bot/automation/tessallite_bot/coordinator.py#L98)
-- **Description**: SQLite connections instantiated without `check_same_thread=False` raise `sqlite3.ProgrammingError` when queried from FastAPI worker threadpools (`anyio.to_thread.run_sync`).
-- **Root Cause**: Python's `sqlite3` module enforces single-thread access by default unless explicitly disabled.
-- **Resolution**: Initialized the SQLite database connection with `check_same_thread=False` in `Coordinator._init_state()`.
+## Open
 
-### ISSUE-002: Remote Machine Agent Probe Path Resolution
-- **File Reference**: [automation/tessallite_bot/web/routes_system.py](file:///media/oz/work/my-code/tessallite-automation/tessallite_bot/automation/tessallite_bot/web/routes_system.py#L235)
-- **Description**: Machine diagnostic probe used `which <command>` which fails when agent commands are specified as direct absolute or relative paths outside system `$PATH`.
-- **Root Cause**: Reliance on `which` rather than testing both shell command availability and direct executable file access.
-- **Resolution**: Updated probe command to evaluate `(command -v <target> >/dev/null 2>&1 || test -x <target>)`.
+### ISSUE-014: The running web server on this host is open on the network
+- **File**: local `automation/tessallite_bot/config.toml` (not committed), process started with `web --host 0.0.0.0 --port 8123`
+- **Description**: the server binds every interface and its configuration sets no `[web].token`. Anyone who can reach port 8123 can read plans and rewrite the configuration file, which decides which commands every machine runs.
+- **Status**: owner decision (`docs/questions/questions_chat-interface.md`, Q4). The owner asked to keep binding and token authentication as they are. `[web].token_env` now lets the token live in `~/.config/tessallite-bot/.env`.
 
+### ISSUE-015: The configured planner agent is out of provider credit
+- **File**: `[planner].agent = "codex"` in the local configuration
+- **Description**: Codex answers "You've hit your usage limit" until 30 October 2026, so every plan fails at interpretation. The live verification runs used `claude` as the planner in an isolated copy of the configuration.
+- **Status**: environment; change `[planner].agent` on the Agents page if Codex stays unavailable.
+
+## Resolved (chat interface and fleet work, 25 October 2026)
+
+### ISSUE-003: The scheduler lock was taken but not honoured
+- **File**: `automation/tessallite_bot/coordinator.py` (`tick`)
+- **Description**: `tick()` entered the scheduler lock but ran the pass even when the lock was held, so the web server's loop and a `watch` process could dispatch at the same time.
+- **Resolution**: a pass that does not get the lock returns without doing anything.
+
+### ISSUE-004: Two queued writers for one branch blocked each other forever
+- **File**: `automation/tessallite_bot/coordinator.py` (`_branch_writer`), now `fleet.branch_owner`
+- **Description**: a QUEUED writing job counted as the owner of its branch, so two queued writers each waited for the other.
+- **Resolution**: only a RUNNING writing job owns a (repository, branch); the first dispatched wins. Guard: `tests/test_fleet.py::TestOneWriterPerBranch`.
+
+### ISSUE-005: A redispatched job could pick up an old result
+- **File**: `automation/tessallite_bot/coordinator.py` (`_dispatch`)
+- **Description**: a `result.json` left by an earlier attempt (for example "machine busy") stayed in the remote job folder and was collected as the new attempt's result.
+- **Resolution**: the old result is removed before the worker starts. Guard: `tests/test_fleet.py::TestSshDispatch`.
+
+### ISSUE-006: A named branch in a dedicated worktree was checked out detached
+- **File**: `automation/tessallite_bot/worker.py`
+- **Description**: `git worktree add --detach <path> <branch>` meant the agent's commits did not move the branch it was asked to work on; the worker also insisted that the main checkout had the branch checked out even when a worktree was used.
+- **Resolution**: a named branch is attached in the worktree; the checked-out-branch check applies only without a worktree.
+
+### ISSUE-007: Protected branches were enforced by mode alone
+- **File**: `automation/tessallite_bot/worker.py`, `planner.py`, `coordinator.py`
+- **Description**: a `main-write` job could write any protected branch; there was no repository-level permission, no pre-run check, no pattern support, no check of remote changes, and a read-only job that deleted a branch was not flagged.
+- **Resolution**: `branches.py` holds one rule used by the planner, the coordinator and the worker (before and after the agent), with `main` always protected and a write requiring both the mode and the repository's `allow_protected_writes`. Guard: `tests/test_branches.py`.
+
+### ISSUE-008: The example configuration was not valid TOML
+- **File**: `automation/tessallite_bot/config.example.toml`
+- **Description**: `[web]` declared `cors_origins` twice; copying the example produced a file the loader rejected.
+- **Resolution**: duplicate removed; the example loads.
+
+### ISSUE-009: The API returned the web token in clear
+- **File**: `automation/tessallite_bot/web/routes_system.py` (`GET /api/config`)
+- **Description**: the parsed configuration included `web.token`.
+- **Resolution**: the API reports only whether a token is set; the pages treat it as write-only. Guard: `tests/test_settings_api.py::TestSecrets`.
+
+### ISSUE-010: Workflow snippet wording was hard-coded in the server
+- **File**: `automation/tessallite_bot/web/routes_system.py` (`workflow_templates`)
+- **Description**: the snippet texts lived in source code.
+- **Resolution**: moved to `data/plan_templates.toml` and filled from the configured estate.
+
+### ISSUE-012: Two processes creating plans at once took the same plan id
+- **File**: `automation/tessallite_bot/coordinator.py` (`_create_plan`, `_new_plan_id`)
+- **Description**: the id was counted before the planner ran (minutes) and inserted afterwards. Found in the live runs: two CLI runs both took `L-20261025-003`; the second crashed on the unique constraint after overwriting the first plan's workplan file, so the first plan's agent received the other plan's text (it refused to write, correctly).
+- **Resolution**: the id is reserved by inserting the plan row (state PLANNING) before planning, retrying on a clash; a failed interpretation marks the row FAILED. Guard: `tests/test_fleet.py::TestPlanIdsAcrossProcesses`.
+
+### ISSUE-013: A job that finished between two checks was marked FAILED
+- **File**: `automation/tessallite_bot/coordinator.py` (`_collect_results`)
+- **Description**: the coordinator looked for the result, then checked whether the worker was alive. A worker that wrote its result and exited between the two checks was recorded as "gone and produced no result file". Found as an intermittent failure of the SSH dispatch test.
+- **Resolution**: when the worker is gone, the result is looked for once more before the job is failed. Guard: `tests/test_fleet.py::TestSshDispatch` (stable over repeated runs).
+
+### ISSUE-016: Concurrent jobs in one checkout blamed each other's branch changes
+- **File**: `automation/tessallite_bot/coordinator.py` (`_lock_path`), `automation/tessallite_bot/fleet.py`
+- **Description**: introduced during this work and found in the live runs. With `max_jobs > 1` and a worktree per job, two jobs could run in the same repository checkout; the worker's branch evidence covers the whole repository, so a read-only job was BLOCKED because a parallel writing job moved its own branch.
+- **Resolution**: one job at a time per checkout (machine, repository), enforced by the worker lock and by placement; different repositories on one machine still run in parallel. Guard: `tests/test_fleet.py::TestPlacement::test_one_job_at_a_time_per_checkout_even_below_the_limit`.
+
+### ISSUE-011: Tests depended on the host's default Git branch name
+- **File**: `automation/tessallite_bot/tests/test_orchestrator.py` (`_make_repo`)
+- **Description**: `git init` used `init.defaultBranch`; with `main` as the default, writing-job tests would meet the protected-branch rule instead of the behaviour they test.
+- **Resolution**: test repositories are created on `master` explicitly.
+
+## Resolved earlier
+
+### ISSUE-001: SQLite thread affinity in asynchronous web frameworks
+- **File**: `automation/tessallite_bot/coordinator.py` (`_init_state`)
+- **Description**: SQLite connections created without `check_same_thread=False` raised `sqlite3.ProgrammingError` when used from FastAPI worker threads.
+- **Resolution**: the connection is opened with `check_same_thread=False`; access is serialised by the coordinator's lock.
+
+### ISSUE-002: Remote machine agent probe path resolution
+- **File**: `automation/tessallite_bot/web/routes_system.py` (`_probe_machine`)
+- **Description**: the probe used `which <command>`, which fails for agent commands given as paths.
+- **Resolution**: the probe evaluates `(command -v <target> || test -x <target>)`.

@@ -24,7 +24,6 @@ import shlex
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from string import Formatter
 from typing import Mapping
 
 try:  # package import

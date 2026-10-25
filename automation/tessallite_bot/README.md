@@ -6,14 +6,21 @@ You describe what should happen — which coding agent, on which host, which iss
 tests, whether to push, review or merge. `tessallite-bot` interprets that plan into concrete job
 assignments, dispatches them over SSH, and reports what actually happened.
 
-There is **no** built-in review/fix/merge workflow. Review and merge are actions you may put
-in a plan, or add later as an amendment.
+There is **no** review/fix/merge workflow in the code. Review and merge are actions you put
+in a plan, add as an amendment, or keep in a **saved plan**: your own text, run on a
+schedule, with its repository, branch rule, machines, stop conditions, notifications and
+approval points enforced around it.
+
+The web server (`tessallite-bot web`) serves a chat page and configuration pages; see
+[`docs/user-guide.md`](../../docs/user-guide.md).
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
+| [`docs/user-guide.md`](../../docs/user-guide.md) | the chat, configuration pages, saved plans, branches, fleet |
 | [`docs/USAGE.md`](../../docs/USAGE.md) | install, configure, write plans, run, observe, intervene, troubleshoot |
+| [`docs/ui-specs.md`](../../docs/ui-specs.md) | interface specification and the former-console feature map |
 | [`docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md) | components, the life of a plan, concurrency, recovery, extension points |
 | [`docs/VERIFICATION_LOG.md`](../../docs/VERIFICATION_LOG.md) | every test performed, with evidence and the defects it found |
 | [`docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md`](../../docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md) | the governing specification |
@@ -39,7 +46,8 @@ declaration is an error rather than a guess.
 | Section | What it configures |
 |---|---|
 | `[paths]` | where state, plans and artefacts live |
-| `[git]` | the authoritative remote, the allowed-remote list, fetch/dirty policy |
+| `[git]` | the legacy single repository, used when no `[repositories.*]` is declared |
+| `[repositories.*]` | each repository: remote, allowed remotes, protected branches, writable protected branches, base branch, dynamic branch pattern |
 | `[planner]` | which agent interprets plans, its system prompt, pass limit |
 | `[worker]` | governing files, prompt extras, worktree/remote verification, lock names |
 | `[dispatch]` | poll interval, one-job-per-machine limit, SSH timeouts |
@@ -47,7 +55,10 @@ declaration is an error rather than a guess.
 | `[gpt]` | the review bridge: command, arguments, timeout |
 | `[agents.*]` | each agent CLI: binary, argument template, prompt delivery, sandbox per mode, output artefact |
 | `[modes.*]` | what each task mode may do (write, branch, main) |
-| `[machines.*]` | each host: SSH target, checkout path, installed agents, remote state dir |
+| `[machines.*]` | each host: SSH host name, checkouts, installed agents, capabilities, job limit, worktree folder |
+| `[plans.*]`, `[schedules.*]` | saved plans and when they run |
+| `[notifications.*]` | file, command or webhook channels |
+| `[chat]`, `[web]` | the chat page; the web server, token or `token_env` |
 | `[aliases]` | the words you use ("machine 1") mapped to the machines above |
 
 Agent invocations are templates, so any CLI whose interface you can describe can be used:
@@ -76,16 +87,21 @@ tessallite-bot status [PLAN_ID]                     # plan and job state
 tessallite-bot logs   PLAN_ID [--job J1] [--follow]  # captured worker output
 tessallite-bot stop   PLAN_ID [--job J1]            # stop a plan or one job
 tessallite-bot resume PLAN_ID                       # re-open, re-adopting live workers
-tessallite-bot watch  [--once]                      # coordinator loop over running plans
+tessallite-bot approve PLAN_ID JOB_ID               # release a job waiting for approval
+tessallite-bot run-saved NAME                       # start one run of a saved plan
+tessallite-bot watch  [--once]                      # coordinator loop (runs schedules too)
+tessallite-bot web    [--host H] [--port P]         # chat and configuration pages
 ```
 
 ## Tests
 
 ```bash
-cd .. && python3 -m unittest tessallite_bot.tests.test_orchestrator -v
+cd .. && python3 -m unittest discover -s tessallite_bot/tests
 ```
 
-22 tests covering the failure paths that matter: fake CLI output, a wrong Git remote, two
-writers to one branch, an occupied host, a restart that must not double-launch, a missing
-GPT findings file (reported as `BLOCKED`, never as an approval), worktree isolation, and
-the guarantee that worker artefacts never land in a user's checkout.
+The suite covers the failure paths that matter (fake CLI output, a wrong Git remote, two
+writers to one branch, an occupied host, a restart that must not double-launch, an empty
+review reported as `BLOCKED`), protected and dynamic branches at every layer, fleet
+placement and SSH dispatch, saved plans, schedules, approvals and notifications, the chat
+(questions never start work), the configuration pages, and the map of every former console
+feature.

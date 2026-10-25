@@ -2,7 +2,7 @@
 
 A full review of the implementation against the two governing specifications:
 
-* **S1** — `Docs/ui-specs.md` (Tessallite Runtime Workplan Orchestrator — UI Design
+* **S1** — `docs/ui-specs.md` (version 2.0 at the time of this review; now 3.0) (Tessallite Runtime Workplan Orchestrator — UI Design
   Specifications, v2.0.0)
 * **S2** — `docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md` (the
   orchestrator behaviour specification, rev 2.0)

@@ -13,17 +13,14 @@ implementation.
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 import textwrap
-import time
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tessallite_bot import config as config_module  # noqa: E402
 from tessallite_bot import planner as planner_module  # noqa: E402
 from tessallite_bot.coordinator import Coordinator  # noqa: E402
 from tessallite_bot.config import ConfigError, load_config  # noqa: E402

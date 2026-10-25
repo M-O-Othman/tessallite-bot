@@ -26,7 +26,7 @@ intro = "Worker hosts. Each machine is reached by its host name over SSH (or run
     { key = "ssh_options", type = "list", label = "Extra SSH options" },
     { key = "agents", type = "list", label = "Installed agents", help = "Agent names from the Agents page." },
     { key = "capabilities", type = "list", label = "Capabilities", help = "Free words such as gpu or excel; a job can require them." },
-    { key = "max_jobs", type = "int", label = "Job limit", help = "How many jobs may run on this machine at once. Empty uses the dispatch default." },
+    { key = "max_jobs", type = "int", label = "Job limit", help = "How many jobs may run on this machine at once (one per repository checkout). Empty uses the dispatch default." },
     { key = "repo", type = "text", label = "Checkout of the default repository" },
     { key = "checkouts", type = "map", label = "Checkouts by repository", help = "repository = path on this machine" },
     { key = "worktree_root", type = "text", label = "Worktree folder", help = "Needed for dynamic branches: each job gets its own worktree here." },

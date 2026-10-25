@@ -1,107 +1,160 @@
-# Tessallite Orchestrator — User Guide
+# tessallite-bot — User Guide
 
-## 1. Overview
-`tessallite-bot` is a multi-machine workplan orchestrator that interprets natural-language or Markdown instructions into concrete jobs and dispatches them across configured worker hosts over SSH.
+tessallite-bot carries out work you describe in your own words across several machines. A
+planner turns your text into jobs; each job runs one coding agent on one machine; the
+coordinator records what really happened (exit codes, commits, output).
 
-The Web Service provides a minimalist, corporate-grade web dashboard and REST API enabling cross-machine access from any browser on the local network or VPN.
+You use it through two pages:
 
----
+* the **chat** (`http://<host>:8123/`) for everything that happens;
+* the **configuration pages** (`http://<host>:8123/settings`) for everything that is set.
 
-## 2. Configuration
-
-Web service parameters are declared in the `[web]` section of `~/.config/tessallite-bot/config.toml`:
-
-```toml
-[web]
-# Host to bind: hostname, localhost, 127.0.0.1, or 0.0.0.0 (all interfaces)
-host = "127.0.0.1"
-port = 8123
-
-# Optional bearer token for machine-to-machine authentication.
-# When omitted or set to null, the API operates in open mode across the LAN.
-token = "orchestrator-secret-token"
-
-# Allowed CORS origins
-cors_origins = ["*"]
-```
+The command line (`tessallite-bot ...`) does the same things and is described in
+[USAGE.md](USAGE.md).
 
 ---
 
-## 3. Starting the Web Dashboard
-
-From the repository checkout:
+## 1. Start the web server
 
 ```bash
 cd tessallite-bot/automation
-./tessallite_bot/bin/tessallite-bot web
-```
-
-### CLI Options
-
-- `--host`: Override binding host (e.g. `--host 0.0.0.0` or `--host linuxOX`).
-- `--port`: Override listening port (e.g. `--port 8123`).
-- `--config`: Specify a custom path to `config.toml`.
-
-Example:
-```bash
+./tessallite_bot/bin/tessallite-bot web                    # uses [web] host and port
 ./tessallite_bot/bin/tessallite-bot web --host 0.0.0.0 --port 8123
 ```
 
----
+The server also runs the scheduler (`[web].background_tick = true`), so dispatched plans and
+scheduled saved plans start by themselves.
 
-## 4. Web Dashboard Features
+If the server has a token, select **Token** at the top right and paste it; it is kept in your
+browser only.
 
-### 4.1 Dashboard & Plans
-- **Metrics Summary**: Real-time counts of total dispatches, active plans, registered worker hosts, and planner authority.
-- **Search & Filter**: Live plan search bar filtering by plan ID, state, or date.
-- **Quick Actions**: Direct buttons to Inspect plan, Stop running jobs, or Resume stopped orchestrations.
+## 2. The chat
 
-### 4.2 Compose & Simulate (Split View)
-- **Interactive Split View**: Left pane provides the workplan editor with quick snippet insertion; right pane provides real-time simulation output.
-- **Dry Run & Simulate (`/api/plans/preview`)**: Evaluates the plan with the planner without saving to SQLite or dispatching to worker machines.
-- **Workflow Snippets**: One-click insertions for Issue Retrieval, Branch Feature Implementation, GPT Review, and Multi-Machine Parallel execution.
+Type in the box and press Enter (Shift+Enter for a new line, Up arrow to recall, Ctrl+K to
+jump to the box).
 
-### 4.3 Execution & Telemetry
-- **Interactive SVG Execution Graph**: Custom SVG canvas drawing job nodes organized in topological dependency columns connected by bezier curves with arrowheads. Click any node to filter logs and inspect node metadata.
-- **Terminal Log Console**:
-  - Full ANSI escape sequence decoder translating terminal color codes into styled text.
-  - In-line log search filter for fast keyword matching.
-  - Real-time Server-Sent Events (SSE) streaming with auto-scroll and line count telemetry.
-  - "Copy Output" button.
-- **Amendments Drawer**: Append follow-up instructions to running or completed plans.
+### Questions (never start work)
 
-### 4.4 Configuration Authority
-- **Visual Overview Subtab**: Real-time readouts of Git policies, Concurrency limits, Planner rules, and Task mode boundaries.
-- **Raw TOML Subtab**: Full `config.toml` editor with pre-save validation.
-- **Backup Rollbacks**: Dropdown list of timestamped backups with one-click restore.
+| Ask | You get |
+|---|---|
+| `status` | overview: plans, active plans, running jobs, jobs waiting for approval, machines, planner |
+| `what's running on cleo?` | the machine and its running and queued jobs |
+| `machines` | every machine, how it is reached, agents, capabilities, jobs running of its limit, repositories |
+| `agents` | every agent and the machines that have it |
+| `list plans`, `list failed plans` | plans, newest first, with a filter box |
+| `show the plan`, `show plan P-20261025-001` | the plan with every job, its machine, branch, state and report |
+| `show job P-20261025-001:J1` | one job with its pre-flight checks and branch policy |
+| `logs P-20261025-001 J1` | captured output with search, job selector, Live and Copy |
+| `which groups converged?` | each saved plan, the branches it wrote, its runs, and whether it converged |
+| `saved plans`, `schedules` | saved plans with their series; schedules with the next run |
+| `probe all machines`, `probe cleo` | connection, Python and agent binaries (a diagnostic, not a job) |
+| `help`, `examples`, `settings` | examples, example instructions, links to the pages |
 
-### 4.5 Machine Infrastructure & Fleet Diagnostics
-- **Host Overview**: Real-time fleet status table showing SSH hosts, users, installed agent binaries, and remote repository checkout paths.
-- **Probe All Machines (`/api/machines/test-all`)**: Concurrently tests all registered worker hosts via SSH, displaying exit codes, latency, and agent binary availability.
+Every answer to a question says "Answered from the records; nothing was started."
 
-### 4.6 Command Palette (`Ctrl+K`)
-- Pressing `Ctrl+K` (or clicking the Command button) opens a modal enabling fast keyboard navigation across views, triggering scheduler ticks, and running fleet diagnostics.
+### Instructions
 
----
+Anything that is not a question is an instruction, for example:
 
-## 5. REST API Endpoints
+> On cleo use codex in code mode on a new branch: add a unit test for the parser and run the
+> tests. Do not push.
 
-| Endpoint | Method | Description |
+The planner's interpretation appears as a card: each job, its machine, mode, branch and any
+problem. Nothing has run yet. Select **Dispatch** to start it, **Edit** to change the text, or
+**Discard**. (`[chat].confirm_before_dispatch = false` dispatches at once.)
+
+### Actions
+
+* Plan cards have **Stop**, **Resume**, **Logs** and **Amend**; each job has **Approve** (when it
+  waits), **Stop job**, **Details** and **Logs**. A running plan's card updates itself.
+* Typed actions (`stop P-…`, `resume P-…`, `approve P-…:J2`, `run saved plan nightly now`)
+  show a confirm card; nothing happens until you select **Confirm**.
+* `amend P-…: also run the tests on linuxOX` adds work to a plan.
+* `run the scheduler now` forces one scheduler pass.
+
+## 3. Branches
+
+* A writing job uses either a **fixed** branch named in the plan, or a **dynamic** branch: say
+  "on a new branch" and the coordinator names it from the repository's pattern, for example
+  `bot/P-20261025-003-add-a-unit-test`. Dynamic branches are created by the worker in a
+  dedicated worktree, so the machine needs `worktree_root` and `create_worktree = true`.
+* `main` is always protected. Each repository lists more protected branches (patterns such as
+  `issue-group-*` work). No job writes a protected branch unless the repository's
+  `allow_protected_writes` names it **and** the job's mode allows it. This is checked when the
+  plan is read, before dispatch, before the agent starts and after it finishes; a job that
+  breaks it ends BLOCKED with the reason.
+
+## 4. Machines and the fleet
+
+* Each machine is a configuration entry reached by host name (IP addresses are refused), with
+  its agents, capabilities, a job limit and a checkout of each repository.
+* A plan may name machines or let the coordinator choose (`any`): it picks an enabled machine
+  that has the agent, a checkout of the repository and the required capabilities, below its
+  limit, least loaded first.
+* Only one job writes a given branch at a time, across all plans and machines.
+
+## 5. Saved plans (recurring workflows)
+
+A saved plan is a workflow in your own words that can run on a schedule. There is no workflow
+built into the code: the text is the authority, and the coordinator only enforces the fields
+around it.
+
+Write one with the helper: type `help me write a plan` in the chat, or open
+**Settings > Plans > Add**.
+
+1. Pick a starter template (review, fix and merge loop; nightly test sweep; issue triage) or
+   start empty.
+2. Fill the fields; guidance is under each one:
+   * **What should happen** — the steps, in your words.
+   * **Repository**, **Branch rule** (fixed, dynamic or none) and the branch or pattern.
+   * **Machines** — names, or `any`.
+   * **Stop conditions** — at least one of: a run limit, an end date, the run states that stop
+     it, or a stop word the agent writes in its report (for example `CONVERGED`).
+   * **Notifications** — channels, or `none`.
+   * **Approval points** — modes or words (for example `merge`, `push`, `main-write`); a
+     matching job waits for your Approve. `none` if nothing needs approval.
+   * **Run every** (`30m`, `6h`, `1d`) or **daily at** (`HH:MM`, UTC), or leave both empty to run
+     it only on request.
+3. The helper checks the plan as you type and says in plain words what is missing or
+   ambiguous. **Save plan** is enabled when nothing blocks it.
+
+Each saved plan keeps a series: runs, last run, and why it stopped. A schedule never starts a
+run while the previous one is running. When a stop condition holds the series stops (the
+channels hear `stopped` or `converged`); **Let it run again** restarts it.
+
+## 6. Configuration pages
+
+| Page | What you set |
+|---|---|
+| Machines | machines, aliases; Probe, Probe all |
+| Agents | agent command lines, the planner, the review bridge; Verify binaries |
+| Repositories and branches | repositories, protected branches, writable protected branches, base branch, dynamic branch pattern; task modes |
+| Plans | saved plans (through the helper); Run now |
+| Schedules | when saved plans run; next run |
+| Notifications | file, command or webhook channels and their events |
+| General | dispatch limits, plan validation, worker safeguards, chat, web server, state folders |
+| Advanced | the whole configuration file; backups and Restore |
+
+Every save is checked by the same loader the coordinator uses. A rejected save changes nothing
+and shows the reason. The previous file is backed up first. Comments outside the table you
+edit are kept.
+
+## 7. Secrets
+
+* Keep the web token and webhook addresses out of the configuration file: put them in
+  `~/.config/tessallite-bot/.env` (for example `TESSALLITE_BOT_WEB_TOKEN=...`) and name the
+  variable in `[web].token_env` or `[notifications.<name>].url_env`.
+* The token is never shown by the pages or returned by the API.
+* Without a token, anyone who can reach the port can read plans and change the configuration.
+  Set a token whenever the server listens on a network address.
+
+## 8. When something blocks
+
+| You see | Meaning | What to do |
 |---|---|---|
-| `/api/system` | `GET` | System facts, hostname, paths, and machine summaries |
-| `/api/plans` | `GET` | List all historical and active plans |
-| `/api/plans` | `POST` | Create and interpret a new workplan |
-| `/api/plans/preview` | `POST` | Dry-run interpretation of a plan without saving |
-| `/api/plans/{id}` | `GET` | Get plan details, raw text, and jobs |
-| `/api/plans/{id}/amend` | `POST` | Attach an amendment to an existing plan |
-| `/api/plans/{id}/stop` | `POST` | Stop a plan or specific job |
-| `/api/plans/{id}/resume` | `POST` | Resume a stopped plan |
-| `/api/plans/{id}/logs` | `GET` | Get captured execution logs |
-| `/api/plans/{id}/logs/stream` | `GET` | Real-time Server-Sent Events (SSE) log stream |
-| `/api/config` | `GET` | Retrieve active TOML and parsed configuration |
-| `/api/config` | `PUT` | Validate, backup, and save updated `config.toml` |
-| `/api/config/backups` | `GET` | List timestamped configuration backups |
-| `/api/config/backups/restore` | `POST` | Restore configuration from a specific backup |
-| `/api/machines/test-all` | `POST` | Test connectivity for all configured machines |
-| `/api/machines/{name}/test` | `POST` | Test remote SSH reachability and agent binaries |
-| `/api/coordinator/tick` | `POST` | Trigger an on-demand scheduler tick pass |
+| job BLOCKED: branch is protected | the job tried to write a protected branch | name another branch, use a dynamic branch, or allow that branch for the repository on purpose |
+| job BLOCKED: no machine can run agent … | no enabled machine has the agent, a checkout of the repository and the capabilities | fix the machine entries, or name a machine |
+| job waits, badge WAITING | an approval point | select Approve on the job |
+| saved plan INCOMPLETE | its fields no longer validate (for example a machine was removed) | open it on the Plans page; the helper lists what is missing |
+| series stopped | a stop condition held | read the reason in `saved plans`; Let it run again if wanted |
+| "Access token required" | the server has a token | select Token and paste it |

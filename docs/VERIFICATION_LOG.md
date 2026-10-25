@@ -221,9 +221,10 @@ tessallite-bot status
 
 ## 10. Web console conformance (second pass, 25 October 2026)
 
-The console added in commit `dd112f7` was reconciled against `Docs/ui-specs.md`
-(UI Design Specifications v2.0.0). The full section-by-section mapping is in
-[`UI-SPEC-CONFORMANCE.md`](UI-SPEC-CONFORMANCE.md).
+The console added in commit `dd112f7` was reconciled against the UI specification 2.0 (now `docs/ui-specs.md` version 3.0)
+(UI Design Specifications v2.0.0). The section-by-section mapping was kept in
+`UI-SPEC-CONFORMANCE.md`, retired with the console; its successor is the feature map in
+`docs/ui-specs.md` section 9, checked by `tests/test_feature_map.py`.
 
 ### Tests added — `automation/tessallite_bot/tests/test_web.py` (26 tests, all passing)
 

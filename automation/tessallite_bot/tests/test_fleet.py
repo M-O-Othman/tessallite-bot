@@ -115,12 +115,27 @@ class TestPlacement(FleetCase):
         db = coordinator.db
         for n in (1, 2):
             placed = fleet.place_job(db, coordinator.config, "alpha", "fakeagent", None, [])
-            self.assertIsNotNone(placed.machine)
+            self.assertIsNotNone(placed.machine, n)
+            # running work in other repositories of the same machine
             db.execute(
-                "INSERT INTO jobs (id, plan_id, machine, agent, mode, depends_on_json, state) "
-                f"VALUES ('X:J{n}','X','alpha','fakeagent','read','[]','RUNNING')"
+                "INSERT INTO jobs (id, plan_id, machine, agent, mode, depends_on_json, state, repository) "
+                f"VALUES ('X:J{n}','X','alpha','fakeagent','read','[]','RUNNING','elsewhere-{n}')"
             )
         self.assertTrue(fleet.place_job(db, coordinator.config, "alpha", "fakeagent", None, []).wait)
+
+    def test_one_job_at_a_time_per_checkout_even_below_the_limit(self):
+        self.edit_config(('ssh = "alpha"', 'ssh = "alpha"\nmax_jobs = 2'))
+        coordinator = self.coordinator()
+        db = coordinator.db
+        db.execute(
+            "INSERT INTO jobs (id, plan_id, machine, agent, mode, depends_on_json, state) "
+            "VALUES ('X:J1','X','alpha','fakeagent','read','[]','RUNNING')"
+        )
+        named = fleet.place_job(db, coordinator.config, "alpha", "fakeagent", None, [])
+        self.assertIsNone(named.machine)
+        self.assertTrue(named.wait)
+        self.assertIn("already working in this repository", named.reason)
+        self.assertEqual(fleet.place_job(db, coordinator.config, "any", "fakeagent", None, []).machine.name, "beta")
 
     def test_an_ip_address_is_refused_as_a_machine_host(self):
         self.edit_config(('ssh = "beta"', 'ssh = "192.168.1.20"'))
@@ -160,6 +175,27 @@ class TestRepositoriesAndCheckouts(FleetCase):
         self.addCleanup(coordinator.close)
         placed = fleet.place_job(coordinator.db, cfg, "any", "fakeagent", "other", [])
         self.assertEqual(placed.machine.name, "beta")
+
+
+class TestPlanIdsAcrossProcesses(FleetCase):
+    jobs = [read_job("alpha")]
+
+    def test_a_plan_created_while_another_is_being_planned_gets_its_own_id(self):
+        first = self.coordinator()
+        second = self.coordinator()  # another process on the same database
+        real = first._interpret
+        inner = []
+
+        def interpret_slowly(*args, **kwargs):
+            # while the first plan is being interpreted, the other process creates one
+            inner.append(second.create_plan("On alpha read and report.")[0].id)
+            return real(*args, **kwargs)
+
+        first._interpret = interpret_slowly
+        outer, _ = first.create_plan("On alpha read and report.")
+        self.assertNotEqual(outer.id, inner[0])
+        self.assertEqual(outer.state, "RUNNING")
+        self.assertEqual(len({p.id for p in first.plans()}), 2)
 
 
 class TestOneWriterPerBranch(FleetCase):

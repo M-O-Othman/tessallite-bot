@@ -8,6 +8,8 @@ rules here hold across every plan and every machine:
 * a job may name its machine or say ``any``; for ``any`` the coordinator picks
   an enabled machine that has the agent, a checkout of the repository and the
   required capabilities, and that is below its limit, least loaded first;
+* one job at a time per checkout (machine, repository): jobs on one checkout share
+  its branches, and the worker's branch evidence covers the whole repository;
 * one writer per (repository, branch) across the fleet.  Only a RUNNING
   writing job owns a branch, so two queued writers for one branch never wait
   on each other: the first to be dispatched owns it, the second waits.
@@ -44,6 +46,24 @@ def running_on(db: sqlite3.Connection, machine_name: str) -> int:
         (machine_name,),
     ).fetchone()
     return int(row["n"])
+
+
+def checkout_busy(db: sqlite3.Connection, config: Config, machine_name: str, repository: str | None) -> bool:
+    """Is a job already running in this machine's checkout of the repository?"""
+    try:
+        wanted = config.repository(repository).name
+    except ConfigError:
+        wanted = repository
+    for row in db.execute(
+        "SELECT repository FROM jobs WHERE machine = ? AND state = 'RUNNING'", (machine_name,)
+    ):
+        try:
+            other = config.repository(row["repository"]).name
+        except ConfigError:
+            other = row["repository"]
+        if other == wanted:
+            return True
+    return False
 
 
 def branch_owner(
@@ -119,6 +139,8 @@ def place_job(
             return Placement(None, False, reason)
         if running_on(db, machine.name) >= config.machine_capacity(machine):
             return Placement(None, True, f"machine {machine.name!r} is at its job limit")
+        if checkout_busy(db, config, machine.name, repository):
+            return Placement(None, True, f"machine {machine.name!r} is already working in this repository")
         return Placement(machine, False, "")
 
     pool = [
@@ -135,7 +157,12 @@ def place_job(
             + (f" with capabilities {', '.join(requires)}" if requires else "")
             + (f" among {', '.join(allowed_machines)}" if allowed_machines else ""),
         )
-    free = [m for m in eligible if running_on(db, m.name) < config.machine_capacity(m)]
+    free = [
+        m
+        for m in eligible
+        if running_on(db, m.name) < config.machine_capacity(m)
+        and not checkout_busy(db, config, m.name, repository)
+    ]
     if not free:
         return Placement(None, True, "every suitable machine is at its job limit")
     free.sort(key=lambda m: (running_on(db, m.name), m.name))

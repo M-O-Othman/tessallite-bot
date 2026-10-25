@@ -308,26 +308,29 @@ job that would reuse an existing id is renamed rather than dropped.
 
 ---
 
-## 8. Web Dashboard & Cross-Machine Access
-
-Start the web service to control plans, inspect logs, and manage configuration from any browser:
+## 8. The web interface: chat and configuration pages
 
 ```bash
-tessallite-bot web                                # defaults to 127.0.0.1:8123
-tessallite-bot web --host 0.0.0.0 --port 8123     # allow LAN access
+tessallite-bot web                                # [web] host and port (default 127.0.0.1:8123)
+tessallite-bot web --host 0.0.0.0 --port 8123     # allow LAN access (set a token)
 ```
 
-Access the UI at `http://localhost:8123` or `http://<hostname>:8123`.
+* `http://<host>:8123/` is the **chat**: ask (`status`, `what's running on cleo?`,
+  `which groups converged?`, `show the plan`) or instruct. Questions are answered from the
+  coordinator's records and never start work; instructions are previewed by the planner and
+  run when you select Dispatch. Stop, Resume and Approve are buttons on the cards.
+* `http://<host>:8123/settings` are the **configuration pages**: machines, agents,
+  repositories and branches, saved plans, schedules, notifications, general settings, and the
+  whole file with its backups. Every save is validated by the loader; a rejected save changes
+  nothing.
 
-* **Plans & Graph**: Visual dependency DAG of job assignments, interactive stop, resume, and amendment authoring.
-* **Live SSE Log Streaming**: Real-time terminal log viewer without manual polling.
-* **Full Configuration Authority**: Edit and validate `config.toml` in-browser with automated timestamped backups.
-* **Machine Diagnostics**: Test remote SSH reachability and agent installations with a single click.
+The [user guide](user-guide.md) describes both pages; [ui-specs.md](ui-specs.md) is the
+specification, including where each feature of the former console now lives.
 
 ### The web service as the scheduler
 
-By default the web service advances the coordinator on a timer, so a plan dispatched
-from the console starts by itself:
+By default the web service advances the coordinator on a timer, so a dispatched plan and
+every due saved-plan schedule start by themselves:
 
 ```toml
 [web]
@@ -336,74 +339,70 @@ background_tick_interval_seconds = 5.0
 ```
 
 Set `background_tick = false` if a separate `tessallite-bot watch` process owns scheduling.
-Either way only one scheduler dispatches at a time: the coordinator takes an exclusive
-lock (`state_root/coordinator.lock`) for the duration of a cycle, so the console and a
-CLI watcher can run side by side without ever dispatching the same job twice.
+Only one scheduler works at a time: a cycle takes an exclusive lock
+(`state_root/coordinator.lock`) and a second scheduler skips its pass.
 
-### Worker safeguards
-
-The worker enforces the mode policy and the host pre-flight before and after every job:
+### Branch rules and worker safeguards
 
 ```toml
+[repositories.tessallite]
+protected_branches = ["main", "investor-demo", "issue-group-*"]   # main is always protected
+allow_protected_writes = []        # protected branches a job may write (with a mode that allows it)
+branch_pattern = "bot/{plan_id}-{task}"   # names dynamic branches
+base_branch = "main"               # where a dynamic branch starts
+
 [worker]
-protected_branches = ["main"]     # a job may not write here unless its mode allows it
 detect_foreign_agents = true      # look for agents already running on the target host
 block_on_foreign_agent = false    # true = refuse when one works in the same checkout
 ```
 
-* a **read-only** job that created or moved a branch is `BLOCKED`;
-* a job that created a branch it was not authorised to create is `BLOCKED`;
-* a job that wrote to a protected branch its mode does not allow is `BLOCKED`;
+* a job that targets a protected branch it may not write is `BLOCKED` before the agent runs;
+* a job whose agent created, moved or deleted a protected branch (or changed one on the
+  remote) is `BLOCKED` afterwards;
+* a **read-only** job that created, moved or deleted a branch is `BLOCKED`;
+* a branch created without authorisation is `BLOCKED`;
 * a missing agent binary is `BLOCKED` before anything is launched;
-* agents already running on the host are recorded with their pid and whether they are
-  working in the same checkout.
+* agents already running on the host are recorded with their pid.
 
-The **Policy & Pre-flight** card in the Execution & Telemetry tab shows all of this for
-the selected job, and the Configuration Authority tab lists the safeguards in force.
+A dynamic branch is created by the worker in a dedicated worktree, so the machine needs
+`worktree_root` and `create_worktree = true`. The job card in the chat shows the pre-flight
+and branch policy of every job.
 
-### Console appearance
+### Fleet
 
-The console is styled from the **Tessallite brand identity package**
-(`tessallite/graphics/tessallite-brand-identity`): the corporate green and premium gold
-palette, the 10px/14px radii, Inter and JetBrains Mono, the brand logo and favicon, and
-accessible input borders.
+```toml
+[machines.cleo]
+ssh = "cleo"                      # host name; IP addresses are refused
+agents = ["codex", "claude"]
+capabilities = ["gpu"]            # free words a job may require
+max_jobs = 1                      # jobs at once (default [dispatch].max_jobs_per_machine)
+checkouts = { tessallite = "/work/tessallite-workspace" }
+```
 
-The header's `Theme:` button switches between **Brand** (the default) and **Spec Dark**
-(the dark workspace described in the UI design specification). The choice is remembered in
-the browser.
+A job names its machine or says `any`; the coordinator then picks an enabled machine with the
+agent, a checkout of the repository and the capabilities, below its limit, least loaded
+first. One writing job per (repository, branch) runs at a time across the fleet.
 
-### Console conformance
+### Saved plans, schedules, approvals and notifications
 
-The console implements the design specification in
-[`Docs/ui-specs.md`](../../../Docs/ui-specs.md); the section-by-section mapping is in
-[`UI-SPEC-CONFORMANCE.md`](UI-SPEC-CONFORMANCE.md).
+Saved plans (`[plans.*]`), their schedules (`[schedules.*]`) and notification channels
+(`[notifications.*]`) are best written on the configuration pages or with the chat helper
+(`help me write a plan`); the fields are described in the [user guide](user-guide.md#5-saved-plans-recurring-workflows).
 
-Two console behaviours are worth knowing:
+```bash
+tessallite-bot run-saved nightly-tests        # start one run now
+tessallite-bot approve P-20261025-004 J2      # release a job that waits for approval
+```
 
-* The workflow snippets in **Compose & Simulate** are generated by the server from the
-  configured machines and agents — the console never hard-codes a host name.
-* The status-bar dot turns red and reads `OFFLINE` when the API stops answering.
-
-### Deep links
-
-| URL | Opens |
-|---|---|
-| `http://host:8123/#tab-plan-detail` | the Execution & Telemetry tab |
-| `http://host:8123/?plan=P-20261024-003#tab-plan-detail` | that tab with that plan loaded |
-| `http://host:8123/#tab-config` | the Configuration Authority tab |
-
-The active tab stays in the address bar, so a reload — or a shared link — returns to the
-same view.
-
-### Running the console in the background
+### Running the web server in the background
 
 ```bash
 setsid tessallite-bot web --host 0.0.0.0 --port 8123 > /tmp/tessallite-bot-web.log 2>&1 < /dev/null &
 ```
 
-Bind to `0.0.0.0` for access from other machines on the LAN, and set `web.token` in the
-configuration if the network is not trusted — the console then demands that bearer token
-on every API call.
+On a network address, set a token: put `TESSALLITE_BOT_WEB_TOKEN=...` in
+`~/.config/tessallite-bot/.env` and `token_env = "TESSALLITE_BOT_WEB_TOKEN"` under `[web]`.
+Every API call then needs it; the pages ask for it under Token.
 
 ---
 

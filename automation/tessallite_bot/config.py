@@ -18,11 +18,10 @@ Configuration precedence for the file location:
 from __future__ import annotations
 
 import os
-import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from .config_sections import (
     ChatConfig,

@@ -1,68 +1,81 @@
 # tessallite-bot
 
-`tessallite-bot` — Tessallite Runtime Workplan Orchestrator.
+The Tessallite runtime workplan orchestrator. You describe the work in your own words; a
+planner turns it into jobs; each job runs one coding agent (Codex, Claude Code, pi, OpenCode,
+the GPT review bridge) on one machine of the fleet over SSH; the coordinator records what
+really happened: exit codes, commit ids, agent output.
 
-A small Python CLI that executes **one free-form workplan** across independent machines:
-the user says what should happen (which coding agent, on which host, which issues, which
-tests, whether to push, review or merge), and the coordinator interprets that plan into
-concrete job assignments, dispatches them over SSH, and reports actual results.
-
-There is **no** predefined review/fix/merge workflow: review and merge are actions the user
-may include in a plan or add later as an amendment.
-
-Everything about the sites — hosts, repositories, agents, agent flags, task policies,
-limits — is **configuration**. The package contains no machine, repository or agent fact
-and refuses to guess a missing declaration.
+* **Chat page** (`/`): ask about the fleet and the plans, or give instructions. Questions are
+  answered from the coordinator's records and never start work.
+* **Configuration pages** (`/settings`): machines, agents, repositories and branches, saved
+  plans, schedules, notifications. The configuration stays one TOML file.
+* **Saved plans**: recurring workflows written in your own words and run on a schedule, with a
+  helper that checks them before they are saved. No workflow is built into the code.
+* **Branch rules**: fixed or dynamic branch names; `main` and every protected branch are
+  preserved unless the configuration allows a write for that repository.
+* **Fleet**: any configured machine can run work; one writer per branch across the fleet.
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
-| [docs/USAGE.md](docs/USAGE.md) | install, configure, write plans, run, observe, intervene, troubleshoot, the web console |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | components, the life of a plan, concurrency, recovery, extension points |
-| [docs/VERIFICATION_LOG.md](docs/VERIFICATION_LOG.md) | every test performed, with evidence and the defects it found |
-| [docs/UI-SPEC-CONFORMANCE.md](docs/UI-SPEC-CONFORMANCE.md) | how the console maps to the UI design specification, section by section |
-| [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) | full review against both specifications: what conforms, the open gaps, and the recommended order of work |
-| [docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md](docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md) | the governing specification (rev 2.0) |
-| [automation/tessallite_bot/IMPLEMENTATION_PLAN.md](automation/tessallite_bot/IMPLEMENTATION_PLAN.md) | verified environment facts and the design decisions behind the code |
-| [automation/tessallite_bot/README.md](automation/tessallite_bot/README.md) | package quick reference |
+| [docs/user-guide.md](docs/user-guide.md) | using the chat, the configuration pages, saved plans, branches and the fleet |
+| [docs/USAGE.md](docs/USAGE.md) | install, configure, the command line, troubleshooting |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | components, the life of a plan, concurrency, recovery |
+| [docs/ui-specs.md](docs/ui-specs.md) | interface specification, including the map of every former console feature |
+| [docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md](docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md) | the governing specification (with the saved-plan amendment) |
+| [docs/VERIFICATION_LOG.md](docs/VERIFICATION_LOG.md) | every test and live run, with evidence |
+| [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) | the earlier review against both specifications |
+| [docs/known_issues.md](docs/known_issues.md) | defects found and their resolution |
+| [docs/questions/questions_chat-interface.md](docs/questions/questions_chat-interface.md) | open product questions |
+| [work/chat-interface-and-fleet-plan.md](work/chat-interface-and-fleet-plan.md) | the plan and roster of the chat, saved-plan, branch and fleet work |
 
 ## Layout
 
 ```
 automation/tessallite_bot/
-  cli.py          the commands: run, amend, status, logs, stop, resume, watch, web
-  config.py       load and cross-validate the configuration (including [web])
-  models.py       shared types
-  planner.py      one planning pass, then deterministic validation
-  coordinator.py  the scheduler: state, locks, dispatch, recovery, amendments
-  worker.py       runs on the target host: lock, checks, agent, result.json
-  agents.py       argument-template driven adapters
-  gpt_bridge.py   the optional review bridge
-  web/            FastAPI server and minimalist corporate dashboard UI
-  config.example.toml   the annotated configuration template
-  tests/          unit tests for orchestrator and web API (65 in total)
-docs/             usage, architecture, verification log, UI conformance, the governing spec
+  cli.py              commands: run, amend, status, logs, stop, resume, approve, run-saved, watch, web
+  config.py           load and cross-validate the configuration
+  config_sections.py  repositories, saved plans, schedules, notifications, chat
+  config_store.py     write one table of the file, validated, with backups
+  planner.py          one planning pass, then deterministic validation
+  coordinator.py      state, dispatch, recovery, amendments, approvals
+  fleet.py            machine choice, job limits, one writer per branch
+  branches.py         protected branches and dynamic names (shipped to workers)
+  saved_plans.py      saved-plan validation, templates, constraints
+  schedules.py        schedules, series, stop conditions
+  notify.py           file, command and webhook notifications
+  worker.py           runs on the machine: lock, checks, agent, result.json
+  agents.py           argument-template driven agent adapters
+  data/               chat phrases, page fields, plan templates (content, not code)
+  web/                FastAPI server, chat and configuration pages
+  tests/              unit and API tests
+docs/                 user guide, usage, architecture, specifications, verification log
 ```
 
 ## Quick start
 
 ```bash
+mkdir -p ~/.config/tessallite-bot
 cp automation/tessallite_bot/config.example.toml ~/.config/tessallite-bot/config.toml
-$EDITOR ~/.config/tessallite-bot/config.toml          # machines, repos, agents, policies
+chmod 600 ~/.config/tessallite-bot/config.toml
+$EDITOR ~/.config/tessallite-bot/config.toml      # machines, repositories, agents
 
 automation/tessallite_bot/bin/tessallite-bot status
-automation/tessallite_bot/bin/tessallite-bot run --text 'Use Codex on cleo to list the open issues.'
-
-# Start the web dashboard and REST API (binds to host or 127.0.0.1, port 8123)
-automation/tessallite_bot/bin/tessallite-bot web
+automation/tessallite_bot/bin/tessallite-bot web  # then open http://<host>:8123/
 ```
 
-Tests: `cd automation && python3 -m unittest discover -s tessallite_bot/tests -v`
+Secrets (the web token, webhook addresses) go in `~/.config/tessallite-bot/.env`, never in
+the configuration file or this repository.
 
-## Status
+## Tests
 
-Implemented and exercised on a real codebase with the real agent CLIs (codex, Claude Code,
-pi) — see [docs/VERIFICATION_LOG.md](docs/VERIFICATION_LOG.md) for the evidence, the four
-defects the runs found, and what is still unverified (SSH transport end-to-end, a live
-review action, the Issue Hub path, a writing job).
+```bash
+cd automation
+python3 -m unittest discover -s tessallite_bot/tests
+```
+
+## Repository
+
+Remote: `https://git.tessallite.io/tessallite/tessallite-bot.git` (`origin`). Work is
+committed on `main`.

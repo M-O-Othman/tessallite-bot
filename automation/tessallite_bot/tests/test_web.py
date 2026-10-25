@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import tempfile
 import textwrap
@@ -13,7 +12,7 @@ from pathlib import Path
 
 from starlette.testclient import TestClient
 
-from tessallite_bot.config import Config, WebConfig, load_config
+from tessallite_bot.config import Config, load_config
 from tessallite_bot.coordinator import Coordinator
 from tessallite_bot.web.app import create_app
 
@@ -154,7 +153,7 @@ def build_test_config(tmp: Path, token: str | None = None) -> Config:
         """
     )
     config_file = tmp / "config.toml"
-    config_file.write_text(config_body := config_text, encoding="utf-8")
+    config_file.write_text(config_text, encoding="utf-8")
     return load_config(config_file)
 
 
@@ -421,7 +420,6 @@ class TestUIConformance(unittest.TestCase):
         )
 
     def test_rejected_config_save_leaves_the_original_file_intact(self):
-        raw_toml = self.client.get("/api/config").json()["raw_toml"]
         before = self.config.source.read_text(encoding="utf-8")
         resp = self.client.put("/api/config", json={"config_toml": "not = [valid"})
         self.assertEqual(resp.status_code, 400)
@@ -538,8 +536,8 @@ class TestUIConformance(unittest.TestCase):
         pages = self.client.get("/api/settings").json()["pages"]
         worker = next(s for p in pages for s in p.get("sections", []) if s["table"] == "worker")
         self.assertIn("protected_branches", [f["key"] for f in worker["fields"]])
+
     def test_example_configuration_does_not_allow_the_substituted_repository(self):
-        css = self.client.get("/static/app.css").text
         example = (
             Path(__file__).resolve().parents[1] / "config.example.toml"
         ).read_text(encoding="utf-8")
