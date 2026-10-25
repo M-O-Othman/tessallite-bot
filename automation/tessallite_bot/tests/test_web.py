@@ -635,7 +635,7 @@ class TestOperatorExperienceMarkup(unittest.TestCase):
         self.assertIn("pictureKey!==key", js, "the picture is rebuilt only when it changes")
         self.assertNotIn("MAX_ROWS", js, "every configured Bot stays visible")
         self.assertIn("demonstration:true", js, "preview is labelled as simulated")
-        self.assertIn("hub.href = '/setup#operators'", js, "Automation opens the Bot setup step")
+        self.assertIn("hub.href = '/automation'", js, "Automation opens the scenario/setup screen")
 
     def test_uploaded_png_replaces_only_the_fallback_glyph(self):
         js = self.client.get("/static/avatars.js").text
