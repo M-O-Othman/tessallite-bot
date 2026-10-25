@@ -27,6 +27,7 @@ from .routes_settings import router as settings_router
 from .routes_setup import router as setup_router
 from .routes_system import router as system_router
 from .routes_tools import router as tools_router
+from .routes_tasks import router as tasks_router
 from .revalidate import require_revalidation
 
 __all__ = ["create_app", "start_background_scheduler"]
@@ -130,6 +131,7 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
     app.include_router(setup_router)
     app.include_router(scenarios_router)
     app.include_router(tools_router)
+    app.include_router(tasks_router)
 
     # Static assets mount
     static_dir = Path(__file__).parent / "static"
