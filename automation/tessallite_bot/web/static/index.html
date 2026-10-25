@@ -22,46 +22,85 @@
     </div>
   </header>
 
-  <div class="shell">
-    <section id="chatPane" class="chat-pane empty" aria-label="Chat">
+  <div class="shell team-workspace">
+    <aside id="teamPane" class="team-pane" aria-label="Your Bots">
+      <div class="team-side-heading">
+        <span class="eyebrow">Your team</span>
+        <span id="teamCount" class="team-count"></span>
+      </div>
+      <div class="chief-profile" aria-label="Your Chief of Staff coordinates work">
+        <img src="/static/brand/tessallite-logo-submark.svg" width="42" height="42" alt="">
+        <div><strong>Chief of Staff</strong><span>Planning and coordination</span></div>
+      </div>
+      <div class="team-divider"><span>CODING BOTS</span></div>
+      <div id="teamRoster" class="team-roster" aria-live="polite">
+        <div class="team-empty">Loading the team…</div>
+      </div>
+      <div id="teamFooter" class="team-footer">
+        <a href="/settings#operators">Manage Bots</a>
+      </div>
+    </aside>
+
+    <section id="chatPane" class="chat-pane empty" aria-label="Chief of Staff conversation">
+      <div class="conversation-top">
+        <div class="conversation-identity">
+          <img src="/static/brand/tessallite-logo-submark.svg" width="34" height="34" alt="">
+          <div><strong>Chief of Staff</strong><span>One conversation. I coordinate the team and tools.</span></div>
+        </div>
+      </div>
       <div id="chatScroll" class="chat-scroll">
         <main class="chat" aria-label="Conversation">
           <section id="welcome" class="welcome">
-            <div class="eyebrow">Tessallite workspace</div>
-            <h1>What needs to get done?</h1>
-            <p>Brief your Bots here. Their work appears live alongside the conversation.</p>
+            <div class="eyebrow">Tessallite Bot</div>
+            <h1>What should we work on?</h1>
+            <p>Tell your Chief of Staff what you need. I’ll route the work to the right Bots and tools, then report the results here.</p>
           </section>
           <div id="chatLog" role="log" aria-live="polite" aria-label="Conversation"></div>
         </main>
       </div>
       <div id="composerDock" class="composer-dock">
         <div class="composer">
-          <textarea id="chatInput" rows="1" aria-label="Message" placeholder="Ask a Bot or describe the work…"></textarea>
+          <textarea id="chatInput" rows="1" aria-label="Message" placeholder="Message your Chief of Staff…"></textarea>
           <button id="btnSend" class="send" type="button" disabled>Send</button>
         </div>
-        <div id="promptChips" class="prompt-chips" aria-label="Ready-made questions"></div>
+        <details class="chat-suggestions">
+          <summary>Example requests</summary>
+          <div id="promptChips" class="prompt-chips" aria-label="Ready-made questions"></div>
+        </details>
         <div class="statusline" role="status" aria-live="polite"><span id="statusDot" class="dot"></span><span id="statusText">Connecting</span></div>
       </div>
     </section>
 
-    <section id="network" class="network-pane" aria-label="Live agent network">
-      <div class="net-head">
-        <div>
-          <div class="eyebrow">Your coding team</div>
-          <h2>Live execution</h2>
-        </div>
-        <div class="net-head-actions">
-          <span id="netBadge" class="net-badge" hidden>Sample data · not live</span>
-          <button id="btnPreview" class="net-demo" type="button" title="Show an illustrative animation without starting work">Motion demo</button>
-        </div>
+    <aside id="livePanel" class="live-pane" aria-label="Live work and activity">
+      <div class="live-panel-head">
+        <div><div class="eyebrow">Operations</div><h2>What's happening</h2></div>
+        <a href="/automation" class="live-automation-link">Automation</a>
       </div>
-      <div id="netStats" class="net-stats" aria-live="polite"></div>
-      <div id="netCanvas" class="net-canvas" aria-label="Automation and independent Bots"></div>
-      <div id="netStatus" class="net-status" role="status" aria-live="polite">Loading team…</div>
-    </section>
+      <div id="liveSummary" class="live-overview" aria-live="polite">Connecting to the coordinator…</div>
+      <section id="focusSection" class="live-section" hidden>
+        <h3>Selected team member</h3>
+        <div id="teamFocus"></div>
+      </section>
+      <section class="live-section">
+        <h3>Needs your attention</h3>
+        <div id="attentionFeed" class="live-feed">Checking…</div>
+      </section>
+      <section class="live-section">
+        <h3>Current work</h3>
+        <div id="runningFeed" class="live-feed">Checking…</div>
+      </section>
+      <section class="live-section">
+        <h3>Branch queue</h3>
+        <div id="queueFeed" class="live-feed">Checking…</div>
+      </section>
+      <section class="live-section">
+        <h3>Recent activity</h3>
+        <div id="activityFeed" class="live-feed">Checking…</div>
+      </section>
+    </aside>
   </div>
 
   <script type="module" src="/static/chat.js"></script>
-  <script type="module" src="/static/network.js"></script>
+  <script type="module" src="/static/workspace.js"></script>
 </body>
 </html>
