@@ -24,6 +24,7 @@ avatar = "compass"
 machine = "alpha"
 allowed_harnesses = ["fakeagent"]
 preferred_harness = "fakeagent"
+instructions = "Prefer small, safe changes."
 """
 
 
@@ -44,6 +45,7 @@ class TestOperatorConfiguration(OperatorConfigCase):
         atlas = cfg.find_operator("Atlas")
         self.assertEqual((atlas.name, atlas.machine, atlas.avatar), ("atlas", "alpha", "compass"))
         self.assertEqual(cfg.operator_harnesses(atlas), ("fakeagent",))
+        self.assertEqual(atlas.instructions, "Prefer small, safe changes.")
 
     def test_a_harness_the_machine_lacks_is_refused(self):
         bad = OPERATORS.replace('allowed_harnesses = ["fakeagent"]', 'allowed_harnesses = ["codex"]')

@@ -519,8 +519,8 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn("--bg: var(--tess-white)", css)
         self.assertIn(':root[data-theme="dark"]', css)
         self.assertIn("prefers-color-scheme: dark", css)
-        # the only gradient is the live network canvas (owner's reference design)
-        self.assertEqual(css.count("gradient("), 5, "canvas glow, grid lines (2) and the grid mask (with its -webkit- form) only")
+        # A professional workspace uses neutral surfaces, not a neon grid.
+        self.assertEqual(css.count("gradient("), 0, "no decorative gradients or grid spotlights")
     def test_worker_safeguards_are_configurable_and_exposed(self):
         resp = self.client.get("/api/config")
         worker = resp.json()["parsed"]["worker"]
@@ -631,16 +631,22 @@ class TestOperatorExperienceMarkup(unittest.TestCase):
         css = self.client.get("/static/app.css").text
         self.assertIn("prefers-reduced-motion: reduce", css)
         js = self.client.get("/static/network.js").text
-        self.assertIn("pauseAnimations", js)
-        self.assertIn("if (r.status === 'Working') particles", js, "particles only for running work")
-        self.assertIn("key !== builtKey", js, "the picture is rebuilt only when it changes")
-        self.assertIn("MAX_ROWS = 4", js)
-        self.assertIn("demo: true", js, "Preview motion uses labelled sample data")
+        self.assertIn("if (bot.status==='Working' && !reduceMotion)", js, "particles only for working Bots")
+        self.assertIn("pictureKey!==key", js, "the picture is rebuilt only when it changes")
+        self.assertNotIn("MAX_ROWS", js, "every configured Bot stays visible")
+        self.assertIn("demonstration:true", js, "preview is labelled as simulated")
+        self.assertIn("hub.href = '/setup#operators'", js, "Automation opens the Bot setup step")
 
-    def test_avatars_are_abstract_glyphs(self):
+    def test_uploaded_png_replaces_only_the_fallback_glyph(self):
         js = self.client.get("/static/avatars.js").text
         for glyph in ("compass", "prism", "orbit", "spark", "wave", "grid", "keystone", "delta"):
             self.assertIn(glyph + ":", js)
+        self.assertIn("/api/bots/", js)
+        self.assertIn("URL.createObjectURL", js)
+        self.assertIn("botAvatarMarkup", js)
+        settings = self.client.get("/static/settings.js").text
+        self.assertIn("Upload PNG", settings)
+        self.assertIn("Content-Type':'image/png'", settings)
 
 
 class TestWebAuthentication(unittest.TestCase):

@@ -355,8 +355,11 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         if create_worktree and worktree_root:
             # Bot work is isolated by identity, and then by individual job.
             bot_id = payload.get("bot_id")
-            bot_space = Path("bots") / bot_id if isinstance(bot_id, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", bot_id) else Path("unassigned")
-            workdir = str(Path(worktree_root).expanduser() / bot_space / f"{payload.get('plan_id')}_{payload.get('job_id')}")
+            base_space = Path(worktree_root).expanduser()
+            if isinstance(bot_id, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", bot_id):
+                base_space = base_space / "bots" / bot_id
+            # Existing machine-only jobs retain their original worktree paths.
+            workdir = str(base_space / f"{payload.get('plan_id')}_{payload.get('job_id')}")
             Path(workdir).parent.mkdir(parents=True, exist_ok=True)
             if create_branch:
                 # a new branch, started from the configured base (or the current commit)
