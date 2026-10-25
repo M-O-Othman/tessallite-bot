@@ -174,17 +174,25 @@ class TestWebAPI(unittest.TestCase):
         resp = self.client.get("/")
         self.assertEqual(resp.status_code, 200)
         self.assertIn("tessallite-bot", resp.text)
-        self.assertIn("Runtime Workplan Orchestrator", resp.text)
-
+        self.assertIn('id="chatInput"', resp.text)
+        settings = self.client.get("/settings")
+        self.assertEqual(settings.status_code, 200)
+        self.assertIn('id="settingsNav"', settings.text)
     def test_static_assets(self):
         resp = self.client.get("/static/app.css")
         self.assertEqual(resp.status_code, 200)
-        self.assertIn("--bg-app", resp.text)
-
-        resp = self.client.get("/static/app.js")
-        self.assertEqual(resp.status_code, 200)
-        self.assertIn("apiRequest", resp.text)
-
+        self.assertIn("--bg:", resp.text)
+        for script, needle in [
+            ("/static/common.js", "export async function api"),
+            ("/static/chat.js", "/api/chat"),
+            ("/static/settings.js", "/api/settings"),
+            ("/static/helper.js", "/api/saved-plans/validate"),
+        ]:
+            resp = self.client.get(script)
+            self.assertEqual(resp.status_code, 200, script)
+            self.assertIn(needle, resp.text, script)
+        # the old console is gone, not half-kept
+        self.assertEqual(self.client.get("/static/app.js").status_code, 404)
     def test_get_system_status(self):
         resp = self.client.get("/api/system")
         self.assertEqual(resp.status_code, 200)
@@ -437,13 +445,18 @@ class TestUIConformance(unittest.TestCase):
 
     def test_console_markup_carries_the_accessibility_contract(self):
         html = self.client.get("/").text
-        self.assertIn('role="tablist"', html)
-        self.assertIn('aria-selected="true"', html)
-        self.assertIn('role="tabpanel"', html)
-        self.assertIn('aria-live="polite"', html)
-        self.assertIn('aria-label="API bearer token"', html)
         self.assertIn('role="log"', html)
-
+        self.assertIn('aria-live="polite"', html)
+        self.assertIn('aria-label="Message"', html)
+        self.assertIn('aria-label="API bearer token"', html)
+        self.assertIn('aria-label="Pages"', html)
+        settings = self.client.get("/settings").text
+        self.assertIn('aria-label="Configuration pages"', settings)
+        self.assertIn('aria-label="API bearer token"', settings)
+        # the log card keeps its live, labelled log region
+        js = self.client.get("/static/chat.js").text
+        self.assertIn('role="log"', js)
+        self.assertIn('aria-label="Execution log output"', js)
     def test_agent_registry_lists_every_bot_and_its_machines(self):
         resp = self.client.get("/api/agents")
         self.assertEqual(resp.status_code, 200)
@@ -462,7 +475,7 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn("timeout_seconds", worker)
 
     def test_console_uses_the_tessallite_brand_identity_package(self):
-        # the brand assets are served from the console
+        # the brand assets are served
         for asset, needle in [
             ("/static/brand/tessallite-logo-horizontal.svg", "#006C35"),
             ("/static/brand/tessallite-logo-horizontal-white.svg", "Tessallite"),
@@ -472,14 +485,13 @@ class TestUIConformance(unittest.TestCase):
             resp = self.client.get(asset)
             self.assertEqual(resp.status_code, 200, asset)
             self.assertIn(needle, resp.text, asset)
-
-        html = self.client.get("/").text
-        self.assertIn("/static/brand/tessallite-logo-horizontal.svg", html)
-        self.assertIn("/static/brand/favicon.svg", html)
-
+        for page in ("/", "/settings"):
+            html = self.client.get(page).text
+            self.assertIn("/static/brand/tessallite-logo-submark.svg", html, page)
+            self.assertIn("/static/brand/favicon.svg", html, page)
     def test_brand_tokens_match_the_brand_package(self):
         css = self.client.get("/static/app.css").text
-        # 02_colour_palette/palette.tokens.css
+        # 02_colour_palette/palette.tokens.css stays defined (logo and focus ring)
         for token in (
             "--tess-brand-green: #006c35",
             "--tess-brand-green-hover: #005a2c",
@@ -493,16 +505,14 @@ class TestUIConformance(unittest.TestCase):
             "--tess-border-accessible: #8a94a6",
         ):
             self.assertIn(token, css)
-        # 05_website_ui_kit/ui-tokens.json
-        self.assertIn("--radius-button: 10px", css)
-        self.assertIn("--radius-card: 14px", css)
-        # 03_typography/typography.md
-        self.assertIn("--font-sans: \"Inter\"", css)
-        self.assertIn("--font-mono: \"JetBrains Mono\"", css)
-        # the specification's dark palette remains available as the second theme
-        self.assertIn('[data-theme="dark"]', css)
-        self.assertIn("--bg-app: #080c14", css)
-
+        self.assertIn("--focus: var(--tess-brand-green)", css)
+        self.assertIn('--font-sans: "Inter"', css)
+        self.assertIn('--font-mono: "JetBrains Mono"', css)
+        # the surfaces are neutral, in light and dark
+        self.assertIn("--bg: #ffffff", css)
+        self.assertIn(':root[data-theme="dark"]', css)
+        self.assertIn("prefers-color-scheme: dark", css)
+        self.assertNotIn("gradient", css)
     def test_worker_safeguards_are_configurable_and_exposed(self):
         resp = self.client.get("/api/config")
         worker = resp.json()["parsed"]["worker"]
@@ -512,15 +522,14 @@ class TestUIConformance(unittest.TestCase):
         self.assertIsInstance(worker["protected_branches"], list)
 
     def test_console_shows_the_policy_and_preflight_panel(self):
-        html = self.client.get("/").text
-        self.assertIn("policyPanel", html)
-        self.assertIn("Policy &amp; Pre-flight", html)
-        self.assertIn("cfgWorkerProtected", html)
-        js = self.client.get("/static/app.js").text
-        self.assertIn("renderPolicyPanel", js)
+        js = self.client.get("/static/chat.js").text
+        self.assertIn("function renderPolicy", js)
         self.assertIn("foreign_agents", js)
         self.assertIn("protected_changed", js)
-
+        self.assertIn("Pre-flight and branch policy", js)
+        pages = self.client.get("/api/settings").json()["pages"]
+        worker = next(s for p in pages for s in p.get("sections", []) if s["table"] == "worker")
+        self.assertIn("protected_branches", [f["key"] for f in worker["fields"]])
     def test_example_configuration_does_not_allow_the_substituted_repository(self):
         css = self.client.get("/static/app.css").text
         example = (
@@ -531,49 +540,43 @@ class TestUIConformance(unittest.TestCase):
 
     def test_console_carries_the_tessallite_brand_identity(self):
         html = self.client.get("/").text
-        self.assertIn("brand-mark", html)
-        self.assertIn("brand-logo", html)
-        self.assertIn("agentGrid", html)
-        self.assertIn("agentStrip", html)
-        self.assertIn("Agent Fleet", html)
-
-        css = self.client.get("/static/app.css").text
-        self.assertIn("--brand-green: #006c35", css)
-        self.assertIn("--brand-gold: #d4af37", css)
-        self.assertIn(".agent-panel", css)
-        self.assertIn(".badge-premium", css)
-
+        self.assertIn('class="brand"', html)
+        self.assertIn("tessallite-bot", html)
+        js = self.client.get("/static/chat.js").text
+        # agents and machines are cards in the chat
+        self.assertIn("function renderAgents", js)
+        self.assertIn("function renderMachines", js)
+        self.assertIn("PLANNER", js)
     def test_console_offers_the_brand_and_spec_themes(self):
-        html = self.client.get("/").text
-        self.assertIn("btnTheme", html)
-        js = self.client.get("/static/app.js").text
+        for page in ("/", "/settings"):
+            self.assertIn("btnTheme", self.client.get(page).text, page)
+        js = self.client.get("/static/common.js").text
         self.assertIn("tessallite_bot_theme", js)
         self.assertIn("data-theme", js)
-        self.assertIn("Spec Dark", js)
-
+        self.assertIn("'light'", js)
+        self.assertIn("'dark'", js)
         css = self.client.get("/static/app.css").text
-        # the brand scheme is the default (no data-theme attribute needed)
-        self.assertIn(":root {", css)
-        self.assertIn("--bg-app: #ffffff", css)
-        self.assertIn("--bg-surface: #ffffff", css)
-        self.assertIn("--text-primary: #333333", css)
-        # the specification's dark console remains available
-        self.assertIn('[data-theme="dark"]', css)
-        self.assertIn("--bg-app: #080c14", css)
-
+        self.assertIn("--bg: #ffffff", css)
+        self.assertIn("--bg: #0e0e10", css)
     def test_agent_panels_precede_the_fleet_table(self):
-        html = self.client.get("/").text
-        machines_tab = html[html.index('id="tab-machines"'):]
-        self.assertLess(machines_tab.index("agentGrid"), machines_tab.index("machinesTableBody"))
-
+        # agents and machines are both reachable: chat answers and configuration pages
+        for message, card in (("agents", "agents"), ("machines", "machines")):
+            reply = self.client.post("/api/chat", json={"message": message}).json()
+            self.assertTrue(reply["read_only"])
+            self.assertEqual(reply["cards"][0]["type"], card)
+        ids = [p["id"] for p in self.client.get("/api/settings").json()["pages"]]
+        self.assertLess(ids.index("machines"), ids.index("agents"))
     def test_console_stylesheet_uses_local_brand_fonts(self):
         css = self.client.get("/static/app.css").text
-        # no external stylesheet request: the console must work on an isolated LAN
+        # no external stylesheet request: the pages must work on an isolated LAN
         self.assertNotIn("fonts.googleapis.com", css)
-        self.assertIn('@font-face', css)
+        self.assertNotIn("@import", css)
+        self.assertIn("@font-face", css)
         self.assertIn('"Inter"', css)
-        self.assertIn("min-width: 700px", css)
-
+        self.assertIn("max-width: 700px", css)
+        for page in ("/", "/settings"):
+            html = self.client.get(page).text
+            self.assertNotIn("https://", html, page)
 
 class TestWebAuthentication(unittest.TestCase):
     def setUp(self):

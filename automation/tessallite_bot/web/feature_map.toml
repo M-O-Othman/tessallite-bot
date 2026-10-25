@@ -1,0 +1,296 @@
+# Every feature of the former five-tab console, and where it is now.
+#
+# Two surfaces only: the chat page and the configuration pages.  For each feature:
+#   former  where it was in the old console (the same words appear in docs/ui-specs.md)
+#   chat    a message that reaches it; `intent` is what the chat must recognise
+#   page    the configuration page id, and `table` the table it edits
+#   ui      [file, text] pairs that must be present in the served page code
+# tests/test_feature_map.py checks every entry, so nothing can be dropped silently.
+# In chat examples, {plan} is a plan id and {machine} a configured machine.
+
+[features.command_palette]
+former = "Header: command palette (Ctrl+K)"
+now = "The chat input is the command line; Ctrl+K focuses it and the up arrow recalls earlier messages."
+ui = [["chat.js", "e.key.toLowerCase() === 'k'"], ["chat.js", "ArrowUp"]]
+
+[features.token]
+former = "Header: API token field"
+now = "Token in the top bar of both pages, kept in the browser."
+ui = [["index.html", "id=\"tokenInput\""], ["settings.html", "id=\"tokenInput\""]]
+
+[features.tick]
+former = "Header: Tick Scheduler"
+now = "Chat: run the scheduler now (also a button on the status card)."
+chat = "run the scheduler now"
+intent = "tick"
+
+[features.theme]
+former = "Header: theme switch"
+now = "Light and dark mode in the top bar of both pages, remembered."
+ui = [["common.js", "THEME_KEY"], ["settings.html", "btnTheme"]]
+
+[features.refresh]
+former = "Header: Refresh"
+now = "Ask again; running plan cards refresh themselves."
+ui = [["chat.js", "/api/chat/plan/"]]
+
+[features.metrics]
+former = "Dashboard: metrics (total, active, hosts, planner)"
+now = "Chat: status (overview card)."
+chat = "status"
+intent = "overview"
+
+[features.agent_strip]
+former = "Dashboard: agent fleet strip and Open Agent Panels"
+now = "Chat: agents (agents card); Agents configuration page."
+chat = "agents"
+intent = "agents"
+page = "agents"
+table = "agents"
+
+[features.plans_table]
+former = "Dashboard: workplans table"
+now = "Chat: list plans (plans card)."
+chat = "list plans"
+intent = "list_plans"
+
+[features.plan_search]
+former = "Dashboard: plan search and filter"
+now = "Chat: list failed plans, or the filter box on the plans card."
+chat = "list failed plans"
+intent = "list_plans"
+ui = [["chat.js", "Filter by id, state or machine"]]
+
+[features.inspect]
+former = "Dashboard: Inspect plan"
+now = "Chat: show plan <id>, or select the plan id on any plans card."
+chat = "show plan {plan}"
+intent = "show_plan"
+
+[features.stop]
+former = "Dashboard and Execution: Stop plan"
+now = "Stop button on plan and plans cards; typed stop asks for confirmation."
+chat = "stop {plan}"
+intent = "stop"
+ui = [["chat.js", "action: 'stop'"]]
+
+[features.resume]
+former = "Dashboard and Execution: Resume plan"
+now = "Resume button on plan and plans cards; typed resume asks for confirmation."
+chat = "resume {plan}"
+intent = "resume"
+ui = [["chat.js", "action: 'resume'"]]
+
+[features.new_plan]
+former = "Dashboard: New Workplan"
+now = "Write the instruction in the chat input."
+chat = "On {machine} list the open issues in read mode and summarise them."
+intent = "instruction"
+
+[features.snippets]
+former = "Compose: workflow snippets"
+now = "Chat: examples (built from the configured machines and agents)."
+chat = "examples"
+intent = "snippets"
+
+[features.editor]
+former = "Compose: free-form workplan editor"
+now = "The chat input (Shift+Enter for new lines)."
+ui = [["index.html", "id=\"chatInput\""]]
+
+[features.dry_run]
+former = "Compose: Dry Run and Simulate"
+now = "Chat: preview: <instruction>; every instruction is previewed first by default."
+chat = "preview: On {machine} list the open issues."
+intent = "preview"
+
+[features.dispatch]
+former = "Compose: Dispatch to Coordinator"
+now = "Dispatch button on the preview card (reuses the preview, no second planner call)."
+ui = [["chat.js", "/api/chat/dispatch"]]
+
+[features.clear]
+former = "Compose: Clear"
+now = "Chat: clear."
+chat = "clear"
+intent = "clear"
+
+[features.plan_selector]
+former = "Execution: plan selector"
+now = "Chat: show plan <id> or show the plan (latest)."
+chat = "show the plan"
+intent = "show_plan"
+
+[features.metadata]
+former = "Execution: plan metadata (revision, created, text, amendments)"
+now = "Plan card header and its Plan text section."
+ui = [["chat.js", "Plan text"], ["chat.js", "revision ${plan.revision}"]]
+
+[features.amend]
+former = "Execution: Amend plan"
+now = "Chat: amend <id>: <text>, or Amend on the plan card."
+chat = "amend {plan}: also run the tests"
+intent = "amend"
+
+[features.graph]
+former = "Execution: pipeline graph (dependencies and job states)"
+now = "Plan card: jobs ordered and indented by dependency level, each with after <job> and its state."
+ui = [["chat.js", "job.level"], ["chat.js", "after ${"]]
+
+[features.job_select]
+former = "Execution: select a job in the graph"
+now = "Chat: show job <id>:<job>, or Details on a job row."
+chat = "show job {plan}:J1"
+intent = "show_job"
+
+[features.job_stop]
+former = "Execution: stop one job"
+now = "Stop job on a job row."
+ui = [["chat.js", "Stop job"]]
+
+[features.logs]
+former = "Execution: telemetry and execution logs"
+now = "Chat: logs <id> [job] (logs card)."
+chat = "logs {plan} J1"
+intent = "logs"
+
+[features.log_search]
+former = "Logs: search in log"
+ui = [["chat.js", "Search in the log"]]
+now = "Search box on the logs card."
+
+[features.log_job_filter]
+former = "Logs: job filter"
+ui = [["chat.js", "All jobs"]]
+now = "Job selector on the logs card."
+
+[features.log_autoscroll]
+former = "Logs: auto-scroll"
+ui = [["chat.js", "data-scroll"]]
+now = "Follow on the logs card."
+
+[features.log_stream]
+former = "Logs: live stream (SSE)"
+ui = [["common.js", "EventSource"], ["chat.js", "data-live"]]
+now = "Live on the logs card."
+
+[features.log_copy]
+former = "Logs: Copy Output"
+ui = [["chat.js", "data-copy"]]
+now = "Copy on the logs card."
+
+[features.log_ansi]
+former = "Logs: ANSI colour decoding"
+ui = [["common.js", "export function decodeAnsi"]]
+now = "Logs card renders ANSI colours."
+
+[features.log_lines]
+former = "Logs: line count"
+ui = [["chat.js", "lines`"]]
+now = "Line count on the logs card."
+
+[features.policy_panel]
+former = "Execution: policy and pre-flight panel"
+now = "Job details: pre-flight and branch policy."
+chat = "show job {plan}:J1"
+intent = "show_job"
+ui = [["chat.js", "function renderPolicy"]]
+
+[features.config_overview]
+former = "Configuration: visual overview (git, dispatch, planner, validation, worker safeguards)"
+now = "General, Agents and Repositories pages edit these tables."
+page = "general"
+table = "dispatch"
+also_tables = ["validation", "worker", "planner", "git"]
+
+[features.config_raw]
+former = "Configuration: raw TOML editor"
+now = "Advanced page: the configuration file."
+page = "advanced"
+ui = [["settings.js", "Configuration file"]]
+
+[features.config_save]
+former = "Configuration: Validate and Save"
+now = "Every page saves through the loader's validation; Advanced saves the whole file."
+ui = [["settings.js", "'/api/config', 'PUT'"]]
+
+[features.config_reload]
+former = "Configuration: Reload"
+ui = [["settings.js", "data-reload"]]
+now = "Reload on the Advanced page."
+
+[features.config_backups]
+former = "Configuration: backups and Restore"
+ui = [["settings.js", "/api/config/backups/restore"]]
+now = "Backups list and Restore on the Advanced page."
+
+[features.agent_grid]
+former = "Machines: agent panels"
+now = "Agents page and the agents chat card."
+chat = "which agents are installed?"
+intent = "agents"
+page = "agents"
+table = "agents"
+
+[features.verify_binaries]
+former = "Machines: Verify Binaries"
+now = "Verify binaries on the agents card and the Agents page (probes every machine)."
+chat = "probe all machines"
+intent = "probe_all"
+ui = [["settings.js", "Verify binaries on every machine"]]
+
+[features.fleet_table]
+former = "Machines: worker fleet table"
+now = "Chat: machines (with running jobs per machine); Machines page."
+chat = "machines"
+intent = "machines"
+page = "machines"
+table = "machines"
+
+[features.test_all]
+former = "Machines: Test All Machines"
+chat = "probe all machines"
+intent = "probe_all"
+now = "Chat: probe all machines; Probe all on the Machines page."
+
+[features.probe_one]
+former = "Machines: per-machine probe"
+chat = "probe {machine}"
+intent = "probe_machine"
+now = "Chat: probe <machine>; Probe on each machine entry."
+
+[features.diagnostics_log]
+former = "Machines: diagnostics probe log"
+ui = [["chat.js", "Diagnostics probe"]]
+now = "Probe card shows each machine's output."
+
+[features.status_coordinator]
+former = "Status bar: coordinator state"
+ui = [["chat.js", "Coordinator online"]]
+now = "Status line under the input."
+
+[features.status_db]
+former = "Status bar: database path"
+chat = "status"
+intent = "overview"
+now = "Overview card."
+
+[features.status_host]
+former = "Status bar: host"
+ui = [["chat.js", "sys.hostname"]]
+now = "Status line and overview card."
+
+[features.status_clock]
+former = "Status bar: UTC clock"
+ui = [["chat.js", "shortTime(sys.utc)"]]
+now = "Status line (UTC)."
+
+[features.alerts]
+former = "Global alert banner"
+ui = [["chat.js", "function addError"], ["settings.js", "notice-error"]]
+now = "Errors appear as replies in the chat and as notices on the pages."
+
+[features.deep_link]
+former = "Deep links to a plan"
+ui = [["chat.js", "get('plan')"]]
+now = "/?plan=<id> opens the plan in the chat."

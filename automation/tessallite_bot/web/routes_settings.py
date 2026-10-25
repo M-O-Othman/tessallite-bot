@@ -1,0 +1,226 @@
+"""Configuration pages: read and write the configuration file table by table.
+
+The pages and their fields are described in ``data/settings_pages.toml``.  The
+file stays the authority: values are read from the file text (so a page shows
+exactly what is written), a save merges the form into the existing table (keys
+the form does not know are kept), and every write is validated by the real
+loader before it replaces the file (:func:`config_store.save_text`).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import tomllib
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+
+from .. import config_store, saved_plans
+from ..config import ConfigError
+from ..coordinator import Coordinator
+
+router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+PAGES_FILE = Path(__file__).resolve().parents[1] / "data" / "settings_pages.toml"
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+SECRET_MASK = ""
+
+
+class TableValues(BaseModel):
+    values: dict[str, Any]
+
+
+def pages() -> list[dict[str, Any]]:
+    return tomllib.loads(PAGES_FILE.read_text(encoding="utf-8"))["pages"]
+
+
+def _sections() -> dict[str, dict[str, Any]]:
+    return {s["table"]: s for page in pages() for s in page.get("sections", [])}
+
+
+def _options(coordinator: Coordinator) -> dict[str, list[str]]:
+    cfg = coordinator.config
+    return {
+        "agents": sorted(cfg.agents),
+        "machines": sorted(cfg.machines),
+        "repositories": sorted(cfg.repositories),
+        "saved_plans": sorted(cfg.saved_plans),
+        "notifications": sorted(cfg.notifications),
+        "modes": sorted(cfg.modes),
+    }
+
+
+def _raw(coordinator: Coordinator) -> tuple[str, dict[str, Any]]:
+    source = coordinator.config.source
+    text = source.read_text(encoding="utf-8") if source.is_file() else ""
+    return text, tomllib.loads(text) if text else {}
+
+
+def _redact(section: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
+    out = dict(values)
+    for spec in section.get("fields", []):
+        if spec["type"] == "secret" and spec["key"] in out:
+            out[spec["key"]] = SECRET_MASK
+            out[f"{spec['key']}__set"] = True
+    return out
+
+
+@router.get("")
+def get_settings(request: Request) -> dict[str, Any]:
+    coordinator: Coordinator = request.app.state.coordinator
+    _, data = _raw(coordinator)
+    values: dict[str, Any] = {}
+    for table, section in _sections().items():
+        node = data.get(table) or {}
+        if section["kind"] == "collection":
+            values[table] = {name: _redact(section, body) for name, body in node.items()}
+        else:
+            values[table] = _redact(section, node)
+    return {
+        "source": str(coordinator.config.source),
+        "pages": pages(),
+        "options": _options(coordinator),
+        "values": values,
+    }
+
+
+def _coerce(spec: dict[str, Any], value: Any) -> Any:
+    kind = spec["type"]
+    key = spec["key"]
+    if kind in ("text", "select", "textarea", "secret"):
+        if value is None:
+            return None
+        text = str(value)
+        return text if text.strip() else None
+    if kind == "bool":
+        if isinstance(value, bool):
+            return value
+        if value in (None, ""):
+            return None
+        return str(value).lower() in {"true", "1", "yes", "on"}
+    if kind in ("int", "float"):
+        if value in (None, ""):
+            return None
+        try:
+            return int(value) if kind == "int" else float(value)
+        except (TypeError, ValueError):
+            raise ConfigError(f"{spec.get('label', key)} must be a number") from None
+    if kind == "list":
+        if value in (None, ""):
+            return []
+        if isinstance(value, str):
+            return [line.strip() for line in value.splitlines() if line.strip()]
+        return [str(v) for v in value if str(v).strip()]
+    if kind == "map":
+        if value in (None, ""):
+            return None
+        if isinstance(value, dict):
+            return {str(k): str(v) for k, v in value.items()}
+        out = {}
+        for line in str(value).splitlines():
+            if not line.strip():
+                continue
+            if "=" not in line:
+                raise ConfigError(f"{spec.get('label', key)}: write each line as key = value")
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip()
+        return out or None
+    if kind == "json":
+        if value in (None, ""):
+            return None
+        if isinstance(value, dict):
+            return value
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise ConfigError(f"{spec.get('label', key)} is not valid JSON: {exc}") from None
+        if not isinstance(parsed, dict):
+            raise ConfigError(f"{spec.get('label', key)} must be a JSON object")
+        return parsed
+    raise ConfigError(f"unknown field type {kind!r}")
+
+
+def _merge(section: dict[str, Any], existing: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
+    merged = dict(existing)
+    for spec in section.get("fields", []):
+        key = spec["key"]
+        if key not in incoming:
+            continue
+        value = _coerce(spec, incoming[key])
+        if spec["type"] == "secret" and value is None:
+            continue  # an empty secret field keeps the stored value
+        if value is None:
+            merged.pop(key, None)
+        else:
+            merged[key] = value
+    return merged
+
+
+def _save(request: Request, text: str, label: str) -> dict[str, Any]:
+    coordinator: Coordinator = request.app.state.coordinator
+    try:
+        outcome = config_store.save_text(coordinator, text, label)
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=f"Not saved: {exc}") from None
+    request.app.state.config = coordinator.config
+    return {"success": True, "backup": outcome["backup"]}
+
+
+def _section(table: str, kinds: tuple[str, ...]) -> dict[str, Any]:
+    section = _sections().get(table)
+    if section is None or section["kind"] not in kinds:
+        raise HTTPException(status_code=404, detail=f"No configuration page edits [{table}] that way")
+    return section
+
+
+@router.put("/{table}")
+def put_single(table: str, payload: TableValues, request: Request) -> dict[str, Any]:
+    section = _section(table, ("single", "map"))
+    coordinator: Coordinator = request.app.state.coordinator
+    text, data = _raw(coordinator)
+    try:
+        if section["kind"] == "map":
+            body = _coerce({"key": table, "type": "map", "label": section["title"]}, payload.values) or {}
+        else:
+            body = _merge(section, data.get(table) or {}, payload.values)
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=f"Not saved: {exc}") from None
+    return _save(request, config_store.replace_table(text, (table,), body), table)
+
+
+@router.put("/{table}/{name}")
+def put_entry(table: str, name: str, payload: TableValues, request: Request) -> dict[str, Any]:
+    section = _section(table, ("collection",))
+    if not NAME.match(name):
+        raise HTTPException(
+            status_code=400,
+            detail="Not saved: use only letters, digits, hyphens and underscores in the name",
+        )
+    coordinator: Coordinator = request.app.state.coordinator
+    text, data = _raw(coordinator)
+    existing = (data.get(table) or {}).get(name) or {}
+    try:
+        body = _merge(section, existing, payload.values)
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=f"Not saved: {exc}") from None
+    if table == "plans":
+        check = saved_plans.validate_saved_plan(coordinator.config, {"name": name, **body})
+        if not check["ok"]:
+            raise HTTPException(
+                status_code=400,
+                detail={"message": "Not saved: the plan is not complete yet.", "issues": check["issues"]},
+            )
+    return _save(request, config_store.replace_table(text, (table, name), body), f"{table}-{name}")
+
+
+@router.delete("/{table}/{name}")
+def delete_entry(table: str, name: str, request: Request) -> dict[str, Any]:
+    _section(table, ("collection",))
+    coordinator: Coordinator = request.app.state.coordinator
+    text, data = _raw(coordinator)
+    if name not in (data.get(table) or {}):
+        raise HTTPException(status_code=404, detail=f"[{table}.{name}] is not in the configuration")
+    return _save(request, config_store.replace_table(text, (table, name), None), f"delete-{table}-{name}")

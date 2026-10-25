@@ -1,0 +1,287 @@
+# The configuration pages: which tables each page edits and the fields of each table.
+#
+# This is content, not code.  Field types:
+#   text      one line          textarea  several lines      secret  write-only, never shown
+#   bool      true/false        int       whole number       float   number
+#   list      one item per line map       one "key = value" per line
+#   json      a JSON object (for values that are lists inside a table)
+#   select    one of `options`; `options_from` fills them from the configuration
+#             (agents, machines, repositories, saved_plans, notifications, modes)
+# Keys present in the file but not listed here are kept unchanged when a form is saved.
+
+[[pages]]
+id = "machines"
+title = "Machines"
+intro = "Worker hosts. Each machine is reached by its host name over SSH (or runs locally), has the agents installed on it, its own checkout of each repository, capabilities and a job limit."
+
+  [[pages.sections]]
+  table = "machines"
+  kind = "collection"
+  title = "Machines"
+  fields = [
+    { key = "enabled", type = "bool", label = "Enabled" },
+    { key = "local", type = "bool", label = "Runs on this host (no SSH)" },
+    { key = "ssh", type = "text", label = "SSH host name", help = "The machine's host name. IP addresses are refused." },
+    { key = "ssh_user", type = "text", label = "SSH user" },
+    { key = "ssh_options", type = "list", label = "Extra SSH options" },
+    { key = "agents", type = "list", label = "Installed agents", help = "Agent names from the Agents page." },
+    { key = "capabilities", type = "list", label = "Capabilities", help = "Free words such as gpu or excel; a job can require them." },
+    { key = "max_jobs", type = "int", label = "Job limit", help = "How many jobs may run on this machine at once. Empty uses the dispatch default." },
+    { key = "repo", type = "text", label = "Checkout of the default repository" },
+    { key = "checkouts", type = "map", label = "Checkouts by repository", help = "repository = path on this machine" },
+    { key = "worktree_root", type = "text", label = "Worktree folder", help = "Needed for dynamic branches: each job gets its own worktree here." },
+    { key = "create_worktree", type = "bool", label = "Give each job its own worktree" },
+    { key = "cleanup_worktree", type = "bool", label = "Remove the worktree after the job" },
+    { key = "gpt", type = "bool", label = "Review bridge installed" },
+    { key = "python", type = "text", label = "Python command" },
+    { key = "remote_state_dir", type = "text", label = "State folder on the machine" },
+  ]
+
+  [[pages.sections]]
+  table = "aliases"
+  kind = "map"
+  title = "Machine aliases"
+  help = "Words you use for machines in plans, for example machine 1 = build-host."
+
+[[pages]]
+id = "agents"
+title = "Agents"
+intro = "Coding-agent command lines. An agent is only a configuration entry: the binary, its argument template and how the prompt is delivered."
+
+  [[pages.sections]]
+  table = "agents"
+  kind = "collection"
+  title = "Agents"
+  fields = [
+    { key = "command", type = "text", label = "Command" },
+    { key = "args", type = "list", label = "Arguments", help = "Placeholders: {repo} {mode} {sandbox} {prompt_file} {message_file} {log_file} {plan_id} {job_id} {plan_file}" },
+    { key = "prompt_via", type = "select", label = "Prompt delivered by", options = ["stdin", "arg", "file"] },
+    { key = "prompt_content", type = "select", label = "Prompt content", options = ["full", "task"] },
+    { key = "message_file", type = "bool", label = "Writes its final message to {message_file}" },
+    { key = "output_file", type = "text", label = "Output artefact name" },
+    { key = "require_nonempty_output", type = "bool", label = "Empty output blocks the job" },
+    { key = "timeout_seconds", type = "int", label = "Timeout (seconds)" },
+    { key = "workdir", type = "text", label = "Working folder" },
+    { key = "sandbox_by_mode", type = "map", label = "Sandbox by mode" },
+    { key = "extra_args_by_mode", type = "json", label = "Extra arguments by mode", help = "For example {\"read\": [\"--allowedTools\", \"Read\"]}" },
+    { key = "env", type = "map", label = "Environment" },
+  ]
+
+  [[pages.sections]]
+  table = "planner"
+  kind = "single"
+  title = "Planner"
+  fields = [
+    { key = "agent", type = "select", label = "Planner agent", options_from = "agents" },
+    { key = "max_passes", type = "int", label = "Planning passes" },
+    { key = "timeout_seconds", type = "int", label = "Timeout (seconds)" },
+    { key = "follow_up_requires_dependency", type = "bool", label = "Follow-up pass only for plans with dependencies" },
+    { key = "system_prompt", type = "textarea", label = "Planner instructions" },
+    { key = "extra_instructions", type = "textarea", label = "Extra planner instructions" },
+  ]
+
+  [[pages.sections]]
+  table = "gpt"
+  kind = "single"
+  title = "Review bridge"
+  fields = [
+    { key = "command", type = "text", label = "Command" },
+    { key = "args", type = "list", label = "Arguments" },
+    { key = "prompt_via", type = "select", label = "Prompt delivered by", options = ["arg", "stdin", "file"] },
+    { key = "timeout_seconds", type = "int", label = "Timeout (seconds)" },
+  ]
+
+[[pages]]
+id = "repositories"
+title = "Repositories and branches"
+intro = "Repositories the fleet works on, their protected branches and the naming pattern for dynamic branches. main is always protected. No job writes a protected branch unless the repository allows it here and the job's mode allows it."
+
+  [[pages.sections]]
+  table = "repositories"
+  kind = "collection"
+  title = "Repositories"
+  fields = [
+    { key = "description", type = "text", label = "Description" },
+    { key = "default", type = "bool", label = "Default repository" },
+    { key = "remote_url", type = "text", label = "Remote URL" },
+    { key = "allowed_remotes", type = "list", label = "Allowed origin remotes", help = "A worker refuses a checkout whose origin is not listed." },
+    { key = "protected_branches", type = "list", label = "Protected branches", help = "Names or patterns such as issue-group-*. main is always protected." },
+    { key = "allow_protected_writes", type = "list", label = "Protected branches that may be written", help = "Leave empty to keep every protected branch read-only." },
+    { key = "base_branch", type = "text", label = "Base for new branches" },
+    { key = "branch_pattern", type = "text", label = "Dynamic branch pattern", help = "Placeholders: {plan_id} {job_id} {task} {repository} {date}" },
+    { key = "fetch_before_run", type = "bool", label = "Fetch before each job" },
+  ]
+
+  [[pages.sections]]
+  table = "modes"
+  kind = "collection"
+  title = "Task modes"
+  fields = [
+    { key = "writes", type = "bool", label = "Writes" },
+    { key = "allows_branch_creation", type = "bool", label = "Agent may create branches" },
+    { key = "allows_main", type = "bool", label = "May write protected branches the repository allows" },
+    { key = "requires_named_branch", type = "bool", label = "Needs a named branch" },
+  ]
+
+  [[pages.sections]]
+  table = "git"
+  kind = "single"
+  title = "Legacy repository settings"
+  help = "Used only when no repository is configured above."
+  fields = [
+    { key = "repository", type = "text", label = "Repository" },
+    { key = "remote_url", type = "text", label = "Remote URL" },
+    { key = "allowed_remotes", type = "list", label = "Allowed origin remotes" },
+    { key = "fetch_before_run", type = "bool", label = "Fetch before each job" },
+    { key = "allow_dirty_worktree", type = "bool", label = "Allow a dirty worktree" },
+  ]
+
+[[pages]]
+id = "plans"
+title = "Plans"
+intro = "Saved plans are workflows in your own words. The fields around the text tell the coordinator which repository, branches and machines the plan may use, when it stops, who is told and which steps wait for your approval."
+
+  [[pages.sections]]
+  table = "plans"
+  kind = "collection"
+  title = "Saved plans"
+  helper = true
+  fields = [
+    { key = "description", type = "text", label = "Description" },
+    { key = "text", type = "textarea", label = "What should happen" },
+    { key = "repository", type = "select", label = "Repository", options_from = "repositories" },
+    { key = "branch_rule", type = "select", label = "Branch rule", options = ["fixed", "dynamic", "none"] },
+    { key = "branch", type = "text", label = "Fixed branch" },
+    { key = "branch_pattern", type = "text", label = "Dynamic branch pattern" },
+    { key = "machines", type = "list", label = "Machines (or any)" },
+    { key = "max_runs", type = "int", label = "Run limit" },
+    { key = "until", type = "text", label = "End date (YYYY-MM-DD)" },
+    { key = "stop_on", type = "list", label = "Stop when a run ends" },
+    { key = "stop_when_output_contains", type = "text", label = "Stop word in the report" },
+    { key = "notify", type = "list", label = "Notification channels (or none)" },
+    { key = "approve_before", type = "list", label = "Approval points (or none)" },
+    { key = "template", type = "text", label = "Started from template" },
+  ]
+
+[[pages]]
+id = "schedules"
+title = "Schedules"
+intro = "When saved plans run. A schedule never starts a run while the plan's previous run is still going, and stops for good once the plan's stop conditions hold."
+
+  [[pages.sections]]
+  table = "schedules"
+  kind = "collection"
+  title = "Schedules"
+  fields = [
+    { key = "plan", type = "select", label = "Saved plan", options_from = "saved_plans" },
+    { key = "every", type = "text", label = "Every", help = "30m, 6h or 1d. Leave empty when a daily time is set." },
+    { key = "daily_at", type = "text", label = "Daily at (HH:MM, UTC)" },
+    { key = "enabled", type = "bool", label = "Enabled" },
+    { key = "skip_if_running", type = "bool", label = "Skip while the previous run is going" },
+  ]
+
+[[pages]]
+id = "notifications"
+title = "Notifications"
+intro = "Channels that are told when plans start, end, stop, converge or wait for approval. Webhook addresses are secrets: name the environment variable that holds the address."
+
+  [[pages.sections]]
+  table = "notifications"
+  kind = "collection"
+  title = "Channels"
+  fields = [
+    { key = "kind", type = "select", label = "Kind", options = ["file", "command", "webhook"] },
+    { key = "enabled", type = "bool", label = "Enabled" },
+    { key = "events", type = "list", label = "Events", help = "started, finished, failed, blocked, stopped, approval, converged" },
+    { key = "path", type = "text", label = "File (file channels)" },
+    { key = "command", type = "list", label = "Command and arguments (command channels)" },
+    { key = "url_env", type = "text", label = "Environment variable with the URL (webhook channels)" },
+  ]
+
+[[pages]]
+id = "general"
+title = "General"
+intro = "Scheduling, validation, worker safeguards, the chat page and the web server."
+
+  [[pages.sections]]
+  table = "dispatch"
+  kind = "single"
+  title = "Dispatch and concurrency"
+  fields = [
+    { key = "poll_interval_seconds", type = "float", label = "Poll interval (seconds)" },
+    { key = "max_jobs_per_machine", type = "int", label = "Default job limit per machine" },
+    { key = "ssh_connect_timeout", type = "int", label = "SSH connect timeout (seconds)" },
+    { key = "remote_command_timeout", type = "int", label = "Remote command timeout (seconds)" },
+    { key = "result_poll_seconds", type = "float", label = "Result poll interval (seconds)" },
+  ]
+
+  [[pages.sections]]
+  table = "validation"
+  kind = "single"
+  title = "Plan validation"
+  fields = [
+    { key = "allowed_modes", type = "list", label = "Allowed modes" },
+    { key = "require_branch_in_plan", type = "bool", label = "A fixed branch must appear in the plan text" },
+    { key = "require_plan_mentions_machine", type = "bool", label = "A named machine must appear in the plan text" },
+    { key = "max_jobs_per_plan", type = "int", label = "Job limit per plan" },
+    { key = "plan_id_prefix", type = "text", label = "Plan id prefix" },
+  ]
+
+  [[pages.sections]]
+  table = "worker"
+  kind = "single"
+  title = "Worker safeguards"
+  fields = [
+    { key = "protected_branches", type = "list", label = "Protected branches (every repository)" },
+    { key = "detect_foreign_agents", type = "bool", label = "Look for agents already running" },
+    { key = "block_on_foreign_agent", type = "bool", label = "Block when another agent works in the checkout" },
+    { key = "verify_remote_before_run", type = "bool", label = "Check the origin remote" },
+    { key = "require_clean_worktree", type = "bool", label = "Require a clean worktree" },
+    { key = "governing_files", type = "list", label = "Files the agent must read first" },
+    { key = "include_full_plan", type = "bool", label = "Give the agent the whole plan" },
+    { key = "extra_instructions", type = "textarea", label = "Extra worker instructions" },
+    { key = "lock_wait_seconds", type = "float", label = "Lock wait (seconds)" },
+    { key = "result_file", type = "text", label = "Result file name" },
+    { key = "lock_file", type = "text", label = "Lock file name" },
+  ]
+
+  [[pages.sections]]
+  table = "chat"
+  kind = "single"
+  title = "Chat"
+  fields = [
+    { key = "confirm_before_dispatch", type = "bool", label = "Show the planner's interpretation before dispatching" },
+    { key = "recent_plans", type = "int", label = "Plans listed by default" },
+  ]
+
+  [[pages.sections]]
+  table = "web"
+  kind = "single"
+  title = "Web server"
+  help = "Binding and token changes take effect when the web server restarts. The token is never shown."
+  fields = [
+    { key = "host", type = "text", label = "Bind address" },
+    { key = "port", type = "int", label = "Port" },
+    { key = "token", type = "secret", label = "Token (stored in the file)" },
+    { key = "token_env", type = "text", label = "Environment variable holding the token" },
+    { key = "cors_origins", type = "list", label = "Allowed browser origins" },
+    { key = "background_tick", type = "bool", label = "Run the scheduler inside the web server" },
+    { key = "background_tick_interval_seconds", type = "float", label = "Scheduler interval (seconds)" },
+  ]
+
+  [[pages.sections]]
+  table = "paths"
+  kind = "single"
+  title = "State folders"
+  fields = [
+    { key = "state_root", type = "text", label = "State folder" },
+    { key = "database", type = "text", label = "Database file" },
+    { key = "plans_dir", type = "text", label = "Plans folder" },
+    { key = "local_work_dir", type = "text", label = "Work folder" },
+  ]
+
+[[pages]]
+id = "advanced"
+title = "Advanced"
+intro = "The configuration file itself, and the backups taken before every save. Saving the file validates it first; a rejected file changes nothing."
+raw = true

@@ -3,405 +3,55 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>tessallite-bot — Runtime Workplan Orchestrator</title>
+  <title>tessallite-bot</title>
   <link rel="icon" type="image/svg+xml" href="/static/brand/favicon.svg">
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-  <!-- Top Navigation Header -->
-  <header class="app-header">
-    <div class="brand-section">
-      <div class="brand-mark">
-        <img class="brand-logo brand-logo-on-light" src="/static/brand/tessallite-logo-horizontal.svg" alt="Tessallite">
-        <img class="brand-logo brand-logo-on-dark" src="/static/brand/tessallite-logo-horizontal-white.svg" alt="Tessallite">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="tessallite-bot chat">
+      <img src="/static/brand/tessallite-logo-submark.svg" alt="Tessallite">
+      <span class="brand-name">tessallite-bot</span>
+    </a>
+    <nav class="topbar-actions" aria-label="Pages">
+      <a class="ghost" href="/" aria-current="page">Chat</a>
+      <a class="ghost" href="/settings">Settings</a>
+      <button id="btnToken" class="ghost" type="button">Token</button>
+      <button id="btnTheme" class="ghost" type="button">Dark</button>
+    </nav>
+    <div id="tokenPop" class="token-pop">
+      <div class="field">
+        <label for="tokenInput">Access token</label>
+        <input type="password" id="tokenInput" aria-label="API bearer token" autocomplete="off" placeholder="Needed when the server sets one">
+        <div class="help">Kept in this browser only. Press Enter to save.</div>
       </div>
-      <div class="brand-product">
-        <div class="brand-title">tessallite-bot</div>
-        <div class="brand-subtitle">Runtime Workplan Orchestrator</div>
-      </div>
-    </div>
-    <div class="header-controls">
-      <button id="btnCmdPalette" class="btn btn-sm" title="Press Ctrl+K">Command [Ctrl+K]</button>
-      <div class="token-input-wrapper">
-        <label for="authToken" class="metric-label">Token:</label>
-        <input type="password" id="authToken" class="token-input" placeholder="Bearer Token" aria-label="API bearer token" autocomplete="off">
-      </div>
-      <button id="btnTick" class="btn btn-sm">Tick Scheduler</button>
-      <button id="btnTheme" class="btn btn-sm" title="Switch between the brand scheme and the specification's dark console">Theme: Brand</button>
-      <button id="btnRefresh" class="btn btn-sm">Refresh</button>
     </div>
   </header>
 
-  <!-- Navigation Bar -->
-  <nav class="nav-tabs" role="tablist" aria-label="Console sections">
-    <button class="nav-tab-btn active" role="tab" id="tabbtn-dashboard" aria-selected="true" aria-controls="tab-dashboard" data-tab="tab-dashboard">Dashboard &amp; Plans</button>
-    <button class="nav-tab-btn" role="tab" id="tabbtn-new-plan" aria-selected="false" aria-controls="tab-new-plan" data-tab="tab-new-plan">Compose &amp; Simulate</button>
-    <button class="nav-tab-btn" role="tab" id="tabbtn-plan-detail" aria-selected="false" aria-controls="tab-plan-detail" data-tab="tab-plan-detail">Execution &amp; Telemetry</button>
-    <button class="nav-tab-btn" role="tab" id="tabbtn-config" aria-selected="false" aria-controls="tab-config" data-tab="tab-config">Configuration Authority</button>
-    <button class="nav-tab-btn" role="tab" id="tabbtn-machines" aria-selected="false" aria-controls="tab-machines" data-tab="tab-machines">Machine Infrastructure</button>
-  </nav>
-
-  <!-- Main View Area -->
-  <main class="main-content">
-    <div id="globalAlert" role="status" aria-live="polite" style="display: none;"></div>
-
-    <!-- TAB 1: Plans & Dashboard -->
-    <section id="tab-dashboard" class="tab-pane active" role="tabpanel" aria-labelledby="tabbtn-dashboard">
-      <div class="metrics-grid">
-        <div class="metric-card">
-          <div class="metric-label">Total Orchestrations</div>
-          <div id="metricTotalPlans" class="metric-value">0</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Active Dispatches</div>
-          <div id="metricActivePlans" class="metric-value">0</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Registered Worker Hosts</div>
-          <div id="metricMachines" class="metric-value">0</div>
-        </div>
-        <div class="metric-card metric-card-premium">
-          <div class="metric-label">Planner Authority</div>
-          <div id="metricPlannerAgent" class="metric-value">-</div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div class="card-title">Agent Fleet</div>
-          <div style="display: flex; gap: 8px; align-items: center;">
-            <span class="badge badge-premium" id="agentPlannerBadge">PLANNER</span>
-            <button id="btnOpenAgentFleet" class="btn btn-sm">Open Agent Panels</button>
-          </div>
-        </div>
-        <div id="agentStrip" class="agent-strip">
-          <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">Loading agent registry...</div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div class="card-title">Orchestrated Workplans</div>
-          <div style="display: flex; gap: 8px;">
-            <input type="text" id="planSearchInput" class="form-control" style="width: 220px; font-size: 11px; padding: 4px 8px;" placeholder="Filter plans by ID / status...">
-            <button id="btnOpenNewPlan" class="btn btn-primary btn-sm">New Workplan</button>
-          </div>
-        </div>
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Plan ID</th>
-              <th>Revision</th>
-              <th>State</th>
-              <th>Created UTC</th>
-              <th>Jobs</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody id="plansTableBody">
-            <tr><td colspan="6" style="text-align: center; color: var(--text-muted);">Loading dispatches...</td></tr>
-          </tbody>
-        </table>
+  <main class="chat" aria-label="Conversation">
+    <section id="welcome" class="welcome">
+      <h1>What should happen?</h1>
+      <p>Ask about the fleet, or describe the work. Questions never start work.</p>
+      <div class="chips">
+        <button class="chip" type="button">status</button>
+        <button class="chip" type="button">machines</button>
+        <button class="chip" type="button">which groups converged?</button>
+        <button class="chip" type="button">show the plan</button>
+        <button class="chip" type="button">help me write a plan</button>
+        <button class="chip" type="button">help</button>
       </div>
     </section>
-
-    <!-- TAB 2: Compose & Simulate -->
-    <section id="tab-new-plan" class="tab-pane" role="tabpanel" aria-labelledby="tabbtn-new-plan">
-      <div class="split-view">
-        <!-- Left: Prompt Editor -->
-        <div class="card">
-          <div class="card-header">
-            <div class="card-title">Plan Authoring</div>
-            <div style="display: flex; gap: 6px;">
-              <select id="templateSelector" class="form-control" style="width: auto; padding: 3px 6px; font-size: 11px;">
-                <option value="">Workflow Snippets...</option>
-                <option value="read_issues">Retrieve & Report Issues (Read Mode)</option>
-                <option value="code_branch">Branch Feature Implementation (Code Mode)</option>
-                <option value="gpt_review">GPT Review & Verification Pass</option>
-                <option value="multi_machine">Parallel Multi-Machine Execution</option>
-              </select>
-            </div>
-          </div>
-          <div class="form-group">
-            <label for="planTextInput" class="form-label">Free-Form Workplan Text</label>
-            <textarea id="planTextInput" class="form-control" rows="16" placeholder="Example: Use Codex on cleo to list open issues on the mirror repository..."></textarea>
-          </div>
-          <div style="display: flex; gap: 8px;">
-            <button id="btnPreviewPlan" class="btn btn-sm">Dry Run & Simulate</button>
-            <button id="btnSubmitPlan" class="btn btn-primary btn-sm">Dispatch to Coordinator</button>
-            <button id="btnClearPlan" class="btn btn-sm">Clear</button>
-          </div>
-        </div>
-
-        <!-- Right: Real-time Interpretation Preview -->
-        <div class="card">
-          <div class="card-header">
-            <div class="card-title">Planner Interpretation Preview</div>
-            <div id="previewStatusBadge"></div>
-          </div>
-          <div id="planPreviewContainer" style="font-size: 12px; color: var(--text-secondary);">
-            Enter a workplan on the left and click <strong>Dry Run & Simulate</strong> to inspect generated jobs, machine assignments, and task boundaries prior to execution.
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 3: Execution & Telemetry -->
-    <section id="tab-plan-detail" class="tab-pane" role="tabpanel" aria-labelledby="tabbtn-plan-detail">
-      <div class="card">
-        <div class="card-header">
-          <div class="card-title">Orchestration Graph & Metadata</div>
-          <div style="display: flex; gap: 8px; align-items: center;">
-            <label for="planSelectDropdown" class="form-label" style="margin: 0;">Plan:</label>
-            <select id="planSelectDropdown" class="form-control" style="width: 220px; font-family: var(--font-mono); font-size: 11px; padding: 4px 8px;"></select>
-            <button id="btnAmendActivePlan" class="btn btn-sm">Amend Plan</button>
-            <button id="btnStopActivePlan" class="btn btn-danger btn-sm">Stop Plan</button>
-            <button id="btnResumeActivePlan" class="btn btn-sm">Resume</button>
-          </div>
-        </div>
-
-        <div id="planMetadataSection"></div>
-
-        <div class="card-title" style="margin: 14px 0 8px 0;">Execution Pipeline Graph</div>
-        <div class="dag-canvas-wrapper">
-          <svg id="dagSvg" class="dag-svg-layer"></svg>
-        </div>
-      </div>
-
-      <!-- Live Terminal Console -->
-      <div class="card">
-        <div class="card-header">
-          <div class="card-title">Telemetry & Execution Logs</div>
-          <div style="display: flex; gap: 10px; align-items: center;">
-            <input type="text" id="logSearchFilter" class="form-control" style="width: 140px; font-size: 11px; padding: 3px 6px;" placeholder="Search in log...">
-            <select id="jobFilterDropdown" class="form-control" style="width: 130px; font-family: var(--font-mono); font-size: 11px; padding: 3px 6px;">
-              <option value="">All Jobs</option>
-            </select>
-            <label style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-secondary); cursor: pointer;">
-              <input type="checkbox" id="chkAutoScroll" checked> Auto-Scroll
-            </label>
-            <label style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-secondary); cursor: pointer;">
-              <input type="checkbox" id="chkLiveStream" checked> SSE Stream
-            </label>
-            <button id="btnCopyLogs" class="btn btn-sm">Copy Output</button>
-          </div>
-        </div>
-        <div class="terminal-wrapper">
-          <div class="terminal-toolbar">
-            <span id="terminalStatusText" class="terminal-title">Active stream connected</span>
-            <span id="terminalLineCount" class="terminal-title">0 lines</span>
-          </div>
-          <div id="logTerminal" class="log-terminal" role="log" aria-live="polite" aria-label="Execution log output">Waiting for execution logs...</div>
-        </div>
-      </div>
-
-      <!-- Policy & Pre-flight: what the safeguards found for this job -->
-      <div class="card">
-        <div class="card-header">
-          <div class="card-title">Policy &amp; Pre-flight</div>
-          <div style="display: flex; gap: 8px; align-items: center;">
-            <span id="policyJobLabel" class="terminal-title">no job selected</span>
-          </div>
-        </div>
-        <div id="policyPanel" class="policy-panel">
-          <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">
-            Select a job in the graph or the filter to see its pre-flight checks and branch policy.
-          </div>
-        </div>
-      </div>
-
-      <!-- Amendment Modal / Drawer -->
-      <div id="amendModal" class="card" style="display: none; border-color: var(--accent-primary);">
-        <div class="card-header">
-          <div class="card-title">Append Amendment to Active Plan</div>
-          <button id="btnCloseAmend" class="btn btn-sm">Close</button>
-        </div>
-        <div class="form-group">
-          <label for="amendmentTextInput" class="form-label">Amendment Workplan Text</label>
-          <textarea id="amendmentTextInput" class="form-control" rows="5" placeholder="Enter follow-up instructions..."></textarea>
-        </div>
-        <button id="btnSubmitAmendment" class="btn btn-primary btn-sm">Dispatch Amendment</button>
-      </div>
-    </section>
-
-    <!-- TAB 4: Configuration Authority -->
-    <section id="tab-config" class="tab-pane" role="tabpanel" aria-labelledby="tabbtn-config">
-      <div class="card">
-        <div class="card-header">
-          <div class="card-title">Configuration Authority (config.toml)</div>
-          <div style="display: flex; gap: 8px;">
-            <select id="backupSelectDropdown" class="form-control" style="width: 220px; font-size: 11px; padding: 4px 6px;">
-              <option value="">Select Backup to Restore...</option>
-            </select>
-            <button id="btnRestoreBackup" class="btn btn-sm">Restore</button>
-            <button id="btnReloadConfig" class="btn btn-sm">Reload</button>
-            <button id="btnSaveConfig" class="btn btn-primary btn-sm">Validate & Save</button>
-          </div>
-        </div>
-
-        <div class="subtabs">
-          <button id="btnSubtabVisual" class="subtab-btn active">Visual Form Overview</button>
-          <button id="btnSubtabRaw" class="subtab-btn">Raw TOML Editor</button>
-        </div>
-
-        <!-- Visual Form Tab -->
-        <div id="configVisualView">
-          <div class="split-view">
-            <div>
-              <div class="form-group">
-                <label class="form-label">Git Shared Code Authority</label>
-                <div style="background: var(--bg-input); padding: 10px; border-radius: 4px; font-family: var(--font-mono); font-size: 11px;">
-                  <div><strong>Repository:</strong> <span id="cfgGitRepo">-</span></div>
-                  <div><strong>Remote URL:</strong> <span id="cfgGitRemote">-</span></div>
-                  <div><strong>Fetch Before Run:</strong> <span id="cfgGitFetch">-</span></div>
-                  <div><strong>Allow Dirty Worktree:</strong> <span id="cfgGitDirty">-</span></div>
-                </div>
-              </div>
-              <div class="form-group">
-                <label class="form-label">Dispatch & Concurrency Constraints</label>
-                <div style="background: var(--bg-input); padding: 10px; border-radius: 4px; font-family: var(--font-mono); font-size: 11px;">
-                  <div><strong>Poll Interval:</strong> <span id="cfgDispatchPoll">-</span>s</div>
-                  <div><strong>Max Jobs Per Machine:</strong> <span id="cfgDispatchMaxJobs">-</span></div>
-                  <div><strong>SSH Connect Timeout:</strong> <span id="cfgDispatchSshTimeout">-</span>s</div>
-                  <div><strong>Remote Command Timeout:</strong> <span id="cfgDispatchCmdTimeout">-</span>s</div>
-                </div>
-              </div>
-            </div>
-            <div>
-              <div class="form-group">
-                <label class="form-label">Planner Authority</label>
-                <div style="background: var(--bg-input); padding: 10px; border-radius: 4px; font-family: var(--font-mono); font-size: 11px;">
-                  <div><strong>Planner Agent:</strong> <span id="cfgPlannerAgent">-</span></div>
-                  <div><strong>Max Passes:</strong> <span id="cfgPlannerPasses">-</span></div>
-                  <div><strong>Timeout:</strong> <span id="cfgPlannerTimeout">-</span>s</div>
-                </div>
-              </div>
-              <div class="form-group">
-                <label class="form-label">Validation Policies</label>
-                <div style="background: var(--bg-input); padding: 10px; border-radius: 4px; font-family: var(--font-mono); font-size: 11px;">
-                  <div><strong>Allowed Modes:</strong> <span id="cfgValidationModes">-</span></div>
-                  <div><strong>Require Branch in Plan:</strong> <span id="cfgValidationBranch">-</span></div>
-                  <div><strong>Require Machine Mention:</strong> <span id="cfgValidationMachine">-</span></div>
-                  <div><strong>Max Jobs Per Plan:</strong> <span id="cfgValidationMaxJobs">-</span></div>
-                </div>
-              </div>
-              <div class="form-group">
-                <label class="form-label">Worker Safeguards</label>
-                <div style="background: var(--bg-input); padding: 10px; border-radius: 4px; font-family: var(--font-mono); font-size: 11px;">
-                  <div><strong>Protected Branches:</strong> <span id="cfgWorkerProtected">-</span></div>
-                  <div><strong>Detect Foreign Agents:</strong> <span id="cfgWorkerDetect">-</span></div>
-                  <div><strong>Block On Foreign Agent:</strong> <span id="cfgWorkerBlock">-</span></div>
-                  <div><strong>Verify Remote Before Run:</strong> <span id="cfgWorkerRemote">-</span></div>
-                  <div><strong>Require Clean Worktree:</strong> <span id="cfgWorkerClean">-</span></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Raw TOML Editor Tab -->
-        <div id="configRawView" style="display: none;">
-          <div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 8px;">
-            Target: <span id="configSourcePath" style="font-family: var(--font-mono); color: var(--text-primary);">-</span>
-          </div>
-          <div class="form-group">
-            <textarea id="configTomlEditor" class="form-control" rows="26" spellcheck="false"></textarea>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 5: Machine Infrastructure -->
-    <section id="tab-machines" class="tab-pane" role="tabpanel" aria-labelledby="tabbtn-machines">
-      <div class="card">
-        <div class="card-header">
-          <div class="card-title">Agent Fleet — Installed Coding Agents</div>
-          <div style="display: flex; gap: 8px; align-items: center;">
-            <span class="badge badge-premium" id="agentPlannerBadge">PLANNER</span>
-            <button id="btnVerifyAgents" class="btn btn-sm">Verify Binaries</button>
-          </div>
-        </div>
-        <div id="agentGrid" class="agent-grid">
-          <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">Loading agent registry...</div>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-header">
-          <div class="card-title">Distributed Worker Fleet</div>
-          <div>
-            <button id="btnTestAllMachines" class="btn btn-primary btn-sm">Test All Machines</button>
-          </div>
-        </div>
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Host Identity</th>
-              <th>Status</th>
-              <th>SSH Target</th>
-              <th>Account</th>
-              <th>Installed Agents</th>
-              <th>Remote Repository Path</th>
-              <th>Diagnostics Probe</th>
-            </tr>
-          </thead>
-          <tbody id="machinesTableBody">
-            <tr><td colspan="7" style="text-align: center; color: var(--text-muted);">Loading fleet status...</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div id="diagnosticOutputCard" class="card" style="display: none;">
-        <div class="card-header">
-          <div class="card-title">Diagnostics Probe Log</div>
-        </div>
-        <pre id="diagnosticOutputText" style="background-color: var(--bg-input); padding: 12px; border-radius: 4px; font-family: var(--font-mono); font-size: 11px; overflow-x: auto; line-height: 1.4;"></pre>
-      </div>
-
-      <!-- Agent (bot) fleet: one panel per installed coding agent -->
-    </section>
+    <div id="chatLog" role="log" aria-live="polite" aria-label="Conversation"></div>
   </main>
 
-  <!-- Bottom Global Status Bar -->
-  <footer class="status-bar">
-    <div class="status-bar-item">
-      <span class="status-indicator-dot"></span>
-      <span>COORDINATOR: <strong id="statusBarState">ONLINE</strong></span>
+  <div id="composerDock" class="composer-dock centered">
+    <div class="composer">
+      <textarea id="chatInput" rows="1" aria-label="Message" placeholder="Ask a question or write an instruction"></textarea>
+      <button id="btnSend" class="send" type="button" disabled>Send</button>
     </div>
-    <div class="status-bar-item">
-      <span>DB: <span id="statusBarDb">-</span></span>
-    </div>
-    <div class="status-bar-item">
-      <span>HOST: <span id="statusBarHost">-</span></span>
-    </div>
-    <div class="status-bar-item">
-      <span id="statusBarClock">UTC</span>
-    </div>
-  </footer>
-
-  <!-- Command Palette Modal -->
-  <div id="cmdPaletteModal" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Command palette">
-    <div class="modal-content">
-      <div class="modal-header">
-        <span class="card-title">Command Palette</span>
-        <button id="btnCloseCmdPalette" class="btn btn-sm">Esc</button>
-      </div>
-      <div class="modal-body">
-        <div class="form-group">
-          <input type="text" id="cmdPaletteInput" class="form-control" placeholder="Type a command or jump to tab..." autofocus>
-        </div>
-        <div id="cmdPaletteList" style="font-family: var(--font-mono); font-size: 11px; max-height: 240px; overflow-y: auto;">
-          <div class="cmd-item" data-action="tab-dashboard" style="padding: 6px; cursor: pointer; border-radius: 3px;">1. Jump to Dashboard & Plans</div>
-          <div class="cmd-item" data-action="tab-new-plan" style="padding: 6px; cursor: pointer; border-radius: 3px;">2. Jump to Compose & Simulate</div>
-          <div class="cmd-item" data-action="tab-plan-detail" style="padding: 6px; cursor: pointer; border-radius: 3px;">3. Jump to Execution & Telemetry</div>
-          <div class="cmd-item" data-action="tab-config" style="padding: 6px; cursor: pointer; border-radius: 3px;">4. Jump to Configuration Authority</div>
-          <div class="cmd-item" data-action="tab-machines" style="padding: 6px; cursor: pointer; border-radius: 3px;">5. Jump to Machine Infrastructure</div>
-          <div class="cmd-item" data-action="tick" style="padding: 6px; cursor: pointer; border-radius: 3px;">6. Trigger Coordinator Tick</div>
-          <div class="cmd-item" data-action="test-machines" style="padding: 6px; cursor: pointer; border-radius: 3px;">7. Probe All Machines</div>
-        </div>
-      </div>
-    </div>
+    <div class="statusline" role="status" aria-live="polite"><span id="statusDot" class="dot"></span><span id="statusText">Connecting</span></div>
   </div>
 
-  <script type="module" src="/static/app.js"></script>
+  <script type="module" src="/static/chat.js"></script>
 </body>
 </html>

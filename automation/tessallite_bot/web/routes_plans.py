@@ -19,6 +19,13 @@ router = APIRouter(prefix="/api/plans", tags=["plans"])
 
 class CreatePlanRequest(BaseModel):
     plan_text: str
+    # the id of an earlier dry run of the same text: its interpretation is
+    # reused, so dispatching after a preview costs no second planner call
+    preview_id: str | None = None
+
+
+class ApproveJobRequest(BaseModel):
+    job_id: str
 
 
 class AmendPlanRequest(BaseModel):
@@ -42,6 +49,10 @@ def _serialize_job(job: JobView, coordinator: Coordinator, include_result: bool 
         "state": job.state,
         "result_path": job.result_path,
         "remote_pid": job.remote_pid,
+        "repository": job.repository,
+        "branch_rule": job.branch_rule,
+        "approval": job.approval,
+        "requires": job.requires or [],
     }
     if include_result:
         result = coordinator.job_result(job)
@@ -79,6 +90,7 @@ def _serialize_plan(plan: PlanView, coordinator: Coordinator, include_detail: bo
         "created_utc": plan.created_utc,
         "raw_plan_path": plan.raw_plan_path,
         "job_count": len(plan.jobs),
+        "saved_plan": plan.saved_plan,
         "jobs": [_serialize_job(j, coordinator, include_result=include_detail) for j in plan.jobs],
         "interpretation_error": error,
     }
@@ -106,47 +118,77 @@ def get_plan(plan_id: str, request: Request) -> dict[str, Any]:
     return _serialize_plan(plan, coordinator, include_detail=True)
 
 
-@router.post("/preview")
-def preview_plan(payload: CreatePlanRequest, request: Request) -> dict[str, Any]:
-    text = payload.plan_text.strip()
-    if not text:
-        raise HTTPException(status_code=400, detail="Plan text cannot be empty")
-    coordinator: Coordinator = request.app.state.coordinator
-    preview_dir = coordinator.config.paths.local_work_dir / "preview"
-    preview_dir.mkdir(parents=True, exist_ok=True)
-    # each preview gets its own directory: concurrent previews never collide
-    preview_dir = preview_dir / f"{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S%f')}"
-    preview_dir.mkdir(parents=True, exist_ok=True)
-    try:
-        from ..planner import interpret_plan
+def run_preview(coordinator: Coordinator, text: str) -> dict[str, Any]:
+    """Interpret ``text`` with the planner without recording a plan or a job."""
+    from ..planner import interpret_plan
 
-        interpretation = interpret_plan(coordinator.config, text, preview_dir)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from None
+    # each preview gets its own directory: concurrent previews never collide
+    preview_id = datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S%f')
+    preview_dir = _preview_root(coordinator) / preview_id
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    interpretation = interpret_plan(coordinator.config, text, preview_dir)
 
     jobs_summary = []
     problems = []
-    if interpretation.jobs:
-        for j in interpretation.jobs:
-            jobs_summary.append({
-                "id": j.id,
-                "machine": j.machine,
-                "agent": j.agent,
-                "mode": j.mode,
-                "branch": j.branch,
-                "depends_on": j.depends_on,
-                "instructions": j.instructions,
-                "problems": j.problems,
-            })
-            if j.problems:
-                problems.extend(j.problems)
+    for j in interpretation.jobs:
+        jobs_summary.append({
+            "id": j.id,
+            "machine": j.machine,
+            "agent": j.agent,
+            "mode": j.mode,
+            "branch": j.branch,
+            "branch_rule": j.branch_rule,
+            "repository": j.repository,
+            "needs_approval": j.needs_approval,
+            "depends_on": j.depends_on,
+            "instructions": j.instructions,
+            "problems": j.problems,
+        })
+        problems.extend(j.problems)
 
+    (preview_dir / "preview.json").write_text(
+        json.dumps({"plan_text": text, "raw": interpretation.raw}), encoding="utf-8"
+    )
     return {
+        "preview_id": preview_id,
         "success": bool(interpretation.jobs and not interpretation.error),
         "jobs": jobs_summary,
         "problems": problems,
         "interpretation_error": interpretation.error,
     }
+
+
+@router.post("/preview")
+def preview_plan(payload: CreatePlanRequest, request: Request) -> dict[str, Any]:
+    text = payload.plan_text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Plan text cannot be empty")
+    try:
+        return run_preview(request.app.state.coordinator, text)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+def _preview_root(coordinator: Coordinator) -> Path:
+    root = coordinator.config.paths.local_work_dir / "preview"
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _stored_preview(coordinator: Coordinator, preview_id: str | None, text: str) -> dict[str, Any] | None:
+    """The planner output of an earlier preview of exactly this text, if any."""
+    if not preview_id or not preview_id.isdigit():
+        return None
+    path = _preview_root(coordinator) / preview_id / "preview.json"
+    if not path.is_file():
+        return None
+    try:
+        stored = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return None
+    if stored.get("plan_text") != text or not isinstance(stored.get("raw"), dict) or not stored["raw"]:
+        return None
+    return stored["raw"]
 
 
 @router.post("")
@@ -156,7 +198,8 @@ def create_plan(payload: CreatePlanRequest, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Plan text cannot be empty")
     coordinator: Coordinator = request.app.state.coordinator
     try:
-        plan, interpretation = coordinator.create_plan(text)
+        preview = _stored_preview(coordinator, payload.preview_id, text)
+        plan, interpretation = coordinator.create_plan(text, preview=preview)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
 
@@ -203,6 +246,18 @@ def stop_plan(plan_id: str, request: Request, payload: StopJobRequest | None = N
     job_id = payload.job_id if payload else None
     stopped = coordinator.stop(plan_id, job_id)
     return {"plan_id": plan_id, "stopped": stopped}
+
+
+@router.post("/{plan_id}/approve")
+def approve_job(plan_id: str, payload: ApproveJobRequest, request: Request) -> dict[str, Any]:
+    coordinator: Coordinator = request.app.state.coordinator
+    if coordinator.plan(plan_id) is None:
+        raise HTTPException(status_code=404, detail=f"Plan {plan_id!r} not found")
+    try:
+        approved = coordinator.approve(plan_id, payload.job_id)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return {"plan_id": plan_id, "approved": approved}
 
 
 @router.post("/{plan_id}/resume")

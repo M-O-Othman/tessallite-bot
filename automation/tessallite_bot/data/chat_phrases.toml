@@ -1,0 +1,165 @@
+# How the chat page recognises what a message asks for.
+#
+# This is content, not code.  Each intent lists regular expressions (Python syntax,
+# matched case-insensitively against the whole trimmed message).  The first intent
+# with a matching pattern wins, in the order of `order`.  {plan_id} stands for a
+# plan identifier built from [validation].plan_id_prefix, {name} for a configured
+# name.  A message that matches nothing is an instruction for the planner.
+#
+# `read_only = true` intents are answered from the coordinator database (or, for
+# probes, by a diagnostic command); they never create a plan or a job.
+
+order = [
+  "help", "author_plan", "snippets", "settings", "clear",
+  "approve", "stop", "resume", "amend", "run_saved", "reset_saved", "tick", "preview",
+  "show_job", "logs", "show_plan", "list_plans",
+  "machine_status", "probe_all", "probe_machine", "machines", "agents",
+  "groups", "saved_plans", "schedules", "overview",
+]
+
+[intents.help]
+read_only = true
+patterns = ['help', '\?', 'what can you do\??', 'commands']
+
+[intents.author_plan]
+read_only = true
+patterns = [
+  'help me (write|author|create|make|build) an? (saved |recurring )?(plan|loop|workflow)',
+  '(new|write an?|create an?) (saved|recurring) (plan|loop|workflow)',
+  '(plan )?templates?',
+]
+
+[intents.snippets]
+read_only = true
+patterns = ['snippets', '(show )?examples', 'example plans']
+
+[intents.settings]
+read_only = true
+patterns = ['settings', 'config(uration)?', 'open (the )?(settings|configuration)', 'show (the )?config(uration)?( file)?', 'edit (the )?config(uration)?']
+
+[intents.clear]
+read_only = true
+patterns = ['clear', 'clear (the )?chat', 'new chat']
+
+[intents.approve]
+read_only = false
+patterns = ['approve (job )?(?P<plan>{plan_id})[: ](?P<job>[\w-]+)']
+
+[intents.stop]
+read_only = false
+patterns = ['stop (plan )?(?P<plan>{plan_id})( (job )?(?P<job>[\w-]+))?', 'cancel (plan )?(?P<plan>{plan_id})']
+
+[intents.resume]
+read_only = false
+patterns = ['resume (plan )?(?P<plan>{plan_id})', 'restart plan (?P<plan>{plan_id})']
+
+[intents.amend]
+read_only = false
+patterns = ['amend (plan )?(?P<plan>{plan_id})\s*[:,-]?\s+(?P<text>.+)']
+
+[intents.run_saved]
+read_only = false
+patterns = ['run (the )?saved plan (?P<name>{name})( now)?', 'run (?P<name>{name}) now']
+
+[intents.reset_saved]
+read_only = false
+patterns = ['(reset|restart) (the )?(saved plan |series )(?P<name>{name})']
+
+[intents.tick]
+read_only = false
+patterns = ['tick', 'run the scheduler( now)?', 'dispatch now', 'scheduler tick']
+
+[intents.preview]
+read_only = false
+patterns = ['(preview|dry run|simulate)\s*:?\s+(?P<text>.+)']
+
+[intents.show_job]
+read_only = true
+patterns = ['(show |open |inspect )?(the )?job (?P<plan>{plan_id})[: ](?P<job>[\w-]+)', '(?P<plan>{plan_id}):(?P<job>[\w-]+)']
+
+[intents.logs]
+read_only = true
+patterns = ['(show |open )?(the )?logs?( for| of)? (plan )?(?P<plan>{plan_id})( (job )?(?P<job>[\w-]+))?']
+
+[intents.show_plan]
+read_only = true
+patterns = [
+  '(show|open|inspect|display)( me)? (the )?plan (?P<plan>{plan_id})',
+  '(show|open|inspect|display)( me)? (the )?(latest |last )?plan',
+  '(?P<plan>{plan_id})',
+]
+
+[intents.list_plans]
+read_only = true
+patterns = [
+  '(list |show )?(all |recent )?plans',
+  '(list |show )?(the )?(?P<filter>running|active|queued|failed|blocked|done|finished|stopped) plans',
+  '(list |show )?plans (?P<filter>.+)',
+]
+
+[intents.machine_status]
+read_only = true
+patterns = [
+  'what(\x27s| is) running on (?P<machine>[\w.-]+)\??',
+  'what is (?P<machine>[\w.-]+) doing\??',
+  '(status of|jobs on) (machine )?(?P<machine>[\w.-]+)\??',
+]
+
+[intents.probe_all]
+read_only = true
+patterns = ['(probe|test|check) (all )?(the )?machines', '(probe|test|check) (the )?fleet']
+
+[intents.probe_machine]
+read_only = true
+patterns = ['(probe|test|check) (machine )?(?P<machine>[\w.-]+)']
+
+[intents.machines]
+read_only = true
+patterns = ['(list |show )?(the )?(machines|fleet|hosts)', 'where (is|are) (each|the) jobs? running\??']
+
+[intents.agents]
+read_only = true
+patterns = ['(list |show )?(the )?(agents|bots)', 'which agents( are installed)?\??']
+
+[intents.groups]
+read_only = true
+patterns = ['which groups (have )?converged\??', '(show |list )?(the )?(converged )?groups', 'has (?P<name>{name}) converged\??']
+
+[intents.saved_plans]
+read_only = true
+patterns = ['(list |show )?(the )?(saved|recurring) plans', 'loops']
+
+[intents.schedules]
+read_only = true
+patterns = ['(list |show )?(the )?schedules?', 'what(\x27s| is) scheduled\??', 'when (does|do) .* run\??']
+
+[intents.overview]
+read_only = true
+patterns = ['status', 'overview', 'dashboard', 'summary', 'how(\x27s| is) it going\??', 'what(\x27s| is) running\??']
+
+# Shown by "help".  Plain examples, one per line.  {machine} is the first configured
+# machine, {other_machine} the second, {plan} an example plan id, {saved} the first
+# saved plan (or an example name).
+[help]
+examples = [
+  "status",
+  "what's running on {machine}?",
+  "show the plan",
+  "show plan {plan}",
+  "logs {plan} J1",
+  "which groups converged?",
+  "list failed plans",
+  "machines",
+  "probe all machines",
+  "agents",
+  "saved plans",
+  "schedules",
+  "help me write a plan",
+  "run saved plan {saved} now",
+  "preview: On {machine} use {agent} in read mode to list the open issues.",
+  "stop {plan}",
+  "approve {plan}:J2",
+  "amend {plan}: also run the tests on {other_machine}",
+  "settings",
+]
+intro = "Ask about the fleet, or write what should happen. Questions are answered from the coordinator's records and never start work. Anything else is an instruction for the planner."

@@ -8,7 +8,14 @@
 
 **One-phase implementation plan + technical specification**
 **Revision:** 2.0 — 23 October 2026
-**Design principle:** YAGNI. One natural-language workplan at runtime. No predefined review, fix, or merge workflow.
+**Design principle:** YAGNI. One natural-language workplan at runtime. No predefined review, fix, or merge workflow in the code.
+
+> **Amendment (25 October 2026, owner decision): workflows are the owner's saved text, not code.**
+> A recurring loop (for example review, fix and merge) is a *saved plan*: text the owner wrote,
+> kept in the configuration and run on a schedule. The coordinator enforces only the plan's
+> declared fields around that text (repository, branch rule, machines, stop conditions,
+> notifications, approval points). Nothing in the code decides what the loop does; changing
+> the loop means editing its text. See `docs/ui-specs.md` section 6.
 
 > **Fundamental contract:** The user writes *what should happen*, including which coding agents run on which machines, the work to perform, dependencies, test/deployment expectations, and any desired reviews or merges. The system interprets and executes only that plan. It does **not** substitute the historical Tessallite automation loop as a permanent workflow.
 
@@ -256,7 +263,7 @@ If a runtime workplan explicitly requests a merge or integration operation:
 - Let the named agent perform the requested fetch/merge/conflict resolution/tests/push using standard Git tools.
 - Preserve the actual commands, outcomes and resulting SHA. No inferred `--no-ff`, fast-forward, integration branch, retirement, or merge-on-green rule.
 
-There is deliberately **no built-in merge state machine**. An instruction like “merge when there are no HIGH/CRITICAL findings” is permissible *if the user puts it in that run's plan*; the coordinator must not apply that rule to the next plan automatically.
+There is deliberately **no built-in merge state machine**. An instruction like “merge when there are no HIGH/CRITICAL findings” is permissible *if the user puts it in that run's plan*; the coordinator must not apply that rule to the next plan automatically. A rule the owner wants every time belongs in a saved plan's text (amendment of 25 October 2026); it then applies to that saved plan's runs only, never to other plans.
 
 ## 9. Lightweight state, evidence and recovery
 

@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import os
 import platform
 import socket
 import sys
-import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -14,7 +12,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from ..config import ConfigError, load_config
+from .. import config_store, saved_plans
+from ..config import Config, ConfigError
 from ..coordinator import Coordinator
 
 router = APIRouter(prefix="/api", tags=["system"])
@@ -38,6 +37,9 @@ def get_system_status(request: Request) -> dict[str, Any]:
             "agents": list(m.agents),
             "gpt": m.gpt,
             "local": m.local,
+            "capabilities": list(m.capabilities),
+            "max_jobs": cfg.machine_capacity(m),
+            "checkouts": {r: cfg.checkout(m, r) for r in cfg.repositories if cfg.checkout(m, r)},
         }
 
     return {
@@ -54,70 +56,41 @@ def get_system_status(request: Request) -> dict[str, Any]:
         "planner_agent": cfg.planner.agent,
         "templates": workflow_templates(cfg),
         "background_tick": cfg.web.background_tick,
+        "repositories": sorted(cfg.repositories),
+        "utc": datetime.now(timezone.utc).isoformat(),
     }
 
 
 def workflow_templates(cfg: Config) -> list[dict[str, str]]:
-    """The Compose-tab workflow snippets, built from the *configured* estate.
+    """The quick snippets, from ``data/plan_templates.toml`` filled with the configured estate.
 
-    The console must not carry site facts of its own: the machine names, the
-    agents and the branches come from the configuration file.
+    Neither the wording nor any site fact lives in the code: the text is content
+    and the machine names, agents and planner come from the configuration file.
     """
     enabled = [m for m in cfg.machines.values() if m.enabled] or list(cfg.machines.values())
-    first = enabled[0].name if enabled else "the configured host"
-    second = enabled[1].name if len(enabled) > 1 else first
-    first_agents = ", ".join(enabled[0].agents) if enabled and enabled[0].agents else "the agent"
-    second_agents = ", ".join(enabled[1].agents) if len(enabled) > 1 and enabled[1].agents else "the agent"
-    planner = cfg.planner.agent
-
+    first = enabled[0] if enabled else None
+    second = enabled[1] if len(enabled) > 1 else first
+    values = {
+        "first_machine": first.name if first else "the configured host",
+        "first_agents": ", ".join(first.agents) if first and first.agents else "the agent",
+        "second_machine": second.name if second else "the configured host",
+        "second_agents": ", ".join(second.agents) if second and second.agents else "the agent",
+        "planner": cfg.planner.agent,
+    }
+    snippets = saved_plans.data().get("snippets") or {}
     return [
-        {
-            "id": "read_issues",
-            "label": "Retrieve & Report Issues (Read Mode)",
-            "content": (
-                f"On {first} use {first_agents} in read mode to list all open issues and "
-                "summarize their findings. Do not create branches or commit code."
-            ),
-        },
-        {
-            "id": "code_branch",
-            "label": "Branch Feature Implementation (Code Mode)",
-            "content": (
-                f"On {first}, check out the branch named in this plan in code mode. Implement "
-                "the necessary fixes with full tests, verify the tests pass, and report the "
-                "modified files. Do not push unless this plan says so."
-            ),
-        },
-        {
-            "id": "gpt_review",
-            "label": "GPT Review & Verification Pass",
-            "content": (
-                "Review the git diff on the branch named in this plan using GPT. Report all "
-                "findings, warnings, and unhandled conditions. Do not fix or merge anything."
-            ),
-        },
-        {
-            "id": "multi_machine",
-            "label": "Parallel Multi-Machine Execution",
-            "content": (
-                f"On {first} use {first_agents} in read mode to inspect the issues assigned to "
-                f"{first}. On {second} use {second_agents} in read mode to inspect the issues "
-                f"assigned to {second}. Summarize both reports without writes. The planner "
-                f"agent is {planner}."
-            ),
-        },
+        {"id": key, "label": str(body.get("label", key)), "content": str(body.get("text", "")).format_map(values)}
+        for key, body in snippets.items()
     ]
 
 
 @router.get("/agents")
 def get_agents(request: Request) -> dict[str, Any]:
-    """The agent ("bot") registry: every configured agent and where it runs.
+    """The agent ("bot") registry: every configured agent and where it runs."""
+    return agent_registry(request.app.state.coordinator.config)
 
-    This is one of the five operational domains of the console (spec §1.2):
-    the installed coding-agent CLIs available for dispatch.
-    """
-    coordinator: Coordinator = request.app.state.coordinator
-    cfg = coordinator.config
+
+def agent_registry(cfg: Config) -> dict[str, Any]:
     planner_agent = cfg.planner.agent
 
     agents: list[dict[str, Any]] = []
@@ -211,7 +184,9 @@ def get_config(request: Request) -> dict[str, Any]:
         "web": {
             "host": cfg.web.host,
             "port": cfg.web.port,
-            "token": cfg.web.token,
+            # the token is a secret: say whether one is set, never what it is
+            "token_set": bool(cfg.web.token),
+            "token_env": cfg.web.token_env,
             "cors_origins": list(cfg.web.cors_origins),
         },
         "machines": {
@@ -229,6 +204,9 @@ def get_config(request: Request) -> dict[str, Any]:
                 "python": m.python,
                 "remote_state_dir": m.remote_state_dir,
                 "local": m.local,
+                "capabilities": list(m.capabilities),
+                "max_jobs": m.max_jobs,
+                "checkouts": dict(m.checkouts),
             }
             for name, m in cfg.machines.items()
         },
@@ -260,6 +238,19 @@ def get_config(request: Request) -> dict[str, Any]:
             for name, m in cfg.modes.items()
         },
         "aliases": dict(cfg.aliases),
+        "repositories": {
+            name: {
+                "description": r.description,
+                "default": r.default,
+                "remote_url": r.remote_url,
+                "allowed_remotes": list(r.allowed_remotes),
+                "protected_branches": list(r.protected_branches),
+                "allow_protected_writes": list(r.allow_protected_writes),
+                "base_branch": r.base_branch,
+                "branch_pattern": r.branch_pattern,
+            }
+            for name, r in cfg.repositories.items()
+        },
     }
 
     return {
@@ -274,56 +265,16 @@ def update_config(payload: UpdateConfigRequest, request: Request) -> dict[str, A
     raw_toml = payload.config_toml.strip()
     if not raw_toml:
         raise HTTPException(status_code=400, detail="Configuration TOML cannot be empty")
-
     coordinator: Coordinator = request.app.state.coordinator
-    current_source = coordinator.config.source
-
-    with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False, encoding="utf-8") as tf:
-        tf.write(raw_toml)
-        temp_path = Path(tf.name)
-
     try:
-        new_config = load_config(temp_path)
+        outcome = config_store.save_text(coordinator, raw_toml + "\n", "raw")
     except ConfigError as exc:
-        if temp_path.is_file():
-            temp_path.unlink()
         raise HTTPException(status_code=400, detail=f"Configuration validation failed: {exc}") from None
-    finally:
-        if temp_path.is_file():
-            temp_path.unlink()
-
-    backup_name = None
-    if current_source.is_file():
-        backups_dir = coordinator.config.paths.state_root / "backups"
-        backups_dir.mkdir(parents=True, exist_ok=True)
-        now_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        backup_file = backups_dir / f"config_{now_str}.toml"
-        try:
-            backup_file.write_text(current_source.read_text(encoding="utf-8"), encoding="utf-8")
-            backup_name = str(backup_file)
-        except OSError:
-            pass
-
-    try:
-        current_source.parent.mkdir(parents=True, exist_ok=True)
-        previous_text = current_source.read_text(encoding="utf-8") if current_source.is_file() else ""
-        current_source.write_text(raw_toml, encoding="utf-8")
-        try:
-            reloaded = load_config(current_source)
-        except Exception:
-            # roll back: a rejected write must not leave a broken file behind
-            current_source.write_text(previous_text, encoding="utf-8")
-            raise
-        coordinator.config = reloaded
-        request.app.state.coordinator = coordinator
-        request.app.state.config = reloaded
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to write configuration: {exc}") from None
-
+    request.app.state.config = coordinator.config
     return {
         "success": True,
         "message": "Configuration successfully validated, saved, and reloaded.",
-        "backup": backup_name,
+        "backup": outcome["backup"],
     }
 
 
@@ -334,7 +285,7 @@ class RestoreBackupRequest(BaseModel):
 @router.get("/config/backups")
 def list_config_backups(request: Request) -> list[dict[str, Any]]:
     coordinator: Coordinator = request.app.state.coordinator
-    backups_dir = coordinator.config.paths.state_root / "backups"
+    backups_dir = config_store.backups_dir(coordinator.config)
     if not backups_dir.is_dir():
         return []
     backups = []
@@ -355,7 +306,7 @@ def list_config_backups(request: Request) -> list[dict[str, Any]]:
 @router.post("/config/backups/restore")
 def restore_config_backup(payload: RestoreBackupRequest, request: Request) -> dict[str, Any]:
     coordinator: Coordinator = request.app.state.coordinator
-    backups_dir = coordinator.config.paths.state_root / "backups"
+    backups_dir = config_store.backups_dir(coordinator.config)
     try:
         backup_path = Path(payload.backup_file).resolve()
         backups_root = backups_dir.resolve()
@@ -367,31 +318,11 @@ def restore_config_backup(payload: RestoreBackupRequest, request: Request) -> di
         raise HTTPException(status_code=404, detail="Backup file not found")
 
     try:
-        content = backup_path.read_text(encoding="utf-8")
-        temp_file = coordinator.config.paths.state_root / "temp_restore.toml"
-        temp_file.write_text(content, encoding="utf-8")
-        try:
-            load_config(temp_file)
-        finally:
-            if temp_file.is_file():
-                temp_file.unlink()
-
-        # keep a copy of what is being replaced
-        source = coordinator.config.source
-        if source.is_file():
-            backups_dir.mkdir(parents=True, exist_ok=True)
-            now_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-            (backups_dir / f"config_{now_str}_prerestore.toml").write_text(
-                source.read_text(encoding="utf-8"), encoding="utf-8"
-            )
-
-        source.write_text(content, encoding="utf-8")
-        coordinator.config = load_config(source)
-        request.app.state.coordinator = coordinator
-        request.app.state.config = coordinator.config
-    except Exception as exc:
+        # the file being replaced is itself backed up by save_text
+        config_store.save_text(coordinator, backup_path.read_text(encoding="utf-8"), "prerestore")
+    except (ConfigError, OSError) as exc:
         raise HTTPException(status_code=400, detail=f"Failed to restore backup: {exc}") from None
-
+    request.app.state.config = coordinator.config
     return {"success": True, "message": f"Successfully restored configuration from {backup_path.name}"}
 
 

@@ -1,0 +1,484 @@
+"""The chat page's back end: recognise the message, answer it, return cards.
+
+Recognition is deterministic: the patterns in ``data/chat_phrases.toml`` (no
+model call).  Read-only intents are answered from the coordinator's database
+and configuration; they never create a plan or a job.  Actions typed as text
+(stop, resume, approve, run a saved plan) return a confirm card; only the
+card's button acts.  A message that matches no intent is an instruction for
+the existing planner: a preview card (the planner's interpretation, nothing
+recorded) when ``[chat].confirm_before_dispatch`` is true, else a new plan.
+
+The reply is ``{"intent", "read_only", "text", "cards"}``; the page renders
+each card type.
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from ..config import ConfigError
+from ..coordinator import Coordinator, PlanView
+from .routes_plans import _serialize_job, _serialize_plan, run_preview
+from .routes_saved import saved_plan_rows, schedule_rows
+from .routes_system import _probe_machine, agent_registry, workflow_templates
+
+__all__ = ["phrases", "classify", "answer", "plan_card"]
+
+PHRASES_FILE = Path(__file__).resolve().parents[1] / "data" / "chat_phrases.toml"
+INSTRUCTION = "instruction"
+STATE_WORDS = {"active": "RUNNING", "running": "RUNNING", "finished": "DONE"}
+
+
+def phrases() -> dict[str, Any]:
+    return tomllib.loads(PHRASES_FILE.read_text(encoding="utf-8"))
+
+
+def _patterns(coordinator: Coordinator) -> list[tuple[str, re.Pattern[str]]]:
+    data = phrases()
+    plan_id = re.escape(coordinator.config.validation.plan_id_prefix) + r"-\d{8}-\d{3}"
+    name = r"[A-Za-z0-9][\w-]*"
+    compiled = []
+    for intent in data["order"]:
+        for pattern in data["intents"][intent]["patterns"]:
+            source = pattern.replace("{plan_id}", plan_id).replace("{name}", name)
+            compiled.append((intent, re.compile(source, re.IGNORECASE | re.DOTALL)))
+    return compiled
+
+
+def classify(coordinator: Coordinator, message: str) -> tuple[str, dict[str, str]]:
+    text = " ".join(message.strip().split()) if "\n" not in message else message.strip()
+    for intent, pattern in _patterns(coordinator):
+        match = pattern.fullmatch(text)
+        if match:
+            return intent, {k: v for k, v in match.groupdict().items() if v}
+    return INSTRUCTION, {"text": message.strip()}
+
+
+def _is_read_only(intent: str) -> bool:
+    if intent == INSTRUCTION:
+        return False
+    return bool(phrases()["intents"][intent].get("read_only", False))
+
+
+# --------------------------------------------------------------------------
+# cards
+# --------------------------------------------------------------------------
+
+
+def _levels(plan: PlanView) -> dict[str, int]:
+    by_id = {job.short_id: job for job in plan.jobs}
+    levels: dict[str, int] = {}
+
+    def level(job_id: str, seen: frozenset[str] = frozenset()) -> int:
+        if job_id in levels:
+            return levels[job_id]
+        job = by_id.get(job_id)
+        if job is None or job_id in seen or not job.depends_on:
+            levels[job_id] = 0
+            return 0
+        value = 1 + max(level(d, seen | {job_id}) for d in job.depends_on)
+        levels[job_id] = value
+        return value
+
+    for job_id in by_id:
+        level(job_id)
+    return levels
+
+
+def plan_card(coordinator: Coordinator, plan: PlanView) -> dict[str, Any]:
+    data = _serialize_plan(plan, coordinator, include_detail=True)
+    levels = _levels(plan)
+    jobs = []
+    for job in plan.jobs:
+        result = coordinator.job_result(job) or {}
+        jobs.append(
+            {
+                **_serialize_job(job, coordinator, include_result=False),
+                "level": levels.get(job.short_id, 0),
+                "error": result.get("error"),
+                "summary": str(result.get("agent_message") or "")[:1200],
+                "start_sha": result.get("start_sha"),
+                "end_sha": result.get("end_sha"),
+                "worktree": result.get("worktree"),
+                "preflight": result.get("preflight"),
+                "policy": result.get("policy"),
+            }
+        )
+    jobs.sort(key=lambda j: (j["level"], j["short_id"]))
+    data["jobs"] = jobs
+    return {"type": "plan", "plan": data}
+
+
+def _plan_summary(coordinator: Coordinator, plan: PlanView) -> dict[str, Any]:
+    return _serialize_plan(plan, coordinator, include_detail=False)
+
+
+def _find_plan(coordinator: Coordinator, plan_id: str | None) -> PlanView | None:
+    if not plan_id:
+        plans = coordinator.plans()
+        return plans[-1] if plans else None
+    plan = coordinator.plan(plan_id)
+    if plan is not None:
+        return plan
+    for candidate in coordinator.plans():
+        if candidate.id.lower() == plan_id.lower():
+            return candidate
+    return None
+
+
+def _reply(intent: str, text: str, *cards: dict[str, Any]) -> dict[str, Any]:
+    return {"intent": intent, "read_only": _is_read_only(intent), "text": text, "cards": list(cards)}
+
+
+def _machines_card(coordinator: Coordinator) -> dict[str, Any]:
+    cfg = coordinator.config
+    rows = []
+    for machine in sorted(cfg.machines.values(), key=lambda m: m.name):
+        jobs = coordinator.db.execute(
+            "SELECT id, state FROM jobs WHERE machine = ? AND state IN ('RUNNING','QUEUED') ORDER BY id",
+            (machine.name,),
+        ).fetchall()
+        rows.append(
+            {
+                "name": machine.name,
+                "enabled": machine.enabled,
+                "ssh": machine.ssh,
+                "local": machine.local,
+                "agents": list(machine.agents),
+                "capabilities": list(machine.capabilities),
+                "max_jobs": cfg.machine_capacity(machine),
+                "repositories": sorted(r for r in cfg.repositories if cfg.checkout(machine, r)),
+                "running": [r["id"] for r in jobs if r["state"] == "RUNNING"],
+                "queued": [r["id"] for r in jobs if r["state"] == "QUEUED"],
+            }
+        )
+    return {"type": "machines", "machines": rows}
+
+
+# --------------------------------------------------------------------------
+# handlers
+# --------------------------------------------------------------------------
+
+
+def _help(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    data = phrases()["help"]
+    machines = sorted(c.config.machines)
+    first = machines[0] if machines else "machine"
+    agent = c.config.machines[first].agents[0] if machines and c.config.machines[first].agents else "agent"
+    today = datetime.now(timezone.utc).strftime("%Y%m%d")
+    values = {
+        "machine": first,
+        "other_machine": machines[1] if len(machines) > 1 else first,
+        "agent": agent,
+        "plan": f"{c.config.validation.plan_id_prefix}-{today}-001",
+        "saved": sorted(c.config.saved_plans)[0] if c.config.saved_plans else "my-plan",
+    }
+    examples = [str(e).format_map(values) for e in data["examples"]]
+    return _reply("help", data["intro"], {"type": "help", "examples": examples})
+
+
+def _author(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    from .. import saved_plans
+
+    return _reply(
+        "author_plan",
+        "Pick a starter template or start from an empty plan. Each field has guidance; the plan is "
+        "checked as you write it and can be saved once nothing is missing.",
+        {"type": "author", "templates": saved_plans.templates(c.config), "guidance": saved_plans.guidance()},
+    )
+
+
+def _snippets(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    return _reply("snippets", "Example instructions built from the configured machines and agents.",
+                  {"type": "snippets", "snippets": workflow_templates(c.config)})
+
+
+def _settings(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    from .routes_settings import pages
+
+    links = [{"label": p["title"], "href": f"/settings#{p['id']}"} for p in pages()]
+    return _reply("settings", "The configuration pages read and write the configuration file.",
+                  {"type": "links", "links": links})
+
+
+def _clear(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    return _reply("clear", "Conversation cleared.")
+
+
+def _confirm(intent: str, label: str, **fields: Any) -> dict[str, Any]:
+    return _reply(intent, f"Confirm: {label}.", {"type": "confirm", "action": intent, "label": label, **fields})
+
+
+def _stop(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    plan = _find_plan(c, g.get("plan"))
+    if plan is None:
+        return _reply("stop", f"There is no plan {g.get('plan')}.")
+    target = f"job {g['job']} of plan {plan.id}" if g.get("job") else f"plan {plan.id}"
+    return _confirm("stop", f"stop {target}", plan_id=plan.id, job_id=g.get("job"))
+
+
+def _resume(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    plan = _find_plan(c, g.get("plan"))
+    if plan is None:
+        return _reply("resume", f"There is no plan {g.get('plan')}.")
+    return _confirm("resume", f"resume plan {plan.id}", plan_id=plan.id)
+
+
+def _approve(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    plan = _find_plan(c, g.get("plan"))
+    if plan is None:
+        return _reply("approve", f"There is no plan {g.get('plan')}.")
+    job = next((j for j in plan.jobs if j.short_id.lower() == g["job"].lower()), None)
+    if job is None:
+        return _reply("approve", f"Plan {plan.id} has no job {g['job']}.")
+    if job.approval != "required":
+        return _reply("approve", f"Job {job.id} is not waiting for approval.", plan_card(c, plan))
+    return _confirm("approve", f"approve job {job.id} ({job.mode} on {job.machine})",
+                    plan_id=plan.id, job_id=job.short_id)
+
+
+def _amend(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    plan = _find_plan(c, g.get("plan"))
+    if plan is None:
+        return _reply("amend", f"There is no plan {g.get('plan')}.")
+    updated, interpretation = c.amend(plan.id, g["text"].strip())
+    note = f" Planner: {interpretation.error}" if interpretation and interpretation.error else ""
+    return _reply("amend", f"Amendment added to plan {plan.id}.{note}", plan_card(c, updated))
+
+
+def _run_saved(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    name = g.get("name", "")
+    if name not in c.config.saved_plans:
+        return _reply("run_saved", f"There is no saved plan {name}. Saved plans: "
+                      + (", ".join(sorted(c.config.saved_plans)) or "none") + ".")
+    return _confirm("run_saved", f"start one run of saved plan {name} now", name=name)
+
+
+def _reset_saved(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    name = g.get("name", "")
+    if name not in c.config.saved_plans:
+        return _reply("reset_saved", f"There is no saved plan {name}.")
+    return _confirm("reset_saved", f"let the stopped series of {name} run again", name=name)
+
+
+def _tick(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    changed = c.tick()
+    return _reply("tick", f"Scheduler pass complete: {changed} job(s) changed state.")
+
+
+def _preview(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    text = g["text"].strip()
+    preview = run_preview(c, text)
+    return _reply("preview", "The planner's interpretation. Nothing has been recorded or started.",
+                  {"type": "preview", "plan_text": text, "preview": preview})
+
+
+def _show_job(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    plan = _find_plan(c, g.get("plan"))
+    if plan is None:
+        return _reply("show_job", f"There is no plan {g.get('plan')}.")
+    card = plan_card(c, plan)
+    job = next((j for j in card["plan"]["jobs"] if j["short_id"].lower() == g["job"].lower()), None)
+    if job is None:
+        return _reply("show_job", f"Plan {plan.id} has no job {g['job']}.")
+    return _reply("show_job", f"Job {job['id']} runs on {job['machine']}.",
+                  {"type": "job", "plan_id": plan.id, "job": job})
+
+
+def _logs(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    plan = _find_plan(c, g.get("plan"))
+    if plan is None:
+        return _reply("logs", f"There is no plan {g.get('plan')}.")
+    job = g.get("job")
+    return _reply("logs", f"Logs of plan {plan.id}" + (f", job {job}" if job else "") + ".",
+                  {"type": "logs", "plan_id": plan.id, "job": job, "jobs": [j.short_id for j in plan.jobs],
+                   "state": plan.state, "logs": c.logs(plan.id, job)})
+
+
+def _show_plan(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    plan = _find_plan(c, g.get("plan"))
+    if plan is None:
+        return _reply("show_plan", "There are no plans yet." if not g.get("plan") else f"There is no plan {g['plan']}.")
+    return _reply("show_plan", f"Plan {plan.id} is {plan.state}.", plan_card(c, plan))
+
+
+def _list_plans(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    plans = list(reversed(c.plans()))
+    needle = (g.get("filter") or "").strip().lower()
+    if needle:
+        state = STATE_WORDS.get(needle, needle.upper())
+        plans = [p for p in plans if p.state == state or needle in p.id.lower()
+                 or any(needle in (j.machine or "").lower() for j in p.jobs)]
+    else:
+        plans = plans[: c.config.chat.recent_plans]
+    text = f"{len(plans)} plan(s)" + (f" matching '{needle}'" if needle else ", most recent first") + "."
+    return _reply("list_plans", text, {"type": "plans", "filter": needle,
+                                       "plans": [_plan_summary(c, p) for p in plans]})
+
+
+def _machine_status(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    try:
+        machine = c.config.resolve_machine(g.get("machine", ""))
+    except ConfigError:
+        return _reply("machine_status", f"Machine {g.get('machine')} is not configured. Machines: "
+                      + ", ".join(sorted(c.config.machines)) + ".")
+    rows = c.db.execute(
+        "SELECT id FROM jobs WHERE machine = ? AND state IN ('RUNNING','QUEUED') ORDER BY id", (machine.name,)
+    ).fetchall()
+    jobs = []
+    for row in rows:
+        plan = c.plan(row["id"].split(":", 1)[0])
+        job = next(j for j in plan.jobs if j.id == row["id"])
+        jobs.append({**_serialize_job(job, c, include_result=False), "plan_state": plan.state})
+    running = [j for j in jobs if j["state"] == "RUNNING"]
+    text = (f"Nothing is running on {machine.name}." if not running
+            else f"{len(running)} job(s) running on {machine.name}.")
+    queued = len(jobs) - len(running)
+    if queued:
+        text += f" {queued} queued for it."
+    machine_row = next(m for m in _machines_card(c)["machines"] if m["name"] == machine.name)
+    return _reply("machine_status", text, {"type": "machine", "machine": machine_row, "jobs": jobs})
+
+
+def _probe(c: Coordinator, names: list[str], intent: str) -> dict[str, Any]:
+    results = {}
+    for name in names:
+        machine = c.config.machines[name]
+        results[name] = (_probe_machine(c, machine) if machine.enabled
+                         else {"enabled": False, "success": False, "message": "Disabled in configuration"})
+    ok = sum(1 for r in results.values() if r.get("success"))
+    return _reply(intent, f"{ok} of {len(results)} machine(s) answered the probe. No job was started.",
+                  {"type": "probe", "results": results})
+
+
+def _probe_all(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    return _probe(c, sorted(c.config.machines), "probe_all")
+
+
+def _probe_machine_intent(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    try:
+        machine = c.config.resolve_machine(g.get("machine", ""))
+    except ConfigError:
+        return _reply("probe_machine", f"Machine {g.get('machine')} is not configured.")
+    return _probe(c, [machine.name], "probe_machine")
+
+
+def _machines(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    card = _machines_card(c)
+    busy = sum(len(m["running"]) for m in card["machines"])
+    return _reply("machines", f"{len(card['machines'])} machine(s); {busy} job(s) running.", card)
+
+
+def _agents(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    registry = agent_registry(c.config)
+    return _reply("agents", f"{registry['count']} agent(s); the planner is {registry['planner_agent']}.",
+                  {"type": "agents", **registry})
+
+
+def _groups(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    rows = saved_plan_rows(c)
+    if g.get("name"):
+        rows = [r for r in rows if r["name"] == g["name"]]
+    converged = [r["name"] for r in rows if r["converged"]]
+    if not rows:
+        text = "There are no saved plans, so no groups."
+    elif converged:
+        text = "Converged: " + ", ".join(converged) + "."
+    else:
+        text = "No group has converged yet."
+    return _reply("groups", text, {"type": "groups", "groups": rows})
+
+
+def _saved_plans(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    rows = saved_plan_rows(c)
+    return _reply("saved_plans", f"{len(rows)} saved plan(s).", {"type": "saved_plans", "plans": rows})
+
+
+def _schedules(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    rows = schedule_rows(c)
+    return _reply("schedules", f"{len(rows)} schedule(s).", {"type": "schedules", "schedules": rows})
+
+
+def _overview(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    import socket
+
+    cfg = c.config
+    plans = c.plans()
+    running_jobs = c.db.execute("SELECT COUNT(*) AS n FROM jobs WHERE state = 'RUNNING'").fetchone()["n"]
+    waiting = c.db.execute("SELECT COUNT(*) AS n FROM jobs WHERE approval = 'required' AND state = 'QUEUED'").fetchone()["n"]
+    card = {
+        "type": "overview",
+        "hostname": socket.gethostname(),
+        "database": str(cfg.paths.database),
+        "config_source": str(cfg.source),
+        "planner_agent": cfg.planner.agent,
+        "plans": len(plans),
+        "active_plans": sum(1 for p in plans if p.state == "RUNNING"),
+        "running_jobs": running_jobs,
+        "awaiting_approval": waiting,
+        "machines": len(cfg.machines),
+        "enabled_machines": len(cfg.enabled_machines()),
+        "agents": len(cfg.agents),
+        "saved_plans": len(cfg.saved_plans),
+        "schedules": len(cfg.schedules),
+        "background_tick": cfg.web.background_tick,
+        "utc": datetime.now(timezone.utc).isoformat(),
+    }
+    recent = [_plan_summary(c, p) for p in list(reversed(plans))[: cfg.chat.recent_plans]]
+    text = f"{card['active_plans']} active plan(s), {running_jobs} job(s) running"
+    text += f", {waiting} waiting for approval." if waiting else "."
+    return _reply("overview", text, card, {"type": "plans", "filter": "", "plans": recent})
+
+
+def _instruction(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    text = g["text"]
+    if c.config.chat.confirm_before_dispatch:
+        preview = run_preview(c, text)
+        reply = _reply(INSTRUCTION, "This is how the planner reads the instruction. Nothing has started; "
+                       "dispatch it or discard it.", {"type": "preview", "plan_text": text, "preview": preview})
+        return reply
+    plan, interpretation = c.create_plan(text)
+    note = f" Planner: {interpretation.error}" if interpretation.error else ""
+    return _reply(INSTRUCTION, f"Plan {plan.id} created.{note}", plan_card(c, plan))
+
+
+HANDLERS: dict[str, Callable[[Coordinator, dict[str, str]], dict[str, Any]]] = {
+    "help": _help,
+    "author_plan": _author,
+    "snippets": _snippets,
+    "settings": _settings,
+    "clear": _clear,
+    "approve": _approve,
+    "stop": _stop,
+    "resume": _resume,
+    "amend": _amend,
+    "run_saved": _run_saved,
+    "reset_saved": _reset_saved,
+    "tick": _tick,
+    "preview": _preview,
+    "show_job": _show_job,
+    "logs": _logs,
+    "show_plan": _show_plan,
+    "list_plans": _list_plans,
+    "machine_status": _machine_status,
+    "probe_all": _probe_all,
+    "probe_machine": _probe_machine_intent,
+    "machines": _machines,
+    "agents": _agents,
+    "groups": _groups,
+    "saved_plans": _saved_plans,
+    "schedules": _schedules,
+    "overview": _overview,
+    INSTRUCTION: _instruction,
+}
+
+
+def answer(coordinator: Coordinator, message: str) -> dict[str, Any]:
+    if not message.strip():
+        return _reply("help", "Write a question or an instruction.")
+    intent, groups = classify(coordinator, message)
+    return HANDLERS[intent](coordinator, groups)

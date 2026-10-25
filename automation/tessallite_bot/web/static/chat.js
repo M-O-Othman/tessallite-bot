@@ -1,0 +1,494 @@
+// tessallite-bot — the chat page.
+// One conversation column.  Questions are answered from the coordinator's records;
+// instructions go to the planner.  Replies carry compact cards; Stop, Resume and
+// Approve are buttons on those cards.
+
+import { api, badge, decodeAnsi, el, esc, initTheme, initToken, openLogStream, shortTime } from './common.js';
+import { renderHelper } from './helper.js';
+
+const HISTORY_KEY = 'tessallite_bot_chat';
+const log = document.getElementById('chatLog');
+const input = document.getElementById('chatInput');
+const sendButton = document.getElementById('btnSend');
+const welcome = document.getElementById('welcome');
+const dock = document.getElementById('composerDock');
+const sent = [];
+let recall = -1;
+const timers = new Set();
+
+// ---------------------------------------------------------------- conversation
+function save(entry) {
+  try {
+    const items = JSON.parse(sessionStorage.getItem(HISTORY_KEY) || '[]');
+    items.push(entry);
+    sessionStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(-40)));
+  } catch (e) { /* storage unavailable or full */ }
+}
+
+function started() {
+  welcome.hidden = true;
+  dock.classList.remove('centered');
+}
+
+function addUser(text, remember = true) {
+  started();
+  log.appendChild(el(`<div class="msg msg-user"><div class="bubble">${esc(text)}</div></div>`));
+  if (remember) save({ who: 'user', text });
+  scrollDown();
+}
+
+function addReply(reply, remember = true) {
+  started();
+  const node = el(`<div class="msg msg-bot ${reply.intent === 'error' ? 'msg-error' : ''}">
+    <div class="text">${esc(reply.text)}</div><div class="cards"></div>
+    <div class="meta">${reply.read_only ? 'Answered from the records; nothing was started.' : ''}</div></div>`);
+  const cards = node.querySelector('.cards');
+  for (const card of reply.cards || []) cards.appendChild(renderCard(card));
+  log.appendChild(node);
+  if (remember) save({ who: 'bot', reply });
+  scrollDown();
+  return node;
+}
+
+function addError(message) {
+  return addReply({ intent: 'error', read_only: false, text: message, cards: [] }, false);
+}
+
+function scrollDown() {
+  window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+}
+
+function clearConversation() {
+  timers.forEach(t => clearInterval(t));
+  timers.clear();
+  log.innerHTML = '';
+  try { sessionStorage.removeItem(HISTORY_KEY); } catch (e) { /* ignore */ }
+  welcome.hidden = false;
+  dock.classList.add('centered');
+}
+
+async function send(text) {
+  const message = text.trim();
+  if (!message) return;
+  sent.push(message);
+  recall = -1;
+  input.value = '';
+  autoGrow();
+  addUser(message);
+  const waiting = addReply({ intent: 'wait', text: 'Working...', cards: [] }, false);
+  try {
+    const reply = await api('/api/chat', { method: 'POST', body: { message } });
+    waiting.remove();
+    if (reply.intent === 'clear') { clearConversation(); return; }
+    if (reply.intent === 'settings') { addReply(reply); return; }
+    addReply(reply);
+  } catch (err) {
+    waiting.remove();
+    addError(err.status === 401 ? 'The server needs the access token: set it with Token at the top right.' : err.message);
+  }
+}
+
+async function act(body, button) {
+  if (button) button.disabled = true;
+  try {
+    addReply(await api('/api/chat/action', { method: 'POST', body }));
+  } catch (err) {
+    addError(err.message);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+// ---------------------------------------------------------------- cards
+function card(title, sub, body, actions = '') {
+  return el(`<div class="card"><div class="card-head"><div><div class="card-title">${title}</div>
+    ${sub ? `<div class="card-sub">${sub}</div>` : ''}</div><div class="actions">${actions}</div></div>${body}</div>`);
+}
+
+function renderCard(data) {
+  const render = CARDS[data.type];
+  if (!render) return el(`<pre class="block">${esc(JSON.stringify(data, null, 2))}</pre>`);
+  return render(data);
+}
+
+function planActions(plan) {
+  const parts = [];
+  if (plan.state === 'RUNNING') parts.push(`<button class="btn btn-danger" data-act="stop">Stop</button>`);
+  if (['STOPPED', 'FAILED', 'BLOCKED'].includes(plan.state)) parts.push(`<button class="btn" data-act="resume">Resume</button>`);
+  parts.push(`<button class="btn" data-act="logs">Logs</button>`);
+  parts.push(`<button class="btn" data-act="amend">Amend</button>`);
+  return parts.join('');
+}
+
+function renderPolicy(job) {
+  const pre = job.preflight || {};
+  const pol = job.policy || {};
+  const foreign = (pre.foreign_agents || []).map(f => `pid ${f.pid}${f.same_checkout ? ' (same checkout)' : ''}`).join(', ');
+  const row = (k, v) => `<dt>${esc(k)}</dt><dd>${v === undefined || v === null || v === '' ? '<span class="card-sub">none</span>' : esc(v)}</dd>`;
+  return `<dl class="kv">
+    ${row('Agent installed', pre.agent_available === undefined ? '' : (pre.agent_available ? 'yes' : 'no'))}
+    ${row('Agents already running', foreign)}
+    ${row('Protected branches', (pol.protected_branches || []).join(', '))}
+    ${row('Branches created', (pol.created_branches || []).join(', '))}
+    ${row('Branches moved', (pol.moved_branches || []).join(', '))}
+    ${row('Branches deleted', (pol.deleted_branches || []).join(', '))}
+    ${row('Protected changed', (pol.protected_changed || []).join(', '))}
+    ${row('Pushed', (pol.pushed_refs || []).join(', '))}
+    ${row('Violations', (pol.violations || []).join('; '))}
+  </dl>`;
+}
+
+function jobRow(planId, job) {
+  const where = `${esc(job.agent)} on <strong>${esc(job.machine)}</strong> · ${esc(job.mode)}`
+    + (job.branch ? ` · ${esc(job.branch)}` : (job.branch_rule === 'dynamic' ? ' · new branch' : ''))
+    + (job.repository ? ` · ${esc(job.repository)}` : '');
+  const waiting = job.approval === 'required' && job.state === 'QUEUED';
+  const node = el(`<div class="job" style="padding-left:${Math.min(job.level || 0, 6) * 18}px">
+    <div class="job-line"><span class="job-id">${esc(job.short_id)}</span>${waiting ? badge('waiting') : badge(job.state)}
+      <span class="job-where">${where}</span>
+      ${(job.depends_on || []).length ? `<span class="card-sub">after ${esc(job.depends_on.join(', '))}</span>` : ''}</div>
+    ${job.error ? `<div class="job-error">${esc(job.error)}</div>` : ''}
+    ${job.summary ? `<details><summary>Report</summary><pre class="block">${esc(job.summary)}</pre></details>` : ''}
+    <div class="actions" style="margin-top:4px">
+      ${waiting ? '<button class="btn btn-primary" data-job-act="approve">Approve</button>' : ''}
+      ${['QUEUED', 'RUNNING'].includes(job.state) ? '<button class="btn btn-danger" data-job-act="stop">Stop job</button>' : ''}
+      <button class="btn" data-job-act="details">Details</button>
+      <button class="btn" data-job-act="logs">Logs</button>
+    </div><div data-job-detail></div></div>`);
+  node.querySelectorAll('[data-job-act]').forEach(b => b.addEventListener('click', () => {
+    const what = b.dataset.jobAct;
+    if (what === 'approve') act({ action: 'approve', plan_id: planId, job_id: job.short_id }, b);
+    if (what === 'stop') act({ action: 'stop', plan_id: planId, job_id: job.short_id }, b);
+    if (what === 'logs') send(`logs ${planId} ${job.short_id}`);
+    if (what === 'details') {
+      const box = node.querySelector('[data-job-detail]');
+      box.innerHTML = box.innerHTML ? '' : renderJobDetail(job);
+    }
+  }));
+  return node;
+}
+
+function renderJobDetail(job) {
+  const kv = (k, v) => v ? `<dt>${esc(k)}</dt><dd class="mono">${esc(v)}</dd>` : '';
+  return `<dl class="kv" style="margin-top:6px">${kv('Job', job.id)}${kv('Machine', job.machine)}${kv('Start commit', job.start_sha)}
+    ${kv('End commit', job.end_sha)}${kv('Worktree', job.worktree)}${kv('Requires', (job.requires || []).join(', '))}</dl>
+    <div class="card-sub" style="margin-top:6px">Pre-flight and branch policy</div>${renderPolicy(job)}`;
+}
+
+function renderPlan(data) {
+  const plan = data.plan;
+  const sub = `revision ${plan.revision} · created ${shortTime(plan.created_utc)}${plan.saved_plan ? ` · saved plan ${esc(plan.saved_plan)}` : ''}`;
+  const node = card(`Plan ${esc(plan.id)} ${badge(plan.state)}`, sub, `
+    ${plan.interpretation_error ? `<div class="job-error">${esc(plan.interpretation_error)}</div>` : ''}
+    <div data-jobs></div>
+    <details><summary>Plan text${(plan.amendments || []).length ? ` and ${plan.amendments.length} amendment(s)` : ''}</summary>
+      <pre class="block">${esc(plan.raw_plan_text || '')}</pre>
+      ${(plan.amendments || []).map(a => `<div class="card-sub">${esc(a.name)}</div><pre class="block">${esc(a.text)}</pre>`).join('')}
+    </details><div data-amend></div>`, planActions(plan));
+  const jobs = node.querySelector('[data-jobs]');
+  if (!(plan.jobs || []).length) jobs.innerHTML = '<div class="card-sub">No jobs.</div>';
+  for (const job of plan.jobs || []) jobs.appendChild(jobRow(plan.id, job));
+  node.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
+    const what = b.dataset.act;
+    if (what === 'stop') act({ action: 'stop', plan_id: plan.id }, b);
+    if (what === 'resume') act({ action: 'resume', plan_id: plan.id }, b);
+    if (what === 'logs') send(`logs ${plan.id}`);
+    if (what === 'amend') {
+      const box = node.querySelector('[data-amend]');
+      if (box.innerHTML) { box.innerHTML = ''; return; }
+      box.innerHTML = `<div class="field"><label>Amendment</label><textarea class="input" rows="3"></textarea></div>
+        <button class="btn btn-primary">Add amendment</button>`;
+      box.querySelector('button').addEventListener('click', () => {
+        const text = box.querySelector('textarea').value.trim();
+        if (text) send(`amend ${plan.id}: ${text}`);
+      });
+    }
+  }));
+  if (plan.state === 'RUNNING') {
+    // a running plan keeps its card current
+    const timer = setInterval(async () => {
+      if (!document.body.contains(node)) { clearInterval(timer); timers.delete(timer); return; }
+      try {
+        const fresh = await api(`/api/chat/plan/${encodeURIComponent(plan.id)}`);
+        const replacement = renderPlan(fresh);
+        node.replaceWith(replacement);
+        clearInterval(timer);
+        timers.delete(timer);
+      } catch (e) { /* keep the last view */ }
+    }, 5000);
+    timers.add(timer);
+  }
+  return node;
+}
+
+function renderPlans(data) {
+  const rows = data.plans.map(p => `<tr data-plan="${esc(p.id)}" data-state="${esc(p.state)}">
+    <td class="link mono">${esc(p.id)}</td><td>${badge(p.state)}</td><td>${p.job_count}</td>
+    <td>${esc(Array.from(new Set(p.jobs.map(j => j.machine))).join(', '))}</td>
+    <td class="card-sub">${shortTime(p.created_utc)}</td>
+    <td>${p.state === 'RUNNING' ? '<button class="btn btn-danger" data-stop>Stop</button>' : ''}
+        ${['STOPPED', 'FAILED', 'BLOCKED'].includes(p.state) ? '<button class="btn" data-resume>Resume</button>' : ''}</td></tr>`).join('');
+  const node = card('Plans', data.filter ? `matching ${esc(data.filter)}` : '', data.plans.length ? `
+    <input type="search" placeholder="Filter by id, state or machine" aria-label="Filter plans" style="margin-bottom:6px">
+    <div class="table-wrap"><table class="rows"><thead><tr><th>Plan</th><th>State</th><th>Jobs</th><th>Machines</th><th>Created</th><th></th></tr></thead>
+    <tbody>${rows}</tbody></table></div>` : '<div class="card-sub">No plans.</div>');
+  const filter = node.querySelector('input[type="search"]');
+  if (filter) filter.addEventListener('input', () => {
+    const needle = filter.value.trim().toLowerCase();
+    node.querySelectorAll('tbody tr').forEach(tr => { tr.hidden = needle && !tr.textContent.toLowerCase().includes(needle); });
+  });
+  node.querySelectorAll('tbody tr').forEach(tr => {
+    const id = tr.dataset.plan;
+    tr.querySelector('.link').addEventListener('click', () => send(`show plan ${id}`));
+    const stop = tr.querySelector('[data-stop]');
+    if (stop) stop.addEventListener('click', () => act({ action: 'stop', plan_id: id }, stop));
+    const resume = tr.querySelector('[data-resume]');
+    if (resume) resume.addEventListener('click', () => act({ action: 'resume', plan_id: id }, resume));
+  });
+  return node;
+}
+
+function renderLogs(data) {
+  const options = ['<option value="">All jobs</option>', ...data.jobs.map(j => `<option ${data.job === j ? 'selected' : ''}>${esc(j)}</option>`)].join('');
+  const node = card(`Logs of ${esc(data.plan_id)}`, '', `
+    <div class="terminal-bar">
+      <input type="search" placeholder="Search in the log" aria-label="Search in the log">
+      <select aria-label="Job">${options}</select>
+      <label class="check"><input type="checkbox" data-live ${data.state === 'RUNNING' ? 'checked' : ''}> Live</label>
+      <label class="check"><input type="checkbox" data-scroll checked> Follow</label>
+      <span data-lines></span>
+    </div>
+    <pre class="terminal mono" role="log" aria-live="polite" aria-label="Execution log output"></pre>`,
+    '<button class="btn" data-copy>Copy</button>');
+  const term = node.querySelector('.terminal');
+  const search = node.querySelector('input[type="search"]');
+  const jobSelect = node.querySelector('select');
+  const live = node.querySelector('[data-live]');
+  let raw = data.logs || '';
+  let source = null;
+  const paint = () => {
+    const needle = search.value.trim();
+    let lines = raw.split('\n');
+    if (needle) lines = lines.filter(l => l.toLowerCase().includes(needle.toLowerCase()));
+    let html = decodeAnsi(lines.join('\n'));
+    if (needle) html = html.replace(new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
+    term.innerHTML = html || '<span class="card-sub">No output captured yet.</span>';
+    node.querySelector('[data-lines]').textContent = `${lines.length} lines`;
+    if (node.querySelector('[data-scroll]').checked) term.scrollTop = term.scrollHeight;
+  };
+  const connect = () => {
+    if (source) { source.close(); source = null; }
+    if (!live.checked) return;
+    source = openLogStream(data.plan_id, jobSelect.value || null, (event) => {
+      if (event.logs !== undefined) { raw = event.logs; paint(); }
+      if (event.finished) live.checked = false;
+    });
+  };
+  search.addEventListener('input', paint);
+  live.addEventListener('change', connect);
+  jobSelect.addEventListener('change', async () => {
+    const job = jobSelect.value;
+    const res = await api(`/api/plans/${encodeURIComponent(data.plan_id)}/logs${job ? `?job=${encodeURIComponent(job)}` : ''}`);
+    raw = res.logs;
+    paint();
+    connect();
+  });
+  node.querySelector('[data-copy]').addEventListener('click', () => navigator.clipboard && navigator.clipboard.writeText(raw));
+  paint();
+  connect();
+  return node;
+}
+
+function renderMachineRows(machines) {
+  return `<div class="table-wrap"><table class="rows"><thead><tr><th>Machine</th><th>Status</th><th>Reached by</th><th>Agents</th>
+    <th>Capabilities</th><th>Running</th><th>Repositories</th><th></th></tr></thead><tbody>${machines.map(m => `
+    <tr data-machine="${esc(m.name)}"><td class="mono">${esc(m.name)}</td><td>${m.enabled ? badge('ok') : badge('off')}</td>
+    <td>${m.local ? 'this host' : esc(m.ssh || '')}</td><td>${esc((m.agents || []).join(', '))}</td>
+    <td>${esc((m.capabilities || []).join(', '))}</td><td>${(m.running || []).length} of ${m.max_jobs}</td>
+    <td>${esc((m.repositories || []).join(', '))}</td><td><button class="btn" data-probe>Probe</button></td></tr>`).join('')}</tbody></table></div>`;
+}
+
+function wireProbes(node) {
+  node.querySelectorAll('[data-machine]').forEach(tr => {
+    const b = tr.querySelector('[data-probe]');
+    if (b) b.addEventListener('click', () => send(`probe ${tr.dataset.machine}`));
+  });
+  return node;
+}
+
+function renderMachines(data) {
+  return wireProbes(card('Machines', 'Where work can run', renderMachineRows(data.machines),
+    '<button class="btn" data-all>Probe all</button>'));
+}
+
+function renderMachine(data) {
+  const jobs = data.jobs.length ? data.jobs.map(j => `<div class="job-line"><span class="job-id link" data-job="${esc(j.id)}">${esc(j.id)}</span>
+    ${badge(j.state)}<span class="job-where">${esc(j.agent)} · ${esc(j.mode)}${j.branch ? ' · ' + esc(j.branch) : ''}</span></div>`).join('')
+    : '<div class="card-sub">No running or queued jobs.</div>';
+  const node = wireProbes(card(`Machine ${esc(data.machine.name)}`, '', renderMachineRows([data.machine]) + jobs));
+  node.querySelectorAll('[data-job]').forEach(s => s.addEventListener('click', () => send(`show job ${s.dataset.job}`)));
+  return node;
+}
+
+function renderProbe(data) {
+  return card('Diagnostics probe', 'Connection, Python and agent binaries on each machine', Object.entries(data.results).map(([name, r]) => `
+    <div class="job"><div class="job-line"><span class="job-id">${esc(name)}</span>${r.success ? badge('ok') : badge(r.enabled === false ? 'off' : 'failed')}
+    <span class="card-sub">${r.exit_code !== undefined ? `exit code ${r.exit_code}` : esc(r.message || '')}</span></div>
+    ${r.stdout || r.stderr ? `<pre class="block">${esc([r.stdout, r.stderr].filter(Boolean).join('\n'))}</pre>` : ''}</div>`).join(''));
+}
+
+function renderAgents(data) {
+  return card('Agents', `The planner is ${esc(data.planner_agent)}`, `<div class="table-wrap"><table class="rows">
+    <thead><tr><th>Agent</th><th>Command</th><th>Prompt</th><th>Timeout</th><th>Machines</th></tr></thead><tbody>${data.agents.map(a => `
+    <tr><td class="mono">${esc(a.name)}${a.is_planner ? ' <span class="badge badge-running">PLANNER</span>' : ''}</td><td class="mono">${esc(a.command)}</td>
+    <td>${esc(a.prompt_via)} · ${esc(a.prompt_content)}</td><td>${a.timeout_seconds ? a.timeout_seconds + ' s' : ''}</td>
+    <td>${esc(a.machines.map(m => m.name).join(', '))}</td></tr>`).join('')}</tbody></table></div>`,
+    '<button class="btn" data-all>Verify binaries</button>');
+}
+
+function renderSavedRows(rows, title) {
+  const node = card(title, '', rows.length ? `<div class="table-wrap"><table class="rows"><thead><tr><th>Plan</th><th>Converged</th>
+    <th>Runs</th><th>Branches</th><th>Last run</th><th>Stopped</th><th></th></tr></thead><tbody>${rows.map(r => `
+    <tr data-name="${esc(r.name)}"><td class="mono">${esc(r.name)}${r.complete ? '' : ' <span class="badge badge-blocked">INCOMPLETE</span>'}</td>
+    <td>${r.converged ? badge('done') : '<span class="card-sub">no</span>'}</td><td>${r.series.runs}${r.max_runs ? ' of ' + r.max_runs : ''}</td>
+    <td>${esc(r.branches.join(', '))}</td><td class="mono">${r.series.last_plan_id ? `<span class="link" data-plan="${esc(r.series.last_plan_id)}">${esc(r.series.last_plan_id)}</span>` : ''}</td>
+    <td>${esc(r.series.stopped_reason || '')}</td>
+    <td><button class="btn" data-run>Run now</button>${r.series.stopped_reason ? ' <button class="btn" data-reset>Let it run again</button>' : ''}
+      <a class="btn" href="/settings#plans/${encodeURIComponent(r.name)}">Edit</a></td></tr>`).join('')}</tbody></table></div>`
+    : '<div class="card-sub">No saved plans yet. Ask "help me write a plan".</div>');
+  node.querySelectorAll('tr[data-name]').forEach(tr => {
+    const name = tr.dataset.name;
+    tr.querySelector('[data-run]').addEventListener('click', (e) => act({ action: 'run_saved', name }, e.target));
+    const reset = tr.querySelector('[data-reset]');
+    if (reset) reset.addEventListener('click', () => act({ action: 'reset_saved', name }, reset));
+    const plan = tr.querySelector('[data-plan]');
+    if (plan) plan.addEventListener('click', () => send(`show plan ${plan.dataset.plan}`));
+  });
+  return node;
+}
+
+const CARDS = {
+  overview: (d) => card('Overview', `${esc(d.hostname)} · ${shortTime(d.utc)}`, `<div class="stats">
+    ${[['Plans', d.plans], ['Active plans', d.active_plans], ['Jobs running', d.running_jobs], ['Waiting for approval', d.awaiting_approval],
+       ['Machines', `${d.enabled_machines} of ${d.machines}`], ['Agents', d.agents], ['Saved plans', d.saved_plans], ['Schedules', d.schedules]]
+      .map(([k, v]) => `<div class="stat"><div class="stat-label">${k}</div><div class="stat-value">${esc(v)}</div></div>`).join('')}</div>
+    <dl class="kv" style="margin-top:8px"><dt>Planner</dt><dd>${esc(d.planner_agent)}</dd><dt>Scheduler</dt><dd>${d.background_tick ? 'running in the web server' : 'run tessallite-bot watch'}</dd>
+    <dt>Database</dt><dd class="mono">${esc(d.database)}</dd><dt>Configuration</dt><dd class="mono">${esc(d.config_source)}</dd></dl>`,
+    '<button class="btn" data-tick>Run the scheduler now</button>'),
+  plans: renderPlans,
+  plan: renderPlan,
+  job: (d) => { const n = card(`Job ${esc(d.job.id)} ${badge(d.job.state)}`, '', ''); n.appendChild(jobRow(d.plan_id, d.job)); n.querySelector('[data-job-detail]').innerHTML = renderJobDetail(d.job); return n; },
+  logs: renderLogs,
+  machines: renderMachines,
+  machine: renderMachine,
+  probe: renderProbe,
+  agents: renderAgents,
+  groups: (d) => renderSavedRows(d.groups, 'Groups (saved plans and the branches they wrote)'),
+  saved_plans: (d) => renderSavedRows(d.plans, 'Saved plans'),
+  schedules: (d) => card('Schedules', '', d.schedules.length ? `<div class="table-wrap"><table class="rows"><thead><tr><th>Schedule</th>
+    <th>Plan</th><th>When</th><th>Next run</th><th>Stopped</th><th></th></tr></thead><tbody>${d.schedules.map(s => `<tr>
+    <td class="mono">${esc(s.name)}</td><td class="mono">${esc(s.plan)}</td><td>${s.every ? 'every ' + esc(s.every) : 'daily at ' + esc(s.daily_at) + ' UTC'}${s.enabled ? '' : ' (disabled)'}</td>
+    <td>${shortTime(s.next_run_utc)}</td><td>${esc(s.series.stopped_reason || '')}</td>
+    <td><a class="btn" href="/settings#schedules/${encodeURIComponent(s.name)}">Edit</a></td></tr>`).join('')}</tbody></table></div>`
+    : '<div class="card-sub">No schedules.</div>'),
+  confirm: (d) => {
+    const n = card(esc(d.label.charAt(0).toUpperCase() + d.label.slice(1)) + '?', '', '',
+      '<button class="btn btn-primary" data-yes>Confirm</button><button class="btn" data-no>Cancel</button>');
+    n.querySelector('[data-yes]').addEventListener('click', (e) => { act({ action: d.action, plan_id: d.plan_id, job_id: d.job_id, name: d.name }, e.target); n.querySelector('.actions').innerHTML = ''; });
+    n.querySelector('[data-no]').addEventListener('click', () => { n.querySelector('.actions').innerHTML = '<span class="card-sub">Cancelled.</span>'; });
+    return n;
+  },
+  preview: (d) => {
+    const p = d.preview;
+    const jobs = p.jobs.map(j => `<div class="job"><div class="job-line"><span class="job-id">${esc(j.id)}</span>${j.problems.length ? badge('blocked') : badge('queued')}
+      <span class="job-where">${esc(j.agent)} on <strong>${esc(j.machine)}</strong> · ${esc(j.mode)}${j.branch ? ' · ' + esc(j.branch) : (j.branch_rule === 'dynamic' ? ' · new branch' : '')}${j.repository ? ' · ' + esc(j.repository) : ''}</span>
+      ${j.depends_on.length ? `<span class="card-sub">after ${esc(j.depends_on.join(', '))}</span>` : ''}${j.needs_approval ? ' <span class="badge badge-waiting">APPROVAL</span>' : ''}</div>
+      <div class="job-note">${esc(j.instructions)}</div>${j.problems.map(x => `<div class="job-error">${esc(x)}</div>`).join('')}</div>`).join('');
+    const n = card('Planner interpretation', 'Nothing has been recorded or started', `
+      ${p.interpretation_error ? `<div class="job-error">${esc(p.interpretation_error)}</div>` : ''}${jobs || '<div class="card-sub">No job.</div>'}`,
+      `<button class="btn btn-primary" data-go ${p.jobs.length ? '' : 'disabled'}>Dispatch</button><button class="btn" data-edit>Edit</button><button class="btn" data-drop>Discard</button>`);
+    n.querySelector('[data-go]').addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      try { addReply(await api('/api/chat/dispatch', { method: 'POST', body: { plan_text: d.plan_text, preview_id: p.preview_id } })); n.querySelector('.actions').innerHTML = '<span class="card-sub">Dispatched.</span>'; }
+      catch (err) { addError(err.message); e.target.disabled = false; }
+    });
+    n.querySelector('[data-edit]').addEventListener('click', () => { input.value = d.plan_text; autoGrow(); input.focus(); });
+    n.querySelector('[data-drop]').addEventListener('click', () => { n.querySelector('.actions').innerHTML = '<span class="card-sub">Discarded.</span>'; });
+    return n;
+  },
+  author: () => {
+    const n = card('Write a saved plan', 'Templates, guidance and checks; nothing runs until a schedule or you start it', '<div data-helper></div>');
+    renderHelper(n.querySelector('[data-helper]'), { onSaved: (name) => send(`saved plans`) }).catch(err => {
+      n.querySelector('[data-helper]').textContent = err.message;
+    });
+    return n;
+  },
+  links: (d) => card('Configuration pages', '', `<div class="chips" style="justify-content:flex-start">${d.links.map(l => `<a class="chip" href="${esc(l.href)}">${esc(l.label)}</a>`).join('')}</div>`),
+  help: (d) => { const n = card('Examples', 'Select one to put it in the box', `<div class="chips" style="justify-content:flex-start">${d.examples.map(x => `<button class="chip">${esc(x)}</button>`).join('')}</div>`); wireChips(n); return n; },
+  snippets: (d) => { const n = card('Example instructions', 'Select one to edit it before sending', `<div class="chips" style="justify-content:flex-start">${d.snippets.map(s => `<button class="chip" data-text="${esc(s.content)}">${esc(s.label)}</button>`).join('')}</div>`); wireChips(n); return n; },
+};
+
+function wireChips(node) {
+  node.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => { input.value = c.dataset.text || c.textContent; autoGrow(); input.focus(); }));
+}
+
+// buttons shared by several cards
+log.addEventListener('click', (e) => {
+  const target = e.target;
+  if (target.matches('[data-all]')) send('probe all machines');
+  if (target.matches('[data-tick]')) send('run the scheduler now');
+});
+
+// ---------------------------------------------------------------- composer
+function autoGrow() {
+  input.style.height = 'auto';
+  input.style.height = Math.min(input.scrollHeight, 240) + 'px';
+  sendButton.disabled = !input.value.trim();
+}
+
+input.addEventListener('input', autoGrow);
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input.value); return; }
+  if (e.key === 'ArrowUp' && !input.value && sent.length) {
+    e.preventDefault();
+    recall = recall < 0 ? sent.length - 1 : Math.max(0, recall - 1);
+    input.value = sent[recall];
+    autoGrow();
+  }
+  if (e.key === 'Escape') input.blur();
+});
+sendButton.addEventListener('click', () => send(input.value));
+window.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); input.focus(); }
+});
+document.querySelectorAll('#welcome .chip').forEach(c => c.addEventListener('click', () => send(c.textContent)));
+
+// ---------------------------------------------------------------- status line
+async function refreshStatus() {
+  const line = document.getElementById('statusText');
+  const dot = document.getElementById('statusDot');
+  try {
+    const sys = await api('/api/system');
+    dot.classList.remove('offline');
+    line.textContent = `Coordinator online · ${sys.hostname} · ${Object.keys(sys.machines).length} machine(s) · ${shortTime(sys.utc)}`;
+  } catch (err) {
+    dot.classList.add('offline');
+    line.textContent = err.status === 401 ? 'Access token required' : 'Coordinator unreachable';
+  }
+}
+
+// ---------------------------------------------------------------- start
+initTheme(document.getElementById('btnTheme'));
+initToken(document.getElementById('btnToken'), document.getElementById('tokenPop'), document.getElementById('tokenInput'), refreshStatus);
+try {
+  for (const item of JSON.parse(sessionStorage.getItem(HISTORY_KEY) || '[]')) {
+    if (item.who === 'user') addUser(item.text, false); else addReply(item.reply, false);
+  }
+} catch (e) { /* no stored conversation */ }
+refreshStatus();
+setInterval(refreshStatus, 30000);
+autoGrow();
+// deep link: /?plan=<id> or #plan=<id> opens that plan
+const linked = new URLSearchParams(window.location.search).get('plan') || (window.location.hash.match(/^#plan=(.+)$/) || [])[1];
+if (linked) send(`show plan ${decodeURIComponent(linked)}`);
+input.focus();
