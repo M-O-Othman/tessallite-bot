@@ -97,79 +97,90 @@ function renderFocus(bots) {
   hydrateBotAvatars(slot);
 }
 function updateSummary(data) {
+  const report=data.task_brief||{}, c=report.counts||{}, today=data.today||{};
   const counts=data.counts||{};
-  const t=data.today||{};
   const summary=$('liveSummary');
   summary.replaceChildren();
+  const running=Number(c.running||0);
   const active=el('div','live-headline');
-  active.appendChild(el('span','live-indicator'+(counts.running?' is-active':'')));
-  active.appendChild(el('strong','',counts.running?counts.running+' task'+(counts.running===1?'':'s')+' running':'No tasks running'));
+  active.appendChild(el('span','live-indicator'+(running?' is-active':'')));
+  active.appendChild(el('strong','',running?
+    running+' active task'+(running===1?'':'s'):'No tasks running'));
   summary.appendChild(active);
-  const tools=(data.scenario_runs||[]).filter(run=>run.state==='RUNNING');
-  if(!counts.running && tools.length) active.querySelector('strong').textContent='Automation is running';
-  const facts=el('p','live-secondary',
-    (counts.waiting?counts.waiting+' awaiting approval · ':'')+
-    (counts.blocked?counts.blocked+' blocked · ':'')+
-    (t.completed||0)+' tasks completed today · '+(t.reviews||0)+' reviews saved today');
-  summary.appendChild(facts);
+  const bits=[];
+  if(c.blocked||c.failed)bits.push((c.blocked||0)+(c.failed||0)+' blocked or failed');
+  if(counts.waiting)bits.push(counts.waiting+' awaiting approval');
+  if(today.completed)bits.push(today.completed+' tasks finished today');
+  if(today.reviews)bits.push(today.reviews+' review reports saved');
+  summary.appendChild(el('p','live-secondary',
+    bits.join(' · ')||'The team is ready for its next assignment.'));
 }
 function renderAttention(data) {
   const box=$('attentionFeed');box.replaceChildren();
-  const attention=data.attention||[];
-  if(!attention.length){box.appendChild(empty('Nothing needs your attention right now.'));return;}
-  for(const item of attention.slice(0,4)) {
+  const blocked=(data.task_brief?.blocked||[]).slice(0,5);
+  const machines=(data.attention||[]).filter(a=>a.kind==='unreachable');
+  if(!blocked.length&&!machines.length){
+    box.appendChild(empty('No recorded blockers.'));return;
+  }
+  for(const task of blocked){
     const row=el('div','live-item urgency');
-    const text=sentence(item.text||'Something needs attention.');
-    row.appendChild(el('strong','',text));
-    if(item.job?.id) {
-      const link=el('button','text-link','See details');
-      link.addEventListener('click',()=>window.dispatchEvent(
-        new CustomEvent('chat:open-plan',{detail:{planId:item.job.plan_id||item.job.id.split(':')[0]}})));
-      row.appendChild(link);
-    }
+    row.appendChild(el('strong','',sentence(task.title,130)));
+    row.appendChild(el('p','',sentence(task.blocker||'Reason not recorded',175)));
+    row.appendChild(el('span','live-item-meta','Owner: '+task.owner));
+    box.appendChild(row);
+  }
+  for(const item of machines.slice(0,2)){
+    const row=el('div','live-item urgency');
+    row.appendChild(el('strong','',sentence(item.text,160)));
     box.appendChild(row);
   }
 }
 function renderRunning(data) {
   const box=$('runningFeed');box.replaceChildren();
-  const bots=data.bots||data.operators||[];
-  const busy=bots.filter(b=>b.current && (b.current.state==='RUNNING'||b.current.state==='QUEUED'));
-  const loops=(data.scenario_runs||[]).filter(r=>r.state==='RUNNING');
-  if(!busy.length&&!loops.length) {
-    box.appendChild(empty('No active work. Your Bots are available for the next assignment.'));return;
+  const tasks=(data.task_brief?.running||[]).slice(0,5);
+  if(!tasks.length){box.appendChild(empty('No work executing at the moment.'));return;}
+  for(const task of tasks){
+    const row=el('div','live-item');
+    row.appendChild(el('strong','',sentence(task.title,130)));
+    const place=task.machine?' on '+task.machine:'';
+    const who=task.executor||'Executor not assigned';
+    row.appendChild(el('p','',sentence(who+place,140)));
+    row.appendChild(el('span','live-item-meta','Owner: '+task.owner+
+      (task.progress?' · '+sentence(task.progress,80):'')));
+    box.appendChild(row);
   }
-  busy.slice(0,4).forEach(bot=>{
-    const row=el('div','live-item');
-    row.appendChild(el('strong','',bot.name));
-    const purpose=bot.current?.purpose||'task';
-    const task=bot.current?.branch ? purpose+' · '+bot.current.branch : purpose;
-    row.appendChild(el('p','',sentence(task)));
-    row.appendChild(el('span','live-item-meta',bot.current?.state==='QUEUED'?'Waiting to start':'Working'));
-    box.appendChild(row);
-  });
-  loops.slice(0,3).forEach(run=>{
-    const row=el('div','live-item');
-    row.appendChild(el('strong','',run.tool_label||run.tool||'Tool'));
-    row.appendChild(el('p','',sentence(run.subject||run.task)));
-    row.appendChild(el('span','live-item-meta','Running in automation'));
-    box.appendChild(row);
-  });
 }
 function renderQueue(data) {
   const box=$('queueFeed');box.replaceChildren();
-  const runs=(data.scenario_runs||[]).filter(r=>r.state==='QUEUED');
-  if(!runs.length) {
-    box.appendChild(empty('No branches waiting in an automation scenario.'));return;
+  const report=data.task_brief||{};
+  const branches=report.branches||[];
+  const next=report.next||[];
+  const trust=report.integration_trust||[];
+  if(!branches.length&&!next.length&&!trust.length){
+    box.appendChild(empty('No queued tasks or branch progress to report.'));return;
   }
-  for(const run of runs.slice(0,5)) {
+  for(const b of branches.slice(0,6)){
     const row=el('div','live-item');
-    row.appendChild(el('strong','',sentence(run.subject,70)));
-    row.appendChild(el('p','',run.task?sentence(run.task,110):'Waiting for the next step'));
+    row.appendChild(el('strong','',sentence(b.branch||'Unknown branch',85)));
+    const parts=[];
+    if(b.merged_into)parts.push('Merged into '+b.merged_into);
+    if(b.reviews)parts.push(b.reviews+' completed review'+(b.reviews===1?'':'s'));
+    if(b.convergence&&!b.merged_into)parts.push(b.convergence);
+    row.appendChild(el('p','',sentence(parts.join(' · ')||'Awaiting first review',190)));
+    if(b.next)row.appendChild(el('span','live-item-meta','Next: '+sentence(b.next,110)));
     box.appendChild(row);
   }
-  if(runs.length>5) {
-    const link=el('a','focus-edit',runs.length-5+' more in Automation');
-    link.href='/automation';box.appendChild(link);
+  for(const gate of trust.filter(t=>!t.trusted).slice(0,2)){
+    const row=el('div','live-item urgency');
+    row.appendChild(el('strong','','Integration '+gate.branch+' is not trusted'));
+    row.appendChild(el('p','',sentence(gate.reason||'Awaiting verification',160)));
+    box.appendChild(row);
+  }
+  for(const task of next.filter(t=>!t.branch).slice(0,3)){
+    const row=el('div','live-item');
+    row.appendChild(el('strong','',sentence(task.title,125)));
+    row.appendChild(el('p','','Next for '+task.owner));
+    box.appendChild(row);
   }
 }
 function describeEvent(event,data) {
