@@ -4,6 +4,8 @@
 
 import { api, badge, el, esc, getToken, initTheme, setToken, shortTime } from './common.js';
 import { renderHelper } from './helper.js';
+import { headers } from './common.js';
+import { botAvatarMarkup, hydrateBotAvatars, invalidateBotAvatar } from './avatars.js';
 
 const nav = document.getElementById('settingsNav');
 const main = document.getElementById('settingsMain');
@@ -26,7 +28,7 @@ async function load() {
 
 function route() {
   const [page, name] = decodeURIComponent(window.location.hash.replace(/^#/, '')).split('/');
-  return { page: page || state.pages[0].id, name: name || null };
+  return { page: page || 'operators', name: name || null };
 }
 
 function renderNav(current) {
@@ -139,6 +141,61 @@ function extras(table, name) {
   return '';
 }
 
+
+// Bots own visual identities. Uploads use the authenticated API, never public assets.
+function decorateBotEntry(entry, id, values) {
+  entry.classList.add('bot-profile');
+  const head=entry.querySelector('.entry-head');
+  const title=head && head.firstElementChild;
+  if (title) {
+    title.classList.add('bot-profile-head');
+    const picture=document.createElement('span');
+    picture.innerHTML=botAvatarMarkup(id, values.avatar, values.display_name || id);
+    title.insertBefore(picture.firstElementChild,title.firstChild);
+    const name=title.querySelector('.entry-name');
+    if (name) name.textContent=values.display_name || id;
+  }
+  const actions=head.querySelector('.actions');
+  const label=document.createElement('label');
+  label.className='bot-avatar-upload';
+  label.textContent='Upload PNG';
+  label.title='Upload a custom PNG avatar (2 MB maximum)';
+  const input=document.createElement('input');
+  input.type='file'; input.accept='image/png'; input.setAttribute('aria-label','Upload PNG for '+id);
+  label.appendChild(input);
+  actions.prepend(label);
+  const remove=document.createElement('button');
+  remove.type='button'; remove.className='btn'; remove.textContent='Remove PNG';
+  actions.insertBefore(remove,label.nextSibling);
+  const msg=entry.querySelector('[data-msg]');
+  const refresh=()=>{
+    invalidateBotAvatar(id);
+    entry.querySelector('.bot-avatar-image')?.remove();
+    hydrateBotAvatars(entry);
+  };
+  input.addEventListener('change', async()=>{
+    const file=input.files && input.files[0];
+    if(!file)return;
+    if(file.type!=='image/png'||file.size>2*1024*1024){notice(msg,false,'Choose a PNG file no larger than 2 MB.');input.value='';return;}
+    label.style.opacity='.6';
+    try{
+      const response=await fetch('/api/bots/'+encodeURIComponent(id)+'/avatar',{
+        method:'PUT',headers:headers({'Content-Type':'image/png'}),body:file
+      });
+      if(!response.ok){const payload=await response.json().catch(()=>({}));throw Error(payload.detail||'Upload failed');}
+      refresh(); notice(msg,true,'PNG avatar updated.');
+    }catch(err){notice(msg,false,err.message);}
+    finally{label.style.opacity='';input.value='';}
+  });
+  remove.addEventListener('click',async()=>{
+    try {
+      const response=await fetch('/api/bots/'+encodeURIComponent(id)+'/avatar',{method:'DELETE',headers:headers()});
+      if(!response.ok)throw Error('Could not remove avatar');
+      refresh();notice(msg,true,'PNG removed. Fallback symbol restored.');
+    }catch(err){notice(msg,false,err.message);}
+  });
+}
+
 function renderCollection(section, container, openName) {
   const entries = state.values[section.table] || {};
   const node = el(`<div class="section"><div class="entry-head"><h2>${esc(section.title)}</h2>
@@ -151,6 +208,7 @@ function renderCollection(section, container, openName) {
       <div><span class="entry-name">${esc(name)}</span><div class="entry-facts">${esc(facts(section, values))}</div></div>
       <div class="actions">${extras(section.table, name)}<button class="btn" data-edit>Edit</button><button class="btn btn-danger" data-delete>Delete</button></div>
       </div><div data-form></div><div class="notice" data-msg hidden></div></div>`);
+    if (section.table === 'operators') decorateBotEntry(entry, name, values);
     const formBox = entry.querySelector('[data-form]');
     const msg = entry.querySelector('[data-msg]');
     const openForm = () => {
@@ -200,6 +258,7 @@ function renderCollection(section, container, openName) {
       catch (err) { notice(msg, false, err.message); }
     });
     list.appendChild(entry);
+    if (section.table === 'operators') hydrateBotAvatars(entry);
     if (openName === name) { openForm(); entry.scrollIntoView(); }
   }
   node.querySelector('[data-add]').addEventListener('click', () => {
@@ -209,7 +268,8 @@ function renderCollection(section, container, openName) {
       renderHelper(box, { onSaved: () => { load().then(show); }, onCancel: () => { box.innerHTML = ''; } });
       return;
     }
-    box.innerHTML = `<div class="entry"><form><div class="field"><label>Name</label><input type="text" name="entry-name"></div>
+    box.innerHTML = `<div class="entry"><form><div class="field"><label>${section.table === 'operators' ? 'Bot ID' : 'Name'}</label><input type="text" name="entry-name"></div>
+      ${section.table === 'operators' ? '<p class="help">Save the Bot, then upload its PNG directly on its profile card.</p>' : ''}
       ${formHtml(section, {})}<div class="actions"><button class="btn btn-primary" type="submit">Add</button>
       <button class="btn" type="button" data-cancel>Cancel</button></div></form><div class="notice" data-msg hidden></div></div>`;
     const form = box.querySelector('form');

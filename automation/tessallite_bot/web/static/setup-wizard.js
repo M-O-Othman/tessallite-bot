@@ -10,8 +10,8 @@ const DRAFT_KEY = 'tessallite_bot_setup_draft';
 const STEPS = [
   ['project', 'Projects'],
   ['machines', 'Machines'],
-  ['operators', 'Operators and harnesses'],
-  ['tools', 'Tools and safety'],
+  ['operators', 'Your Bots'],
+  ['tools', 'Automation'],
   ['review', 'Review and save'],
 ];
 const nav = document.getElementById('setupSteps');
@@ -96,27 +96,28 @@ function operatorsStep(avatars) {
         ${field('Name', text('display_name', o.display_name), 'A recognisable name, for example Atlas or Mira.')}
         ${field('Machine', `<select data-key="machine"><option value=""></option>${machines.map((m) => `<option ${m === o.machine ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>`)}
       </div>
-      <div class="field"><label>Avatar</label><div class="check-list">${avatars.map((a) =>
-        `<label class="check" title="${esc(a)}"><input type="radio" name="avatar-${i}" data-avatar="${esc(a)}" ${o.avatar === a ? 'checked' : ''}> ${avatar(a, a)}</label>`).join('')}</div></div>
+      <div class="field"><label>PNG avatar</label><div class="bot-setup-avatar">${avatar(o.avatar, o.display_name)} <span class="help">Upload a custom PNG on the Bot profile after saving. The symbol is only a fallback.</span></div></div>
+      ${field('Fallback symbol', `<select data-key="avatar">${avatars.map((a) => `<option value="${esc(a)}" ${a === o.avatar ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>`)}
       <div class="field"><label>Harnesses it may use</label><div class="check-list">${available.map((h) =>
         `<label class="check"><input type="checkbox" data-allowed="${esc(h)}" ${allowed.includes(h) ? 'checked' : ''}> ${esc(h)}</label>`).join('') || '<span class="card-sub">Choose a machine with harnesses first.</span>'}</div></div>
       <div class="grid-2">
         ${field('Preferred harness', `<select data-key="preferred_harness"><option value=""></option>${available.map((h) => `<option ${h === o.preferred_harness ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>`)}
-        ${field('Short description', text('description', o.description))}
-      </div></div>`;
+        ${field('Role', text('description', o.description))}
+      </div>
+      ${field('Working instructions', `<textarea class="input" rows="3" data-key="instructions" placeholder="How should this Bot approach its tasks?">${esc(o.instructions || '')}</textarea>`, 'This Bot keeps these guidelines across assignments. Workplan instructions take precedence.')}</div>`;
   }).join('');
-  return `<p class="page-intro">An Operator is a named identity over one machine and its harnesses. It runs nothing itself; the real machine and harness are always shown beside it. Several Operators on one machine do not add capacity.</p>
-    ${rows || '<div class="card-sub">No Operator yet. Jobs are still shown by machine and harness without them.</div>'}
-    <button class="btn" type="button" data-add="operators">Add an Operator</button>`;
+  return `<p class="page-intro">Each Bot has its own persistent identity, machine, harnesses and working instructions. A Bot keeps its name and avatar when tasks or harnesses change.</p>
+    ${rows || '<div class="card-sub">No Bots configured. Create your first coding Bot below.</div>'}
+    <button class="btn btn-primary" type="button" data-add="operators">Add Bot</button>`;
 }
 
 function toolsStep() {
   const t = draft.tools;
   const harnesses = [...new Set(draft.machines.flatMap((m) => m.agents || []))];
   const network = t.web_host && !['127.0.0.1', 'localhost', '::1'].includes(t.web_host);
-  return `<p class="page-intro">Nothing here runs work. Pushing, merging and reviews still happen only when a plan asks for them.</p>
+  return `<p class="page-intro">The Team Lead coordinates your Bots. Reviews, merges and deployment still follow your instructions, not a fixed workflow.</p>
     <div class="grid-2">
-      ${field('Planner harness', `<select data-tool="planner_agent">${harnesses.map((h) => `<option ${h === t.planner_agent ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>`, 'Reads each plan and turns it into jobs.')}
+      ${field('Team Lead harness', `<select data-tool="planner_agent">${harnesses.map((h) => `<option ${h === t.planner_agent ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>`, 'Reads each plan and turns it into jobs.')}
       ${field('Review bridge command', `<input type="text" data-tool="gpt_command" value="${esc(t.gpt_command || '')}">`, 'Optional, for example GPT.')}
       ${field('Port', `<input type="number" data-tool="web_port" value="${esc(t.web_port || 8123)}">`)}
       <div class="field"><label class="check"><input type="checkbox" data-tool="background_tick" ${t.background_tick !== false ? 'checked' : ''}> Run the scheduler inside the web server</label></div>
@@ -154,8 +155,6 @@ function collect() {
       item.checkouts = Object.fromEntries([...entry.querySelectorAll('[data-checkout]')].map((n) => [n.dataset.checkout, n.value.trim()]).filter(([, v]) => v));
     }
     if (current === 'operators') {
-      const chosen = entry.querySelector('[data-avatar]:checked');
-      if (chosen) item.avatar = chosen.dataset.avatar;
       item.allowed_harnesses = [...entry.querySelectorAll('[data-allowed]:checked')].map((n) => n.dataset.allowed);
       if (!item.id) item.id = String(item.display_name || '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
     }
@@ -190,7 +189,7 @@ function render() {
 }
 
 function wire(current) {
-  main.querySelectorAll('input, select').forEach((n) => n.addEventListener('change', () => {
+  main.querySelectorAll('input, select, textarea').forEach((n) => n.addEventListener('change', () => {
     collect();
     if (n.dataset.key === 'machine' || n.dataset.harness !== undefined) render();
   }));
@@ -199,7 +198,7 @@ function wire(current) {
     const blank = {
       projects: { id: '', display_name: '', remote_url: '', base_branch: 'main', protected_branches: ['main'], default: draft.projects.length === 0 },
       machines: { id: '', local: false, ssh: '', ssh_user: '', python: 'python3', agents: [], checkouts: {}, create_worktree: true },
-      operators: { id: '', display_name: '', avatar: state.avatars[draft.operators.length % state.avatars.length], machine: '', allowed_harnesses: [] },
+      operators: { id: '', display_name: '', avatar: state.avatars[draft.operators.length % state.avatars.length], machine: '', allowed_harnesses: [], instructions: '' },
     }[b.dataset.add];
     blank._new = true;
     draft[b.dataset.add].push(blank);
@@ -247,7 +246,7 @@ async function review() {
       try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ }
       out.className = 'notice notice-ok';
       out.innerHTML = `Saved: ${esc(r.summary)}.${r.token_created ? ' A web token was created in ~/.config/tessallite-bot/.env; enter it in Settings under This browser.' : ''}
-        ${r.restarting ? ' The server is restarting in normal mode...' : ' <a href="/">Open the chat</a>.'}`;
+        ${r.restarting ? ' The server is restarting in normal mode...' : ' <a href="/settings#operators">Upload Bot PNGs</a> · <a href="/">Open the workspace</a>.'}`;
       if (r.restarting) waitForRestart();
     } catch (e) { out.className = 'notice notice-error'; out.textContent = e.message; }
   });

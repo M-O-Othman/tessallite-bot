@@ -401,9 +401,9 @@ function renderProbe(data) {
 }
 
 function renderAgents(data) {
-  return card('Agents', `The planner is ${esc(data.planner_agent)}`, `<div class="table-wrap"><table class="rows">
-    <thead><tr><th>Agent</th><th>Command</th><th>Prompt</th><th>Timeout</th><th>Machines</th></tr></thead><tbody>${data.agents.map(a => `
-    <tr><td class="mono">${esc(a.name)}${a.is_planner ? ' <span class="badge badge-planner">PLANNER</span>' : ''}</td><td class="mono">${esc(a.command)}</td>
+  return card('Coding harnesses', `Team Lead: ${esc(data.planner_agent)}`, `<div class="table-wrap"><table class="rows">
+    <thead><tr><th>Harness</th><th>Command</th><th>Prompt</th><th>Timeout</th><th>Machines</th></tr></thead><tbody>${data.agents.map(a => `
+    <tr><td class="mono">${esc(a.name)}${a.is_planner ? ' <span class="badge badge-planner">TEAM LEAD</span>' : ''}</td><td class="mono">${esc(a.command)}</td>
     <td>${esc(a.prompt_via)} · ${esc(a.prompt_content)}</td><td>${a.timeout_seconds ? a.timeout_seconds + ' s' : ''}</td>
     <td>${esc(a.machines.map(m => m.name).join(', '))}</td></tr>`).join('')}</tbody></table></div>`,
     '<button class="btn" data-all>Verify binaries</button>');
@@ -435,7 +435,7 @@ const CARDS = {
     ${[['Plans', d.plans], ['Active plans', d.active_plans], ['Jobs running', d.running_jobs], ['Waiting for approval', d.awaiting_approval],
        ['Machines', `${d.enabled_machines} of ${d.machines}`], ['Agents', d.agents], ['Saved plans', d.saved_plans], ['Schedules', d.schedules]]
       .map(([k, v]) => `<div class="stat"><div class="stat-label">${k}</div><div class="stat-value">${esc(v)}</div></div>`).join('')}</div>
-    <dl class="kv" style="margin-top:8px"><dt>Planner</dt><dd>${esc(d.planner_agent)}</dd><dt>Scheduler</dt><dd>${d.background_tick ? 'running in the web server' : 'run tessallite-bot watch'}</dd>
+    <dl class="kv" style="margin-top:8px"><dt>Team Lead</dt><dd>${esc(d.planner_agent)}</dd><dt>Scheduler</dt><dd>${d.background_tick ? 'running in the web server' : 'run tessallite-bot watch'}</dd>
     <dt>Database</dt><dd class="mono">${esc(d.database)}</dd><dt>Configuration</dt><dd class="mono">${esc(d.config_source)}</dd></dl>`,
     '<button class="btn" data-tick>Run the scheduler now</button>'),
   plans: renderPlans,
@@ -469,7 +469,7 @@ const CARDS = {
       <div class="job-note">${esc(j.instructions)}</div>${j.problems.map(x => `<div class="job-error">${esc(x)}</div>`).join('')}
       ${j.outside_project ? `<div class="job-error">This job works on project ${esc(j.repository)}, not the selected project ${esc(p.project)}.</div>` : ''}</div>`).join('');
     const outside = p.jobs.some(j => j.outside_project);
-    const n = card('Planner interpretation', 'Nothing has been recorded or started', `
+    const n = card('Team Lead workplan', 'Nothing has been recorded or started', `
       ${p.interpretation_error ? `<div class="job-error">${esc(p.interpretation_error)}</div>` : ''}${jobs || '<div class="card-sub">No job.</div>'}`,
       `<button class="btn btn-primary" data-go ${p.jobs.length ? '' : 'disabled'}>${outside ? 'Dispatch anyway' : 'Dispatch'}</button><button class="btn" data-edit>Edit</button><button class="btn" data-drop>Discard</button>`);
     n.querySelector('[data-go]').addEventListener('click', async (e) => {
