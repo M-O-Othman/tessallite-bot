@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS scenario_runs (
 );
 CREATE INDEX IF NOT EXISTS scenario_run_queue
  ON scenario_runs(state, project, last_claimed_utc, id);
+CREATE UNIQUE INDEX IF NOT EXISTS scenario_one_active_branch
+ ON scenario_runs(scenario, project, subject)
+ WHERE state IN ('QUEUED','RUNNING','PAUSED');
 CREATE TABLE IF NOT EXISTS scenario_history (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   run_id INTEGER NOT NULL,
@@ -132,13 +135,17 @@ def enqueue(
         if sha:
             payload["submitted_sha"] = sha.lower()
         doc = describe_scenario(scenario)
-        cursor = coordinator.db.execute(
-            "INSERT INTO scenario_runs "
+        try:
+            cursor = coordinator.db.execute(
+                "INSERT INTO scenario_runs "
             "(scenario, project, subject, state, event, snapshot_json, context_json, created_utc, updated_utc) "
             "VALUES (?,?,?,?,?,?,?,?,?)",
             (scenario.name, project, branch, "QUEUED", scenario.start_event,
-             json.dumps(doc), json.dumps(payload, sort_keys=True), moment, moment),
-        )
+                 json.dumps(doc), json.dumps(payload, sort_keys=True), moment, moment),
+            )
+        except sqlite3.IntegrityError:
+            coordinator.db.rollback()
+            raise ConfigError(f"branch {branch!r} is already enrolled in this scenario") from None
         events.record(coordinator.db, "scenario_enqueued", repository=project, branch=branch,
                       scenario=scenario.name, run_id=cursor.lastrowid, event=scenario.start_event)
         coordinator.db.commit()
@@ -174,12 +181,15 @@ def claim(
                 continue
             token = secrets.token_hex(24)
             now = _now()
-            coordinator.db.execute(
+            updated = coordinator.db.execute(
                 "UPDATE scenario_runs SET state = 'RUNNING', claim_token = ?, "
                 "claimed_utc = ?, last_claimed_utc = ?, updated_utc = ? "
                 "WHERE id = ? AND state = 'QUEUED'",
                 (token, now, now, now, run["id"]),
             )
+            if updated.rowcount != 1:
+                coordinator.db.rollback()
+                continue
             events.record(coordinator.db, "scenario_tool_claimed", repository=run["project"],
                           branch=run["subject"], scenario=run["scenario"], run_id=run["id"],
                           event=run["event"], tool=tool)
@@ -216,16 +226,21 @@ def complete(
             "$done": "DONE", "$blocked": "BLOCKED", "$pause": "PAUSED",
         }.get(target, "QUEUED")
         now = _now()
+        updated = coordinator.db.execute(
+            "UPDATE scenario_runs SET state = ?, event = ?, transitions = ?, "
+            "claim_token = NULL, claimed_utc = NULL, updated_utc = ? "
+            "WHERE id = ? AND state = 'RUNNING' AND claim_token = ?",
+            (next_state, target if next_state == "QUEUED" else run["event"],
+             turns, now, run_id, claim_token),
+        )
+        if updated.rowcount != 1:
+            coordinator.db.rollback()
+            raise ConfigError("scenario task was already completed or claimed elsewhere")
         coordinator.db.execute(
             "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
             "VALUES (?,?,?,?,?,?,?)",
             (run_id, now, run["event"], step["tool"], outcome, target,
              json.dumps(evidence, sort_keys=True, default=str)),
-        )
-        coordinator.db.execute(
-            "UPDATE scenario_runs SET state = ?, event = ?, transitions = ?, "
-            "claim_token = NULL, claimed_utc = NULL, updated_utc = ? WHERE id = ?",
-            (next_state, target if next_state == "QUEUED" else run["event"], turns, now, run_id),
         )
         events.record(coordinator.db, "scenario_outcome", repository=run["project"],
                       branch=run["subject"], scenario=run["scenario"], run_id=run_id,
