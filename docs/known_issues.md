@@ -34,12 +34,12 @@ Not changed, by design or outside this repository:
 
 ### ISSUE-018: GPT bridge answers lost list markers and code fences
 - **File**: external tool `/home/oz/gpt/chatgpt-cli/scripts/chatgpt.py` (`_ANSWER_TO_MARKDOWN_JS`)
-- **Resolution**: the answer is rebuilt as Markdown from the page: headings, lists, tables, inline code, links and the current code viewer (language from `data-language`, one line per `<div>`, header and buttons left out). Checked with one live prompt and offline against two saved real answers. Change in the bridge's working tree, not committed.
+- **Resolution**: the answer is rebuilt as Markdown from the page: headings, lists, tables, inline code, links and the current code viewer (language from `data-language`, one line per `<div>`, header and buttons left out). Checked with one live prompt and offline against two saved real answers. Committed in the same bridge commit `1423944`.
 
 ### ISSUE-017: The GPT review bridge did not return, and used the wrong model and effort
 - **File**: external tool `/home/oz/gpt/chatgpt-cli/scripts/chatgpt.py`, `scripts/config.py`, wrapper `~/.local/bin/GPT`
 - **Cause**: ChatGPT's page changed after the bridge was last updated (22 August). The model button is now labelled "Select ChatGPT model", the effort is a four-step "Power" slider, and answers are marked with `data-chatgpt-search-unit-key=…:assistant` and a turn state `complete`. The bridge found neither the button (so it silently stayed on the default model at Medium) nor the answer (so it waited forever).
-- **Resolution**: selection uses the labelled button, the model radios and the slider; `--model latest` takes the newest usable model and `--effort max` the highest level; a failed selection is now an error instead of a silent fallback. Completion uses the turn state, the Stop button and the assistant turn. The wrapper asks for `latest` and `max`. Verified live: GPT-6 at "Extra High, 4 of 4" (Pro is locked on this account), answer returned, exit 0. The change is in the bridge's working tree, not committed (it sits on top of uncommitted earlier work there).
+- **Resolution**: selection uses the labelled button, the model radios and the slider; `--model latest` takes the newest usable model and `--effort max` the highest level; a failed selection is now an error instead of a silent fallback. Completion uses the turn state, the Stop button and the assistant turn. The wrapper asks for `latest` and `max`. Verified live: GPT-6 at "Extra High, 4 of 4" (Pro is locked on this account), answer returned, exit 0. Committed as `1423944` in the bridge repository `https://git.tessallite.io/tessallite/chatgpt-cli` (private, mirrored to `github.com/M-O-Othman/chatgpt-cli`).
 
 ### ISSUE-014: The running web server was open on the network
 - **File**: local `automation/tessallite_bot/config.toml`
