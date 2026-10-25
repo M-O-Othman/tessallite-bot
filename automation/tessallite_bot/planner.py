@@ -82,7 +82,8 @@ def _capability_summary(config: Config) -> str:
         lines.append("Bots (persistent team identities; each has its own machine, coding harnesses and role):")
         for op in sorted(config.operators.values(), key=lambda o: o.name):
             lines.append(
-                f"- Bot {op.name!r} ({op.display_name}; role: {(op.description or 'general coding')[:120]}): "
+                f"- Bot {op.name!r} ({op.display_name}; role: {(op.description or 'general coding')[:120]}; "
+                f"personality: {op.personality[:180] or 'not specified'}): "
                 f"machine {op.machine!r}; harnesses: "
                 f"{', '.join(config.operator_harnesses(op)) or 'none'}; preferred: "
                 f"{op.preferred_harness or 'none'}; assign using the job operator field"

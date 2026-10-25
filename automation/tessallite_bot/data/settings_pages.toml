@@ -59,6 +59,7 @@ intro = "Your independent coding Bots. Give each Bot a permanent identity, machi
     { key = "allowed_harnesses", type = "list", label = "Harnesses it may use", help = "Agent names installed on that machine. Empty means all of the machine's agents." },
     { key = "preferred_harness", type = "select", label = "Preferred harness", options_from = "agents" },
     { key = "description", type = "text", label = "Role", help = "For example: careful reviewer, fast implementer." },
+    { key = "personality", type = "textarea", label = "Personality and attitude", help = "How the Bot thinks, communicates and challenges assumptions. Does not override the task or safety constraints." },
     { key = "instructions", type = "textarea", label = "Bot instructions", help = "Permanent working guidance for this Bot. Task instructions and repository protections take precedence." },
   ]
 

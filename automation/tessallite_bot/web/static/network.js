@@ -56,6 +56,7 @@ function liveModel() {
     const actual = cur ? data.branches.find((x) => x.branch === branch && x.repository === cur.repository) : null;
     return {
       id:b.id, name:b.name, avatar:b.avatar, status:b.status, configured:b.configured,
+      personality:b.personality || '', role:b.description || '',
       machine:b.machine, harness:b.active_harness || b.preferred_harness || '',
       harnesses:b.harnesses || [], branch:branch,
       task:cur ? (cur.task || cur.id) : '',
@@ -123,7 +124,7 @@ function createBotCard(bot) {
     '<span class="bot-state"><span class="bot-state-dot"></span>' + esc(readable(bot.status)) + '</span></span>' +
     '<span class="bot-runtime"><span class="bot-machine">' + esc(bot.machine) + '</span>' +
     '<span class="bot-separator">/</span><span class="bot-harness">' + esc(bot.harness) + '</span></span>' +
-    '<span class="bot-tools">' + esc(tools) + '</span></span>';
+    '<span class="bot-tools">' + esc(bot.role || bot.personality || tools) + '</span></span>';
   return card;
 }
 

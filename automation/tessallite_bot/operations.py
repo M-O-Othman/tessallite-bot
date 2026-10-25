@@ -178,7 +178,7 @@ def _operators(coordinator, rows, index, unreachable) -> list[dict[str, Any]]:
     for op in cfg.operators.values():
         groups[op.name] = {
             "id": op.name, "name": op.display_name, "avatar": op.avatar, "configured": True,
-            "description": op.description, "machine": op.machine,
+            "description": op.description, "personality": op.personality, "machine": op.machine,
             "harnesses": list(cfg.operator_harnesses(op)), "preferred_harness": op.preferred_harness,
             "rows": [],
         }

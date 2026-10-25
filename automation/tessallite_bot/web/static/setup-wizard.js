@@ -104,6 +104,7 @@ function operatorsStep(avatars) {
         ${field('Preferred harness', `<select data-key="preferred_harness"><option value=""></option>${available.map((h) => `<option ${h === o.preferred_harness ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>`)}
         ${field('Role', text('description', o.description))}
       </div>
+      ${field('Personality and attitude', `<textarea class="input" rows="2" data-key="personality" placeholder="Sceptical reviewer, concise, asks for evidence...">${esc(o.personality || '')}</textarea>`, 'Give this Bot a recognisable style. Workplan rules always take precedence.')}
       ${field('Working instructions', `<textarea class="input" rows="3" data-key="instructions" placeholder="How should this Bot approach its tasks?">${esc(o.instructions || '')}</textarea>`, 'This Bot keeps these guidelines across assignments. Workplan instructions take precedence.')}</div>`;
   }).join('');
   return `<p class="page-intro">Each Bot has its own persistent identity, machine, harnesses and working instructions. A Bot keeps its name and avatar when tasks or harnesses change.</p>
@@ -198,7 +199,7 @@ function wire(current) {
     const blank = {
       projects: { id: '', display_name: '', remote_url: '', base_branch: 'main', protected_branches: ['main'], default: draft.projects.length === 0 },
       machines: { id: '', local: false, ssh: '', ssh_user: '', python: 'python3', agents: [], checkouts: {}, create_worktree: true },
-      operators: { id: '', display_name: '', avatar: state.avatars[draft.operators.length % state.avatars.length], machine: '', allowed_harnesses: [], instructions: '' },
+      operators: { id: '', display_name: '', avatar: state.avatars[draft.operators.length % state.avatars.length], machine: '', allowed_harnesses: [], instructions: '', personality: '' },
     }[b.dataset.add];
     blank._new = true;
     draft[b.dataset.add].push(blank);
