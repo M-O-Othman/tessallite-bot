@@ -22,6 +22,7 @@ and refuses to guess a missing declaration.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | components, the life of a plan, concurrency, recovery, extension points |
 | [docs/VERIFICATION_LOG.md](docs/VERIFICATION_LOG.md) | every test performed, with evidence and the defects it found |
 | [docs/UI-SPEC-CONFORMANCE.md](docs/UI-SPEC-CONFORMANCE.md) | how the console maps to the UI design specification, section by section |
+| [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) | full review against both specifications: what conforms, the open gaps, and the recommended order of work |
 | [docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md](docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md) | the governing specification (rev 2.0) |
 | [automation/tessallite_bot/IMPLEMENTATION_PLAN.md](automation/tessallite_bot/IMPLEMENTATION_PLAN.md) | verified environment facts and the design decisions behind the code |
 | [automation/tessallite_bot/README.md](automation/tessallite_bot/README.md) | package quick reference |
