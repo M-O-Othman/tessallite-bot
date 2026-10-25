@@ -448,7 +448,8 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn('aria-label="Message"', html)
         self.assertIn('aria-label="Project"', html)
         self.assertIn('aria-label="Settings"', html)
-        self.assertIn('aria-label="Live agent network"', html)
+        self.assertIn('aria-label="Your Bots"', html)
+        self.assertIn('aria-label="Live work and activity"', html)
         settings = self.client.get("/settings").text
         self.assertIn('aria-label="Configuration pages"', settings)
         self.assertIn('aria-label="API bearer token"', self.client.get("/static/settings.js").text)
@@ -604,21 +605,25 @@ class TestOperatorExperienceMarkup(unittest.TestCase):
         self.coordinator.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_main_screen_is_chat_beside_the_live_network(self):
+    def test_main_screen_is_one_chief_conversation_with_team_and_activity(self):
         html = self.client.get("/").text
-        for needle in ('id="projectSelect"', 'id="promptChips"', 'id="network"', 'id="netCanvas"', 'id="btnPreview"',
-                       'id="netStats"', 'id="netStatus"', 'class="gear" href="/settings"', "network.js"):
+        for needle in ('id="projectSelect"', 'id="promptChips"', 'id="teamRoster"',
+                       'id="chatPane"', 'id="livePanel"', 'id="activityFeed"',
+                       'aria-label="Chief of Staff conversation"', 'Chief of Staff',
+                       'workspace.js', 'class="gear" href="/settings"'):
             self.assertIn(needle, html)
-        # the header is logo, project and one gear: no menus, drawers or extra entries
+        self.assertNotIn('src="/static/network.js"', html,
+                         "the large graph should not dominate the default workspace")
+        self.assertNotIn('id="netCanvas"', html)
         header = html[html.index('<header'):html.index('</header>')]
-        self.assertEqual(header.count("<a "), 2, "the logo and the gear")
+        self.assertEqual(header.count("<a "), 2, "logo and gear only")
         for gone in ("btnMenu", "navMore", "opsPanel", "btnToken", "btnTheme"):
             self.assertNotIn(gone, html)
         self.assertEqual(self.client.get("/static/operations-panel.js").status_code, 404)
         css = self.client.get("/static/app.css").text
-        self.assertIn("grid-template-columns: minmax(360px, 40fr) minmax(0, 60fr)", css)
-        self.assertIn("min-height: 430px", css)
-        self.assertIn("@media (max-width: 950px)", css)
+        self.assertIn(".shell.team-workspace", css)
+        self.assertIn("grid-template-columns: minmax(200px, 20fr) minmax(440px, 54fr)", css)
+        self.assertIn("@media (max-width:720px)", css)
 
     def test_the_setup_wizard_is_reachable_from_settings_and_the_chat(self):
         self.assertIn('class="gear" href="/settings"', self.client.get("/").text)
@@ -632,15 +637,24 @@ class TestOperatorExperienceMarkup(unittest.TestCase):
         links = self.client.post("/api/chat", json={"message": "settings"}).json()["cards"][0]["links"]
         self.assertEqual(links[0]["href"], "/setup")
 
-    def test_motion_is_event_driven_and_respects_reduced_motion(self):
-        css = self.client.get("/static/app.css").text
-        self.assertIn("prefers-reduced-motion: reduce", css)
-        js = self.client.get("/static/network.js").text
-        self.assertIn("if (bot.status==='Working' && !reduceMotion)", js, "particles only for working Bots")
-        self.assertIn("pictureKey!==key", js, "the picture is rebuilt only when it changes")
-        self.assertNotIn("MAX_ROWS", js, "every configured Bot stays visible")
-        self.assertIn("demonstration:true", js, "preview is labelled as simulated")
-        self.assertIn("hub.href = '/automation'", js, "Automation opens the scenario/setup screen")
+    def test_live_activity_uses_observed_events_and_not_demo_data(self):
+        js = self.client.get("/static/workspace.js").text
+        for needle in ("api('/api/operations'", "renderTeam(", "renderAttention(",
+                       "renderQueue(", "renderActivity(", "hydrateBotAvatars(",
+                       "event.kind", "scenario_outcome"):
+            self.assertIn(needle, js)
+        self.assertNotIn("Demonstration only", js)
+        self.assertIn("prefers-reduced-motion: reduce", self.client.get("/static/app.css").text)
+
+    def test_plan_list_is_narrated_instead_of_a_technical_table(self):
+        js = self.client.get("/static/chat.js").text
+        listing = js.split("function renderPlans(data) {", 1)[1].split("function renderLogs(data)", 1)[0]
+        self.assertIn("plan.title", listing)
+        self.assertIn("plan.update", listing)
+        self.assertIn("See work", listing)
+        self.assertNotIn("<table", listing)
+        self.assertIn("Technical references", js)
+        self.assertIn("Chief of Staff", js)
 
     def test_uploaded_png_replaces_only_the_fallback_glyph(self):
         js = self.client.get("/static/avatars.js").text
