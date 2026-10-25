@@ -1,7 +1,7 @@
 # Frontend Architecture & Implementation: Open Questions
 
 ## Project Overview
-The `tessallite-bot` (`tessctl`) system is a distributed workplan orchestrator that interprets natural language or Markdown workplans into concrete jobs, dispatches them across machines via SSH, monitors execution status in SQLite, and captures agent outputs and review findings.
+The `tessallite-bot` (`tessallite-bot`) system is a distributed workplan orchestrator that interprets natural language or Markdown workplans into concrete jobs, dispatches them across machines via SSH, monitors execution status in SQLite, and captures agent outputs and review findings.
 
 The goal is to provide a clean, corporate-grade, minimal Web UI that provides full control of all orchestrator features and configurations with cross-machine network access.
 
@@ -14,7 +14,7 @@ To support cross-machine access from any browser without unnecessary overhead:
 * **Option A (Recommended: Python Lightweight Async Server + Single-Page Zero-Build Minimal UI)**:
   - Backend: Python `aiohttp` or `FastAPI` / `Starlette` (or lightweight native `http.server`/`asyncio`) running directly on the coordinator machine.
   - Frontend: Minimal corporate-grade UI built with modern HTML5, vanilla JavaScript (ES modules) or lightweight reactive framework (e.g., Vue 3 Petite or Preact without node build requirements), styled with clean semantic CSS.
-  - Advantages: No Node.js/npm dependencies to deploy or maintain; runs directly on Python 3.12 already present; zero build step; single command startup (`tessctl web`).
+  - Advantages: No Node.js/npm dependencies to deploy or maintain; runs directly on Python 3.12 already present; zero build step; single command startup (`tessallite-bot web`).
 * **Option B (FastAPI + Node-based Build: React / Vue 3 / Vite)**:
   - Separate Node.js development environment producing bundled static assets.
   - Advantages: Rich component libraries available.
@@ -26,7 +26,7 @@ To support cross-machine access from any browser without unnecessary overhead:
 ---
 
 ## 2. Coordinator Execution and Concurrency Architecture
-Currently, `tessctl` relies on `Coordinator.tick()` called via CLI commands (`run`, `watch`, `status`, etc.). When running a web service:
+Currently, `tessallite-bot` relies on `Coordinator.tick()` called via CLI commands (`run`, `watch`, `status`, etc.). When running a web service:
 
 ### Options:
 * **Option A (Integrated Background Scheduler Loop - Recommended)**:
@@ -34,9 +34,9 @@ Currently, `tessctl` relies on `Coordinator.tick()` called via CLI commands (`ru
   - Also provides a manual "Tick Now" trigger and "Pause/Resume Watcher" switch in the UI.
 * **Option B (Decoupled Process)**:
   - The web server only reads/writes the SQLite database and plan files.
-  - The coordinator scheduler runs as an external detached process (e.g., `tessctl watch` in tmux or a systemd service).
+  - The coordinator scheduler runs as an external detached process (e.g., `tessallite-bot watch` in tmux or a systemd service).
 * **Option C (Hybrid)**:
-  - Web UI can operate in decoupled mode if an external `tessctl watch` lock is active, or run its own tick worker if enabled in settings.
+  - Web UI can operate in decoupled mode if an external `tessallite-bot watch` lock is active, or run its own tick worker if enabled in settings.
 
 ---
 
@@ -89,8 +89,8 @@ Full control over orchestrator operations includes creating plans, amendments, t
 Where should the web service and frontend assets reside?
 
 ### Options:
-* **Option A (Inside `tessctl` package: `automation/tessctl/web/` - Recommended)**:
-  - CLI command: `tessctl web [--host 0.0.0.0] [--port 8080] [--config ...]`.
+* **Option A (Inside `tessallite-bot` package: `automation/tessallite_bot/web/` - Recommended)**:
+  - CLI command: `tessallite-bot web [--host 0.0.0.0] [--port 8080] [--config ...]`.
   - Keeps orchestrator and frontend tightly integrated in the single package.
-* **Option B (Separate package: `automation/tessctl_web/` or `web/`)**:
-  - Independent entry point script e.g. `automation/tessctl_web/server.py`.
+* **Option B (Separate package: `automation/tessallite_bot_web/` or `web/`)**:
+  - Independent entry point script e.g. `automation/tessallite_bot_web/server.py`.

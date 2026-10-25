@@ -1,9 +1,9 @@
-# tessctl
+# tessallite-bot
 
 Execute **one natural-language Tessallite workplan** across independent machines.
 
 You describe what should happen — which coding agent, on which host, which issues, which
-tests, whether to push, review or merge. `tessctl` interprets that plan into concrete job
+tests, whether to push, review or merge. `tessallite-bot` interprets that plan into concrete job
 assignments, dispatches them over SSH, and reports what actually happened.
 
 There is **no** built-in review/fix/merge workflow. Review and merge are actions you may put
@@ -22,17 +22,17 @@ in a plan, or add later as an amendment.
 ## Quick start
 
 ```bash
-mkdir -p ~/.config/tessctl
-cp config.example.toml ~/.config/tessctl/config.toml
-$EDITOR ~/.config/tessctl/config.toml        # machines, repos, agents, policies
+mkdir -p ~/.config/tessallite-bot
+cp config.example.toml ~/.config/tessallite-bot/config.toml
+$EDITOR ~/.config/tessallite-bot/config.toml        # machines, repos, agents, policies
 
-./bin/tessctl status
-./bin/tessctl run --text 'On cleo use codex to list the OPEN issues. No writes.'
+./bin/tessallite-bot status
+./bin/tessallite-bot run --text 'On cleo use codex to list the OPEN issues. No writes.'
 ```
 
 ## Configuration first — nothing is hard-coded
 
-`tessctl` has **no** built-in defaults for machines, hosts, repositories, agents, agent
+`tessallite-bot` has **no** built-in defaults for machines, hosts, repositories, agents, agent
 flags, policies or timeouts. Everything is declared in one TOML file, and a missing
 declaration is an error rather than a guess.
 
@@ -70,19 +70,19 @@ stay on each worker.
 ## Commands
 
 ```bash
-tessctl run    --text '...' | --plan FILE      # interpret and execute a workplan
-tessctl amend  PLAN_ID --text '...' | --plan FILE   # attach an amendment, keep history
-tessctl status [PLAN_ID]                     # plan and job state
-tessctl logs   PLAN_ID [--job J1] [--follow]  # captured worker output
-tessctl stop   PLAN_ID [--job J1]            # stop a plan or one job
-tessctl resume PLAN_ID                       # re-open, re-adopting live workers
-tessctl watch  [--once]                      # coordinator loop over running plans
+tessallite-bot run    --text '...' | --plan FILE      # interpret and execute a workplan
+tessallite-bot amend  PLAN_ID --text '...' | --plan FILE   # attach an amendment, keep history
+tessallite-bot status [PLAN_ID]                     # plan and job state
+tessallite-bot logs   PLAN_ID [--job J1] [--follow]  # captured worker output
+tessallite-bot stop   PLAN_ID [--job J1]            # stop a plan or one job
+tessallite-bot resume PLAN_ID                       # re-open, re-adopting live workers
+tessallite-bot watch  [--once]                      # coordinator loop over running plans
 ```
 
 ## Tests
 
 ```bash
-cd .. && python3 -m unittest tessctl.tests.test_orchestrator -v
+cd .. && python3 -m unittest tessallite_bot.tests.test_orchestrator -v
 ```
 
 22 tests covering the failure paths that matter: fake CLI output, a wrong Git remote, two

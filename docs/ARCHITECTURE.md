@@ -1,4 +1,4 @@
-# tessctl — Architecture
+# tessallite-bot — Architecture
 
 How the Tessallite Runtime Workplan Orchestrator is put together, and why.
 
@@ -11,7 +11,7 @@ This document describes the implementation of that requirement.
 ## 1. The idea in one paragraph
 
 The user writes **one free-form workplan**: which coding agent, on which machine, doing
-what, with which dependencies, tests, and whether to push, review or merge. `tessctl`
+what, with which dependencies, tests, and whether to push, review or merge. `tessallite-bot`
 turns that text into a small list of concrete jobs, dispatches each job to the machine it
 names, and reports what actually happened. There is no built-in review/fix/merge workflow:
 review and merge exist only when a plan asks for them.
@@ -124,7 +124,7 @@ shell string. A new agent is a new `[agents.*]` block; no Python changes.
 ## 4. The life of a plan
 
 ```
-tessctl run --text "..."
+tessallite-bot run --text "..."
         │
         ├─► plan id  P-YYYYMMDD-NNN            (validation.plan_id_prefix)
         ├─► artefacts/plans/<id>/original-workplan.md      ← the text, verbatim
@@ -171,7 +171,7 @@ production-ready. There is no hidden success threshold.
 
 | Guard | Where | Behaviour |
 |---|---|---|
-| Scheduler lock | coordinator | An exclusive `flock` on `state_root/coordinator.lock` for the duration of a tick. Two schedulers (the web console's background loop and a separate `tessctl watch`) can coexist; the second skips the pass. |
+| Scheduler lock | coordinator | An exclusive `flock` on `state_root/coordinator.lock` for the duration of a tick. Two schedulers (the web console's background loop and a separate `tessallite-bot watch`) can coexist; the second skips the pass. |
 | One job per machine | coordinator | `dispatch.max_jobs_per_machine` (default 1). The local Tessallite stack has fixed ports, so two mutating jobs must not share a host. |
 | One writer per branch | coordinator | Jobs whose mode has `writes = true` exclude each other per branch, across machines. Read-only jobs may inspect the same branch concurrently. |
 | Machine lock | worker | An OS-level `flock` on the host; a second job stays `QUEUED`. |
@@ -236,7 +236,7 @@ actual identifiers — never invented ones.
 ## 8. State and evidence
 
 ```
-~/.local/share/tessctl/
+~/.local/share/tessallite-bot/
   state.sqlite3                     plans + jobs only (two tables)
   plans/<PLAN_ID>/
     original-workplan.md            the user's text, verbatim
@@ -258,7 +258,7 @@ the plan, the job JSON, the database or the logs — credentials stay on the wor
 
 ## 9. The operations console
 
-`tessctl web` serves the same coordinator through a FastAPI application and a zero-build
+`tessallite-bot web` serves the same coordinator through a FastAPI application and a zero-build
 single-page console (no Node toolchain, no bundler).
 
 ```

@@ -1,4 +1,4 @@
-/* tessctl Enterprise Operations Console — Corporate Minimalist Design */
+/* tessallite-bot Enterprise Operations Console — Corporate Minimalist Design */
 
 /* Brand Typography — Inter (UI) and JetBrains Mono (Code).
    The brand fonts are used when they are installed on the host; there is no
@@ -19,7 +19,120 @@
   src: local("JetBrains Mono"), local("JetBrainsMono-Regular"), local("JetBrains Mono NL");
 }
 
+/* ===========================================================================
+   Tessallite brand design system
+   Source: tessallite/graphics/tessallite-brand-identity (brand package v1.0)
+   Colours, radii and typography come from the package's own token files:
+   02_colour_palette/palette.tokens.css, 05_website_ui_kit/ui-tokens.json and
+   03_typography/typography.md.  This is the console's default appearance.
+   =========================================================================== */
 :root {
+  /* --- brand palette (02_colour_palette/palette.tokens.css) ------------- */
+  --tess-brand-green: #006c35;
+  --tess-brand-green-hover: #005a2c;
+  --tess-brand-green-pressed: #004a24;
+  --tess-brand-gold: #d4af37;
+  --tess-charcoal: #333333;
+  --tess-white: #ffffff;
+  --tess-mint: #f2f7f4;
+  --tess-text-muted: #666666;
+  --tess-border: #cbd5e1;
+  --tess-border-accessible: #8a94a6;
+
+  /* --- surfaces --------------------------------------------------------- */
+  --bg-app: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #f2f7f4;
+  --bg-surface-subtle: #f2f7f4;
+  --bg-input: #f7faf8;
+
+  /* --- borders (--border-strong is the accessible boundary colour) ------ */
+  --border-subtle: #e2e8f0;
+  --border-medium: #cbd5e1;
+  --border-strong: #8a94a6;
+
+  /* --- text ------------------------------------------------------------- */
+  --text-primary: #333333;
+  --text-secondary: #4c5a54;
+  --text-muted: #666666;
+
+  /* --- accents ---------------------------------------------------------- */
+  --accent-primary: #006c35;
+  --accent-primary-hover: #005a2c;
+  --accent-ring: #006c35;
+  --accent-glow: rgba(0, 108, 53, 0.12);
+  --brand-green: #006c35;
+  --brand-green-hover: #005a2c;
+  --brand-green-bright: #006c35;
+  --brand-green-glow: rgba(0, 108, 53, 0.12);
+  --brand-gold: #d4af37;
+  --brand-gold-dim: rgba(212, 175, 55, 0.16);
+  --brand-charcoal: #333333;
+  --brand-mint: #f2f7f4;
+
+  /* --- state colours ---------------------------------------------------- */
+  --state-queued: #64748b;
+  --state-running: #0369a1;
+  --state-done: #047857;
+  --state-blocked: #b45309;
+  --state-failed: #b91c1c;
+  --state-stopped: #6b7280;
+  --state-queued-bg: rgba(100, 116, 139, 0.12);
+  --state-running-bg: rgba(3, 105, 161, 0.12);
+  --state-done-bg: rgba(4, 120, 87, 0.12);
+  --state-blocked-bg: rgba(180, 83, 9, 0.12);
+  --state-failed-bg: rgba(185, 28, 28, 0.12);
+  --state-stopped-bg: rgba(107, 114, 128, 0.12);
+  --alert-info-bg: rgba(0, 108, 53, 0.08);
+  --alert-info-border: #006c35;
+  --alert-info-fg: #064e2a;
+  --alert-success-bg: rgba(4, 120, 87, 0.08);
+  --alert-success-border: #047857;
+  --alert-success-fg: #064e3b;
+  --alert-danger-bg: rgba(185, 28, 28, 0.08);
+  --alert-danger-border: #b91c1c;
+  --alert-danger-fg: #7f1d1d;
+
+  /* --- geometry (05_website_ui_kit/ui-tokens.json) ---------------------- */
+  --radius-button: 10px;
+  --radius-card: 14px;
+  --radius-input: 10px;
+  --radius-badge: 6px;
+  --btn-padding: 12px 18px;
+  --btn-sm-padding: 7px 12px;
+  --card-padding: 20px;
+  --input-padding: 10px 12px;
+  --input-border: #8a94a6;
+  --status-bar-bg: #f2f7f4;
+
+  /* --- typography (03_typography/typography.md) ------------------------- */
+  --font-sans: "Inter", Arial, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  --fs-body: 14px;
+  --lh-body: 1.6;
+  --fs-card-title: 13px;
+  --fw-card-title: 600;
+  --fs-label: 12px;
+  --fw-label: 600;
+  --fs-metric: 32px;
+  --fw-metric: 700;
+  --fs-table: 13px;
+  --fs-th: 12px;
+  --fs-badge: 11px;
+  --fs-mono: 13px;
+  --fs-mono-sm: 12px;
+  --fs-btn: 14px;
+  --fs-btn-sm: 13px;
+  --fs-alert: 13px;
+}
+
+/* ---------------------------------------------------------------------------
+   "Spec Dark" theme — the dark console exactly as described in the UI design
+   specification (§3.2 surface palette, §4 type scale, §8 component radii).
+   The brand scheme above is the default; this stays available for operators
+   who prefer the specification's dark workspace.
+   --------------------------------------------------------------------------- */
+[data-theme="dark"] {
   --bg-app: #080c14;
   --bg-surface: #101622;
   --bg-surface-elevated: #182030;
@@ -31,94 +144,71 @@
   --text-primary: #f1f5f9;
   --text-secondary: #94a3b8;
   --text-muted: #64748b;
-  /* Tessallite brand identity (spec §3.1) — the canonical tokens and their
-     dark-surface adaptation.  Corporate Green anchors primary actions and
-     active states; Premium Gold accents badges and premium highlights. */
+  --accent-primary: #1d4ed8;
+  --accent-primary-hover: #2563eb;
+  --accent-ring: #1d4ed8;
+  --accent-glow: rgba(37, 99, 235, 0.15);
   --brand-green: #006c35;
   --brand-green-hover: #0a7a41;
   --brand-green-bright: #35c07a;
   --brand-green-glow: rgba(53, 192, 122, 0.16);
   --brand-gold: #d4af37;
   --brand-gold-dim: rgba(212, 175, 55, 0.14);
-  --brand-charcoal: #333333;
-  --brand-mint: #f2f7f4;
-  --accent-primary: #006c35;
-  --accent-primary-hover: #0a7a41;
-  --accent-ring: #35c07a;
-  --accent-glow: rgba(53, 192, 122, 0.16);
   --state-queued: #94a3b8;
   --state-running: #0284c7;
   --state-done: #10b981;
   --state-blocked: #f59e0b;
   --state-failed: #ef4444;
   --state-stopped: #64748b;
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  --state-queued-bg: rgba(148, 163, 184, 0.12);
+  --state-running-bg: rgba(2, 132, 199, 0.12);
+  --state-done-bg: rgba(16, 185, 129, 0.12);
+  --state-blocked-bg: rgba(245, 158, 11, 0.12);
+  --state-failed-bg: rgba(239, 68, 68, 0.12);
+  --state-stopped-bg: rgba(100, 116, 139, 0.12);
+  --alert-info-bg: rgba(37, 99, 235, 0.1);
+  --alert-info-border: #1d4ed8;
+  --alert-info-fg: #93c5fd;
+  --alert-success-bg: rgba(16, 185, 129, 0.1);
+  --alert-success-border: #059669;
+  --alert-success-fg: #6ee7b7;
+  --alert-danger-bg: rgba(239, 68, 68, 0.1);
+  --alert-danger-border: #dc2626;
+  --alert-danger-fg: #fca5a5;
+  --radius-button: 3px;
+  --radius-card: 4px;
+  --radius-input: 3px;
+  --radius-badge: 2px;
+  --btn-padding: 6px 14px;
+  --btn-sm-padding: 3px 8px;
+  --card-padding: 16px;
+  --input-padding: 7px 10px;
+  --input-border: #2a384e;
+  --status-bar-bg: #05080e;
+  --fs-body: 13px;
+  --lh-body: 1.45;
+  --fs-card-title: 12px;
+  --fw-card-title: 700;
+  --fs-label: 11px;
+  --fw-label: 600;
+  --fs-metric: 22px;
+  --fw-metric: 700;
+  --fs-table: 12px;
+  --fs-th: 11px;
+  --fs-badge: 10px;
+  --fs-mono: 12px;
+  --fs-mono-sm: 11px;
+  --fs-btn: 12px;
+  --fs-btn-sm: 11px;
+  --fs-alert: 12px;
 }
 
-/* ---------------------------------------------------------------------------
-   Brand light theme — the Tessallite palette's light mode (spec §3.1):
-   Soft Mint canvas, White surfaces, Charcoal text, Corporate Green anchors and
-   Premium Gold accents.  The dark theme above remains the default, exactly as
-   §3.2 specifies; this is the brand's second mode, switched from the header.
-   --------------------------------------------------------------------------- */
-[data-theme="light"] {
-  --bg-app: #f2f7f4;
-  --bg-surface: #ffffff;
-  --bg-surface-elevated: #e9f0eb;
-  --bg-surface-subtle: #ffffff;
-  --bg-input: #f7faf8;
-  --border-subtle: #dde6e0;
-  --border-medium: #c3cfc7;
-  --border-strong: #8a94a6;
-  --text-primary: #333333;
-  --text-secondary: #4c5a54;
-  --text-muted: #6f7d76;
-  --accent-primary: #006c35;
-  --accent-primary-hover: #0a7a41;
-  --accent-ring: #006c35;
-  --accent-glow: rgba(0, 108, 53, 0.12);
-  --brand-green: #006c35;
-  --brand-green-hover: #0a7a41;
-  --brand-green-bright: #006c35;
-  --brand-green-glow: rgba(0, 108, 53, 0.12);
-  --brand-gold: #9a7b16;
-  --brand-gold-dim: rgba(154, 123, 22, 0.12);
-  --state-queued: #64748b;
-  --state-running: #0369a1;
-  --state-done: #047857;
-  --state-blocked: #b45309;
-  --state-failed: #b91c1c;
-  --state-stopped: #6b7280;
-}
 
-[data-theme="light"] .status-bar {
-  background-color: #f7faf8;
-  border-top-color: var(--border-subtle);
-}
 
-[data-theme="light"] .nav-tabs {
-  background-color: #ffffff;
-}
 
-[data-theme="light"] .app-header {
-  background-color: #ffffff;
-}
 
-[data-theme="light"] .agent-panel {
-  background-color: #f7faf8;
-}
 
-[data-theme="light"] .badge-queued { background-color: rgba(100, 116, 139, 0.12); }
-[data-theme="light"] .badge-running { background-color: rgba(3, 105, 161, 0.12); }
-[data-theme="light"] .badge-done { background-color: rgba(4, 120, 87, 0.12); }
-[data-theme="light"] .badge-blocked { background-color: rgba(180, 83, 9, 0.12); }
-[data-theme="light"] .badge-failed { background-color: rgba(185, 28, 28, 0.12); }
-[data-theme="light"] .badge-stopped { background-color: rgba(107, 114, 128, 0.12); }
 
-[data-theme="light"] .alert-info { background-color: rgba(0, 108, 53, 0.08); border-color: #006c35; color: #064e2a; }
-[data-theme="light"] .alert-success { background-color: rgba(4, 120, 87, 0.08); border-color: #047857; color: #064e3b; }
-[data-theme="light"] .alert-danger { background-color: rgba(185, 28, 28, 0.08); border-color: #b91c1c; color: #7f1d1d; }
 
 * {
   box-sizing: border-box;
@@ -130,8 +220,8 @@ body {
   background-color: var(--bg-app);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
   display: flex;
@@ -153,9 +243,6 @@ body {
 
 /* Brand light theme is applied through the same tokens, so every component
    follows automatically; the terminal stays dark in both themes. */
-[data-theme="light"] .terminal-wrapper {
-  border-color: var(--border-strong);
-}
 
 /* Brand anchor: a thin corporate-green → premium-gold rule under the header */
 .app-header::after {
@@ -184,10 +271,29 @@ body {
    name in monospace and the product line, separated by a hairline rule. */
 .brand-mark {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding-right: 12px;
+  align-items: center;
+  padding-right: 16px;
   border-right: 1px solid var(--border-medium);
+}
+
+/* The brand's own logo suite (01_logo_suite).  The full logo needs at least
+   24px of height and half a tile of clear space around it. */
+.brand-logo {
+  height: 34px;
+  width: auto;
+  display: block;
+}
+
+.brand-logo-on-dark {
+  display: none;
+}
+
+[data-theme="dark"] .brand-logo-on-light {
+  display: none;
+}
+
+[data-theme="dark"] .brand-logo-on-dark {
+  display: block;
 }
 
 .brand-kicker {
@@ -195,7 +301,7 @@ body {
   font-weight: 700;
   letter-spacing: 1.8px;
   text-transform: uppercase;
-  color: var(--brand-gold);
+  color: var(--text-muted);
   line-height: 1.1;
 }
 
@@ -206,8 +312,12 @@ body {
   color: var(--text-primary);
   font-family: var(--font-mono);
   line-height: 1.2;
-  border-bottom: 2px solid var(--brand-green-bright);
-  padding-bottom: 2px;
+}
+
+.brand-product {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 .brand-subtitle {
@@ -215,6 +325,7 @@ body {
   color: var(--text-secondary);
   border-left: 1px solid var(--border-medium);
   padding-left: 12px;
+  margin-top: 2px;
 }
 
 .header-controls {
@@ -231,13 +342,13 @@ body {
 
 .token-input {
   background-color: var(--bg-input);
-  border: 1px solid var(--border-medium);
+  border: 1px solid var(--border-strong);
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 11px;
-  padding: 4px 8px;
-  border-radius: 3px;
-  width: 140px;
+  font-size: var(--fs-mono-sm);
+  padding: 6px 10px;
+  border-radius: var(--radius-button);
+  width: 160px;
 }
 
 /* Navigation tabs */
@@ -306,8 +417,8 @@ body {
 .metric-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 4px;
-  padding: 12px 16px;
+  border-radius: var(--radius-card);
+  padding: 16px 20px;
 }
 
 /* The planner is the premium authority of the console — brand gold marks it */
@@ -320,18 +431,19 @@ body {
 }
 
 .metric-label {
-  font-size: 11px;
+  font-size: var(--fs-label);
   text-transform: uppercase;
   color: var(--text-muted);
-  font-weight: 600;
+  font-weight: var(--fw-label);
   letter-spacing: 0.5px;
 }
 
 .metric-value {
-  font-size: 22px;
-  font-weight: 700;
+  font-size: var(--fs-metric);
+  font-weight: var(--fw-metric);
   color: var(--text-primary);
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   margin-top: 4px;
 }
 
@@ -339,8 +451,8 @@ body {
 .card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 4px;
-  padding: 16px;
+  border-radius: var(--radius-card);
+  padding: var(--card-padding);
   margin-bottom: 16px;
 }
 
@@ -354,8 +466,8 @@ body {
 }
 
 .card-title {
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--fs-card-title);
+  font-weight: var(--fw-card-title);
   text-transform: uppercase;
   letter-spacing: 0.6px;
   color: var(--text-secondary);
@@ -366,10 +478,10 @@ body {
   background-color: var(--bg-surface-elevated);
   border: 1px solid var(--border-medium);
   color: var(--text-primary);
-  padding: 6px 14px;
-  font-size: 12px;
+  padding: var(--btn-padding);
+  font-size: var(--fs-btn);
   font-weight: 500;
-  border-radius: 3px;
+  border-radius: var(--radius-button);
   cursor: pointer;
   transition: all 0.12s ease-in-out;
   display: inline-flex;
@@ -415,15 +527,15 @@ body {
 }
 
 .btn-sm {
-  padding: 3px 8px;
-  font-size: 11px;
+  padding: var(--btn-sm-padding);
+  font-size: var(--fs-btn-sm);
 }
 
 /* Data Tables */
 .data-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--fs-table);
   text-align: left;
 }
 
@@ -431,9 +543,9 @@ body {
   background-color: var(--bg-input);
   color: var(--text-secondary);
   font-weight: 600;
-  padding: 8px 12px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--border-medium);
-  font-size: 11px;
+  font-size: var(--fs-th);
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
@@ -451,47 +563,52 @@ body {
 /* Badges */
 .badge {
   display: inline-block;
-  padding: 2px 6px;
-  font-size: 10px;
+  padding: 2px 8px;
+  font-size: var(--fs-badge);
   font-weight: 600;
   font-family: var(--font-mono);
-  border-radius: 2px;
+  border-radius: var(--radius-badge);
   text-transform: uppercase;
   border: 1px solid transparent;
 }
 
 .badge-queued {
-  background-color: rgba(148, 163, 184, 0.12);
+  background-color: var(--state-queued-bg);
   color: var(--state-queued);
   border-color: var(--state-queued);
 }
 
 .badge-running {
-  background-color: rgba(2, 132, 199, 0.12);
+  background-color: var(--state-running-bg);
+
   color: var(--state-running);
   border-color: var(--state-running);
 }
 
 .badge-done {
-  background-color: rgba(16, 185, 129, 0.12);
+  background-color: var(--state-done-bg);
+
   color: var(--state-done);
   border-color: var(--state-done);
 }
 
 .badge-blocked {
-  background-color: rgba(245, 158, 11, 0.12);
+  background-color: var(--state-blocked-bg);
+
   color: var(--state-blocked);
   border-color: var(--state-blocked);
 }
 
 .badge-failed {
-  background-color: rgba(239, 68, 68, 0.12);
+  background-color: var(--state-failed-bg);
+
   color: var(--state-failed);
   border-color: var(--state-failed);
 }
 
 .badge-stopped {
-  background-color: rgba(100, 116, 139, 0.12);
+  background-color: var(--state-stopped-bg);
+
   color: var(--state-stopped);
   border-color: var(--state-stopped);
 }
@@ -503,8 +620,8 @@ body {
 
 .form-label {
   display: block;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-label);
+  font-weight: var(--fw-label);
   color: var(--text-secondary);
   margin-bottom: 4px;
   text-transform: uppercase;
@@ -514,12 +631,12 @@ body {
 .form-control {
   width: 100%;
   background-color: var(--bg-input);
-  border: 1px solid var(--border-medium);
+  border: 1px solid var(--input-border);
   color: var(--text-primary);
-  padding: 7px 10px;
-  border-radius: 3px;
+  padding: var(--input-padding);
+  border-radius: var(--radius-input);
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: var(--fs-body);
 }
 
 .form-control:focus {
@@ -530,7 +647,7 @@ body {
 
 textarea.form-control {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-mono);
   line-height: 1.45;
   resize: vertical;
 }
@@ -552,7 +669,7 @@ textarea.form-control {
 .dag-canvas-wrapper {
   background-color: var(--bg-input);
   border: 1px solid var(--border-medium);
-  border-radius: 4px;
+  border-radius: var(--radius-card);
   padding: 16px;
   overflow-x: auto;
   min-height: 180px;
@@ -604,7 +721,7 @@ textarea.form-control {
 .terminal-wrapper {
   background-color: #03060b;
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-card);
   overflow: hidden;
 }
 
@@ -619,14 +736,14 @@ textarea.form-control {
 
 .terminal-title {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-mono-sm);
   color: var(--text-muted);
 }
 
 .log-terminal {
   color: #38bdf8;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-mono);
   line-height: 1.5;
   padding: 14px;
   height: 480px;
@@ -659,10 +776,10 @@ textarea.form-control {
   background: transparent;
   border: none;
   color: var(--text-muted);
-  font-size: 12px;
-  padding: 4px 10px;
+  font-size: 13px;
+  padding: 6px 12px;
   cursor: pointer;
-  border-radius: 3px;
+  border-radius: var(--radius-button);
 }
 
 .subtab-btn.active {
@@ -680,9 +797,9 @@ textarea.form-control {
 .cmd-item {
   padding: 6px;
   cursor: pointer;
-  border-radius: 3px;
+  border-radius: var(--radius-button);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-mono-sm);
   color: var(--text-primary);
   transition: background-color 0.08s ease-in-out;
 }
@@ -733,11 +850,11 @@ textarea:focus-visible {
 .agent-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
+  gap: 8px;
+  padding: 6px 12px;
   border: 1px solid var(--border-medium);
   border-left: 3px solid var(--brand-green-bright);
-  border-radius: 3px;
+  border-radius: var(--radius-button);
   background-color: var(--bg-input);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -762,9 +879,9 @@ textarea:focus-visible {
 .agent-panel {
   background-color: var(--bg-input);
   border: 1px solid var(--border-medium);
-  border-top: 2px solid var(--brand-green-bright);
-  border-radius: 4px;
-  padding: 12px;
+  border-top: 3px solid var(--brand-green-bright);
+  border-radius: var(--radius-card);
+  padding: 16px;
 }
 
 .agent-panel.is-planner {
@@ -787,7 +904,7 @@ textarea:focus-visible {
 
 .agent-facts {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-mono-sm);
   color: var(--text-secondary);
   line-height: 1.6;
 }
@@ -811,7 +928,7 @@ textarea:focus-visible {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 2px 0;
+  padding: 3px 0;
 }
 
 .agent-panel-actions {
@@ -823,28 +940,28 @@ textarea:focus-visible {
 /* Alerts */
 .alert {
   padding: 9px 14px;
-  border-radius: 3px;
-  font-size: 12px;
+  border-radius: var(--radius-button);
+  font-size: var(--fs-alert);
   margin-bottom: 14px;
   border: 1px solid transparent;
 }
 
 .alert-info {
-  background-color: rgba(37, 99, 235, 0.1);
-  border-color: #1d4ed8;
-  color: #93c5fd;
+  background-color: var(--alert-info-bg);
+  border-color: var(--alert-info-border);
+  color: var(--alert-info-fg);
 }
 
 .alert-success {
-  background-color: rgba(16, 185, 129, 0.1);
-  border-color: #059669;
-  color: #6ee7b7;
+  background-color: var(--alert-success-bg);
+  border-color: var(--alert-success-border);
+  color: var(--alert-success-fg);
 }
 
 .alert-danger {
-  background-color: rgba(239, 68, 68, 0.1);
-  border-color: #dc2626;
-  color: #fca5a5;
+  background-color: var(--alert-danger-bg);
+  border-color: var(--alert-danger-border);
+  color: var(--alert-danger-fg);
 }
 
 /* Status Bar */
@@ -852,11 +969,11 @@ textarea:focus-visible {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 6px 24px;
-  background-color: #05080e;
+  padding: 8px 24px;
+  background-color: var(--status-bar-bg);
   border-top: 1px solid var(--border-subtle);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-mono-sm);
   color: var(--text-muted);
   position: fixed;
   bottom: 0;
@@ -901,7 +1018,7 @@ textarea:focus-visible {
 .modal-content {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-card);
   width: 560px;
   max-width: 90%;
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);

@@ -1,4 +1,4 @@
-"""Web server runner for tessctl."""
+"""Web server runner for tessallite_bot."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ def run_web_server(
     port: int | None = None,
     coordinator: Coordinator | None = None,
 ) -> None:
-    """Start the Uvicorn web server hosting the tessctl API and dashboard."""
+    """Start the Uvicorn web server hosting the tessallite-bot API and dashboard."""
     chosen_host = host or config.web.host or "127.0.0.1"
     chosen_port = port or config.web.port or 8123
 

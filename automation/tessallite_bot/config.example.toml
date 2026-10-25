@@ -1,11 +1,11 @@
-# tessctl configuration — EXAMPLE
+# tessallite-bot configuration — EXAMPLE
 #
-# Copy this file to ~/.config/tessctl/config.toml (or point TESSCTL_CONFIG at it)
-# and edit it.  tessctl has **no built-in defaults** for machines, repositories,
+# Copy this file to ~/.config/tessallite-bot/config.toml (or point TESSALLITE_BOT_CONFIG at it)
+# and edit it.  tessallite-bot has **no built-in defaults** for machines, repositories,
 # agents, flag templates, policies or timeouts: everything it needs must be
 # declared here, and a missing declaration is an error, never a guess.
 #
-#   cp config.example.toml ~/.config/tessctl/config.toml
+#   cp config.example.toml ~/.config/tessallite-bot/config.toml
 #
 # Secrets (Git tokens, provider keys, ISSUE_HUB_TOKEN) do NOT belong in this
 # file.  They stay on each worker and are read by the worker itself.
@@ -14,10 +14,10 @@
 # [paths] — where the coordinator keeps its state and artefacts
 # --------------------------------------------------------------------------
 [paths]
-state_root    = "~/.local/share/tessctl"
-database      = "~/.local/share/tessctl/state.sqlite3"
-plans_dir     = "~/.local/share/tessctl/plans"
-local_work_dir = "~/.local/share/tessctl/work"
+state_root    = "~/.local/share/tessallite-bot"
+database      = "~/.local/share/tessallite-bot/state.sqlite3"
+plans_dir     = "~/.local/share/tessallite-bot/plans"
+local_work_dir = "~/.local/share/tessallite-bot/work"
 
 # --------------------------------------------------------------------------
 # [git] — the shared code authority
@@ -62,7 +62,7 @@ timeout_seconds = 900
 # The instruction given to the planner.  It must state that the JSON job list
 # is the only output and that the workplan is the only authority.
 system_prompt = """
-You are the plan interpreter of tessctl.  You turn ONE user workplan into a small
+You are the plan interpreter of tessallite_bot.  You turn ONE user workplan into a small
 JSON job list.  You never execute anything and you never widen the plan.
 
 Rules:
@@ -268,7 +268,7 @@ repo = "/media/oz/work/my-code/tessallite-workspace/tessallite-workspace"
 agents = ["codex", "claude", "pi", "opencode", "gpt"]
 gpt = true
 python = "python3"
-remote_state_dir = "~/.local/share/tessctl"
+remote_state_dir = "~/.local/share/tessallite-bot"
 local = false
 
 # Per-job worktree isolation: when create_worktree is true the worker builds a
@@ -287,7 +287,7 @@ repo = "/work/my-code/tessallite-workspace/tessallite-workspace"
 agents = ["codex", "claude"]
 gpt = false
 python = "python3"
-remote_state_dir = "~/.local/share/tessctl"
+remote_state_dir = "~/.local/share/tessallite-bot"
 local = false
 
 [machines.roshmagicbook]
@@ -299,7 +299,7 @@ repo = ""
 agents = []
 gpt = false
 python = "python3"
-remote_state_dir = "~/.local/share/tessctl"
+remote_state_dir = "~/.local/share/tessallite-bot"
 local = false
 
 # --------------------------------------------------------------------------

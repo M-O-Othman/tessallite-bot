@@ -1,0 +1,16 @@
+:root {
+  --tess-brand-green: #006C35;
+  --tess-brand-green-hover: #005A2C;
+  --tess-brand-green-pressed: #004A24;
+  --tess-brand-gold: #D4AF37;
+  --tess-charcoal: #333333;
+  --tess-white: #FFFFFF;
+  --tess-mint: #F2F7F4;
+  --tess-text-muted: #666666;
+  --tess-border: #CBD5E1;
+  --tess-border-accessible: #8A94A6;
+  --tess-button-primary-bg: var(--tess-brand-green);
+  --tess-button-primary-fg: var(--tess-white);
+  --tess-button-secondary-bg: var(--tess-brand-gold);
+  --tess-button-secondary-fg: var(--tess-charcoal);
+}

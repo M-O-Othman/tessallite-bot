@@ -1,15 +1,15 @@
-"""tessctl command line.
+"""tessallite-bot command line.
 
 One entry point, management and web commands::
 
-    tessctl run    --text '...' | --plan FILE
-    tessctl amend  PLAN_ID --text '...' | --plan FILE
-    tessctl status [PLAN_ID]
-    tessctl logs   PLAN_ID [--job J1] [--follow]
-    tessctl stop   PLAN_ID [--job J1]
-    tessctl resume PLAN_ID
-    tessctl watch  [--once]
-    tessctl web    [--host H] [--port P]
+    tessallite-bot run    --text '...' | --plan FILE
+    tessallite-bot amend  PLAN_ID --text '...' | --plan FILE
+    tessallite-bot status [PLAN_ID]
+    tessallite-bot logs   PLAN_ID [--job J1] [--follow]
+    tessallite-bot stop   PLAN_ID [--job J1]
+    tessallite-bot resume PLAN_ID
+    tessallite-bot watch  [--once]
+    tessallite-bot web    [--host H] [--port P]
 
 The configuration file decides everything about the machines, repositories and
 agents; the command line only chooses what to run.
@@ -31,7 +31,7 @@ __all__ = ["main", "build_parser"]
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="tessctl",
+        prog="tessallite-bot",
         description="Execute a natural-language Tessallite workplan across configured machines.",
     )
     parser.add_argument("--config", default=None, help="path to the TOML configuration file")
@@ -132,9 +132,14 @@ def _print_summary(plan: PlanView, interpretation, plans_dir) -> None:
         print(f"  interpretation error: {interpretation.error}")
 
 
-def _print_status(plan: PlanView) -> None:
+def _print_status(plan: PlanView, plans_dir=None) -> None:
     print(f"plan {plan.id}  revision={plan.revision}  state={plan.state}")
-    print(f"  workplan: {plan.raw_plan_path}")
+    workplan = Path(plan.raw_plan_path)
+    if plans_dir is not None and not workplan.is_file():
+        alternative = Path(plans_dir) / plan.id / "original-workplan.md"
+        if alternative.is_file():
+            workplan = alternative
+    print(f"  workplan: {workplan}")
     for job in plan.jobs:
         branch = f" branch={job.branch}" if job.branch else ""
         print(f"  {job.short_id} {job.agent}@{job.machine} [{job.mode}]{branch} -> {job.state}")
@@ -145,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         config = load_config(args.config)
     except ConfigError as exc:
-        print(f"tessctl: configuration error: {exc}", file=sys.stderr)
+        print(f"tessallite-bot: configuration error: {exc}", file=sys.stderr)
         return 2
 
     coordinator = Coordinator(config)
@@ -159,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     "dispatched; the jobs run detached on their hosts.\n"
                     "Keep a coordinator alive to collect their results:\n"
-                    "  tmux new -d -s tessctl 'tessctl watch'"
+                    "  tmux new -d -s tessallite-bot 'tessallite-bot watch'"
                 )
                 return 0
             if args.no_wait:
@@ -180,12 +185,12 @@ def main(argv: list[str] | None = None) -> int:
             if args.plan_id:
                 plan = coordinator.plan(args.plan_id)
                 if plan is None:
-                    print(f"tessctl: unknown plan {args.plan_id!r}", file=sys.stderr)
+                    print(f"tessallite-bot: unknown plan {args.plan_id!r}", file=sys.stderr)
                     return 2
-                _print_status(plan)
+                _print_status(plan, config.paths.plans_dir)
             else:
                 for plan in coordinator.plans():
-                    _print_status(plan)
+                    _print_status(plan, config.paths.plans_dir)
             return 0
 
         if args.command == "logs":
@@ -225,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
             run_web_server(config, host=args.host, port=args.port, coordinator=coordinator)
             return 0
     except ConfigError as exc:
-        print(f"tessctl: {exc}", file=sys.stderr)
+        print(f"tessallite-bot: {exc}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:  # pragma: no cover
         print("interrupted", file=sys.stderr)

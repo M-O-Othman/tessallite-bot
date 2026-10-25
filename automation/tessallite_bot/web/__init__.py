@@ -1,4 +1,4 @@
-"""Web package for tessctl."""
+"""Web package for tessallite_bot."""
 
 from .app import create_app
 from .server import run_web_server

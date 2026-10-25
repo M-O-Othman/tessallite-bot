@@ -1,6 +1,6 @@
-# tessctl — Verification Log
+# tessallite-bot — Verification Log
 
-Every test performed against `tessctl` from first implementation to the live sample-project
+Every test performed against `tessallite-bot` from first implementation to the live sample-project
 runs, with the evidence that was actually observed. This is a record of what was proven, not
 a plan.
 
@@ -22,9 +22,9 @@ a plan.
 
 ---
 
-## 2. Unit tests — `automation/tessctl/tests/test_orchestrator.py`
+## 2. Unit tests — `automation/tessallite_bot/tests/test_orchestrator.py`
 
-Run: `cd automation && python3 -m unittest tessctl.tests.test_orchestrator -v`
+Run: `cd automation && python3 -m unittest tessallite_bot.tests.test_orchestrator -v`
 Result: **22 tests, all passing** (see §6 for the run that closed the last defect).
 
 | # | Test | Proves | Result |
@@ -61,19 +61,19 @@ machine. Nothing site-specific is in the code; the test writes the whole configu
 
 | Step | Observed |
 |---|---|
-| `tessctl run --text "On localhost use the fake agent …"` | Plan `S-20261024-001` created, summary printed, job dispatched |
+| `tessallite-bot run --text "On localhost use the fake agent …"` | Plan `S-20261024-001` created, summary printed, job dispatched |
 | Worker on the "host" | Fake agent executed in the checkout; `result.json` written with `state=DONE` |
-| `tessctl status` | Job reported DONE |
-| `tessctl amend S-… --text "…"` | Revision bumped to 2; a colliding job id was renamed `J1-2` (work is never dropped) |
-| `tessctl stop` / `resume` | Stopped and resumed correctly; a live worker was re-adopted |
-| `tessctl logs` | Worker stdout captured in `J1/agent.log` |
+| `tessallite-bot status` | Job reported DONE |
+| `tessallite-bot amend S-… --text "…"` | Revision bumped to 2; a colliding job id was renamed `J1-2` (work is never dropped) |
+| `tessallite-bot stop` / `resume` | Stopped and resumed correctly; a live worker was re-adopted |
+| `tessallite-bot logs` | Worker stdout captured in `J1/agent.log` |
 
 ---
 
 ## 4. Live runs — real CLIs on the sample project
 
 Each run used the real planner (codex) and a real worker agent. Evidence is the plan
-directory under `~/.local/share/tessctl/plans/`.
+directory under `~/.local/share/tessallite-bot/plans/`.
 
 ### L1 — Planner cannot start outside a git repository → **DEFECT D1**
 
@@ -167,7 +167,7 @@ user's working tree. It is now covered by the regression test U22.
 ## 6. State of the suite after the fixes
 
 ```
-$ cd automation && python3 -m unittest tessctl.tests.test_orchestrator -v
+$ cd automation && python3 -m unittest tessallite_bot.tests.test_orchestrator -v
 ...
 Ran 22 tests in 1.069s
 OK
@@ -175,13 +175,13 @@ OK
 
 ---
 
-## 7. Findings that are **not** defects in tessctl
+## 7. Findings that are **not** defects in tessallite-bot
 
 | Observation | Meaning |
 |---|---|
 | `opencode run` on this host prints only a `step_start` event and exits 0 with no model output | opencode has no working provider here. It is therefore **not** listed as an available agent for the local test machine; the template stays in the example configuration for hosts where it works. |
-| A codex agent reported `cat` failing with a "sandbox loopback error" and recovered by using `rg` | Codex sandbox behaviour on this host, not a tessctl fault. The agent still produced a correct report. |
-| The first codex run of a trivial prompt consumed ~24k tokens | Codex's own system-prompt overhead, not tessctl's. |
+| A codex agent reported `cat` failing with a "sandbox loopback error" and recovered by using `rg` | Codex sandbox behaviour on this host, not a tessallite-bot fault. The agent still produced a correct report. |
+| The first codex run of a trivial prompt consumed ~24k tokens | Codex's own system-prompt overhead, not tessallite-bot's. |
 
 ---
 
@@ -200,21 +200,21 @@ OK
 ## 9. How to reproduce
 
 ```bash
-cd /media/oz/work/my-code/tessallite-automation/tessallite-bot/automation
+cd /media/oz/work/my-code/tessallite-automation/tessallite_bot/automation
 
 # unit suite (fake CLIs, no network, no agents)
-python3 -m unittest tessctl.tests.test_orchestrator -v
+python3 -m unittest tessallite_bot.tests.test_orchestrator -v
 
 # web API + console conformance suite
-python3 -m unittest tessctl.tests.test_web -v
+python3 -m unittest tessallite_bot.tests.test_web -v
 
 # live read-only run against the sample project
-./tessctl/bin/tessctl --config tessctl/config.toml run --text \
+./tessallite_bot/bin/tessallite-bot --config tessallite_bot/config.toml run --text \
   "On sample use codex to inspect the File-Commander repository and report its tech stack. Do not modify any file."
 
 # inspect the evidence
-tessctl status
-./tessctl/bin/tessctl --config tessctl/config.toml logs P-<id>
+tessallite-bot status
+./tessallite_bot/bin/tessallite-bot --config tessallite_bot/config.toml logs P-<id>
 ```
 
 ---
@@ -225,7 +225,7 @@ The console added in commit `dd112f7` was reconciled against `Docs/ui-specs.md`
 (UI Design Specifications v2.0.0). The full section-by-section mapping is in
 [`UI-SPEC-CONFORMANCE.md`](UI-SPEC-CONFORMANCE.md).
 
-### Tests added — `automation/tessctl/tests/test_web.py` (26 tests, all passing)
+### Tests added — `automation/tessallite_bot/tests/test_web.py` (26 tests, all passing)
 
 | # | Test | Proves |
 |---|---|---|
@@ -247,7 +247,7 @@ authentication cases) continue to pass.
 
 ### Live console check
 
-With `tessctl web --port 8125` running against the sample configuration: `/api/system`
+With `tessallite-bot web --port 8125` running against the sample configuration: `/api/system`
 returned the configured estate and the generated snippets, `/api/plans` returned the plan
 list, `/` served the single-page application, the static assets were served, and
 `node --check` passed on the client script.
@@ -257,7 +257,7 @@ list, `/` served the single-page application, the static assets were served, and
 | ID | Symptom | Fix |
 |---|---|---|
 | **D5** | The console's "Dispatch to Coordinator" created a plan that never ran — the coordinator only advanced when someone pressed "Tick Scheduler" | A background scheduler inside the web service (`[web] background_tick`), with the manual button kept |
-| **D6** | With two schedulers possible (console + `tessctl watch`), a job could be dispatched twice | The coordinator takes an exclusive lock (`state_root/coordinator.lock`) for the duration of a tick |
+| **D6** | With two schedulers possible (console + `tessallite-bot watch`), a job could be dispatched twice | The coordinator takes an exclusive lock (`state_root/coordinator.lock`) for the duration of a tick |
 | **D7** | `POST /api/config/backups/restore` accepted any path from the client and wrote it over the configuration | The path is confined to the backups directory; a pre-restore copy is kept |
 | **D8** | After saving a configuration, the running service kept the old one (the auth middleware still enforced the previous token) | `app.state.config` is replaced together with the coordinator's configuration |
 | **D9** | A configuration save that failed to reload left the broken file in place | The write is rolled back to the previous content |
@@ -324,17 +324,23 @@ activated, its data awaited, and the rendered DOM and computed styles read back.
   (5 chips, planner marked) so the domain is always in view. Backed by a new
   `GET /api/agents` endpoint. Verified in the browser: 5 panels (claude, codex, gpt,
   opencode, pi), the planner marked, 4 verify buttons, panels above the table.
-* **Brand light theme**: the header's `Theme:` switch toggles between the specification's
-  dark palette and the brand's light mode from §3.1 (Soft Mint `#F2F7F4` canvas, White
-  surfaces, Charcoal `#333333` text, Corporate Green anchors, a darker gold for legible
-  accents on white). The choice is remembered in `localStorage` (`tessctl_theme`); the
-  terminal stays dark in both themes. Verified in the browser: light body `rgb(242,247,244)`,
-  card `rgb(255,255,255)`, text `rgb(51,51,51)`, primary button `rgb(0,108,53)`.
+* **Brand light theme**: superseded — the **Tessallite brand package** is now the
+  console's default design system (see below); the specification's dark console remains
+  available as the “Spec Dark” theme.
+* **Tessallite brand package applied** — the console is now styled from the brand
+  identity package itself (`tessallite/graphics/tessallite-brand-identity`): its colour
+  tokens, the 10px/14px radii, Inter + JetBrains Mono, tabular-numeral metrics, the real
+  logo and favicon, and the accessible `#8A94A6` input borders. Verified in the browser:
+  body `rgb(255,255,255)`, text `rgb(51,51,51)`, card `r14px p20px`, primary button
+  `rgb(0,108,53)` on white, gold badge `rgb(212,175,55)`, input border
+  `rgb(138,148,166)`, metric `32px/700` with tabular numerals, logo rendered 128×34.
+* **Per-theme design audit**: the browser-driven audit now runs against both themes —
+  **0 gaps** for the brand scheme and **0 gaps** for the specification's dark console.
 
 ### Test count
 
 | Suite | Tests | Result |
 |---|---|---|
-| `tessctl.tests.test_orchestrator` | 25 | PASS |
-| `tessctl.tests.test_web` | 30 | PASS |
-| **Total** | **55** | **PASS** |
+| `tessallite_bot.tests.test_orchestrator` | 25 | PASS |
+| `tessallite_bot.tests.test_web` | 32 | PASS |
+| **Total** | **57** | **PASS** |

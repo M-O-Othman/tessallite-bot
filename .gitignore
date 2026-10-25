@@ -4,9 +4,9 @@ __pycache__/
 *.sqlite3
 .venv/
 
-# Local, site-specific tessctl configuration (never committed)
-automation/tessctl/config.toml
+# Local, site-specific tessallite-bot configuration (never committed)
+automation/tessallite_bot/config.toml
 
-# Local test material: a real codebase used to exercise tessctl (not part of
+# Local test material: a real codebase used to exercise tessallite-bot (not part of
 # this repository's own source)
 sample-project/

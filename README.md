@@ -1,6 +1,6 @@
 # tessallite-bot
 
-`tessctl` — Tessallite Runtime Workplan Orchestrator.
+`tessallite-bot` — Tessallite Runtime Workplan Orchestrator.
 
 A small Python CLI that executes **one free-form workplan** across independent machines:
 the user says what should happen (which coding agent, on which host, which issues, which
@@ -23,13 +23,13 @@ and refuses to guess a missing declaration.
 | [docs/VERIFICATION_LOG.md](docs/VERIFICATION_LOG.md) | every test performed, with evidence and the defects it found |
 | [docs/UI-SPEC-CONFORMANCE.md](docs/UI-SPEC-CONFORMANCE.md) | how the console maps to the UI design specification, section by section |
 | [docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md](docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md) | the governing specification (rev 2.0) |
-| [automation/tessctl/IMPLEMENTATION_PLAN.md](automation/tessctl/IMPLEMENTATION_PLAN.md) | verified environment facts and the design decisions behind the code |
-| [automation/tessctl/README.md](automation/tessctl/README.md) | package quick reference |
+| [automation/tessallite_bot/IMPLEMENTATION_PLAN.md](automation/tessallite_bot/IMPLEMENTATION_PLAN.md) | verified environment facts and the design decisions behind the code |
+| [automation/tessallite_bot/README.md](automation/tessallite_bot/README.md) | package quick reference |
 
 ## Layout
 
 ```
-automation/tessctl/
+automation/tessallite_bot/
   cli.py          the commands: run, amend, status, logs, stop, resume, watch, web
   config.py       load and cross-validate the configuration (including [web])
   models.py       shared types
@@ -40,24 +40,24 @@ automation/tessctl/
   gpt_bridge.py   the optional review bridge
   web/            FastAPI server and minimalist corporate dashboard UI
   config.example.toml   the annotated configuration template
-  tests/          unit tests for orchestrator and web API (55 in total)
+  tests/          unit tests for orchestrator and web API (57 in total)
 docs/             usage, architecture, verification log, UI conformance, the governing spec
 ```
 
 ## Quick start
 
 ```bash
-cp automation/tessctl/config.example.toml ~/.config/tessctl/config.toml
-$EDITOR ~/.config/tessctl/config.toml          # machines, repos, agents, policies
+cp automation/tessallite_bot/config.example.toml ~/.config/tessallite-bot/config.toml
+$EDITOR ~/.config/tessallite-bot/config.toml          # machines, repos, agents, policies
 
-automation/tessctl/bin/tessctl status
-automation/tessctl/bin/tessctl run --text 'Use Codex on cleo to list the open issues.'
+automation/tessallite_bot/bin/tessallite-bot status
+automation/tessallite_bot/bin/tessallite-bot run --text 'Use Codex on cleo to list the open issues.'
 
 # Start the web dashboard and REST API (binds to host or 127.0.0.1, port 8123)
-automation/tessctl/bin/tessctl web
+automation/tessallite_bot/bin/tessallite-bot web
 ```
 
-Tests: `cd automation && python3 -m unittest discover -s tessctl/tests -v`
+Tests: `cd automation && python3 -m unittest discover -s tessallite_bot/tests -v`
 
 ## Status
 

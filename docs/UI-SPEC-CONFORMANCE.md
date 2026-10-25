@@ -25,8 +25,38 @@ Status legend: **✅ conformant** · **🔧 changed in this pass** · **➕ adde
 | Fonts | external Google Fonts request on every page load | local `@font-face`, no external request |
 | Brand identity | referenced in §3.1 but never applied — generic blue accents | Corporate Green anchors, Premium Gold accents, brand wordmark and hairline |
 | Agents (bots) domain | no surface at all — agents were text in one table | dashboard agent strip + one panel per agent with a verify action |
-| Theme | dark only (the specification's palette) | the brand's **light** mode added as a switch; dark stays the default |
-| Tests | 15 web tests | 28 web tests (55 across the project) |
+| Theme | the specification's dark console | the **Tessallite brand package** is now the default; the dark console is retained as the “Spec Dark” theme |
+| Tests | 15 web tests | 32 web tests (57 across the project) |
+
+---
+
+## 1b. The Tessallite brand identity package is the design system
+
+The console is styled from the brand package itself —
+`tessallite/graphics/tessallite-brand-identity/tessallite_brand_identity` — rather than
+from hand-picked colours. The package's own token files are the source of truth:
+
+| Source file | What the console takes from it |
+|---|---|
+| `02_colour_palette/palette.tokens.css` | `--tess-brand-green #006C35` (+ hover `#005A2C`, pressed `#004A24`), `--tess-brand-gold #D4AF37`, `--tess-charcoal #333333`, `--tess-white #FFFFFF`, `--tess-mint #F2F7F4`, `--tess-text-muted #666666`, `--tess-border #CBD5E1`, `--tess-border-accessible #8A94A6` |
+| `05_website_ui_kit/ui-tokens.json` | radius **10px** (button) and **14px** (card), Inter as the UI font |
+| `05_website_ui_kit/ui-kit.css` | white body on `#333333` text, `#F2F7F4` alternate surface, primary button green-on-white, card `#FFFFFF` with `#CBD5E1` border, inputs bordered with the accessible `#8A94A6` |
+| `03_typography/typography.md` | Inter for UI, JetBrains Mono for code, Charcoal instead of pure black for body text, **tabular numerals for dashboard metrics** |
+| `01_logo_suite/*` | the real logo in the header (34px high — the brand's 24px minimum plus clear space), the monochrome-white variant for the dark theme, the submark and the favicon |
+| `04_brand_guidelines/brand-book.md` | white-on-green is acceptable, white-on-gold is not (gold is used for accents and premium markers only), visible focus rings, accessible borders, restrained decoration |
+
+**Applied in the console:** white canvas with mint alternate surfaces, Charcoal text,
+Corporate Green primary buttons and active states, Premium Gold for the planner authority
+and the `PLANNER` badge, 10px/14px radii, tabular-numeral metrics, the brand logo and
+favicon, and the accessible `#8A94A6` input borders.
+
+**Retained:** the specification's dark console is kept as the **“Spec Dark”** theme
+(`data-theme="dark"`, §3.2 surfaces, §4 type scale, §8 radii) so operators who want the
+specified workspace still have it. The header's `Theme:` button cycles the two and the
+choice is remembered in `localStorage`.
+
+The audit runs **per theme**: the brand scheme matches the brand package and the dark
+scheme matches the specification — **0 gaps in both**.
 
 ---
 
@@ -132,9 +162,9 @@ generic blue accent has been replaced:
 | Requirement | Status | Note |
 |---|---|---|
 | Brand title / subtitle with the left border separator | ✅ | |
-| The **brand identity** (spec §3.1) is visible | 🔧 | the header now carries a `TESSALLITE` kicker in Premium Gold above the monospace `tessctl` wordmark, whose underline is brand green, and a brand hairline under the header — the identity is a colour and type treatment, not an icon (per §5.1) |
+| The **brand identity** (spec §3.1) is visible | 🔧 | the header now carries a `TESSALLITE` kicker in Premium Gold above the monospace `tessallite-bot` wordmark, whose underline is brand green, and a brand hairline under the header — the identity is a colour and type treatment, not an icon (per §5.1) |
 | `#btnCmdPalette`, `#authToken` (140px, password), `#btnTick`, `#btnRefresh` | ✅ | |
-| Token in `localStorage` under `tessctl_token` | ✅ | |
+| Token in `localStorage` under `tessallite_bot_token` | ✅ | |
 | Token sent as `X-API-Token` **and** `Authorization: Bearer` | ✅ | |
 | SSE token as `?token=` | ✅ | |
 
@@ -303,7 +333,7 @@ configuration-first rule and the operator's own open-questions document:
    runs inside the web process; the manual button remains for a forced cycle.
 
 2. **Coordinator lock** (`state_root/coordinator.lock`). With two schedulers possible
-   (the web console and a separate `tessctl watch`), a job could be dispatched twice.
+   (the web console and a separate `tessallite-bot watch`), a job could be dispatched twice.
    The coordinator now takes an exclusive, non-blocking lock for the duration of a tick
    and skips the pass if another scheduler holds it.
 
@@ -313,16 +343,16 @@ configuration-first rule and the operator's own open-questions document:
 
 ```bash
 cd automation
-python3 -m unittest discover -s tessctl/tests -t .
+python3 -m unittest discover -s tessallite_bot/tests -t .
 ```
 
 | Suite | Tests | Result |
 |---|---|---|
-| `tessctl.tests.test_orchestrator` | 22 | PASS |
-| `tessctl.tests.test_web` | 26 | PASS |
+| `tessallite_bot.tests.test_orchestrator` | 22 | PASS |
+| `tessallite_bot.tests.test_web` | 26 | PASS |
 | **Total** | **48** | **PASS** |
 
-Live checks performed against a running console (`tessctl web --port 8125` with the sample
+Live checks performed against a running console (`tessallite-bot web --port 8125` with the sample
 configuration): `/api/system` returns the configured estate and the generated snippets,
 `/api/plans` returns the plan list, `/` serves the single-page application, the static
 assets are served, and `node --check` passes on the client script.

@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>tessctl — Runtime Workplan Orchestrator</title>
+  <title>tessallite-bot — Runtime Workplan Orchestrator</title>
+  <link rel="icon" type="image/svg+xml" href="/static/brand/favicon.svg">
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
@@ -11,10 +12,13 @@
   <header class="app-header">
     <div class="brand-section">
       <div class="brand-mark">
-        <div class="brand-kicker">Tessallite</div>
-        <div class="brand-title">tessctl</div>
+        <img class="brand-logo brand-logo-on-light" src="/static/brand/tessallite-logo-horizontal.svg" alt="Tessallite">
+        <img class="brand-logo brand-logo-on-dark" src="/static/brand/tessallite-logo-horizontal-white.svg" alt="Tessallite">
       </div>
-      <div class="brand-subtitle">Runtime Workplan Orchestrator</div>
+      <div class="brand-product">
+        <div class="brand-title">tessallite-bot</div>
+        <div class="brand-subtitle">Runtime Workplan Orchestrator</div>
+      </div>
     </div>
     <div class="header-controls">
       <button id="btnCmdPalette" class="btn btn-sm" title="Press Ctrl+K">Command [Ctrl+K]</button>
@@ -23,7 +27,7 @@
         <input type="password" id="authToken" class="token-input" placeholder="Bearer Token" aria-label="API bearer token" autocomplete="off">
       </div>
       <button id="btnTick" class="btn btn-sm">Tick Scheduler</button>
-      <button id="btnTheme" class="btn btn-sm" title="Switch between the brand dark and light themes">Theme: Dark</button>
+      <button id="btnTheme" class="btn btn-sm" title="Switch between the brand scheme and the specification's dark console">Theme: Brand</button>
       <button id="btnRefresh" class="btn btn-sm">Refresh</button>
     </div>
   </header>

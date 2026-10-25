@@ -1,4 +1,4 @@
-# tessctl — Implementation Preparation
+# tessallite-bot — Implementation Preparation
 
 Prepared from `docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md` (rev 2.0, 23 Oct 2026)
 against the **live** environment on 24 Oct 2026. Every fact below was verified by inspection,
@@ -12,7 +12,7 @@ timeout is configuration; the code contains no site facts.**
 
 ## 0. The configuration contract (the governing rule)
 
-`automation/tessctl/` contains **no** host name, no repository path, no agent name, no port,
+`automation/tessallite_bot/` contains **no** host name, no repository path, no agent name, no port,
 no default timeout and no default policy. Every such fact is read from one TOML file
 (`config.example.toml` is the annotated template). A missing declaration raises
 `ConfigError` and nothing is executed — the tool never guesses.
@@ -155,18 +155,18 @@ worktree it does not own.
   (no commits), so this delivery is the repo's first content.
 * Push credentials for `git.tessallite.io` exist in `~/.git-credentials` (git identity
   `M-O-Othman <mothman.post@gmail.com>`).
-* New package root: `automation/tessctl/` (per spec §11), plus `docs/` for the spec.
+* New package root: `automation/tessallite_bot/` (per spec §11), plus `docs/` for the spec.
 
 ---
 
 ## 3. Component design (spec §4/§11 → files)
 
 ```
-automation/tessctl/
+automation/tessallite_bot/
   README.md              operational help: 3 copyable plan examples (§11.9)
   __init__.py
-  __main__.py            python -m tessctl
-  bin/tessctl            one entry point (runs the package from this tree)
+  __main__.py            python -m tessallite_bot
+  bin/tessallite-bot            one entry point (runs the package from this tree)
   cli.py                 argparse: run | amend | status | logs | stop | resume
   config.py              TOML load/validate, machine aliases, remote allow-list
   models.py              shared types (AgentConfig, AgentContext, ConfigError)
@@ -175,7 +175,7 @@ automation/tessctl/
   worker.py              runs ON the target host: lock, repo checks, agent, result.json
   agents.py              argv templates + process execution (no agent-specific code)
   gpt_bridge.py          configured review tool; empty output ⇒ BLOCKED
-  config.example.toml    the annotated template (copy to ~/.config/tessctl/config.toml)
+  config.example.toml    the annotated template (copy to ~/.config/tessallite-bot/config.toml)
   tests/test_orchestrator.py
 ```
 
@@ -185,7 +185,7 @@ automation/tessctl/
 `jobs(id, plan_id, machine, agent, branch, mode, depends_on_json, state, result_path,
 remote_pid)`. States: `QUEUED RUNNING DONE BLOCKED FAILED STOPPED`.
 
-State root: `~/.local/share/tessctl/` with the artifact layout from §9
+State root: `~/.local/share/tessallite-bot/` with the artifact layout from §9
 (`plans/<PLAN_ID>/{original-workplan.md,amendments/NNN.md,interpreted-jobs.json,J*/…}`).
 
 ### 3.2 Planner (spec §5)
@@ -207,7 +207,7 @@ State root: `~/.local/share/tessctl/` with the artifact layout from §9
   `depends_on` are all `DONE`; enforce **one job per machine** and **one writer per branch**;
   dispatch ready jobs.
 * Dispatch = copy `worker.py` + a job payload JSON to
-  `~/.local/share/tessctl/jobs/<PLAN>/<JOB>/` on the target host, then
+  `~/.local/share/tessallite-bot/jobs/<PLAN>/<JOB>/` on the target host, then
   `ssh <host> 'nohup python3 worker.py … > agent.log 2>&1 & echo $!'` → the **remote PID** is
   stored in `jobs.remote_pid`, so the job survives a disconnected control terminal.
 * Idempotent dispatch: a job already `RUNNING` with a live remote PID is never re-launched;
@@ -219,7 +219,7 @@ State root: `~/.local/share/tessctl/` with the artifact layout from §9
 
 ### 3.4 Worker (runs on the target host)
 
-1. `flock` the machine lock (`~/.local/share/tessctl/machine.lock`) — non-blocking; if held,
+1. `flock` the machine lock (`~/.local/share/tessallite-bot/machine.lock`) — non-blocking; if held,
    the job stays `QUEUED` and the coordinator retries later.
 2. Verify the checkout exists, and that `git remote get-url origin` is in the allow-list
    (§1.4). Wrong remote ⇒ `BLOCKED` with the actual URL in `result.json`.
@@ -269,13 +269,13 @@ Git work and report the resulting SHA.
 
 ## 4. Configuration
 
-The single file is `~/.config/tessctl/config.toml` (or `$TESSCTL_CONFIG`). The annotated
-template is `automation/tessctl/config.example.toml`; §1 records the values used to seed it
+The single file is `~/.config/tessallite-bot/config.toml` (or `$TESSALLITE_BOT_CONFIG`). The annotated
+template is `automation/tessallite_bot/config.example.toml`; §1 records the values used to seed it
 for this site. No secrets belong in it.
 
 ```toml
 [paths]
-state_root = "~/.local/share/tessctl"
+state_root = "~/.local/share/tessallite-bot"
 
 [git]
 repository = "M-O-Othman/tessallite-workspace-mirror"
@@ -315,7 +315,7 @@ plan, the job JSON, the database or the logs.
    fake CLI output · wrong Git remote · two writers to one branch · occupied host ·
    restart without double-launch · missing GPT findings file — plus the configuration
    contract, worktree isolation and the "artefacts never land in the checkout" guarantee.
-8. `README.md` (help + examples), `config.example.toml`, `bin/tessctl`.
+8. `README.md` (help + examples), `config.example.toml`, `bin/tessallite-bot`.
 9. `docs/USAGE.md`, `docs/ARCHITECTURE.md`, `docs/VERIFICATION_LOG.md`.
 
 **Verification performed:** 22 unit tests pass; the whole pipeline was exercised live on a

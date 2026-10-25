@@ -1,6 +1,6 @@
 """Shared data types.
 
-Kept separate from :mod:`tessctl.config` so that the worker runner and the
+Kept separate from :mod:`tessallite_bot.config` so that the worker runner and the
 agent adapters can be copied to a worker host on their own, without dragging
 the whole configuration loader along.
 """

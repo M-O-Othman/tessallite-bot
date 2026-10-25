@@ -56,7 +56,7 @@ def _serialize_plan(plan: PlanView, coordinator: Coordinator, include_detail: bo
     error = error_file.read_text(encoding="utf-8").strip() if error_file.is_file() else None
 
     raw_plan_text = ""
-    raw_path = Path(plan.raw_plan_path)
+    raw_path = coordinator.plan_workplan_path(plan)
     if raw_path.is_file():
         try:
             raw_plan_text = raw_path.read_text(encoding="utf-8")

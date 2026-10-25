@@ -1,4 +1,4 @@
-// tessctl Enterprise Operations Console — Client Core
+// tessallite-bot Enterprise Operations Console — Client Core
 
 const state = {
   activeTab: 'tab-dashboard',
@@ -73,7 +73,7 @@ function escapeHtml(str) {
 
 // HTTP API Client
 function getHeaders() {
-  const token = localStorage.getItem('tessctl_token') || '';
+  const token = localStorage.getItem('tessallite_bot_token') || '';
   const headers = { 'Content-Type': 'application/json' };
   if (token) {
     headers['X-API-Token'] = token;
@@ -168,22 +168,35 @@ function applyDeepLink() {
   }
 }
 
-// Brand theme: the dark theme is the specification's default; the light theme
-// uses the brand's light-mode palette (spec §3.1).  The choice is remembered.
+// Theme: the Tessallite brand scheme is the default; "Spec Dark" is the dark
+// console exactly as described in the UI design specification.  The choice is
+// remembered in localStorage.
+const THEMES = [
+  { id: 'brand', label: 'Brand' },
+  { id: 'dark', label: 'Spec Dark' },
+];
+
 function initTheme() {
   const button = document.getElementById('btnTheme');
   const apply = (theme) => {
-    document.documentElement.setAttribute('data-theme', theme);
-    if (button) button.textContent = `Theme: ${theme === 'light' ? 'Light' : 'Dark'}`;
+    if (theme === 'brand') {
+      document.documentElement.removeAttribute('data-theme');
+    } else {
+      document.documentElement.setAttribute('data-theme', theme);
+    }
+    const known = THEMES.find(t => t.id === theme) || THEMES[0];
+    if (button) button.textContent = `Theme: ${known.label}`;
   };
-  const stored = localStorage.getItem('tessctl_theme');
-  apply(stored === 'light' ? 'light' : 'dark');
+  const stored = localStorage.getItem('tessallite_bot_theme');
+  apply(THEMES.some(t => t.id === stored) ? stored : 'brand');
   if (!button) return;
   button.addEventListener('click', () => {
-    const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
-    apply(next);
-    localStorage.setItem('tessctl_theme', next);
-    showAlert(`Brand theme switched to ${next}.`, 'info');
+    const current = localStorage.getItem('tessallite_bot_theme') || 'brand';
+    const index = THEMES.findIndex(t => t.id === current);
+    const next = THEMES[(index + 1) % THEMES.length];
+    apply(next.id);
+    localStorage.setItem('tessallite_bot_theme', next.id);
+    showAlert(`Theme switched to ${next.label}.`, 'info');
   });
 }
 
@@ -211,9 +224,9 @@ function initNavigation() {
   });
 
   const tokenInput = document.getElementById('authToken');
-  tokenInput.value = localStorage.getItem('tessctl_token') || '';
+  tokenInput.value = localStorage.getItem('tessallite_bot_token') || '';
   tokenInput.addEventListener('change', () => {
-    localStorage.setItem('tessctl_token', tokenInput.value.trim());
+    localStorage.setItem('tessallite_bot_token', tokenInput.value.trim());
     showAlert('API token updated', 'info');
   });
 
@@ -696,7 +709,7 @@ function setupLogViewer(planId, jobId) {
   }
 
   const isStreaming = document.getElementById('chkLiveStream').checked;
-  const token = localStorage.getItem('tessctl_token') || '';
+  const token = localStorage.getItem('tessallite_bot_token') || '';
   const statusText = document.getElementById('terminalStatusText');
 
   if (isStreaming) {

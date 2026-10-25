@@ -1,6 +1,6 @@
-# tessctl — Usage Guide
+# tessallite-bot — Usage Guide
 
-Operating `tessctl`: install it, configure it, write plans, watch them run, and recover
+Operating `tessallite-bot`: install it, configure it, write plans, watch them run, and recover
 when something blocks.
 
 * Architecture: [`ARCHITECTURE.md`](ARCHITECTURE.md)
@@ -22,15 +22,15 @@ cd tessallite-bot/automation
 There is nothing to build. The tool runs from the source tree:
 
 ```bash
-./tessctl/bin/tessctl --help                      # from automation/
-python3 -m tessctl --help                         # PYTHONPATH=automation
+./tessallite_bot/bin/tessallite-bot --help                      # from automation/
+python3 -m tessallite_bot --help                         # PYTHONPATH=automation
 ```
 
 To use it from anywhere, add a tiny wrapper to `~/bin`:
 
 ```bash
 #!/usr/bin/env bash
-exec /path/to/tessallite-bot/automation/tessctl/bin/tessctl "$@"
+exec /path/to/tessallite-bot/automation/tessallite_bot/bin/tessallite-bot "$@"
 ```
 
 ---
@@ -38,10 +38,10 @@ exec /path/to/tessallite-bot/automation/tessctl/bin/tessctl "$@"
 ## 2. Configure
 
 ```bash
-mkdir -p ~/.config/tessctl
-cp /path/to/tessallite-bot/automation/tessctl/config.example.toml ~/.config/tessctl/config.toml
-chmod 600 ~/.config/tessctl/config.toml
-$EDITOR ~/.config/tessctl/config.toml
+mkdir -p ~/.config/tessallite-bot
+cp /path/to/tessallite-bot/automation/tessallite_bot/config.example.toml ~/.config/tessallite-bot/config.toml
+chmod 600 ~/.config/tessallite-bot/config.toml
+$EDITOR ~/.config/tessallite-bot/config.toml
 ```
 
 The configuration file is the **only** place site facts live. The loader refuses to
@@ -52,7 +52,7 @@ exist, an allowed mode that is not defined).
 
 ```toml
 [paths]
-state_root = "~/.local/share/tessctl"
+state_root = "~/.local/share/tessallite-bot"
 
 [git]
 repository = "you/your-repo"
@@ -113,7 +113,7 @@ ssh_options = ["-i", "~/.ssh/id_ed25519"]
 repo = "/work/my-code/tessallite-workspace/tessallite-workspace"
 agents = ["codex", "claude"] # only what is installed there
 python = "python3"
-remote_state_dir = "~/.local/share/tessctl"
+remote_state_dir = "~/.local/share/tessallite-bot"
 ```
 
 Requirements on that host: SSH access from the control host with a verified key, its own
@@ -170,9 +170,9 @@ Good plans state, in your own words:
 * **how far** — read-only, implement and commit, stop after tests fail, report back;
 * **what you want back** — an issue list, changed files, pushed SHAs, a findings file.
 
-Things tessctl will *not* do unless you say so:
+Things tessallite-bot will *not* do unless you say so:
 
-| You say | tessctl does **not** assume |
+| You say | tessallite-bot does **not** assume |
 |---|---|
 | "get the issues" | that it should fix, close, push, review or merge them |
 | "the tests passed" | that it may merge |
@@ -212,7 +212,7 @@ artifacts. Do not fix anything and do not merge.
 ```
 
 ```bash
-tessctl amend P-20261024-001 --text 'review the just-pushed PERIOD branch using GPT ...'
+tessallite-bot amend P-20261024-001 --text 'review the just-pushed PERIOD branch using GPT ...'
 ```
 
 ---
@@ -221,10 +221,10 @@ tessctl amend P-20261024-001 --text 'review the just-pushed PERIOD branch using 
 
 ```bash
 # inline
-tessctl run --text 'On cleo use codex to list the OPEN issues. No writes.'
+tessallite-bot run --text 'On cleo use codex to list the OPEN issues. No writes.'
 
 # from a file (Markdown is fine, no template needed)
-tessctl run --plan ~/workplans/today.md
+tessallite-bot run --plan ~/workplans/today.md
 ```
 
 The output is an interpretation summary — agents, machines, task boundaries and
@@ -244,11 +244,11 @@ plan P-20261024-003  revision=1  state=RUNNING
 
 ```bash
 # foreground, following the plan to completion
-tessctl run --plan ~/workplans/today.md
+tessallite-bot run --plan ~/workplans/today.md
 
 # detached: dispatch now, collect later
-tessctl run --detach --plan ~/workplans/today.md
-tmux new -d -s tessctl 'tessctl watch'      # the coordinator loop
+tessallite-bot run --detach --plan ~/workplans/today.md
+tmux new -d -s tessallite-bot 'tessallite-bot watch'      # the coordinator loop
 ```
 
 `watch --once` performs a single scheduler pass — useful in a cron or a health check.
@@ -258,11 +258,11 @@ tmux new -d -s tessctl 'tessctl watch'      # the coordinator loop
 ## 5. Observe
 
 ```bash
-tessctl status                 # every plan
-tessctl status P-20261024-003  # one plan
-tessctl logs P-20261024-003            # all jobs of the plan
-tessctl logs P-20261024-003 --job J1   # one job
-tessctl logs P-20261024-003 --follow   # stream
+tessallite-bot status                 # every plan
+tessallite-bot status P-20261024-003  # one plan
+tessallite-bot logs P-20261024-003            # all jobs of the plan
+tessallite-bot logs P-20261024-003 --job J1   # one job
+tessallite-bot logs P-20261024-003 --follow   # stream
 ```
 
 Job states:
@@ -277,7 +277,7 @@ Job states:
 | `STOPPED` | stopped by you |
 
 The reason for a `BLOCKED` or `FAILED` job is in
-`~/.local/share/tessctl/plans/<PLAN_ID>/<JOB>/result.json` (`error`), and the agent's own
+`~/.local/share/tessallite-bot/plans/<PLAN_ID>/<JOB>/result.json` (`error`), and the agent's own
 output is in the same directory's `agent.log`.
 
 ---
@@ -285,9 +285,9 @@ output is in the same directory's `agent.log`.
 ## 6. Intervene
 
 ```bash
-tessctl stop P-20261024-003              # stop the plan
-tessctl stop P-20261024-003 --job J2     # stop one job
-tessctl resume P-20261024-003            # re-open it
+tessallite-bot stop P-20261024-003              # stop the plan
+tessallite-bot stop P-20261024-003 --job J2     # stop one job
+tessallite-bot resume P-20261024-003            # re-open it
 ```
 
 `resume` inspects before it acts: a worker that is still alive is re-adopted (never
@@ -299,7 +299,7 @@ anything else is re-queued.
 ## 7. Amend a plan
 
 ```bash
-tessctl amend P-20261024-003 --text 'For the next round use pi on cleo instead.'
+tessallite-bot amend P-20261024-003 --text 'For the next round use pi on cleo instead.'
 ```
 
 The amendment is appended to the plan's history (`amendments/NNN.md`), the revision is
@@ -313,8 +313,8 @@ job that would reuse an existing id is renamed rather than dropped.
 Start the web service to control plans, inspect logs, and manage configuration from any browser:
 
 ```bash
-tessctl web                                # defaults to 127.0.0.1:8123
-tessctl web --host 0.0.0.0 --port 8123     # allow LAN access
+tessallite-bot web                                # defaults to 127.0.0.1:8123
+tessallite-bot web --host 0.0.0.0 --port 8123     # allow LAN access
 ```
 
 Access the UI at `http://localhost:8123` or `http://<hostname>:8123`.
@@ -335,10 +335,21 @@ background_tick = true
 background_tick_interval_seconds = 5.0
 ```
 
-Set `background_tick = false` if a separate `tessctl watch` process owns scheduling.
+Set `background_tick = false` if a separate `tessallite-bot watch` process owns scheduling.
 Either way only one scheduler dispatches at a time: the coordinator takes an exclusive
 lock (`state_root/coordinator.lock`) for the duration of a cycle, so the console and a
 CLI watcher can run side by side without ever dispatching the same job twice.
+
+### Console appearance
+
+The console is styled from the **Tessallite brand identity package**
+(`tessallite/graphics/tessallite-brand-identity`): the corporate green and premium gold
+palette, the 10px/14px radii, Inter and JetBrains Mono, the brand logo and favicon, and
+accessible input borders.
+
+The header's `Theme:` button switches between **Brand** (the default) and **Spec Dark**
+(the dark workspace described in the UI design specification). The choice is remembered in
+the browser.
 
 ### Console conformance
 
@@ -366,7 +377,7 @@ same view.
 ### Running the console in the background
 
 ```bash
-setsid tessctl web --host 0.0.0.0 --port 8123 > /tmp/tessctl-web.log 2>&1 < /dev/null &
+setsid tessallite-bot web --host 0.0.0.0 --port 8123 > /tmp/tessallite-bot-web.log 2>&1 < /dev/null &
 ```
 
 Bind to `0.0.0.0` for access from other machines on the LAN, and set `web.token` in the
@@ -378,7 +389,7 @@ on every API call.
 ## 9. Where things are
 
 ```
-~/.local/share/tessctl/
+~/.local/share/tessallite-bot/
   state.sqlite3
   plans/P-20261024-003/
     original-workplan.md     your text, verbatim
@@ -396,14 +407,14 @@ on every API call.
 
 | Symptom | Cause | Action |
 |---|---|---|
-| `configuration error: … not found` | No configuration file, or it is somewhere else | Copy the example; or set `TESSCTL_CONFIG=/path/config.toml` |
+| `configuration error: … not found` | No configuration file, or it is somewhere else | Copy the example; or set `TESSALLITE_BOT_CONFIG=/path/config.toml` |
 | `the planner produced no executable job` | The planner could not map the plan onto an available machine/agent | Read `interpretation-error.txt`; check `[machines.*].agents` and the plan wording |
 | `origin remote … is not an authorised mirror` | The checkout is attached to another remote | Add the remote to `git.allowed_remotes`, or fix the checkout's `origin` |
 | `checked-out branch … is not the branch named in the plan` | The host is on another branch | Check out the named branch on that host, or amend the plan |
-| `machine … is busy (lock held …)` | Another job holds the host lock | Wait, or `tessctl stop` the other job |
+| `machine … is busy (lock held …)` | Another job holds the host lock | Wait, or `tessallite-bot stop` the other job |
 | `agent timed out` / `exited with code …` | The agent failed | Read `J<n>/agent.log`; raise `timeout_seconds` for that agent if it was a timeout |
 | An empty review is `BLOCKED` | The review tool produced nothing | That is intentional — an empty review is not an approval. Check the tool's own output |
-| The worker is gone and the job is `FAILED` | It died without writing a result | Read `agent.log`; `tessctl resume` re-queues it |
+| The worker is gone and the job is `FAILED` | It died without writing a result | Read `agent.log`; `tessallite-bot resume` re-queues it |
 
 ---
 

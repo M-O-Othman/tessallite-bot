@@ -1,4 +1,4 @@
-"""Tests for tessctl web REST API and dashboard."""
+"""Tests for tessallite-bot web REST API and dashboard."""
 
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ from pathlib import Path
 
 from starlette.testclient import TestClient
 
-from tessctl.config import Config, WebConfig, load_config
-from tessctl.coordinator import Coordinator
-from tessctl.web.app import create_app
+from tessallite_bot.config import Config, WebConfig, load_config
+from tessallite_bot.coordinator import Coordinator
+from tessallite_bot.web.app import create_app
 
 FAKE_PLANNER = """\
 #!/usr/bin/env python3
@@ -160,7 +160,7 @@ def build_test_config(tmp: Path, token: str | None = None) -> Config:
 
 class TestWebAPI(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="tessctl-web-test-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="tessallite-bot-web-test-"))
         self.config = build_test_config(self.tmp)
         self.coordinator = Coordinator(self.config)
         self.app = create_app(self.config, self.coordinator)
@@ -173,7 +173,7 @@ class TestWebAPI(unittest.TestCase):
     def test_static_index_serves_html(self):
         resp = self.client.get("/")
         self.assertEqual(resp.status_code, 200)
-        self.assertIn("tessctl", resp.text)
+        self.assertIn("tessallite-bot", resp.text)
         self.assertIn("Runtime Workplan Orchestrator", resp.text)
 
     def test_static_assets(self):
@@ -335,7 +335,7 @@ class TestUIConformance(unittest.TestCase):
     """Conformance of the API surface with the UI design specification."""
 
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="tessctl-web-conf-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="tessallite-bot-web-conf-"))
         self.config = build_test_config(self.tmp)
         self.coordinator = Coordinator(self.config)
         self.app = create_app(self.config, self.coordinator)
@@ -461,10 +461,52 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn("prompt_via", worker)
         self.assertIn("timeout_seconds", worker)
 
+    def test_console_uses_the_tessallite_brand_identity_package(self):
+        # the brand assets are served from the console
+        for asset, needle in [
+            ("/static/brand/tessallite-logo-horizontal.svg", "#006C35"),
+            ("/static/brand/tessallite-logo-horizontal-white.svg", "Tessallite"),
+            ("/static/brand/tessallite-logo-submark.svg", "#006C35"),
+            ("/static/brand/favicon.svg", "#006C35"),
+        ]:
+            resp = self.client.get(asset)
+            self.assertEqual(resp.status_code, 200, asset)
+            self.assertIn(needle, resp.text, asset)
+
+        html = self.client.get("/").text
+        self.assertIn("/static/brand/tessallite-logo-horizontal.svg", html)
+        self.assertIn("/static/brand/favicon.svg", html)
+
+    def test_brand_tokens_match_the_brand_package(self):
+        css = self.client.get("/static/app.css").text
+        # 02_colour_palette/palette.tokens.css
+        for token in (
+            "--tess-brand-green: #006c35",
+            "--tess-brand-green-hover: #005a2c",
+            "--tess-brand-green-pressed: #004a24",
+            "--tess-brand-gold: #d4af37",
+            "--tess-charcoal: #333333",
+            "--tess-white: #ffffff",
+            "--tess-mint: #f2f7f4",
+            "--tess-text-muted: #666666",
+            "--tess-border: #cbd5e1",
+            "--tess-border-accessible: #8a94a6",
+        ):
+            self.assertIn(token, css)
+        # 05_website_ui_kit/ui-tokens.json
+        self.assertIn("--radius-button: 10px", css)
+        self.assertIn("--radius-card: 14px", css)
+        # 03_typography/typography.md
+        self.assertIn("--font-sans: \"Inter\"", css)
+        self.assertIn("--font-mono: \"JetBrains Mono\"", css)
+        # the specification's dark palette remains available as the second theme
+        self.assertIn('[data-theme="dark"]', css)
+        self.assertIn("--bg-app: #080c14", css)
+
     def test_console_carries_the_tessallite_brand_identity(self):
         html = self.client.get("/").text
-        self.assertIn("brand-kicker", html)
         self.assertIn("brand-mark", html)
+        self.assertIn("brand-logo", html)
         self.assertIn("agentGrid", html)
         self.assertIn("agentStrip", html)
         self.assertIn("Agent Fleet", html)
@@ -475,19 +517,23 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn(".agent-panel", css)
         self.assertIn(".badge-premium", css)
 
-    def test_console_offers_the_brand_light_theme(self):
+    def test_console_offers_the_brand_and_spec_themes(self):
         html = self.client.get("/").text
         self.assertIn("btnTheme", html)
         js = self.client.get("/static/app.js").text
-        self.assertIn("tessctl_theme", js)
+        self.assertIn("tessallite_bot_theme", js)
         self.assertIn("data-theme", js)
+        self.assertIn("Spec Dark", js)
 
         css = self.client.get("/static/app.css").text
-        self.assertIn('[data-theme="light"]', css)
-        # the brand light-mode palette from spec §3.1
-        self.assertIn("--bg-app: #f2f7f4", css)
+        # the brand scheme is the default (no data-theme attribute needed)
+        self.assertIn(":root {", css)
+        self.assertIn("--bg-app: #ffffff", css)
         self.assertIn("--bg-surface: #ffffff", css)
         self.assertIn("--text-primary: #333333", css)
+        # the specification's dark console remains available
+        self.assertIn('[data-theme="dark"]', css)
+        self.assertIn("--bg-app: #080c14", css)
 
     def test_agent_panels_precede_the_fleet_table(self):
         html = self.client.get("/").text
@@ -505,7 +551,7 @@ class TestUIConformance(unittest.TestCase):
 
 class TestWebAuthentication(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="tessctl-web-auth-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="tessallite-bot-web-auth-"))
         self.config = build_test_config(self.tmp, token="secret-token-123")
         self.coordinator = Coordinator(self.config)
         self.app = create_app(self.config, self.coordinator)

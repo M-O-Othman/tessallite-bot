@@ -1,4 +1,4 @@
-"""tessctl — Tessallite Runtime Workplan Orchestrator.
+"""tessallite-bot — Tessallite Runtime Workplan Orchestrator.
 
 A configuration-driven coordinator that executes one natural-language workplan
 across independent machines.  Every machine, repository, agent, flag template,

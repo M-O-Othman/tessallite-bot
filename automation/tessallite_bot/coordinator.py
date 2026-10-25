@@ -64,7 +64,7 @@ class _FileLock:
     """Exclusive, non-blocking file lock.
 
     Used so that two schedulers (for example the web console's background
-    tick and a separate ``tessctl watch`` process) never dispatch the same job
+    tick and a separate ``tessallite-bot watch`` process) never dispatch the same job
     at the same time.  If the lock is held, the caller simply skips this pass.
     """
 
@@ -147,6 +147,18 @@ class Coordinator:
     # -- plans -----------------------------------------------------------
     def plan_dir(self, plan_id: str) -> Path:
         return self.config.paths.plans_dir / plan_id
+
+    def plan_workplan_path(self, plan: PlanView) -> Path:
+        """The workplan text of a plan.
+
+        The stored path is used when it still exists; otherwise the plan's own
+        directory is consulted, so a relocated state directory keeps working.
+        """
+        stored = Path(plan.raw_plan_path)
+        if stored.is_file():
+            return stored
+        fallback = self.plan_dir(plan.id) / "original-workplan.md"
+        return fallback if fallback.is_file() else stored
 
     def _new_plan_id(self) -> str:
         prefix = self.config.validation.plan_id_prefix
@@ -447,7 +459,7 @@ class Coordinator:
             "cleanup_worktree": machine.cleanup_worktree,
             "prompt": prompt,
             "instructions": self._job_instructions(plan, job),
-            "plan_file": plan.raw_plan_path,
+            "plan_file": str(self.plan_workplan_path(plan)),
             "lock_path": str(
                 Path(machine.remote_state_dir).expanduser() / self.config.worker.lock_file
             ),
@@ -493,7 +505,7 @@ class Coordinator:
         if not machine.repo:
             return f"machine {machine.name!r} has no configured checkout path"
 
-        plan_text = Path(plan.raw_plan_path).read_text(encoding="utf-8")
+        plan_text = self.plan_workplan_path(plan).read_text(encoding="utf-8")
         job_dir = self.plan_dir(plan.id) / job.short_id
         job_dir.mkdir(parents=True, exist_ok=True)
         instructions = self._job_instructions(plan, job)
@@ -550,7 +562,7 @@ class Coordinator:
 
         Returns the number of jobs whose state changed (results collected,
         jobs dispatched, jobs blocked).  The scheduler lock makes sure that a
-        web console and a separate ``tessctl watch`` process never dispatch
+        web console and a separate ``tessallite-bot watch`` process never dispatch
         the same job twice.
         """
         with self._scheduler_lock():
@@ -704,7 +716,7 @@ class Coordinator:
 
     def _dispatch_ready(self, plan: PlanView) -> int:
         changed = 0
-        plan_text = Path(plan.raw_plan_path).read_text(encoding="utf-8")
+        plan_text = self.plan_workplan_path(plan).read_text(encoding="utf-8")
         for job in plan.jobs:
             if job.state != "QUEUED":
                 continue
@@ -779,7 +791,7 @@ class Coordinator:
             has_dependency = any(job.depends_on for job in plan.jobs)
             if not has_dependency:
                 return 0
-        plan_text = Path(plan.raw_plan_path).read_text(encoding="utf-8")
+        plan_text = self.plan_workplan_path(plan).read_text(encoding="utf-8")
         previous = self._interpreted(plan)
         try:
             interpretation = interpret_plan(

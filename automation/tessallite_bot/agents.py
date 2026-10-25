@@ -123,7 +123,7 @@ def run_agent(
         timed_out = True
         exit_code = 124
         stdout = (exc.stdout or b"").decode("utf-8", "replace")
-        stderr = (exc.stderr or b"").decode("utf-8", "replace") + "\n[tessctl] agent timed out"
+        stderr = (exc.stderr or b"").decode("utf-8", "replace") + "\n[tessallite-bot] agent timed out"
 
     with log_path.open("a", encoding="utf-8") as handle:
         handle.write(f"\n===== {context.job_id} :: {agent.name} =====\n")

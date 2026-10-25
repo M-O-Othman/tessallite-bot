@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-try:  # package import when run as ``python -m tessctl.worker``
+try:  # package import when run as ``python -m tessallite_bot.worker``
     from .agents import run_agent
     from .models import AgentConfig, AgentContext
 except ImportError:  # direct execution from a copied directory
@@ -297,7 +297,7 @@ def _write_result(result: dict[str, Any], path: Path) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="tessctl worker runner")
+    parser = argparse.ArgumentParser(description="tessallite-bot worker runner")
     parser.add_argument("--payload", required=True, help="path to the job payload JSON")
     parser.add_argument("--job-dir", default=None, help="directory for logs and results")
     args = parser.parse_args(argv)

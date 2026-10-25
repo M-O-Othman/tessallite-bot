@@ -1,4 +1,4 @@
-"""FastAPI application factory for tessctl."""
+"""FastAPI application factory for tessallite_bot."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ async def start_background_scheduler(app: FastAPI) -> None:
     """Advance the coordinator on a timer while the console is running.
 
     The scheduler lock inside the coordinator guarantees that this loop and a
-    separate ``tessctl watch`` process never dispatch the same job twice.
+    separate ``tessallite-bot watch`` process never dispatch the same job twice.
     """
     coordinator: Coordinator = app.state.coordinator
     interval = max(coordinator.config.web.background_tick_interval_seconds, 0.5)
@@ -59,7 +59,7 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
                     await task
 
     app = FastAPI(
-        title="tessctl Workplan Orchestrator",
+        title="tessallite-bot Workplan Orchestrator",
         description="Corporate Workplan Orchestration & Multi-Machine Agent Dispatch API",
         version="2.0.0",
         lifespan=lifespan,

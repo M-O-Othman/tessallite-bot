@@ -1,4 +1,4 @@
-"""Tests for the tessctl coordinator itself.
+"""Tests for the tessallite-bot coordinator itself.
 
 These exercise the failure paths that matter (spec §11.10): fake CLI output,
 wrong Git remote, two writers to one branch, occupied host, restart without
@@ -23,12 +23,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tessctl import config as config_module  # noqa: E402
-from tessctl import planner as planner_module  # noqa: E402
-from tessctl.coordinator import Coordinator  # noqa: E402
-from tessctl.config import ConfigError, load_config  # noqa: E402
-from tessctl.gpt_bridge import run_gpt_review  # noqa: E402
-from tessctl.worker import execute_job  # noqa: E402
+from tessallite_bot import config as config_module  # noqa: E402
+from tessallite_bot import planner as planner_module  # noqa: E402
+from tessallite_bot.coordinator import Coordinator  # noqa: E402
+from tessallite_bot.config import ConfigError, load_config  # noqa: E402
+from tessallite_bot.gpt_bridge import run_gpt_review  # noqa: E402
+from tessallite_bot.worker import execute_job  # noqa: E402
 
 FAKE_PLANNER = """\
 #!/usr/bin/env python3

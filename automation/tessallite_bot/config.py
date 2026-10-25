@@ -1,7 +1,7 @@
-"""Configuration loading for tessctl.
+"""Configuration loading for tessallite_bot.
 
 Every machine, host, repository, agent, binary path, flag template, policy and
-timeout used by tessctl is read from a TOML configuration file.  This module
+timeout used by tessallite-bot is read from a TOML configuration file.  This module
 deliberately contains **no** site-specific values: no host names, no
 repository paths, no agent names, no default policies.  Anything the code
 needs in order to act must be present in the configuration, otherwise the
@@ -10,9 +10,9 @@ loader raises :class:`ConfigError` and nothing is executed.
 Configuration precedence for the file location:
 
 1. explicit ``--config`` path given on the command line
-2. ``TESSCTL_CONFIG`` environment variable
-3. ``$XDG_CONFIG_HOME/tessctl/config.toml``
-4. ``~/.config/tessctl/config.toml``
+2. ``TESSALLITE_BOT_CONFIG`` environment variable
+3. ``$XDG_CONFIG_HOME/tessallite-bot/config.toml``
+4. ``~/.config/tessallite-bot/config.toml``
 """
 
 from __future__ import annotations
@@ -358,7 +358,7 @@ def _parse_machines(raw: dict[str, Any]) -> dict[str, MachineConfig]:
             agents=agents,
             gpt=_bool(body, "gpt", where, False),
             python=_str(body, "python", where, "python3"),
-            remote_state_dir=_str(body, "remote_state_dir", where, "~/.local/share/tessctl"),
+            remote_state_dir=_str(body, "remote_state_dir", where, "~/.local/share/tessallite-bot"),
             local=_bool(body, "local", where, False),
         )
     return machines
@@ -389,12 +389,12 @@ def _parse_paths(raw: dict[str, Any]) -> PathsConfig:
 
 
 def _default_config_path() -> Path:
-    env = os.environ.get("TESSCTL_CONFIG")
+    env = os.environ.get("TESSALLITE_BOT_CONFIG")
     if env:
         return _expand(env)
     xdg = os.environ.get("XDG_CONFIG_HOME")
     base = Path(xdg) if xdg else Path.home() / ".config"
-    return base / "tessctl" / "config.toml"
+    return base / "tessallite-bot" / "config.toml"
 
 
 def load_config(path: str | os.PathLike[str] | None = None) -> Config:
@@ -403,7 +403,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
     if not config_path.is_file():
         raise ConfigError(
             f"configuration file not found: {config_path}\n"
-            "Copy config.example.toml to that location and edit it; tessctl has no "
+            "Copy config.example.toml to that location and edit it; tessallite-bot has no "
             "built-in machine, repository or agent defaults."
         )
     try:

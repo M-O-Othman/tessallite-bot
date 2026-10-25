@@ -1,5 +1,11 @@
 # Tessallite Runtime Workplan Orchestrator
 
+> **Naming note (25 October 2026).** This specification was written when the product was
+> called `tessctl`. The product has since been renamed to **tessallite-bot** across the
+> code, the command line, the console and the documentation. Every occurrence of
+> `tessctl` below refers to the same tool. The command is now
+> `tessallite-bot run --text …` (the Python package is `tessallite_bot`).
+
 **One-phase implementation plan + technical specification**
 **Revision:** 2.0 — 23 October 2026
 **Design principle:** YAGNI. One natural-language workplan at runtime. No predefined review, fix, or merge workflow.

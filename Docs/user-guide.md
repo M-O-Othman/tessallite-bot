@@ -1,7 +1,7 @@
 # Tessallite Orchestrator — User Guide
 
 ## 1. Overview
-`tessctl` is a multi-machine workplan orchestrator that interprets natural-language or Markdown instructions into concrete jobs and dispatches them across configured worker hosts over SSH.
+`tessallite-bot` is a multi-machine workplan orchestrator that interprets natural-language or Markdown instructions into concrete jobs and dispatches them across configured worker hosts over SSH.
 
 The Web Service provides a minimalist, corporate-grade web dashboard and REST API enabling cross-machine access from any browser on the local network or VPN.
 
@@ -9,7 +9,7 @@ The Web Service provides a minimalist, corporate-grade web dashboard and REST AP
 
 ## 2. Configuration
 
-Web service parameters are declared in the `[web]` section of `~/.config/tessctl/config.toml`:
+Web service parameters are declared in the `[web]` section of `~/.config/tessallite-bot/config.toml`:
 
 ```toml
 [web]
@@ -33,7 +33,7 @@ From the repository checkout:
 
 ```bash
 cd tessallite-bot/automation
-./tessctl/bin/tessctl web
+./tessallite_bot/bin/tessallite-bot web
 ```
 
 ### CLI Options
@@ -44,7 +44,7 @@ cd tessallite-bot/automation
 
 Example:
 ```bash
-./tessctl/bin/tessctl web --host 0.0.0.0 --port 8123
+./tessallite_bot/bin/tessallite-bot web --host 0.0.0.0 --port 8123
 ```
 
 ---
