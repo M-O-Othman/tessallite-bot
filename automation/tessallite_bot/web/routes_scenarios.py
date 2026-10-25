@@ -22,6 +22,7 @@ class ScenarioInput(BaseModel):
     enabled: bool = False
     projects: list[str] = Field(default_factory=list)
     description: str = ""
+    integration_branch: str | None = None
     start_event: str
     steps: list[dict[str, Any]]
 
@@ -83,6 +84,7 @@ def save_scenario(scenario_id: str, payload: ScenarioInput, request: Request) ->
         "enabled": payload.enabled,
         "projects": payload.projects,
         "description": payload.description,
+        "integration_branch": payload.integration_branch,
         "start_event": payload.start_event,
         "steps": steps,
     }

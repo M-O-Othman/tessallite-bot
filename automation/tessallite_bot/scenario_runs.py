@@ -128,6 +128,7 @@ def enqueue(
             raise ConfigError(f"branch {branch!r} is already active in scenario run #{active['id']}")
         moment = _now()
         payload = dict(context or {})
+        payload["integration"] = bool(scenario.integration_branch and branch == scenario.integration_branch)
         if sha:
             payload["submitted_sha"] = sha.lower()
         doc = describe_scenario(scenario)
@@ -159,8 +160,14 @@ def claim(
             coordinator.config.repository(project)
             sql += " AND project = ?"
             args.append(project)
-        sql += " ORDER BY COALESCE(last_claimed_utc, created_utc), id"
-        for run in coordinator.db.execute(sql, args).fetchall():
+        runs = coordinator.db.execute(sql, args).fetchall()
+        # Integration branch takes first turn in its own configured scenario;
+        # per-tool capacity still comes from the eventual executable adapter.
+        runs.sort(key=lambda r: (
+            0 if (_definition(r).get("integration_branch") == r["subject"]) else 1,
+            r["last_claimed_utc"] or r["created_utc"], r["id"],
+        ))
+        for run in runs:
             snapshot = _definition(run)
             step = next((s for s in snapshot["steps"] if s["event"] == run["event"]), None)
             if step is None or step["tool"] != tool:

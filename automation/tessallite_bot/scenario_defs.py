@@ -31,6 +31,7 @@ class ScenarioDefinition:
     start_event: str
     steps: dict[str, ScenarioStep]
     description: str = ""
+    integration_branch: str | None = None
 
 
 def parse_scenarios(raw: dict[str, Any]) -> dict[str, ScenarioDefinition]:
@@ -88,10 +89,14 @@ def parse_scenarios(raw: dict[str, Any]) -> dict[str, ScenarioDefinition]:
             for outcome, target in step.outcomes.items():
                 if target not in TERMINALS and target not in steps:
                     raise ConfigError(f"[{where}] {step.event}.{outcome} leads to missing event {target!r}")
+        integration = node.get("integration_branch")
+        if integration is not None and (not isinstance(integration, str) or not integration.strip()):
+            raise ConfigError(f"[{where}].integration_branch must be a branch name or omitted")
         definitions[name] = ScenarioDefinition(
             name=name, enabled=enabled, projects=tuple(projects),
             start_event=start, steps=steps,
             description=str(node.get("description") or ""),
+            integration_branch=integration,
         )
     return definitions
 
@@ -102,6 +107,7 @@ def describe_scenario(scenario: ScenarioDefinition) -> dict[str, Any]:
         "id": scenario.name, "name": scenario.name,
         "enabled": scenario.enabled, "projects": list(scenario.projects),
         "start_event": scenario.start_event, "description": scenario.description,
+        "integration_branch": scenario.integration_branch,
         "steps": [
             {"event": step.event, "task": step.task, "tool": step.tool, "outcomes": dict(step.outcomes)}
             for step in scenario.steps.values()
