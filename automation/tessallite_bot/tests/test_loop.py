@@ -371,6 +371,23 @@ class TestSoftwareMerge(LoopCase):
             self.merge("main")
         self.assertIn("protected", str(protected.exception))
 
+    def copy(self, source: str, target: str):
+        repository = SimpleNamespace(protected_branches=("main",), base_branch="main")
+        with mock.patch.object(type(self.config), "repository", lambda _self, name: repository), \
+                mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)):
+            return loop_git.copy_branch(self.config, "default", source, target)
+
+    def test_a_branch_copy_is_exact_and_never_overwrites_or_touches_protected_names(self):
+        result = self.copy("task-one", "loop-task-one")
+        _git("fetch", "origin", cwd=self.repo)
+        self.assertEqual(_git("rev-parse", "origin/loop-task-one", cwd=self.repo), self.sha)
+        self.assertEqual(result["sha"], self.sha)
+        for target, words in (("loop-task-one", "already exists"), ("main", "protected"),
+                              ("bad name", "not a valid branch name")):
+            with self.assertRaises(ConfigError) as refused:
+                self.copy("task-one", target)
+            self.assertIn(words, str(refused.exception))
+
     def test_review_diff_is_the_branch_change_and_a_too_large_change_is_refused(self):
         _git("fetch", "origin", cwd=self.repo)
         base, diff = loop_git.review_diff(str(self.repo), "main", self.sha, 10_000)

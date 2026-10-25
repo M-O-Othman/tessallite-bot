@@ -6,6 +6,7 @@ conversation, a facts snapshot and the action catalogue, and returns
 
 * ``enrol_branch``   runs at once (the owner asked for it; the branch only queues)
 * ``switch_routine`` becomes a decision card; the owner's button switches it
+* ``prepare_branch`` becomes a decision card; the owner's button creates the copy and enrols it
 * ``run_plan``       becomes a plan preview card; the owner's Dispatch button starts it
 
 If the model is unavailable or its answer cannot be read, the deterministic chat
@@ -22,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import conversation, loop_enrol, routines
+from .. import conversation, loop_enrol, loop_git, routines
 from ..config import ConfigError
 from . import chat
 from .chief_chat import _snapshot, ask_model
@@ -154,6 +155,27 @@ def _enrol(coordinator: "Coordinator", project: str | None, action: dict[str, An
                      f"**{branch}** is queued, but the {scenario.name.replace('_', ' ')} is paused, so nothing will start.")
 
 
+def _prepare_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    target, source = str(action.get("branch") or "").strip(), str(action.get("from") or "").strip()
+    scenario, _ = _routine_for(coordinator, project, action.get("routine"))
+    db = coordinator.db
+    if not target or not source or scenario is None or not project:
+        conversation.append(db, project, "chief", "To prepare a branch I need the project, the branch to copy, "
+                            "a new name and the routine. Tell me what is missing.")
+        return
+    conversation.append(
+        db, project, "decision",
+        f"Create **{target}** as an exact copy of **{source}** and add it to the "
+        f"{scenario.name.replace('_', ' ')}? **{source}** itself stays untouched.",
+        decision={"options": [
+            {"id": "yes", "label": "Create and add", "action": {
+                "type": "prepare_branch", "branch": target, "from": source, "routine": scenario.name}},
+            {"id": "no", "label": "Not now", "action": {"type": "none"}},
+        ]},
+        details={"routine": scenario.name, "from": source, "branch": target},
+    )
+
+
 def _run_plan(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
     text = str(action.get("text") or "").strip()
     if not text:
@@ -175,6 +197,8 @@ def _apply(coordinator: "Coordinator", project: str | None, actions: list[dict[s
                 _switch_card(coordinator, project, scenario.name, bool(action.get("on", True)), "")
         elif kind == "run_plan":
             _run_plan(coordinator, project, action)
+        elif kind == "prepare_branch":
+            _prepare_card(coordinator, project, action)
 
 
 # -- entry points --------------------------------------------------------------
@@ -235,6 +259,12 @@ def decide(coordinator: "Coordinator", entry_id: int, choice: str) -> None:
         option = conversation.resolve(coordinator.db, entry_id, choice)
         action = option.get("action") or {}
         project = entry["project"]
+        if action.get("type") == "prepare_branch":
+            created = loop_git.copy_branch(coordinator.config, project, action["from"], action["branch"])
+            conversation.append(coordinator.db, project, "chief",
+                                f"Created **{created['branch']}** as a copy of **{created['source']}**; "
+                                f"adding it to the {action['routine'].replace('_', ' ')}.")
+            _enrol(coordinator, project, {"branch": created["branch"], "routine": action["routine"]})
         if action.get("type") == "switch_routine":
             name, on = action["routine"], bool(action.get("on"))
             routines.switch(coordinator, name, on)

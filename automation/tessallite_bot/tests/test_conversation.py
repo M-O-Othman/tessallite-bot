@@ -128,6 +128,22 @@ class TestFrontDoor(ConversationCase):
         self.assertTrue(routines.is_on(self.db, "loop"))
         self.assertIn("is on", self.entries()[-1]["text"])
 
+    def test_preparing_a_branch_waits_for_the_owner_then_copies_and_enrols_it(self):
+        action = {"type": "prepare_branch", "branch": "loop-lite", "from": "lite", "routine": "loop"}
+        copied = {"branch": "loop-lite", "source": "lite", "sha": "e" * 40}
+        with self.model_says("I can prepare that.", action), \
+                mock.patch.object(chief_front.loop_git, "copy_branch", return_value=copied) as copy:
+            chief_front.submit(self.coordinator, "default", "benchmark the loop on lite", background=False)
+            card = self.entries()[-1]
+            self.assertEqual(card["kind"], "decision")
+            copy.assert_not_called()                        # nothing happens before the owner agrees
+            with self.fake_enrol():
+                chief_front.decide(self.coordinator, card["id"], "yes")
+            copy.assert_called_once()
+        self.assertEqual(scenario_runs.list_runs(self.coordinator, "default")[0]["subject"], "loop-lite")
+        texts = [e["text"] for e in self.entries()]
+        self.assertTrue(any("Created **loop-lite**" in t for t in texts))
+
     def test_an_unreadable_model_answer_falls_back_to_the_records(self):
         with mock.patch.object(chief_front, "ask_model", return_value="not json at all"):
             chief_front.submit(self.coordinator, "default", "status", background=False)

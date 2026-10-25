@@ -26,6 +26,10 @@ Reply with exactly one JSON object and nothing else:
 actions = """
 {"type": "enrol_branch", "branch": "<branch name>", "routine": "<routine id, optional>"}
     Add a pushed branch to a routine's queue (for example "add branch demo-1 to the loop").
+{"type": "prepare_branch", "branch": "<new branch name>", "from": "<existing branch>", "routine": "<routine id, optional>"}
+    Create a new working branch as an exact copy of an existing one and add it to a routine
+    (for example "run the workday loop on lite-version as a benchmark": a copy keeps the
+    original untouched). The owner confirms with a button. Pick a short, clear new name.
 {"type": "switch_routine", "routine": "<routine id>", "on": true|false}
     Turn a routine on or off. The owner confirms with a button.
 {"type": "run_plan", "text": "<the owner's instruction, verbatim>"}

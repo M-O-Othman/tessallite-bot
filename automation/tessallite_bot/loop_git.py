@@ -9,11 +9,11 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from .branches import is_protected, protected_set
+from .branches import is_protected, protected_set, sanitize_ref
 from .config import Config
 from .models import ConfigError
 
-__all__ = ["local_checkout", "fetch", "remote_sha", "review_diff", "merge_into"]
+__all__ = ["local_checkout", "fetch", "remote_sha", "review_base", "review_diff", "merge_into", "copy_branch"]
 
 
 def _git(repo: str, *args: str) -> tuple[int, str]:
@@ -110,3 +110,26 @@ def merge_into(
         _git(repo, "worktree", "remove", str(work_dir))
     return {"target": target, "merged_sha": merged, "created": existing is None,
             "source_sha": source_sha, "start_sha": start}
+
+
+def copy_branch(config: Config, project: str, source: str, target: str) -> dict[str, str]:
+    """Create ``target`` on origin as an exact copy of ``source``; never overwrites a branch.
+
+    Used when the owner asks the Chief of Staff to prepare a working branch for a
+    routine (for example a copy of the project's working line for a benchmark run).
+    """
+    repository = config.repository(project)
+    if sanitize_ref(target) != target:
+        raise ConfigError(f"{target!r} is not a valid branch name")
+    protected = protected_set(repository.protected_branches, config.worker.protected_branches)
+    if is_protected(target, protected):
+        raise ConfigError(f"branch {target!r} is protected in project {project!r}")
+    repo = local_checkout(config, project)
+    fetch(repo)
+    if remote_sha(repo, target) is not None:
+        raise ConfigError(f"branch {target!r} already exists; choose another name")
+    sha = remote_sha(repo, source)
+    if sha is None:
+        raise ConfigError(f"branch {source!r} is not on origin")
+    _must(repo, "push", "origin", f"{sha}:refs/heads/{target}")
+    return {"branch": target, "source": source, "sha": sha}
