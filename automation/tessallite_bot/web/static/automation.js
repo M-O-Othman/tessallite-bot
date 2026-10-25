@@ -14,7 +14,7 @@ function notice(message, error=false) {
   box.className=error?'notice notice-error':'notice';
 }
 function defaultLink(index) {
-  return {event:index?'next_event':'start', task:'', tool:'manual',
+  return {event:index?'next_event':'start', task:'', tool:'',
     outcomes:{completed:index?'$done':'$done',failed:'$blocked'}};
 }
 function sampleScenario() {
@@ -51,7 +51,7 @@ function toolOptions(selected) {
     ids.add(id);
     options.push('<option value="'+esc(id)+'"'+(id===selected?' selected':'')+'>'+esc(label)+'</option>');
   }
-  add('', 'Select Tool');
+  options.push('<option value=""'+(!selected?' selected':'')+'>Choose a Tool</option>');
   for(const tool of state.tools || []) {
     add(tool.id, tool.label + (tool.enabled?'':' · disabled'));
   }
@@ -66,7 +66,7 @@ function renderLinks() {
     const row=html('<div class="scenario-link" data-index="'+i+'">'+
       '<label>Event<input data-field="event" value="'+esc(link.event)+'" placeholder="event_name"></label>'+
       '<label>Task<textarea data-field="task" rows="2" placeholder="What must happen?">'+esc(link.task)+'</textarea></label>'+
-      '<label>Tool<select data-field="tool" aria-label="Tool for '+esc(link.event)+'">'+toolOptions(link.tool)+'</select></label>'+
+      '<label>Tool<select data-field="tool" required aria-label="Tool for '+esc(link.event)+'">'+toolOptions(link.tool)+'</select></label>'+
       '<label>Outcome<input data-field="outcomes" value="'+esc(Object.entries(link.outcomes).map(([a,b])=>a+'='+b).join(', '))+'" placeholder="success=next_event"></label>'+
       '<button type="button" class="scenario-remove" title="Remove link" aria-label="Remove link">×</button></div>');
     row.querySelector('.scenario-remove').addEventListener('click',()=>{collect();links.splice(i,1);renderLinks();});
