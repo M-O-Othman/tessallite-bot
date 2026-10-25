@@ -119,3 +119,93 @@ The Automation element opens the one-screen scenario editor and links to Bots,
 machines and projects. Each scenario row is one small four-part link, with no
 extra configuration hierarchy. Bot identities and their PNGs remain stable;
 Chief of Staff and GPT are tools, not fictional team members.
+
+
+## Generic reusable Tools — no extra workflow concepts
+
+A Tool is a **registered capability**, never a Bot, a card, a task or an LLM
+permission grant. The same contract describes **GPT deep review**, **ZIP
+compression**, a local test, or a future service adapter:
+
+- **Identity**: ID, display name and a short description ("when to use this").
+- **Adapter**: a trusted implementation installed in the controller, not a
+  shell command constructed by an LLM.
+- **Parameter contract**: typed, named inputs with descriptions and required
+  flags. The Chief of Staff supplies values based on the task and context.
+- **Availability**: enabled/disabled and optional project restrictions.
+- **Result**: the adapter provides an observed outcome and evidence.
+
+Tools live in the existing configuration under `[tools.<id>]`. The Automation
+screen has **one Tool selector per scenario step** and a **collapsed Tools
+section** with GPT and ZIP starter templates. It has no additional settings
+page. Technical adapter names and parameter JSON are hidden under Advanced.
+
+### Example Tool manifests
+
+```toml
+[tools.zip]
+label = "ZIP compression"
+description = "Compress selected files into an archive in the project artifact store"
+adapter = "archive_zip"
+enabled = false
+
+[tools.zip.parameters.sources]
+type = "string_list"
+description = "Relative file paths within the project checkout"
+required = true
+
+[tools.zip.parameters.archive_name]
+type = "string"
+description = "Output ZIP filename"
+required = true
+
+[tools.gpt_review]
+label = "GPT deep review"
+description = "Review an exact commit range and return findings classified by severity"
+adapter = "gpt_bridge"
+enabled = false
+
+[tools.gpt_review.parameters.branch]
+type = "string"
+description = "Branch name being reviewed"
+required = true
+
+[tools.gpt_review.parameters.head_sha]
+type = "string"
+description = "Exact target commit SHA"
+required = true
+```
+
+These snippets demonstrate the format. The full GPT starter has repository,
+branch, base SHA and head SHA. Nothing starts automatically by saving a Tool.
+
+### How the Chief of Staff chooses inputs
+
+When a scenario step names a registered Tool, the controller can supply its
+description, required input contract, current task, and relevant event context.
+The Chief of Staff LLM proposes a JSON parameter object. Software rejects
+extra/missing/mistyped parameters and refuses ungrounded execution: proposing
+parameters is **not** the same as executing a tool.
+
+Endpoints:
+
+- `GET /api/tools` — catalog and disabled GPT/ZIP starter templates
+- `PUT /api/tools/{id}` — create or update a reusable Tool
+- `DELETE /api/tools/{id}` — delete only if no scenario references it
+- `POST /api/tools/{id}/parameters` — Chief-of-Staff parameter proposal, **no execution**
+- `POST /api/tools/{id}/execute` — explicit invocation through a connected adapter only
+
+**ZIP** has a restricted local adapter: it reads explicitly named regular files
+from an authorised local project checkout; it rejects paths outside the
+checkout and symlinks, caps file counts/sizes, and saves archives outside source
+trees. **GPT** remains available as a reusable Tool definition and parameter
+contract, but its scenario execution adapter is not yet connected. Unknown
+adapter IDs cannot be executed by adding text to a Tool configuration.
+
+At scenario enrollment, registered Tool contracts are snapshotted. The task
+claim carries that pinned signature, allowing a future adapter to request LLM
+parameters without silently changing the contract on an in-flight branch.
+
+This does **not** convert the generic scenario queue into an autonomous review,
+fix or merge engine. The same trust and Git invariants described above remain
+requirements before enabling that workday loop.

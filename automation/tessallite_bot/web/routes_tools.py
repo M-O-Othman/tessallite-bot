@@ -58,7 +58,7 @@ def put_tool(tool_id: str, payload: ToolInput, request: Request) -> dict[str, An
     if not ID.fullmatch(tool_id):
         raise HTTPException(status_code=400, detail="Tool ID must use letters, digits, hyphens or underscores")
     coordinator = request.app.state.coordinator
-    values = payload.model_dump()
+    values = payload.model_dump() if hasattr(payload, 'model_dump') else payload.dict()
     with coordinator._lock:
         source = coordinator.config.source.read_text(encoding="utf-8")
         next_text = config_store.replace_table(source, ("tools", tool_id), values)

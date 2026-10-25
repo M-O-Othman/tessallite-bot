@@ -17,6 +17,9 @@ the coordinator records actual exit codes, commits and output.
 * **Scenarios** (/automation): optional project-scoped Event → Task → Tool → Outcome graphs.
   Configuration and an auditable queue are implemented; the GPT/fixer/merge execution
   adapters are not yet connected. See docs/enhancements/scenario-contract.md.
+* **Tools**: reusable capabilities in the same Automation screen (collapsed by default).
+  Chief of Staff proposes typed inputs from the task. ZIP has a safe local adapter; GPT
+  is a registered review Tool example pending its scenario runner connection.
 * **Branch rules**: fixed or dynamic branch names; `main` and every protected branch are
   preserved unless the configuration allows a write for that repository.
 * **Fleet**: any configured machine can run work; one writer per branch across the fleet.
