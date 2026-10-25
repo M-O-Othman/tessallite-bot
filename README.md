@@ -18,6 +18,10 @@ the coordinator records actual exit codes, commits and output.
   cover machines, projects, saved plans, schedules and notifications in the existing TOML file.
 * **Saved plans**: recurring workflows written in your own words and run on a schedule, with a
   helper that checks them before they are saved. No workflow is built into the code.
+* **Sample workday seeding**: preview and seed the optional sample review/fix/merge
+  scenario with `python3 automation/scripts/seed_sample_workday.py`.
+  See [sample seed instructions](docs/sample-workday-seed.md); apply never queues a
+  fake branch or changes an external Tool.
 * **Scenarios** (/automation): optional project-scoped Event → Task → Tool → Outcome graphs.
   The web server runs enabled scenarios through four generic adapters: GPT review, Chief of
   Staff decision (checked against the scenario's own policy), fixer Bot, and a software merge
