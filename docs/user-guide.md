@@ -65,12 +65,16 @@ configuration. It adds and updates; it never deletes anything, and running work 
   A 2 MB limit and 2048-pixel maximum per dimension apply. PNGs are stored privately outside
   the static web tree, served only through authenticated API requests. **Remove PNG** restores
   the fallback symbol. A Bot keeps its avatar when tasks or harnesses change.
-* **Live execution** (right side): the **Automation** element represents your Team Lead and
-  links directly to Setup. Every Bot stays visible with its avatar, machine, harnesses and
-  current branch if working. Light moves only for active jobs; idle Bots stay quiet.
-  Select a Bot to see its task and a direct Edit Bot link. **Motion demo** explicitly labels
-  simulated activity and never dispatches work. Counters are evidence-based: a completed fix
-  job has a new commit; a review counts only when a review artifact is saved.
+* **One Chief-of-Staff conversation** (centre): tell the Chief of Staff what needs doing,
+  review its proposed workplan, and receive real task results. There are no separate Bot chats.
+  The workspace shows human task titles and progress sentences by default, never database ids.
+* **Team roster** (left): persistent uploaded Bot avatars, names and one-line statuses.
+  Select a Bot to see its current machine, harness, branch and working personality on the right;
+  doing so does not start a conversation or launch a task.
+* **Live work** (right): tasks, queue, attention items and events reported from the coordinator.
+  The Automation link opens scenarios and reusable Tools. The large animated network is not
+  the default screen. Work statuses reflect actual jobs and evidence rather than sample data.
+  Precise timestamps, commit ids, host paths and database references are in Details only.
 * **Settings** (the gear, top right): the Setup Wizard, all configuration pages, and under
   *This browser* the access token and light or dark mode.
 * The ready-made prompts under the box are the questions the chat understands; select one to
@@ -93,10 +97,10 @@ scenario's `policy` in the configuration file.
    merges into it until the Chief of Staff marks it trusted (or waives minor findings with a
    written reason).
 
-The Chief of Staff and the review tool are tools, not Bots: their current work shows on the
-Team Lead element of the live network.  Fixer Bots show on their own cards with their
-personality.  A step that fails to start waits `retry_after_seconds` (10 minutes by default)
-before it is tried again.
+The Chief of Staff and the review service remain tools, not fixer Bots. Their recorded
+activities appear in the live work panel; fixer Bots retain their personalities and avatars
+in the team roster. A step that fails to start waits `retry_after_seconds` (10 minutes by
+default) before it is tried again.
 
 ## 2. The chat
 
@@ -107,12 +111,12 @@ jump to the box).
 
 | Ask | You get |
 |---|---|
-| `status` | overview: plans, active plans, running jobs, jobs waiting for approval, machines, planner |
+| `status`, `give me an update`, `what needs my attention?` | A concise briefing about running work, approvals and automation queue; technical metrics are behind Details |
 | `what's running on cleo?` | the machine and its running and queued jobs |
 | `machines` | every machine, how it is reached, agents, capabilities, jobs running of its limit, repositories |
 | `agents` | every agent and the machines that have it |
-| `list plans`, `list failed plans` | plans, newest first, with a filter box |
-| `show the plan`, `show plan P-20261025-001` | the plan with every job, its machine, branch, state and report |
+| `list plans`, `list failed plans` | Work titles, real progress, and a concise next-step description; expand Details only when needed |
+| `show the plan`, `show plan P-20261025-001` | A narrative update first; its exact plan id, jobs, machines and reports remain available on demand |
 | `show job P-20261025-001:J1` | one job with its pre-flight checks and branch policy |
 | `logs P-20261025-001 J1` | captured output with search, job selector, Live and Copy |
 | `which groups converged?` | each saved plan, the branches it wrote, its runs, and whether it converged |
