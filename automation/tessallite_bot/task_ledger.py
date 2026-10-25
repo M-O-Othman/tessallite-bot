@@ -104,7 +104,7 @@ def _history(db: sqlite3.Connection, task_id: str, actor: str, action: str,
              state: str, detail: dict[str, Any]) -> None:
     db.execute(
         "INSERT INTO work_task_history (task_id,utc,actor,action,state,detail_json) VALUES (?,?,?,?,?,?)",
-        (task_id, _utc(), actor, action, state, _json(detail)),
+        (task_id, _utc(), actor, action, state, _json(detail, 96000)),
     )
 
 
@@ -266,8 +266,8 @@ def record_job(coordinator: "Coordinator", job_id: str) -> dict[str, Any] | None
         description = ""
     task = create(
         db, source_type="job", source_key=source,
-        project=job.repository or coordinator.config.default_repository().name
-                if coordinator.config.default_repository() else job.repository,
+        project=job.repository or (coordinator.config.default_repository().name
+                if coordinator.config.default_repository() else None),
         branch=job.branch, title=(description or job.purpose or "Assigned work")[:200],
         owner=job.operator or "Chief of Staff",
         executor=job.operator or job.agent,

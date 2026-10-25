@@ -24,7 +24,7 @@ from typing import Any, Iterable
 
 import fcntl
 
-from . import events, fleet, notify, saved_plans, schedules, scenario_runs
+from . import events, fleet, notify, saved_plans, schedules, scenario_runs, task_ledger
 from .branches import protected_set, protected_write_allowed, render_branch_name
 from .config import Config, ConfigError, MachineConfig
 from .planner import PlanInterpretation, PlannedJob, interpret_plan, validate_jobs
@@ -169,11 +169,13 @@ class Coordinator:
         self.db.executescript(schedules.SERIES_SCHEMA)
         self.db.executescript(events.EVENTS_SCHEMA)
         self.db.executescript(scenario_runs.SCENARIO_SCHEMA)
+        self.db.executescript(task_ledger.TASK_SCHEMA)
         for table, columns in MIGRATIONS.items():
             present = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
             for column, kind in columns.items():
                 if column not in present:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        task_ledger.reconcile_jobs(self)  # idempotent backfill after migrations
         self.db.commit()
 
     def close(self) -> None:
@@ -420,6 +422,7 @@ class Coordinator:
                     job.purpose,
                 ),
             )
+            task_ledger.record_job(self, job_id)
             if approval:
                 self._event("approval_required", job, plan_id, mode=job.mode)
                 self.emit(
@@ -993,6 +996,7 @@ class Coordinator:
                 plan_id=plan_id or job_id.split(":", 1)[0], job_id=job_id, machine=job.machine,
                 repository=repository, branch=job.branch, operator=getattr(job, "operator", None), **detail,
             )
+            task_ledger.record_job(self, job_id)
         else:
             events.record(self.db, kind, plan_id=plan_id, **detail)
 
@@ -1340,6 +1344,7 @@ class Coordinator:
                 continue
             self.db.execute("UPDATE jobs SET state = 'QUEUED' WHERE id = ?", (job.id,))
             resumed.append(f"{job.id} (re-queued)")
+        task_ledger.reconcile_jobs(self)
         self.db.commit()
         return resumed
 
