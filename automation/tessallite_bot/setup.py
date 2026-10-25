@@ -119,7 +119,7 @@ def draft_from_config(text: str) -> dict[str, Any]:
         ],
         "operators": [
             {"id": name, **{k: body.get(k) for k in ("display_name", "avatar", "machine", "allowed_harnesses",
-                                                     "preferred_harness", "description", "instructions")}}
+                                                     "preferred_harness", "description", "instructions", "personality")}}
             for name, body in (data.get("operators") or {}).items()
         ],
         "tools": {
@@ -214,6 +214,7 @@ def build_text(current: str | None, draft: dict[str, Any], bootstrap: bool) -> s
             "preferred_harness": operator.get("preferred_harness"),
             "description": operator.get("description"),
             "instructions": operator.get("instructions"),
+            "personality": operator.get("personality"),
         })
         text = replace_table(text, ("operators", oid), body)
 

@@ -68,6 +68,7 @@ class OperatorConfig:
     preferred_harness: str | None
     description: str
     instructions: str = ""
+    personality: str = ""
 
 
 @dataclass(frozen=True)
@@ -250,6 +251,7 @@ def parse_operators(raw: dict[str, Any]) -> dict[str, OperatorConfig]:
             preferred_harness=_opt_str(body, "preferred_harness", where),
             description=str(body.get("description", "")),
             instructions=str(body.get("instructions", "")),
+            personality=str(body.get("personality", "")),
         )
     return operators
 
