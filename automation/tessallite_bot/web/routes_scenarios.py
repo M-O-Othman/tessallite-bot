@@ -82,6 +82,7 @@ def save_scenario(scenario_id: str, payload: ScenarioInput, request: Request) ->
             raise HTTPException(status_code=400, detail=f"Duplicate event: {event}")
         steps[event] = {
             "task": item.get("task"), "tool": item.get("tool"), "outcomes": item.get("outcomes"),
+            "required_evidence": item.get("required_evidence") or {},
         }
     candidate = {
         "enabled": payload.enabled,

@@ -6,7 +6,7 @@ cycles are intentional. No scenario is enabled implicitly.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .models import ConfigError
@@ -21,6 +21,8 @@ class ScenarioStep:
     task: str
     tool: str
     outcomes: dict[str, str]
+    # For each outcome, a list of required evidence paths (e.g. tests.passed).
+    required_evidence: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -100,7 +102,21 @@ def parse_scenarios(raw: dict[str, Any]) -> dict[str, ScenarioDefinition]:
                 ):
                     raise ConfigError(f"[{ref}].outcomes.{result} is not an event or terminal")
                 checked[result] = destination
-            steps[event] = ScenarioStep(event, task.strip(), tool, checked)
+            required = step.get("required_evidence") or {}
+            if not isinstance(required, dict):
+                raise ConfigError(f"[{ref}].required_evidence must be a table")
+            checks = {}
+            for outcome, paths in required.items():
+                if outcome not in checked:
+                    raise ConfigError(f"[{ref}].required_evidence names undeclared outcome {outcome!r}")
+                if not isinstance(paths, list) or len(paths) > 32 or any(
+                    not isinstance(x, str) or not re.fullmatch(
+                        r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*", x
+                    ) for x in paths
+                ):
+                    raise ConfigError(f"[{ref}].required_evidence.{outcome} must list valid evidence paths")
+                checks[outcome] = tuple(paths)
+            steps[event] = ScenarioStep(event, task.strip(), tool, checked, checks)
         start = node.get("start_event")
         if not isinstance(start, str) or start not in steps:
             raise ConfigError(f"[{where}].start_event must match a step's event")
@@ -196,7 +212,9 @@ def describe_scenario(scenario: ScenarioDefinition) -> dict[str, Any]:
         "integration_branch": scenario.integration_branch,
         "policy": policy_dict(scenario.policy),
         "steps": [
-            {"event": step.event, "task": step.task, "tool": step.tool, "outcomes": dict(step.outcomes)}
+            {"event": step.event, "task": step.task, "tool": step.tool,
+             "outcomes": dict(step.outcomes),
+             "required_evidence": {key: list(paths) for key, paths in step.required_evidence.items()}}
             for step in scenario.steps.values()
         ],
     }

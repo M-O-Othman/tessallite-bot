@@ -270,6 +270,16 @@ def complete(
         target = step["outcomes"].get(outcome)
         if target is None:
             raise ConfigError(f"{step['event']!r} has no declared outcome {outcome!r}")
+        # Generic quality gates are configuration, not code for a specific tool.
+        # Missing or false evidence can never advance a protected outcome.
+        for path in (step.get("required_evidence") or {}).get(outcome, []):
+            value = evidence
+            for field in path.split("."):
+                value = value.get(field) if isinstance(value, dict) else None
+            if value is None or value is False or value == "" or value == []:
+                raise ConfigError(
+                    f"cannot accept outcome {outcome!r}: evidence {path!r} is absent or failing"
+                )
         if not isinstance(evidence, dict) or not evidence or len(json.dumps(evidence)) > 64_000:
             raise ConfigError("tool results require bounded, nonempty evidence")
         merged_context = json.loads(run["context_json"])
