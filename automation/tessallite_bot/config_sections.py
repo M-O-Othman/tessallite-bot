@@ -1,0 +1,283 @@
+"""Configuration sections added for repositories, saved plans, schedules,
+notifications and the chat page.
+
+Kept apart from :mod:`tessallite_bot.config` so that the loader stays readable.
+Like the rest of the configuration, nothing here carries a site fact: every
+repository, plan, schedule and channel is a table in the TOML file.
+
+Saved plans are parsed leniently on purpose.  A plan the owner is still writing
+must not stop the coordinator from starting; whether a plan is complete enough
+to save or to run is decided by :mod:`tessallite_bot.saved_plans`.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+from dataclasses import dataclass
+from typing import Any
+
+from .models import ConfigError
+
+__all__ = [
+    "RepositoryConfig",
+    "SavedPlanConfig",
+    "ScheduleConfig",
+    "NotificationConfig",
+    "ChatConfig",
+    "BRANCH_RULES",
+    "NOTIFICATION_KINDS",
+    "NOTIFICATION_EVENTS",
+    "parse_repositories",
+    "parse_saved_plans",
+    "parse_schedules",
+    "parse_notifications",
+    "parse_chat",
+    "is_ip_literal",
+]
+
+BRANCH_RULES = ("fixed", "dynamic", "none")
+NOTIFICATION_KINDS = ("file", "command", "webhook")
+NOTIFICATION_EVENTS = ("started", "finished", "failed", "blocked", "stopped", "approval", "converged")
+
+
+@dataclass(frozen=True)
+class RepositoryConfig:
+    """One repository the fleet may work on."""
+
+    name: str
+    description: str
+    remote_url: str | None
+    allowed_remotes: tuple[str, ...]
+    protected_branches: tuple[str, ...]
+    allow_protected_writes: tuple[str, ...]
+    branch_pattern: str | None
+    base_branch: str | None
+    default: bool
+    fetch_before_run: bool
+
+
+@dataclass(frozen=True)
+class SavedPlanConfig:
+    """A workflow the owner wrote in their own words and saved."""
+
+    name: str
+    description: str
+    text: str
+    repository: str | None
+    branch_rule: str | None
+    branch: str | None
+    branch_pattern: str | None
+    machines: tuple[str, ...]
+    max_runs: int | None
+    until: str | None
+    stop_on: tuple[str, ...]
+    stop_when_output_contains: str | None
+    notify: tuple[str, ...]
+    approve_before: tuple[str, ...]
+    template: str | None
+
+
+@dataclass(frozen=True)
+class ScheduleConfig:
+    name: str
+    plan: str
+    every: str | None
+    daily_at: str | None
+    enabled: bool
+    skip_if_running: bool
+
+
+@dataclass(frozen=True)
+class NotificationConfig:
+    name: str
+    kind: str
+    path: str | None
+    command: tuple[str, ...]
+    url_env: str | None
+    events: tuple[str, ...]
+    enabled: bool
+
+
+@dataclass(frozen=True)
+class ChatConfig:
+    confirm_before_dispatch: bool = True
+    recent_plans: int = 10
+
+
+# --------------------------------------------------------------------------
+# small typed readers (the loader's own helpers live in config.py; these are
+# local so that this module does not import the loader)
+# --------------------------------------------------------------------------
+
+
+def _table(body: Any, where: str) -> dict[str, Any]:
+    if not isinstance(body, dict):
+        raise ConfigError(f"[{where}] must be a table")
+    return body
+
+
+def _opt_str(body: dict[str, Any], key: str, where: str) -> str | None:
+    value = body.get(key)
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise ConfigError(f"[{where}].{key} must be a string, got {value!r}")
+    return value
+
+
+def _strs(body: dict[str, Any], key: str, where: str, default: tuple[str, ...] = ()) -> tuple[str, ...]:
+    value = body.get(key)
+    if value is None:
+        return default
+    if isinstance(value, str):
+        return (value,)
+    if isinstance(value, list) and all(isinstance(v, str) for v in value):
+        return tuple(value)
+    raise ConfigError(f"[{where}].{key} must be a list of strings, got {value!r}")
+
+
+def _flag(body: dict[str, Any], key: str, where: str, default: bool) -> bool:
+    value = body.get(key, default)
+    if isinstance(value, bool):
+        return value
+    raise ConfigError(f"[{where}].{key} must be true or false, got {value!r}")
+
+
+def _opt_int(body: dict[str, Any], key: str, where: str) -> int | None:
+    value = body.get(key)
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ConfigError(f"[{where}].{key} must be a whole number, got {value!r}")
+    return value
+
+
+def is_ip_literal(host: str) -> bool:
+    """True when ``host`` is an IP address rather than a machine name."""
+    candidate = host.strip().strip("[]")
+    if "@" in candidate:
+        candidate = candidate.split("@", 1)[1]
+    try:
+        ipaddress.ip_address(candidate)
+    except ValueError:
+        return False
+    return True
+
+
+# --------------------------------------------------------------------------
+# parsers
+# --------------------------------------------------------------------------
+
+
+def parse_repositories(raw: dict[str, Any]) -> dict[str, RepositoryConfig]:
+    repositories: dict[str, RepositoryConfig] = {}
+    for name, body in raw.items():
+        where = f"repositories.{name}"
+        body = _table(body, where)
+        repositories[name] = RepositoryConfig(
+            name=name,
+            description=str(body.get("description", "")),
+            remote_url=_opt_str(body, "remote_url", where),
+            allowed_remotes=_strs(body, "allowed_remotes", where),
+            protected_branches=_strs(body, "protected_branches", where, ("main",)),
+            allow_protected_writes=_strs(body, "allow_protected_writes", where),
+            branch_pattern=_opt_str(body, "branch_pattern", where),
+            base_branch=_opt_str(body, "base_branch", where),
+            default=_flag(body, "default", where, False),
+            fetch_before_run=_flag(body, "fetch_before_run", where, False),
+        )
+    return repositories
+
+
+def parse_saved_plans(raw: dict[str, Any]) -> dict[str, SavedPlanConfig]:
+    plans: dict[str, SavedPlanConfig] = {}
+    for name, body in raw.items():
+        where = f"plans.{name}"
+        body = _table(body, where)
+        plans[name] = SavedPlanConfig(
+            name=name,
+            description=str(body.get("description", "")),
+            text=str(body.get("text", "")),
+            repository=_opt_str(body, "repository", where),
+            branch_rule=_opt_str(body, "branch_rule", where),
+            branch=_opt_str(body, "branch", where),
+            branch_pattern=_opt_str(body, "branch_pattern", where),
+            machines=_strs(body, "machines", where),
+            max_runs=_opt_int(body, "max_runs", where),
+            until=_opt_str(body, "until", where),
+            stop_on=_strs(body, "stop_on", where),
+            stop_when_output_contains=_opt_str(body, "stop_when_output_contains", where),
+            notify=_strs(body, "notify", where),
+            approve_before=_strs(body, "approve_before", where),
+            template=_opt_str(body, "template", where),
+        )
+    return plans
+
+
+def parse_schedules(raw: dict[str, Any]) -> dict[str, ScheduleConfig]:
+    schedules: dict[str, ScheduleConfig] = {}
+    for name, body in raw.items():
+        where = f"schedules.{name}"
+        body = _table(body, where)
+        plan = _opt_str(body, "plan", where)
+        if plan is None:
+            raise ConfigError(f"[{where}] must name the saved plan it runs (plan = \"...\")")
+        every = _opt_str(body, "every", where)
+        daily_at = _opt_str(body, "daily_at", where)
+        if bool(every) == bool(daily_at):
+            raise ConfigError(f"[{where}] needs exactly one of 'every' or 'daily_at'")
+        schedules[name] = ScheduleConfig(
+            name=name,
+            plan=plan,
+            every=every,
+            daily_at=daily_at,
+            enabled=_flag(body, "enabled", where, True),
+            skip_if_running=_flag(body, "skip_if_running", where, True),
+        )
+    return schedules
+
+
+def parse_notifications(raw: dict[str, Any]) -> dict[str, NotificationConfig]:
+    channels: dict[str, NotificationConfig] = {}
+    for name, body in raw.items():
+        where = f"notifications.{name}"
+        body = _table(body, where)
+        kind = _opt_str(body, "kind", where) or ""
+        if kind not in NOTIFICATION_KINDS:
+            raise ConfigError(
+                f"[{where}].kind must be one of {', '.join(NOTIFICATION_KINDS)}, got {kind!r}"
+            )
+        events = _strs(body, "events", where, NOTIFICATION_EVENTS)
+        unknown = [e for e in events if e not in NOTIFICATION_EVENTS]
+        if unknown:
+            raise ConfigError(f"[{where}].events has unknown events: {', '.join(unknown)}")
+        channel = NotificationConfig(
+            name=name,
+            kind=kind,
+            path=_opt_str(body, "path", where),
+            command=_strs(body, "command", where),
+            url_env=_opt_str(body, "url_env", where),
+            events=events,
+            enabled=_flag(body, "enabled", where, True),
+        )
+        if kind == "file" and not channel.path:
+            raise ConfigError(f"[{where}] is a file channel but has no 'path'")
+        if kind == "command" and not channel.command:
+            raise ConfigError(f"[{where}] is a command channel but has no 'command'")
+        if kind == "webhook" and not channel.url_env:
+            raise ConfigError(
+                f"[{where}] is a webhook channel but has no 'url_env' (the URL is a secret "
+                "and is read from that environment variable)"
+            )
+        channels[name] = channel
+    return channels
+
+
+def parse_chat(raw: dict[str, Any]) -> ChatConfig:
+    where = "chat"
+    raw = _table(raw, where)
+    recent = _opt_int(raw, "recent_plans", where)
+    return ChatConfig(
+        confirm_before_dispatch=_flag(raw, "confirm_before_dispatch", where, True),
+        recent_plans=recent if recent and recent > 0 else 10,
+    )

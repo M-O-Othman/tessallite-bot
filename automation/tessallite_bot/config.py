@@ -24,6 +24,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
+from .config_sections import (
+    ChatConfig,
+    NotificationConfig,
+    RepositoryConfig,
+    SavedPlanConfig,
+    ScheduleConfig,
+    is_ip_literal,
+    parse_chat,
+    parse_notifications,
+    parse_repositories,
+    parse_saved_plans,
+    parse_schedules,
+)
 from .models import AgentConfig, ConfigError
 
 __all__ = [
@@ -39,9 +52,20 @@ __all__ = [
     "ValidationConfig",
     "WorkerConfig",
     "WebConfig",
+    "RepositoryConfig",
+    "SavedPlanConfig",
+    "ScheduleConfig",
+    "NotificationConfig",
+    "ChatConfig",
     "Config",
     "load_config",
+    "load_env_file",
+    "DEFAULT_REPOSITORY",
 ]
+
+# The name given to the repository described by the legacy [git] section when
+# the file declares no [repositories.*] tables.
+DEFAULT_REPOSITORY = "default"
 
 
 # --------------------------------------------------------------------------
@@ -78,6 +102,9 @@ class MachineConfig:
     python: str
     remote_state_dir: str
     local: bool
+    capabilities: tuple[str, ...] = ()
+    max_jobs: int | None = None
+    checkouts: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -155,6 +182,7 @@ class WebConfig:
     host: str = "127.0.0.1"
     port: int = 8123
     token: str | None = None
+    token_env: str | None = None
     cors_origins: tuple[str, ...] = ("*",)
     background_tick: bool = True
     background_tick_interval_seconds: float = 5.0
@@ -175,6 +203,11 @@ class Config:
     machines: dict[str, MachineConfig]
     aliases: dict[str, str]
     web: WebConfig = field(default_factory=WebConfig)
+    repositories: dict[str, RepositoryConfig] = field(default_factory=dict)
+    saved_plans: dict[str, SavedPlanConfig] = field(default_factory=dict)
+    schedules: dict[str, ScheduleConfig] = field(default_factory=dict)
+    notifications: dict[str, NotificationConfig] = field(default_factory=dict)
+    chat: ChatConfig = field(default_factory=ChatConfig)
 
     # -- lookups ----------------------------------------------------------
     def agent(self, name: str) -> AgentConfig:
@@ -220,6 +253,46 @@ class Config:
 
     def enabled_machines(self) -> list[MachineConfig]:
         return [m for m in self.machines.values() if m.enabled]
+
+    def default_repository(self) -> RepositoryConfig | None:
+        """The repository a job works on when it names none."""
+        marked = [r for r in self.repositories.values() if r.default]
+        if marked:
+            return marked[0]
+        if len(self.repositories) == 1:
+            return next(iter(self.repositories.values()))
+        return None
+
+    def repository(self, name: str | None) -> RepositoryConfig:
+        if not name:
+            repo = self.default_repository()
+            if repo is None:
+                raise ConfigError(
+                    "the job names no repository and the configuration has no default "
+                    f"repository (configured: {', '.join(sorted(self.repositories)) or 'none'})"
+                )
+            return repo
+        try:
+            return self.repositories[name]
+        except KeyError:
+            raise ConfigError(
+                f"repository {name!r} is not configured "
+                f"(configured repositories: {', '.join(sorted(self.repositories)) or 'none'})"
+            ) from None
+
+    def checkout(self, machine: MachineConfig, repository: str | None) -> str | None:
+        """The path of ``machine``'s own checkout of ``repository`` (None if it has none)."""
+        repo = self.repository(repository)
+        path = machine.checkouts.get(repo.name)
+        if path:
+            return path
+        default = self.default_repository()
+        if machine.repo and default is not None and default.name == repo.name:
+            return machine.repo
+        return None
+
+    def machine_capacity(self, machine: MachineConfig) -> int:
+        return machine.max_jobs or self.dispatch.max_jobs_per_machine
 
 
 # --------------------------------------------------------------------------
@@ -363,6 +436,9 @@ def _parse_machines(raw: dict[str, Any]) -> dict[str, MachineConfig]:
             python=_str(body, "python", where, "python3"),
             remote_state_dir=_str(body, "remote_state_dir", where, "~/.local/share/tessallite-bot"),
             local=_bool(body, "local", where, False),
+            capabilities=_str_tuple(body.get("capabilities"), f"{where}.capabilities"),
+            max_jobs=_int(body, "max_jobs", where, None),
+            checkouts={str(k): str(v) for k, v in (body.get("checkouts") or {}).items()},
         )
     return machines
 
@@ -401,6 +477,57 @@ def _default_config_path() -> Path:
     xdg = os.environ.get("XDG_CONFIG_HOME")
     base = Path(xdg) if xdg else Path.home() / ".config"
     return base / "tessallite-bot" / "config.toml"
+
+
+def _default_env_path() -> Path:
+    env = os.environ.get("TESSALLITE_BOT_ENV_FILE")
+    if env:
+        return _expand(env)
+    return _default_config_path().parent / ".env"
+
+
+def load_env_file(path: str | os.PathLike[str] | None = None) -> list[str]:
+    """Load ``KEY=VALUE`` lines into the environment without overriding it.
+
+    The file holds secrets (the web token, webhook URLs).  It lives outside every
+    repository; its values are never printed.  Returns the names that were set.
+    """
+    env_path = _expand(str(path)) if path else _default_env_path()
+    if not env_path.is_file():
+        return []
+    loaded: list[str] = []
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if key.startswith("export "):
+            key = key[len("export "):].strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if key and key not in os.environ:
+            os.environ[key] = value
+            loaded.append(key)
+    return loaded
+
+
+def _web_token(web_raw: dict[str, Any]) -> tuple[str | None, str | None]:
+    """The web token: inline, or read from the environment variable named by token_env."""
+    token_env = web_raw.get("token_env")
+    if token_env:
+        token_env = str(token_env)
+        value = os.environ.get(token_env)
+        if not value:
+            raise ConfigError(
+                f"[web].token_env names {token_env!r} but that environment variable is not "
+                "set; refusing to start the web server without its token"
+            )
+        return value, token_env
+    if "token" in web_raw and web_raw["token"] is not None:
+        return str(web_raw["token"]), None
+    return None, None
 
 
 def load_config(path: str | os.PathLike[str] | None = None) -> Config:
@@ -475,10 +602,12 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
     machines = _parse_machines(raw.get("machines") or {})
     aliases = {str(k): str(v) for k, v in (raw.get("aliases") or {}).items()}
     web_raw = raw.get("web") or {}
+    token, token_env = _web_token(web_raw)
     web = WebConfig(
         host=_str(web_raw, "host", "web", "127.0.0.1"),
         port=_int(web_raw, "port", "web", 8123) or 8123,
-        token=str(web_raw["token"]) if "token" in web_raw and web_raw["token"] is not None else None,
+        token=token,
+        token_env=token_env,
         cors_origins=_str_tuple(web_raw.get("cors_origins", ["*"]), "web.cors_origins"),
         background_tick=_bool(web_raw, "background_tick", "web", True),
         background_tick_interval_seconds=_float(
@@ -500,10 +629,36 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         machines=machines,
         aliases=aliases,
         web=web,
+        repositories=_repositories(raw, git, worker),
+        saved_plans=parse_saved_plans(raw.get("plans") or {}),
+        schedules=parse_schedules(raw.get("schedules") or {}),
+        notifications=parse_notifications(raw.get("notifications") or {}),
+        chat=parse_chat(raw.get("chat") or {}),
     )
 
     _cross_validate(config)
     return config
+
+
+def _repositories(raw: dict[str, Any], git: GitConfig, worker: WorkerConfig) -> dict[str, RepositoryConfig]:
+    """The configured repositories, or one built from the legacy [git] section."""
+    declared = parse_repositories(raw.get("repositories") or {})
+    if declared:
+        return declared
+    return {
+        DEFAULT_REPOSITORY: RepositoryConfig(
+            name=DEFAULT_REPOSITORY,
+            description=git.repository or "",
+            remote_url=git.remote_url,
+            allowed_remotes=git.allowed_remotes,
+            protected_branches=worker.protected_branches,
+            allow_protected_writes=(),
+            branch_pattern=None,
+            base_branch=None,
+            default=True,
+            fetch_before_run=git.fetch_before_run,
+        )
+    }
 
 
 def _cross_validate(config: Config) -> None:
@@ -544,3 +699,33 @@ def _cross_validate(config: Config) -> None:
     for alias, target in config.aliases.items():
         if target not in config.machines:
             raise ConfigError(f"[aliases].{alias} points at unconfigured machine {target!r}")
+    _cross_validate_fleet(config)
+
+
+def _cross_validate_fleet(config: Config) -> None:
+    """Repositories, machine fleet fields, schedules and notification references."""
+    defaults = [r.name for r in config.repositories.values() if r.default]
+    if len(defaults) > 1:
+        raise ConfigError(
+            f"more than one repository is marked default: {', '.join(sorted(defaults))}"
+        )
+    for machine in config.machines.values():
+        if machine.ssh and is_ip_literal(machine.ssh):
+            raise ConfigError(
+                f"[machines.{machine.name}].ssh is an IP address ({machine.ssh}); "
+                "name the machine by its host name"
+            )
+        if machine.max_jobs is not None and machine.max_jobs < 1:
+            raise ConfigError(f"[machines.{machine.name}].max_jobs must be at least 1")
+        for repo_name in machine.checkouts:
+            if repo_name not in config.repositories:
+                raise ConfigError(
+                    f"[machines.{machine.name}].checkouts names unconfigured repository "
+                    f"{repo_name!r}"
+                )
+    for schedule in config.schedules.values():
+        if schedule.plan not in config.saved_plans:
+            raise ConfigError(
+                f"[schedules.{schedule.name}].plan names unconfigured saved plan "
+                f"{schedule.plan!r}"
+            )

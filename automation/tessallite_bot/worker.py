@@ -27,10 +27,12 @@ from typing import Any
 
 try:  # package import when run as ``python -m tessallite_bot.worker``
     from .agents import run_agent
+    from .branches import is_protected, protected_set, protected_write_allowed
     from .models import AgentConfig, AgentContext
 except ImportError:  # direct execution from a copied directory
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from agents import run_agent  # type: ignore
+    from branches import is_protected, protected_set, protected_write_allowed  # type: ignore
     from models import AgentConfig, AgentContext  # type: ignore
 
 __all__ = ["main", "execute_job"]
@@ -242,14 +244,44 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         code, branch = _git(repo, "rev-parse", "--abbrev-ref", "HEAD")
         record(["git", "-C", repo, "rev-parse", "--abbrev-ref", "HEAD"], code, branch)
         wanted_branch = payload.get("branch")
-        if wanted_branch:
-            if branch != wanted_branch:
-                result["state"] = "BLOCKED"
-                result["error"] = (
-                    f"checked-out branch {branch!r} is not the branch named in the plan "
-                    f"({wanted_branch!r}); refusing to switch or continue silently"
-                )
-                return result
+        writes = bool(payload.get("writes"))
+        mode_allows_main = bool(payload.get("mode_allows_main"))
+        branch_policy = payload.get("branch_policy") or {}
+        # fail closed: main is protected even when the payload carries no list
+        protected = protected_set(
+            worker_cfg.get("protected_branches"), branch_policy.get("protected")
+        )
+        allowed_protected = tuple(branch_policy.get("allow_protected_writes") or ())
+        create_branch = bool(branch_policy.get("create_branch"))
+        use_worktree = bool(payload.get("create_worktree")) and bool(payload.get("worktree_root"))
+        if create_branch and not use_worktree:
+            result["state"] = "BLOCKED"
+            result["error"] = (
+                f"the job asks for a new branch {wanted_branch!r}, which needs a dedicated "
+                f"worktree; machine {machine!r} has no worktree_root/create_worktree configured"
+            )
+            return result
+        if create_branch and not wanted_branch:
+            result["state"] = "BLOCKED"
+            result["error"] = "the job asks for a new branch but carries no branch name"
+            return result
+        if wanted_branch and not use_worktree and branch != wanted_branch:
+            result["state"] = "BLOCKED"
+            result["error"] = (
+                f"checked-out branch {branch!r} is not the branch named in the plan "
+                f"({wanted_branch!r}); refusing to switch or continue silently"
+            )
+            return result
+        target_branch = wanted_branch or (branch if not use_worktree else None)
+        if writes and target_branch and not protected_write_allowed(
+            target_branch, protected, allowed_protected, mode_allows_main
+        ):
+            result["state"] = "BLOCKED"
+            result["error"] = (
+                f"branch {target_branch!r} is protected; the configuration does not allow "
+                "this job to write to it"
+            )
+            return result
 
         code, status = _git(repo, "status", "--porcelain")
         record(["git", "-C", repo, "status", "--porcelain"], code, status)
@@ -289,9 +321,17 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             workdir = str(
                 Path(worktree_root).expanduser() / f"{payload.get('plan_id')}_{payload.get('job_id')}"
             )
-            ref = wanted_branch or sha
-            code, wt_out = _git(repo, "worktree", "add", "--detach", workdir, ref)
-            record(["git", "-C", repo, "worktree", "add", "--detach", workdir, ref], code, wt_out)
+            if create_branch:
+                # a new branch, started from the configured base (or the current commit)
+                base = branch_policy.get("base_ref") or sha
+                wt_args = ["worktree", "add", "-b", wanted_branch, workdir, base]
+            elif wanted_branch:
+                # attached, so the agent's commits move the named branch
+                wt_args = ["worktree", "add", workdir, wanted_branch]
+            else:
+                wt_args = ["worktree", "add", "--detach", workdir, sha]
+            code, wt_out = _git(repo, *wt_args)
+            record(["git", "-C", repo, *wt_args], code, wt_out)
             if code != 0:
                 result["state"] = "BLOCKED"
                 result["error"] = f"cannot create the dedicated worktree: {wt_out}"
@@ -333,8 +373,10 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
                 return result
 
         # -- 2d. policy snapshot -------------------------------------------
-        protected = tuple(worker_cfg.get("protected_branches") or ())
         branches_before = _branch_state(repo)
+        if create_branch:
+            # the worker itself created the new branch; it is not the agent's change
+            branches_before.pop(wanted_branch, None)
         remotes_before = _remote_refs(repo)
         result["policy"] = {
             "protected_branches": list(protected),
@@ -433,9 +475,9 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         policy["created_branches"] = created
         policy["deleted_branches"] = deleted
         policy["moved_branches"] = moved
-        protected_changed = [
-            name for name in protected if name in moved or name in created or name in deleted
-        ]
+        protected_changed = sorted(
+            name for name in set(moved) | set(created) | set(deleted) if is_protected(name, protected)
+        )
         policy["protected_changed"] = protected_changed
 
         remotes_after = _remote_refs(repo)
@@ -446,18 +488,16 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         )
         policy["pushed_refs"] = pushed
 
-        writes = bool(payload.get("writes"))
         mode_allows_branch_creation = bool(payload.get("mode_allows_branch_creation"))
-        mode_allows_main = bool(payload.get("mode_allows_main"))
-        wanted_branch = payload.get("branch")
 
         violations: list[str] = []
-        if not writes and (created or moved):
+        if not writes and (created or moved or deleted):
             policy["read_only_violation"] = True
             violations.append(
                 "a read-only job modified the checkout"
                 + (f" (branches created: {', '.join(created)})" if created else "")
                 + (f" (branches moved: {', '.join(moved)})" if moved else "")
+                + (f" (branches deleted: {', '.join(deleted)})" if deleted else "")
             )
         unauthorised = [b for b in created if b != wanted_branch]
         if writes and not mode_allows_branch_creation and unauthorised:
@@ -465,11 +505,30 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
                 "the agent created branch(es) without authorisation: " + ", ".join(unauthorised)
             )
         protected_violations = [
-            b for b in protected_changed if b != wanted_branch or not mode_allows_main
+            b
+            for b in protected_changed
+            if b in deleted
+            or b != wanted_branch
+            or not protected_write_allowed(b, protected, allowed_protected, mode_allows_main)
         ]
-        if writes and not mode_allows_main and protected_violations:
+        if writes and protected_violations:
             violations.append(
                 "the agent wrote to protected branch(es): " + ", ".join(protected_violations)
+            )
+        pushed_protected = [
+            b
+            for b in pushed
+            if is_protected(b, protected)
+            and not (
+                writes
+                and b == wanted_branch
+                and protected_write_allowed(b, protected, allowed_protected, mode_allows_main)
+            )
+        ]
+        if pushed_protected:
+            violations.append(
+                "a protected branch changed on the remote during the job: "
+                + ", ".join(pushed_protected)
             )
         if violations:
             policy["violations"] = violations

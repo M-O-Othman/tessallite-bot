@@ -25,8 +25,10 @@ from typing import Any, Iterable
 
 import fcntl
 
+from . import fleet, notify, saved_plans, schedules
+from .branches import protected_set, protected_write_allowed, render_branch_name
 from .config import Config, ConfigError, MachineConfig
-from .planner import PlanInterpretation, PlannedJob, interpret_plan
+from .planner import PlanInterpretation, PlannedJob, interpret_plan, validate_jobs
 
 __all__ = ["Coordinator", "JobView", "PlanView"]
 
@@ -54,6 +56,20 @@ CREATE TABLE IF NOT EXISTS jobs (
   remote_pid INTEGER
 );
 """
+
+# Columns added after the first release; existing databases are migrated in place.
+MIGRATIONS = {
+    "plans": {"saved_plan": "TEXT"},
+    "jobs": {
+        "repository": "TEXT",
+        "branch_rule": "TEXT",
+        "approval": "TEXT",
+        "requires_json": "TEXT",
+    },
+}
+
+# Files the coordinator ships to a worker host for every job.
+WORKER_MODULES = ("worker.py", "agents.py", "models.py", "branches.py")
 
 
 def _now() -> str:
@@ -107,6 +123,10 @@ class JobView:
     state: str
     result_path: str | None
     remote_pid: int | None
+    repository: str | None = None
+    branch_rule: str | None = None
+    approval: str | None = None
+    requires: list[str] | None = None
 
     @property
     def short_id(self) -> str:
@@ -121,6 +141,7 @@ class PlanView:
     state: str
     created_utc: str
     jobs: list[JobView]
+    saved_plan: str | None = None
 
 
 class Coordinator:
@@ -139,6 +160,12 @@ class Coordinator:
         self.db = sqlite3.connect(self.config.paths.database, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        self.db.executescript(schedules.SERIES_SCHEMA)
+        for table, columns in MIGRATIONS.items():
+            present = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
+            for column, kind in columns.items():
+                if column not in present:
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         self.db.commit()
 
     def close(self) -> None:
@@ -168,19 +195,64 @@ class Coordinator:
         ).fetchone()
         return f"{prefix}-{today}-{int(row['n']) + 1:03d}"
 
-    def create_plan(self, plan_text: str) -> tuple[PlanView, PlanInterpretation]:
-        """Store the plan verbatim, interpret it once and record the jobs."""
-        with self._lock:
-            return self._create_plan(plan_text)
+    def create_plan(
+        self,
+        plan_text: str,
+        preview: dict[str, Any] | None = None,
+        constraints: dict[str, Any] | None = None,
+    ) -> tuple[PlanView, PlanInterpretation]:
+        """Store the plan verbatim, interpret it once and record the jobs.
 
-    def _create_plan(self, plan_text: str) -> tuple[PlanView, PlanInterpretation]:
+        ``preview`` is the planner's raw output from an earlier dry run of the
+        same text: it is validated again against the current configuration and
+        used instead of a second planner call.  ``constraints`` are a saved
+        plan's fields (see :mod:`tessallite_bot.saved_plans`).
+        """
+        with self._lock:
+            return self._create_plan(plan_text, preview, constraints)
+
+    def _interpret(
+        self,
+        plan_text: str,
+        work_dir: Path,
+        preview: dict[str, Any] | None,
+        constraints: dict[str, Any] | None,
+        **kwargs: Any,
+    ) -> PlanInterpretation:
+        default_repo = (constraints or {}).get("repository")
+        if preview is not None:
+            jobs, problems = validate_jobs(
+                self.config,
+                preview,
+                plan_text,
+                known_extra_ids=set(kwargs.get("existing_job_ids") or ()),
+                default_repository=default_repo,
+            )
+            interpretation = PlanInterpretation(jobs=jobs, raw=preview, error="; ".join(problems) or None)
+        else:
+            interpretation = interpret_plan(
+                self.config, plan_text, work_dir, default_repository=default_repo, **kwargs
+            )
+        saved_plans.apply_constraints(self.config, interpretation.jobs, constraints)
+        return interpretation
+
+    def _create_plan(
+        self,
+        plan_text: str,
+        preview: dict[str, Any] | None = None,
+        constraints: dict[str, Any] | None = None,
+    ) -> tuple[PlanView, PlanInterpretation]:
         plan_id = self._new_plan_id()
         plan_dir = self.plan_dir(plan_id)
         (plan_dir / "amendments").mkdir(parents=True, exist_ok=True)
         plan_file = plan_dir / "original-workplan.md"
         plan_file.write_text(plan_text, encoding="utf-8")
+        if constraints:
+            (plan_dir / "constraints.json").write_text(
+                json.dumps(constraints, indent=2, sort_keys=True), encoding="utf-8"
+            )
 
-        interpretation = interpret_plan(self.config, plan_text, plan_dir / "planner")
+        interpretation = self._interpret(plan_text, plan_dir / "planner", preview, constraints)
         (plan_dir / "interpreted-jobs.json").write_text(
             json.dumps(interpretation.raw, indent=2, sort_keys=True), encoding="utf-8"
         )
@@ -197,12 +269,18 @@ class Coordinator:
             (plan_dir / "interpretation-error.txt").write_text(reason, encoding="utf-8")
             interpretation.error = reason
 
+        saved = (constraints or {}).get("saved_plan")
         self.db.execute(
-            "INSERT INTO plans (id, revision, raw_plan_path, state, created_utc) VALUES (?,?,?,?,?)",
-            (plan_id, 1, str(plan_file), state, _now()),
+            "INSERT INTO plans (id, revision, raw_plan_path, state, created_utc, saved_plan) "
+            "VALUES (?,?,?,?,?,?)",
+            (plan_id, 1, str(plan_file), state, _now(), saved),
         )
         self._insert_jobs(plan_id, interpretation.jobs)
         self.db.commit()
+        if state == "RUNNING":
+            self.emit("started", plan_id, f"plan {plan_id} started with {len(interpretation.jobs)} job(s)")
+        else:
+            self.emit("failed", plan_id, f"plan {plan_id} could not be interpreted: {interpretation.error}")
         return self.plan(plan_id), interpretation
 
     def amend(self, plan_id: str, amendment_text: str) -> tuple[PlanView, PlanInterpretation | None]:
@@ -221,11 +299,12 @@ class Coordinator:
         number = len(existing) + 1
         (amendments_dir / f"{number:03d}.md").write_text(amendment_text, encoding="utf-8")
 
-        existing_ids = [job.id for job in plan.jobs]
-        interpretation = interpret_plan(
-            self.config,
+        existing_ids = [job.short_id for job in plan.jobs]
+        interpretation = self._interpret(
             amendment_text,
             plan_dir / f"planner-{number}",
+            None,
+            self.constraints(plan_id),
             existing_job_ids=existing_ids,
         )
         self.db.execute(
@@ -259,16 +338,26 @@ class Coordinator:
             for job in jobs:
                 job.depends_on = [renames.get(dep, dep) for dep in job.depends_on]
 
+        constraints = self.constraints(plan_id)
         for job in jobs:
             job_id = f"{plan_id}:{job.id}"
             # the assigned text is an artefact, not a database column
             job_dir = self.plan_dir(plan_id) / job.id
             job_dir.mkdir(parents=True, exist_ok=True)
             (job_dir / "instructions.txt").write_text(job.instructions, encoding="utf-8")
+            if job.state != "BLOCKED" and job.branch_rule == "dynamic" and not job.branch:
+                self._resolve_dynamic_branch(plan_id, job, constraints)
+            approval = "required" if job.needs_approval and job.state != "BLOCKED" else None
+            result_path = None
+            if job.state == "BLOCKED" and job.problems:
+                result_path = self._write_result(
+                    plan_id, job.id, job.machine, job.agent, "BLOCKED", "; ".join(job.problems)
+                )
             self.db.execute(
                 "INSERT OR REPLACE INTO jobs "
                 "(id, plan_id, machine, agent, branch, mode, depends_on_json, state, "
-                " result_path, remote_pid) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                " result_path, remote_pid, repository, branch_rule, approval, requires_json) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     job_id,
                     plan_id,
@@ -278,10 +367,140 @@ class Coordinator:
                     job.mode,
                     json.dumps(job.depends_on),
                     job.state,
+                    result_path,
                     None,
-                    None,
+                    job.repository,
+                    job.branch_rule,
+                    approval,
+                    json.dumps(job.requires or []),
                 ),
             )
+            if approval:
+                self.emit(
+                    "approval",
+                    plan_id,
+                    f"job {job_id} ({job.mode} on {job.machine}) waits for approval",
+                    extra={"job_id": job_id},
+                )
+
+    def _resolve_dynamic_branch(
+        self, plan_id: str, job: PlannedJob, constraints: dict[str, Any] | None
+    ) -> None:
+        """Name a dynamic branch from the plan's or the repository's pattern."""
+        try:
+            repo = self.config.repository(job.repository)
+        except ConfigError as exc:
+            job.problems.append(str(exc))
+            job.state = "BLOCKED"
+            return
+        pattern = (constraints or {}).get("branch_pattern") or repo.branch_pattern
+        if not pattern:
+            job.problems.append(
+                f"the job asks for a dynamic branch but neither the plan nor repository "
+                f"{repo.name!r} sets a branch pattern"
+            )
+            job.state = "BLOCKED"
+            return
+        try:
+            name = render_branch_name(
+                pattern,
+                {"plan_id": plan_id, "job_id": job.id, "task": job.instructions, "repository": repo.name},
+            )
+        except ValueError as exc:
+            job.problems.append(str(exc))
+            job.state = "BLOCKED"
+            return
+        protected = protected_set(repo.protected_branches, self.config.worker.protected_branches)
+        if not protected_write_allowed(name, protected, (), False):
+            job.problems.append(f"the dynamic branch name {name!r} is a protected branch")
+            job.state = "BLOCKED"
+            return
+        job.branch = name
+
+    def _write_result(
+        self, plan_id: str, short_id: str, machine: str, agent: str, state: str, error: str
+    ) -> str:
+        local_dir = self.plan_dir(plan_id) / short_id
+        local_dir.mkdir(parents=True, exist_ok=True)
+        path = local_dir / "result.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "plan_id": plan_id,
+                    "job_id": short_id,
+                    "machine": machine,
+                    "agent": agent,
+                    "state": state,
+                    "error": error,
+                    "finished_utc": _now(),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        return str(path)
+
+    # -- saved plans, approvals, notifications ------------------------------
+    def constraints(self, plan_id: str) -> dict[str, Any] | None:
+        path = self.plan_dir(plan_id) / "constraints.json"
+        if not path.is_file():
+            return None
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return None
+
+    def run_saved_plan(self, name: str, now: datetime | None = None) -> PlanView:
+        """Start one run of a saved plan now (a schedule or the owner asked)."""
+        saved = self.config.saved_plans.get(name)
+        if saved is None:
+            raise ConfigError(f"saved plan {name!r} is not configured")
+        check = saved_plans.validate_saved_plan(self.config, saved_plans.fields_of(saved))
+        if not check["ok"]:
+            raise ConfigError(
+                f"saved plan {name!r} is incomplete: "
+                + "; ".join(i["message"] for i in check["issues"] if i["level"] != "warning")
+            )
+        view, _ = self.create_plan(
+            saved_plans.run_text(saved), constraints=saved_plans.constraints_for(saved)
+        )
+        schedules.record_run(self, name, view.id, now or datetime.now(timezone.utc))
+        return view
+
+    def approve(self, plan_id: str, job_id: str) -> str:
+        """Let a job that waits for approval be dispatched."""
+        with self._lock:
+            full_id = job_id if ":" in job_id else f"{plan_id}:{job_id}"
+            row = self.db.execute(
+                "SELECT state, approval FROM jobs WHERE id = ? AND plan_id = ?", (full_id, plan_id)
+            ).fetchone()
+            if row is None:
+                raise ConfigError(f"unknown job {full_id!r}")
+            if row["approval"] != "required":
+                raise ConfigError(f"job {full_id!r} is not waiting for approval")
+            if row["state"] != "QUEUED":
+                raise ConfigError(f"job {full_id!r} is {row['state']}, not waiting to run")
+            self.db.execute("UPDATE jobs SET approval = 'granted' WHERE id = ?", (full_id,))
+            self.db.commit()
+            return full_id
+
+    def emit(
+        self,
+        event: str,
+        plan_id: str,
+        message: str,
+        saved_plan: str | None = None,
+        extra: dict[str, Any] | None = None,
+    ) -> list[str]:
+        constraints = self.constraints(plan_id) if plan_id else None
+        if saved_plan is None and constraints:
+            saved_plan = constraints.get("saved_plan")
+        notify_list = None
+        if saved_plan and saved_plan in self.config.saved_plans:
+            notify_list = list(self.config.saved_plans[saved_plan].notify) or ["none"]
+        return notify.notify(
+            self.config, event, plan_id, message, notify_list, saved_plan=saved_plan, extra=extra
+        )
 
     # -- reads -----------------------------------------------------------
     def plan(self, plan_id: str) -> PlanView | None:
@@ -298,6 +517,7 @@ class Coordinator:
             state=row["state"],
             created_utc=row["created_utc"],
             jobs=jobs,
+            saved_plan=row["saved_plan"],
         )
 
     def plans(self) -> list[PlanView]:
@@ -316,6 +536,10 @@ class Coordinator:
             state=row["state"],
             result_path=row["result_path"],
             remote_pid=row["remote_pid"],
+            repository=row["repository"],
+            branch_rule=row["branch_rule"],
+            approval=row["approval"],
+            requires=json.loads(row["requires_json"] or "[]"),
         )
 
     def job_result(self, job: JobView) -> dict[str, Any] | None:
@@ -385,29 +609,11 @@ class Coordinator:
         return self._run_remote(machine, f"mkdir -p $(dirname {quoted}) && cat > {quoted}", content)
 
     # -- dispatch ---------------------------------------------------------
-    def _machine_busy(self, machine_name: str) -> bool:
-        row = self.db.execute(
-            "SELECT COUNT(*) AS n FROM jobs WHERE machine = ? AND state = 'RUNNING'",
-            (machine_name,),
-        ).fetchone()
-        return int(row["n"]) >= self.config.dispatch.max_jobs_per_machine
-
-    def _branch_writer(self, branch: str | None, plan_id: str, job_id: str) -> str | None:
-        """Return the id of another job that already owns the branch."""
-        if not branch:
-            return None
-        rows = self.db.execute(
-            "SELECT id, mode, branch, state FROM jobs WHERE branch = ? AND state IN ('QUEUED','RUNNING')",
-            (branch,),
-        ).fetchall()
-        for row in rows:
-            if row["id"] == job_id:
-                continue
-            mode = self.config.modes.get(row["mode"])
-            if mode is None or not mode.writes:
-                continue
-            return row["id"]
-        return None
+    def _branch_writer(
+        self, branch: str | None, plan_id: str, job_id: str, repository: str | None = None
+    ) -> str | None:
+        """Return the id of the running writing job that already owns the branch."""
+        return fleet.branch_owner(self.db, self.config, repository, branch, job_id)
 
     def _job_instructions(self, plan: PlanView, job: JobView) -> str:
         path = self.plan_dir(plan.id) / job.short_id / "instructions.txt"
@@ -441,11 +647,24 @@ class Coordinator:
         )
         return "\n".join(parts)
 
+    def _lock_path(self, machine: MachineConfig, checkout: str, job: JobView) -> str:
+        """The worker's lock: one per machine, or one per checkout when it runs several jobs."""
+        state_dir = Path(machine.remote_state_dir).expanduser()
+        if self.config.machine_capacity(machine) <= 1:
+            return str(state_dir / self.config.worker.lock_file)
+        key = checkout
+        if machine.create_worktree and machine.worktree_root:
+            key = f"{checkout}-{job.plan_id}-{job.short_id}"
+        safe = "".join(c if c.isalnum() else "_" for c in key).strip("_")[-120:]
+        return str(state_dir / "locks" / f"{safe}.lock")
+
     def _payload(
         self, plan: PlanView, job: JobView, plan_text: str, prompt: str, machine: MachineConfig
     ) -> dict[str, Any]:
         agent = self.config.agent(job.agent)
         mode_cfg = self.config.mode(job.mode)
+        repo = self.config.repository(job.repository)
+        checkout = self.config.checkout(machine, repo.name) or ""
         return {
             "plan_id": plan.id,
             "job_id": job.short_id,
@@ -453,20 +672,27 @@ class Coordinator:
             "agent_name": agent.name,
             "mode": job.mode,
             "branch": job.branch,
-            "repo": machine.repo,
+            "repository": repo.name,
+            "repo": checkout,
             "worktree_root": machine.worktree_root,
             "create_worktree": machine.create_worktree,
             "cleanup_worktree": machine.cleanup_worktree,
             "prompt": prompt,
             "instructions": self._job_instructions(plan, job),
             "plan_file": str(self.plan_workplan_path(plan)),
-            "lock_path": str(
-                Path(machine.remote_state_dir).expanduser() / self.config.worker.lock_file
-            ),
+            "lock_path": self._lock_path(machine, checkout, job),
             "git": {
-                "allowed_remotes": list(self.config.git.allowed_remotes),
-                "remote_url": self.config.git.remote_url,
-                "fetch_before_run": self.config.git.fetch_before_run,
+                "allowed_remotes": list(repo.allowed_remotes),
+                "remote_url": repo.remote_url,
+                "fetch_before_run": repo.fetch_before_run or self.config.git.fetch_before_run,
+            },
+            "branch_policy": {
+                "protected": list(
+                    protected_set(repo.protected_branches, self.config.worker.protected_branches)
+                ),
+                "allow_protected_writes": list(repo.allow_protected_writes),
+                "create_branch": job.branch_rule == "dynamic",
+                "base_ref": repo.base_branch,
             },
             "worker": {
                 "governing_files": list(self.config.worker.governing_files),
@@ -499,16 +725,34 @@ class Coordinator:
             "mode_allows_main": mode_cfg.allows_main,
         }
 
-    def _dispatch(self, plan: PlanView, job: JobView) -> str | None:
+    def _dispatch(self, plan: PlanView, job: JobView, machine: MachineConfig | None = None) -> str | None:
         """Dispatch one job; return an error message when it could not start."""
         try:
-            machine = self.config.machine(job.machine)
+            machine = machine or self.config.machine(job.machine)
+            repo = self.config.repository(job.repository)
+            mode_cfg = self.config.mode(job.mode)
         except ConfigError as exc:
             return str(exc)
         if not machine.enabled:
             return f"machine {machine.name!r} is disabled"
-        if not machine.repo:
-            return f"machine {machine.name!r} has no configured checkout path"
+        if not self.config.checkout(machine, repo.name):
+            return f"machine {machine.name!r} has no configured checkout of repository {repo.name!r}"
+        protected = protected_set(repo.protected_branches, self.config.worker.protected_branches)
+        if (
+            mode_cfg.writes
+            and job.branch
+            and not protected_write_allowed(
+                job.branch, protected, repo.allow_protected_writes, mode_cfg.allows_main
+            )
+        ):
+            return (
+                f"branch {job.branch!r} is protected in repository {repo.name!r}; the "
+                "configuration does not allow this job to write to it"
+            )
+        if job.machine != machine.name:
+            # an `any` job is pinned to the machine the fleet chose
+            self.db.execute("UPDATE jobs SET machine = ? WHERE id = ?", (machine.name, job.id))
+            job.machine = machine.name
 
         plan_text = self.plan_workplan_path(plan).read_text(encoding="utf-8")
         job_dir = self.plan_dir(plan.id) / job.short_id
@@ -525,6 +769,12 @@ class Coordinator:
             Path(machine.remote_state_dir).expanduser() / "jobs" / plan.id / job.short_id
         )
         remote_dir_str = str(remote_dir)
+        # a result left by an earlier attempt (for example "machine busy") must not
+        # be collected as this attempt's result
+        self._run_remote(
+            machine,
+            f"rm -f {shlex.quote(remote_dir_str + '/' + self.config.worker.result_file)}",
+        )
         code, _, err = self._put_remote_file(
             machine, f"{remote_dir_str}/payload.json", json.dumps(payload, indent=2).encode()
         )
@@ -533,7 +783,7 @@ class Coordinator:
 
         # ship the worker and the modules it needs
         here = Path(__file__).resolve().parent
-        for module in ("worker.py", "agents.py", "models.py"):
+        for module in WORKER_MODULES:
             code, _, err = self._put_remote_file(
                 machine, f"{remote_dir_str}/{module}", (here / module).read_bytes()
             )
@@ -570,7 +820,9 @@ class Coordinator:
         web console and a separate ``tessallite-bot watch`` process never dispatch
         the same job twice.
         """
-        with self._scheduler_lock():
+        with self._scheduler_lock() as lock:
+            if not lock.acquired:
+                return 0
             with self._lock:
                 changed = 0
                 for plan in self.plans():
@@ -584,7 +836,15 @@ class Coordinator:
                     changed += self._maybe_follow_up(plan)
                     if self._sync_plan_state(plan):
                         changed += 1
-                return changed
+            # saved plans on a schedule; planning may take a while, so this runs
+            # outside the state lock (create_plan takes it itself)
+            try:
+                changed += len(schedules.run_due(self))
+            except Exception as exc:  # a broken schedule must never stop dispatch
+                (self.config.paths.state_root / "schedule-error.txt").write_text(
+                    f"{_now()} {type(exc).__name__}: {exc}", encoding="utf-8"
+                )
+            return changed
 
     def _sync_plan_state(self, plan: PlanView) -> int:
         """Reflect the jobs' state in the plan state.
@@ -616,6 +876,8 @@ class Coordinator:
             return 0
         self.db.execute("UPDATE plans SET state = ? WHERE id = ?", (terminal, plan.id))
         self.db.commit()
+        event = {"DONE": "finished", "FAILED": "failed", "BLOCKED": "blocked", "STOPPED": "stopped"}
+        self.emit(event[terminal], plan.id, f"plan {plan.id} ended {terminal}")
         return 1
 
     def _scheduler_lock(self):
@@ -725,42 +987,33 @@ class Coordinator:
     def _dispatch_ready(self, plan: PlanView) -> int:
         changed = 0
         plan_text = self.plan_workplan_path(plan).read_text(encoding="utf-8")
+        allowed = (self.constraints(plan.id) or {}).get("machines") or None
         for job in plan.jobs:
             if job.state != "QUEUED":
                 continue
+            if job.approval == "required":
+                continue
             if not self._dependencies_met(plan, job):
                 continue
-            if self._machine_busy(job.machine):
-                continue
-            owner = self._branch_writer(job.branch, plan.id, job.id)
+            owner = self._branch_writer(job.branch, plan.id, job.id, job.repository)
             if owner:
                 continue
-            error = self._dispatch(plan, job)
+            placement = fleet.place_job(
+                self.db, self.config, job.machine, job.agent, job.repository, job.requires or [], allowed
+            )
+            if placement.machine is None:
+                if placement.wait:
+                    continue
+                error = placement.reason
+            else:
+                error = self._dispatch(plan, job, placement.machine)
             if error:
+                path = self._write_result(plan.id, job.short_id, job.machine, job.agent, "BLOCKED", error)
                 self.db.execute(
-                    "UPDATE jobs SET state = 'BLOCKED' WHERE id = ?", (job.id,)
+                    "UPDATE jobs SET state = 'BLOCKED', result_path = ? WHERE id = ?", (path, job.id)
                 )
                 self.db.commit()
-                local_dir = self.plan_dir(plan.id) / job.short_id
-                local_dir.mkdir(parents=True, exist_ok=True)
-                (local_dir / "result.json").write_text(
-                    json.dumps(
-                        {
-                            "plan_id": plan.id,
-                            "job_id": job.short_id,
-                            "machine": job.machine,
-                            "agent": job.agent,
-                            "state": "BLOCKED",
-                            "error": error,
-                            "finished_utc": _now(),
-                        },
-                        indent=2,
-                    ),
-                    encoding="utf-8",
-                )
-                changed += 1
-            else:
-                changed += 1
+            changed += 1
         return changed
 
     def _dependencies_met(self, plan: PlanView, job: JobView) -> bool:
@@ -802,10 +1055,11 @@ class Coordinator:
         plan_text = self.plan_workplan_path(plan).read_text(encoding="utf-8")
         previous = self._interpreted(plan)
         try:
-            interpretation = interpret_plan(
-                self.config,
+            interpretation = self._interpret(
                 plan_text,
                 self.plan_dir(plan.id) / f"planner-followup-{passes + 1}",
+                None,
+                self.constraints(plan.id),
                 previous=previous,
                 results=results,
             )

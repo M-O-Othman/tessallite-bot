@@ -228,7 +228,12 @@ class TestConfigurationIsTheOnlySourceOfFacts(ConfigDrivenTestCase):
     def test_code_contains_no_site_specific_names(self):
         package = Path(planner_module.__file__).parent
         forbidden = ["cleo", "linuxOX", "roshmagicbook", "tessallite-workspace"]
-        for path in package.glob("*.py"):
+        shipped = [
+            p
+            for pattern in ("*.py", "web/*.py", "data/*.toml", "web/static/*.js", "web/static/*.html")
+            for p in package.glob(pattern)
+        ]
+        for path in shipped:
             body = path.read_text(encoding="utf-8").lower()
             for name in forbidden:
                 self.assertNotIn(name.lower(), body, f"{path.name} hard-codes {name!r}")
@@ -281,7 +286,7 @@ class TestWorkerRepositoryGuards(ConfigDrivenTestCase):
     def _make_repo(self, name: str, remote: str) -> Path:
         repo = self.tmp / name
         repo.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(["git", "init", "-q", "-b", "master", str(repo)], check=True)
         subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", remote], check=True)
         (repo / "README.md").write_text("x", encoding="utf-8")
         subprocess.run(["git", "-C", str(repo), "add", "."], check=True)

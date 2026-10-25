@@ -8,6 +8,8 @@ One entry point, management and web commands::
     tessallite-bot logs   PLAN_ID [--job J1] [--follow]
     tessallite-bot stop   PLAN_ID [--job J1]
     tessallite-bot resume PLAN_ID
+    tessallite-bot approve PLAN_ID JOB_ID
+    tessallite-bot run-saved NAME
     tessallite-bot watch  [--once]
     tessallite-bot web    [--host H] [--port P]
 
@@ -23,7 +25,7 @@ import sys
 import time
 from pathlib import Path
 
-from .config import ConfigError, load_config
+from .config import ConfigError, load_config, load_env_file
 from .coordinator import Coordinator, PlanView
 
 __all__ = ["main", "build_parser"]
@@ -72,6 +74,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     resume = sub.add_parser("resume", help="resume a stopped plan")
     resume.add_argument("plan_id")
+
+    approve = sub.add_parser("approve", help="let a job that waits for approval run")
+    approve.add_argument("plan_id")
+    approve.add_argument("job_id")
+
+    run_saved = sub.add_parser("run-saved", help="start one run of a saved plan now")
+    run_saved.add_argument("name")
 
     watch = sub.add_parser(
         "watch",
@@ -148,6 +157,8 @@ def _print_status(plan: PlanView, plans_dir=None) -> None:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        # secrets (web token, webhook URLs) live in a gitignored env file
+        load_env_file()
         config = load_config(args.config)
     except ConfigError as exc:
         print(f"tessallite-bot: configuration error: {exc}", file=sys.stderr)
@@ -211,6 +222,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"resumed: {', '.join(resumed) if resumed else 'nothing to resume'}")
             coordinator.tick()
             return 0
+        if args.command == "approve":
+            print(f"approved: {coordinator.approve(args.plan_id, args.job_id)}")
+            coordinator.tick()
+            return 0
+
+        if args.command == "run-saved":
+            plan = coordinator.run_saved_plan(args.name)
+            _print_status(plan, config.paths.plans_dir)
+            coordinator.tick()
+            return 0
+
         if args.command == "watch":
             if args.once:
                 coordinator.tick()

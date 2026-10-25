@@ -15,9 +15,20 @@ from pathlib import Path
 from typing import Any
 
 from .agents import AgentContext, run_agent
+from .branches import protected_set, protected_write_allowed
 from .config import Config, ConfigError
 
-__all__ = ["PlannedJob", "PlanInterpretation", "interpret_plan", "render_plan_prompt"]
+__all__ = [
+    "ANY_MACHINE",
+    "PlannedJob",
+    "PlanInterpretation",
+    "interpret_plan",
+    "render_plan_prompt",
+    "validate_jobs",
+]
+
+# A job may leave the machine to the coordinator, which picks one at dispatch.
+ANY_MACHINE = "any"
 
 
 @dataclass
@@ -31,6 +42,10 @@ class PlannedJob:
     instructions: str
     state: str = "QUEUED"
     problems: list[str] = field(default_factory=list)
+    repository: str | None = None
+    branch_rule: str | None = None  # None/"fixed" = the named branch; "dynamic" = derived
+    needs_approval: bool = False
+    requires: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -49,9 +64,23 @@ def _capability_summary(config: Config) -> str:
     lines: list[str] = []
     for machine in sorted(config.machines.values(), key=lambda m: m.name):
         state = "enabled" if machine.enabled else "disabled"
+        checkouts = sorted(
+            name for name in config.repositories if config.checkout(machine, name)
+        )
         lines.append(
             f"- machine {machine.name!r} ({state}); agents: "
-            f"{', '.join(machine.agents) if machine.agents else 'none'}"
+            f"{', '.join(machine.agents) if machine.agents else 'none'}; "
+            f"capabilities: {', '.join(machine.capabilities) or 'none'}; "
+            f"repositories: {', '.join(checkouts) or 'none'}"
+        )
+    lines.append(f"- machine {ANY_MACHINE!r}: let the coordinator choose a suitable machine")
+    lines.append("")
+    lines.append("Repositories:")
+    for repo in sorted(config.repositories.values(), key=lambda r: r.name):
+        lines.append(
+            f"- {repo.name!r}{' (default)' if repo.default or len(config.repositories) == 1 else ''}: "
+            f"protected branches: {', '.join(protected_set(repo.protected_branches))}; "
+            f"dynamic branch pattern: {repo.branch_pattern or 'none'}"
         )
     lines.append("")
     lines.append("Task modes and what they permit:")
@@ -161,6 +190,7 @@ def validate_jobs(
     payload: dict[str, Any],
     plan_text: str,
     known_extra_ids: set[str] | None = None,
+    default_repository: str | None = None,
 ) -> tuple[list[PlannedJob], list[str]]:
     """Validate the planner's job list against the configuration and the plan."""
     problems: list[str] = []
@@ -183,6 +213,12 @@ def validate_jobs(
         seen_ids.add(job_id)
 
         machine_name = str(raw_job.get("machine") or "")
+        repository_name = raw_job.get("repository")
+        repository_name = str(repository_name) if repository_name not in (None, "", "null") else None
+        branch_rule = raw_job.get("branch_rule")
+        branch_rule = str(branch_rule) if branch_rule not in (None, "", "null") else None
+        needs_approval = bool(raw_job.get("needs_approval", False))
+        requires = [str(r) for r in (raw_job.get("requires") or [])]
         agent_name = str(raw_job.get("agent") or "")
         mode_name = str(raw_job.get("mode") or "")
         branch = raw_job.get("branch")
@@ -192,11 +228,43 @@ def validate_jobs(
 
         job_problems: list[str] = []
 
+        repository = None
         try:
-            machine = config.resolve_machine(machine_name)
+            repository = config.repository(repository_name or default_repository)
         except ConfigError as exc:
             job_problems.append(str(exc))
-            machine = None
+
+        any_machine = machine_name.strip().lower() in {ANY_MACHINE, ""}
+        machine = None
+        if not any_machine:
+            try:
+                machine = config.resolve_machine(machine_name)
+            except ConfigError as exc:
+                job_problems.append(str(exc))
+        elif repository is not None:
+            candidates = [
+                m
+                for m in config.enabled_machines()
+                if agent_name in m.agents
+                and config.checkout(m, repository.name)
+                and set(requires) <= set(m.capabilities)
+            ]
+            if not candidates:
+                job_problems.append(
+                    f"no enabled machine has agent {agent_name!r}, a checkout of repository "
+                    f"{repository.name!r} and the capabilities {requires or 'none'}"
+                )
+
+        if machine is not None and repository is not None:
+            if not config.checkout(machine, repository.name):
+                job_problems.append(
+                    f"machine {machine.name!r} has no checkout of repository {repository.name!r}"
+                )
+            missing = [r for r in requires if r not in machine.capabilities]
+            if missing:
+                job_problems.append(
+                    f"machine {machine.name!r} lacks the required capabilities: {', '.join(missing)}"
+                )
 
         if machine is not None:
             if not machine.enabled:
@@ -228,7 +296,31 @@ def validate_jobs(
             job_problems.append(f"mode {mode_name!r} is not an allowed mode")
 
         mode = config.modes.get(mode_name)
-        if mode is not None:
+        if branch_rule not in (None, "fixed", "dynamic"):
+            job_problems.append(f"branch_rule {branch_rule!r} must be 'fixed' or 'dynamic'")
+        dynamic = branch_rule == "dynamic"
+        if dynamic:
+            if mode is not None and not mode.writes:
+                job_problems.append("a dynamic branch is only meaningful for a writing job")
+            if branch:
+                job_problems.append("a dynamic branch job must not also name a fixed branch")
+        if (
+            mode is not None
+            and mode.writes
+            and branch
+            and repository is not None
+            and not protected_write_allowed(
+                branch,
+                protected_set(repository.protected_branches, config.worker.protected_branches),
+                repository.allow_protected_writes,
+                mode.allows_main,
+            )
+        ):
+            job_problems.append(
+                f"branch {branch!r} is protected in repository {repository.name!r}; the "
+                "configuration does not allow writing to it"
+            )
+        if mode is not None and not dynamic:
             if mode.requires_named_branch and mode.writes:
                 if not branch:
                     job_problems.append(
@@ -266,7 +358,7 @@ def validate_jobs(
         jobs.append(
             PlannedJob(
                 id=job_id,
-                machine=machine.name if machine is not None else machine_name,
+                machine=machine.name if machine is not None else (ANY_MACHINE if any_machine else machine_name),
                 agent=agent_name,
                 mode=mode_name,
                 branch=branch,
@@ -274,6 +366,10 @@ def validate_jobs(
                 instructions=instructions,
                 state="BLOCKED" if job_problems else "QUEUED",
                 problems=job_problems,
+                repository=repository.name if repository is not None else repository_name,
+                branch_rule=branch_rule,
+                needs_approval=needs_approval,
+                requires=requires,
             )
         )
 
@@ -297,6 +393,7 @@ def interpret_plan(
     previous: dict[str, Any] | None = None,
     results: dict[str, Any] | None = None,
     existing_job_ids: list[str] | None = None,
+    default_repository: str | None = None,
 ) -> PlanInterpretation:
     """Run one planning pass and return validated jobs."""
     agent = config.agent(config.planner.agent)
@@ -342,7 +439,13 @@ def interpret_plan(
             error=f"planner output is not usable JSON: {exc}",
         )
 
-    jobs, problems = validate_jobs(config, payload, plan_text, known_extra_ids=set(existing_job_ids or ()))
+    jobs, problems = validate_jobs(
+        config,
+        payload,
+        plan_text,
+        known_extra_ids=set(existing_job_ids or ()),
+        default_repository=default_repository,
+    )
     for job in jobs:
         if job.problems:
             job.state = "BLOCKED"

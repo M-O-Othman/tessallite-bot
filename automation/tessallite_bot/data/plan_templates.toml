@@ -1,0 +1,127 @@
+# Starter templates, field guidance and wording used by the plan-authoring helper.
+#
+# This is content, not code: edit it to change what the helper offers.  A template
+# only pre-fills the form; the owner's own text is what runs.  Placeholders in
+# braces are filled from the configuration when the template is shown:
+#   {repository}  the default repository     {machines}  the enabled machines
+#   {planner}     the planner agent
+
+# --------------------------------------------------------------------------
+# Starter templates
+# --------------------------------------------------------------------------
+[templates.review-fix-merge]
+label = "Review, fix and merge loop"
+description = "Review a branch, fix what the review finds, repeat until the review is clean, then merge after approval."
+branch_rule = "fixed"
+branch = ""
+machines = ["any"]
+max_runs = 10
+stop_when_output_contains = "CONVERGED"
+stop_on = ["FAILED", "BLOCKED"]
+approve_before = ["merge"]
+notify = []
+schedule_every = "2h"
+text = """
+Work on repository {repository}, on the branch named in this plan.
+
+1. Ask the review agent to review the changes on the branch against its base and write the findings.
+2. If the review reports HIGH or CRITICAL findings, use a coding agent in code mode to fix them on the
+   same branch, run the tests, and commit. Do not push to any other branch.
+3. If the review reports no HIGH or CRITICAL findings, write the word CONVERGED in the final report.
+4. Only when CONVERGED and approved: merge the branch as this plan's last step.
+"""
+
+[templates.nightly-test-sweep]
+label = "Nightly test sweep"
+description = "Run the full test suite every night in read mode and report failures; never writes code."
+branch_rule = "none"
+branch = ""
+machines = ["any"]
+max_runs = 0
+until = ""
+stop_on = ["FAILED"]
+approve_before = ["none"]
+notify = []
+schedule_daily_at = "02:00"
+text = """
+On repository {repository}, in read mode, run the project's full test suite and report:
+the exact command, its exit code, and the name of every failing test with its first error line.
+Do not change, commit or push anything.
+"""
+
+[templates.issue-triage]
+label = "Issue triage report"
+description = "Read the open issues and summarise them by severity; no code changes."
+branch_rule = "none"
+branch = ""
+machines = ["any"]
+max_runs = 0
+stop_on = ["FAILED"]
+approve_before = ["none"]
+notify = []
+schedule_daily_at = "07:00"
+text = """
+In read mode, list the open issues for repository {repository} and summarise them by severity.
+Report only what the issue tracker returns. Do not change anything.
+"""
+
+# --------------------------------------------------------------------------
+# Field-by-field guidance shown next to each field of the helper
+# --------------------------------------------------------------------------
+[guidance]
+name = "A short name for the plan, using letters, digits and hyphens. It is how you refer to the plan in chat."
+description = "One sentence that says what the plan is for."
+text = "What should happen, in your own words. This text is the authority: agents do only what it says. Name the steps, the agents if you care which, the tests to run, and when to stop."
+repository = "The repository the plan works on. It must be one of the configured repositories."
+branch_rule = "fixed: every writing step uses one branch you name. dynamic: each task gets a new branch named by a pattern. none: the plan only reads and never writes."
+branch = "For a fixed branch rule: the branch name. Protected branches (main and any the repository protects) are refused unless the repository allows writing to them."
+branch_pattern = "For a dynamic branch rule: the naming pattern. Placeholders: {plan_id}, {job_id}, {task}, {repository}, {date}. Leave empty to use the repository's pattern."
+machines = "The machines that may run the plan, or any to let the coordinator choose a free machine that has the agent and a checkout of the repository."
+max_runs = "Stop after this many runs. 0 or empty means no run limit."
+until = "Stop scheduling after this date (YYYY-MM-DD, UTC)."
+stop_on = "Stop the series when a run ends in one of these states: FAILED, BLOCKED, STOPPED."
+stop_when_output_contains = "Stop the series when a run's report contains this exact word, for example CONVERGED. Your plan text must ask the agent to write it."
+notify = "The notification channels told about runs, or none."
+approve_before = "Steps that wait for your approval before they run: a mode name (for example main-write) or a word that appears in the step (for example merge, push). Use none if no step needs approval."
+schedule = "How often the plan runs: every 30m, 6h or 1d, or daily at a time (HH:MM, UTC). Leave both empty to run it only on request."
+
+# --------------------------------------------------------------------------
+# Words the validator looks for when it checks the text against the fields
+# --------------------------------------------------------------------------
+[words]
+writing = ["commit", "push", "merge", "fix", "implement", "write code", "refactor"]
+approval = ["merge", "push", "main", "release", "deploy"]
+
+# --------------------------------------------------------------------------
+# The facts block added to a saved plan's text when it runs.  The planner reads
+# it together with the owner's text; it states the saved fields so the planner
+# does not have to guess them.
+# --------------------------------------------------------------------------
+[run]
+facts = """
+--- Saved plan facts (from the plan's fields) ---
+Saved plan: {name}
+Repository: {repository}
+Branch rule: {branch_rule}{branch_detail}
+Machines: {machines}
+Approval points: {approve_before}
+"""
+
+# --------------------------------------------------------------------------
+# The quick snippets offered by the chat page.  Filled from the configured estate.
+# --------------------------------------------------------------------------
+[snippets.read_issues]
+label = "Retrieve and report issues (read mode)"
+text = "On {first_machine} use {first_agents} in read mode to list all open issues and summarise their findings. Do not create branches or commit code."
+
+[snippets.code_branch]
+label = "Implement on a named branch (code mode)"
+text = "On {first_machine}, on the branch named in this plan, in code mode: implement the fix with tests, verify the tests pass, and report the changed files. Do not push unless this plan says so."
+
+[snippets.gpt_review]
+label = "Review pass"
+text = "Review the git diff on the branch named in this plan using GPT. Report all findings, warnings and unhandled conditions. Do not fix or merge anything."
+
+[snippets.multi_machine]
+label = "Parallel work on several machines"
+text = "On {first_machine} use {first_agents} in read mode to inspect the issues assigned to {first_machine}. On {second_machine} use {second_agents} in read mode to inspect the issues assigned to {second_machine}. Summarise both reports without writes. The planner agent is {planner}."
