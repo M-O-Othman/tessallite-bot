@@ -13,3 +13,4 @@
 - **Description**: Machine diagnostic probe used `which <command>` which fails when agent commands are specified as direct absolute or relative paths outside system `$PATH`.
 - **Root Cause**: Reliance on `which` rather than testing both shell command availability and direct executable file access.
 - **Resolution**: Updated probe command to evaluate `(command -v <target> >/dev/null 2>&1 || test -x <target>)`.
+
