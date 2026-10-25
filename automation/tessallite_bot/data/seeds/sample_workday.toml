@@ -1,0 +1,128 @@
+# Seed recipe: data only. This is NOT an external tool implementation.
+# Applied by scripts/seed_sample_workday.py to an already-configured project.
+# Scenario begins DISABLED. No branch is enrolled automatically.
+
+[seed]
+id = "sample_workday"
+description = "A project-scoped review, fix, merge and integration verification loop"
+scenario = "workday_loop"
+integration_branch = "enhancement-tasks-loop-integration-work"
+
+[seed.bots.atlas]
+display_name = "Atlas"
+avatar = "compass"
+description = "Careful implementation and test verification"
+personality = "Measured, evidence-led, explicit about uncertainty. Checks the full consequences before committing."
+
+[seed.bots.mira]
+display_name = "Mira"
+avatar = "prism"
+description = "Critical fault investigation and safe fixes"
+personality = "Sceptical, rigorous and meticulous. Challenges assumptions, reviews changes deeply, explains blockers."
+
+[seed.bots.juno]
+display_name = "Juno"
+avatar = "orbit"
+description = "Focused fixes and repeatable quality"
+personality = "Practical, efficient, concise. Runs the necessary tests and reports exact evidence before hand-off."
+
+[tools.gpt_review]
+label = "Review service"
+description = "Review the exact current branch revision and save a severity-classified report."
+adapter = "gpt_bridge"
+enabled = true
+
+[tools.chief_of_staff]
+label = "Chief of Staff"
+description = "Assess a recorded review, apply the project's scenario rules, and choose the next outcome."
+adapter = "chief_of_staff"
+enabled = true
+
+[tools.fixer_bot]
+label = "Fixer Bot"
+description = "Assign a free team member to address findings, self-review, run required tests and push."
+adapter = "fixer_bot"
+enabled = true
+
+[tools.integration_merge]
+label = "Integration merge"
+description = "Software-controlled merge of the reviewed source SHA into the configured integration branch."
+adapter = "git_merge"
+enabled = true
+
+[scenarios.workday_loop]
+enabled = false
+projects = ["sample"]
+start_event = "branch_queued"
+integration_branch = "enhancement-tasks-loop-integration-work"
+description = "Sample workday: queued branch, review, Chief-of-Staff decision, fixes, guarded merge, then priority integration review."
+
+[scenarios.workday_loop.policy]
+blocking_severities = ["CRITICAL", "HIGH"]
+minor_severities = ["MEDIUM", "LOW"]
+approving_outcomes = ["ready"]
+clean_outcomes = ["trusted"]
+waiver_outcomes = []
+trust_outcomes = ["trusted"]
+fallback_outcome = "needs_fix"
+integration_start_event = "integration_review"
+merge_requires_trusted_integration = true
+
+[scenarios.workday_loop.steps.branch_queued]
+task = "Review the exact pushed commit on this sample branch and report CRITICAL/HIGH/MEDIUM/LOW findings."
+tool = "gpt_review"
+[scenarios.workday_loop.steps.branch_queued.outcomes]
+reported = "chief_assesses"
+failed = "$blocked"
+[scenarios.workday_loop.steps.branch_queued.required_evidence]
+reported = ["report", "counts"]
+
+[scenarios.workday_loop.steps.chief_assesses]
+task = "Chief of Staff: read the review evidence. With HIGH/CRITICAL remaining, send the branch to a fixer; otherwise prepare a guarded integration merge."
+tool = "chief_of_staff"
+[scenarios.workday_loop.steps.chief_assesses.outcomes]
+needs_fix = "fix_branch"
+ready = "merge_branch"
+
+[scenarios.workday_loop.steps.fix_branch]
+task = "Assign an available fixer. Address reported findings, run a self deep review and the relevant affected-service tests, commit and push the changed branch. The newly pushed SHA must be reviewed again."
+tool = "fixer_bot"
+[scenarios.workday_loop.steps.fix_branch.outcomes]
+pushed = "branch_queued"
+failed = "$blocked"
+[scenarios.workday_loop.steps.fix_branch.required_evidence]
+pushed = ["pushed_sha"]
+
+[scenarios.workday_loop.steps.merge_branch]
+task = "Merge only the exact reviewed source SHA into the configured integration branch, provided integration is trusted. After merging, integration becomes untrusted until its own review."
+tool = "integration_merge"
+[scenarios.workday_loop.steps.merge_branch.outcomes]
+merged = "$done"
+failed = "$blocked"
+[scenarios.workday_loop.steps.merge_branch.required_evidence]
+merged = ["target", "merged_sha", "source_sha"]
+
+[scenarios.workday_loop.steps.integration_review]
+task = "Give this integration branch priority. Review its exact new SHA before allowing another merge."
+tool = "gpt_review"
+[scenarios.workday_loop.steps.integration_review.outcomes]
+reported = "integration_assesses"
+failed = "$blocked"
+[scenarios.workday_loop.steps.integration_review.required_evidence]
+reported = ["report", "counts"]
+
+[scenarios.workday_loop.steps.integration_assesses]
+task = "Chief of Staff: the integration branch is trusted only when every CRITICAL/HIGH/MEDIUM/LOW finding is resolved. No severity waivers in this sample scenario."
+tool = "chief_of_staff"
+[scenarios.workday_loop.steps.integration_assesses.outcomes]
+needs_fix = "integration_fix"
+trusted = "$done"
+
+[scenarios.workday_loop.steps.integration_fix]
+task = "Assign a fixer to resolve every remaining integration finding, self-review, run affected-service tests, commit/push, and re-review integration at its new SHA."
+tool = "fixer_bot"
+[scenarios.workday_loop.steps.integration_fix.outcomes]
+pushed = "integration_review"
+failed = "$blocked"
+[scenarios.workday_loop.steps.integration_fix.required_evidence]
+pushed = ["pushed_sha"]
