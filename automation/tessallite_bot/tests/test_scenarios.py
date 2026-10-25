@@ -13,6 +13,7 @@ from tessallite_bot.config import load_config
 from tessallite_bot.models import ConfigError
 from tessallite_bot.scenario_defs import parse_scenarios
 from tessallite_bot.coordinator import Coordinator
+from tessallite_bot.tests.helpers import switch_on_routines
 from tessallite_bot.tests.test_web import build_test_config
 from tessallite_bot.web.app import create_app
 
@@ -51,6 +52,7 @@ class ScenarioCase(unittest.TestCase):
         config.source.write_text(config.source.read_text() + SCENARIO_TOML, encoding="utf-8")
         self.coordinator = Coordinator(load_config(config.source))
         self.addCleanup(self.coordinator.close)
+        switch_on_routines(self.coordinator)  # the owner's switch; routines start off
         self.client = TestClient(create_app(self.coordinator.config, self.coordinator))
 
 

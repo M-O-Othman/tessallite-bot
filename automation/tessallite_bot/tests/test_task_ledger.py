@@ -11,6 +11,7 @@ from starlette.testclient import TestClient
 from tessallite_bot import scenario_runs, task_ledger
 from tessallite_bot.config import load_config
 from tessallite_bot.coordinator import Coordinator
+from tessallite_bot.tests.helpers import switch_on_routines
 from tessallite_bot.models import ConfigError
 from tessallite_bot.tests.test_web import build_test_config
 from tessallite_bot.web.app import create_app
@@ -66,6 +67,7 @@ class TaskCase(unittest.TestCase):
         cfg.source.write_text(cfg.source.read_text(encoding="utf-8") + FLOW, encoding="utf-8")
         self.coordinator = Coordinator(load_config(cfg.source))
         self.addCleanup(self.coordinator.close)
+        switch_on_routines(self.coordinator)  # the owner's switch; routines start off
         self.client = TestClient(create_app(self.coordinator.config, self.coordinator))
 
 

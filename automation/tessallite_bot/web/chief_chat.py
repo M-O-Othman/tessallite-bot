@@ -111,8 +111,6 @@ def answer_question(coordinator: "Coordinator", question: str, project: str | No
     facts = _snapshot(coordinator, project)
     if len(question) > 2000:
         return "That question is too long. Please ask about a specific task or branch."
-    config = coordinator.config
-    agent = config.agent(config.planner.agent)
     prompt = (
         "You are the conversational voice of Tessallite Bot's Chief of Staff.\n"
         "Answer this read-only question using ONLY the factual snapshot below. "
@@ -125,6 +123,24 @@ def answer_question(coordinator: "Coordinator", question: str, project: str | No
         "QUESTION:\n" + question +
         "\nRECORDED FACTS:\n" + json.dumps(facts, ensure_ascii=False, default=str)[:14000]
     )
+    message = ask_model(coordinator, prompt)
+    if not message:
+        return _safe_fallback(facts)
+    if message.startswith("{"):
+        try:
+            parsed = json.loads(message)
+            message = parsed.get("answer", "") if isinstance(parsed, dict) else ""
+        except (json.JSONDecodeError, TypeError):
+            message = ""
+    if not isinstance(message, str) or not message.strip():
+        return _safe_fallback(facts)
+    return message.strip()[:2800]
+
+
+def ask_model(coordinator: "Coordinator", prompt: str) -> str | None:
+    """Run the Chief of Staff model once, read-only, in a private folder; None on any failure."""
+    config = coordinator.config
+    agent = config.agent(config.planner.agent)
     parent = config.paths.local_work_dir / "chief-questions"
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
@@ -141,16 +157,7 @@ def answer_question(coordinator: "Coordinator", question: str, project: str | No
             )
             response = run_agent(agent, context, cwd=str(folder))
             if response.exit_code or response.timed_out or not response.message.strip():
-                return _safe_fallback(facts)
-            message = response.message.strip()
-            if message.startswith("{"):
-                try:
-                    parsed = json.loads(message)
-                    message = parsed.get("answer", "") if isinstance(parsed, dict) else ""
-                except (json.JSONDecodeError, TypeError):
-                    message = ""
-            if not isinstance(message, str) or not message.strip():
-                return _safe_fallback(facts)
-            return message.strip()[:2800]
+                return None
+            return response.message.strip()
     except (OSError, ValueError):
-        return _safe_fallback(facts)
+        return None

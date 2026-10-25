@@ -20,7 +20,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
-from . import events, scenario_runs, task_ledger
+from . import events, narrator, scenario_runs, task_ledger
 from .config import ConfigError
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -222,6 +222,7 @@ def _operators(coordinator, rows, index, unreachable) -> list[dict[str, Any]]:
             latest_sha=next((c["latest_sha"] for c in reversed(cards) if c["latest_sha"]), None),
             counters=_counters(rows_, index),
         )
+        group["activity"] = narrator.activity_line(group["status"], current or (cards[-1] if cards else None))
         # a configured Operator is always listed; a machine-and-harness group only
         # while it has something to show (old finished work alone is not shown)
         if group["configured"] or group["status"] != "Idle":

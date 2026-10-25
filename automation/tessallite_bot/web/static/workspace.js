@@ -3,6 +3,7 @@
 import { api, esc } from './common.js';
 import { botAvatarMarkup, hydrateBotAvatars } from './avatars.js';
 import { currentProject } from './project-selector.js';
+import { renderMarkdown } from './markdown.js';
 
 const $ = (id) => document.getElementById(id);
 let selectedBot = null;
@@ -51,10 +52,9 @@ function renderTeam(ops) {
     portrait.innerHTML=botAvatarMarkup(bot.id,bot.avatar,bot.name);
     const labels=el('span','member-labels');
     const name=el('strong','member-name',bot.name);
-    const role=el('span','member-role',bot.description||'Coding team member');
-    const detail=el('span','member-update',bot.current?.branch
-      ? sentence(bot.current.branch,38)
-      : bot.personality ? sentence(bot.personality.split(/[.!?]/)[0],48) : titleState(bot.status));
+    const role=el('span','member-role role-badge',bot.description||'Team member');
+    const detail=el('span','member-update');
+    detail.innerHTML=renderMarkdown(bot.activity||titleState(bot.status)).replace(/^<p>|<\/p>$/g,'');
     labels.append(name,role,detail);
     const dot=el('span','member-state-dot');
     dot.setAttribute('aria-hidden','true');
@@ -184,45 +184,34 @@ function renderQueue(data) {
     box.appendChild(row);
   }
 }
-function describeEvent(event,data) {
-  const kind=event.kind||'';
-  const detail=event.detail||{};
-  const bot=(data.bots||data.operators||[]).find(b=>b.id===event.operator);
-  const who=bot?.name||(event.machine?'Machine '+event.machine:'Coordinator');
-  const branch=event.branch?' on '+event.branch:'';
-  if(kind==='loop_activity')return sentence(detail.text||'Automation progressed',115)+branch;
-  if(kind==='scenario_enqueued')return 'Branch queued for automation'+branch;
-  if(kind==='scenario_tool_claimed')return (detail.tool||'Tool')+' started its next step'+branch;
-  if(kind==='scenario_outcome')return (detail.tool||'Tool')+' reported '+(detail.outcome||'an outcome')+branch;
-  if(kind==='review_artifact_saved')return 'Review report saved'+branch;
-  if(kind==='git_sha_observed')return 'A commit was observed'+branch;
-  if(kind==='job_started')return who+' started work'+branch;
-  if(kind==='job_finished')return who+' finished a task'+branch;
-  if(kind==='job_blocked')return who+' was blocked'+branch;
-  if(kind==='job_failed')return who+' encountered a failure'+branch;
-  if(kind==='approval_required')return 'Your approval is needed'+branch;
-  if(kind==='machine_unreachable')return (event.machine||'A machine')+' is unreachable';
-  if(kind==='machine_reachable')return (event.machine||'A machine')+' is reachable again';
-  if(kind==='tool_executed')return (detail.tool||'A tool')+' completed its action';
-  if(kind==='work_task_changed'){
-    const label=detail.title||'Task';
-    if(detail.state==='BLOCKED'||detail.state==='FAILED')return label+
-      ' is blocked: '+(detail.blocker||'reason not recorded');
-    if(detail.state==='COMPLETED')return label+' completed: '+(detail.outcome||'result recorded');
-    if(detail.state==='RUNNING')return label+' is in progress';
-    if(detail.action==='created')return label+' was added to the worklist';
-    return '';
-  }
-  return '';
-}
-function renderActivity(data) {
-  const box=$('activityFeed');box.replaceChildren();
-  const items=(data.events||[]).map(e=>describeEvent(e,data)).filter(Boolean).slice(0,6);
-  if(!items.length){box.appendChild(empty('No recent activity recorded.'));return;}
-  for(const message of items) {
-    const item=el('div','event-row');
-    item.append(el('span','event-pin'),el('p','',message));
-    box.appendChild(item);
+function renderRoutines(list) {
+  const box=$('routineFeed');box.replaceChildren();
+  if(!list.length){box.appendChild(empty('No routines for this project.'));return;}
+  for(const routine of list) {
+    const row=el('div','routine-row');
+    const text=el('div','routine-text');
+    const title=el('span','routine-title',routine.title);
+    if(routine.description) title.title=routine.description;
+    text.append(title);
+    const waiting=routine.queued?` · ${routine.queued} waiting`:'';
+    const busy=routine.running?` · ${routine.running} in progress`:'';
+    text.append(el('span','routine-state',routine.state+busy+waiting));
+    const label=el('label','switch');
+    label.title=routine.available?(routine.on?'Pause this routine':'Switch this routine on'):'Disabled in the configuration';
+    const box_=document.createElement('input');
+    box_.type='checkbox';box_.checked=routine.on;box_.disabled=!routine.available;
+    box_.setAttribute('aria-label',(routine.on?'Pause ':'Switch on ')+routine.title);
+    box_.addEventListener('change',async()=>{
+      box_.disabled=true;
+      try{
+        await api('/api/routines/'+encodeURIComponent(routine.id),{method:'PUT',body:{on:box_.checked}});
+        window.dispatchEvent(new CustomEvent('ops:refresh'));
+      }catch(err){box_.checked=!box_.checked;}
+      finally{box_.disabled=!routine.available;}
+    });
+    label.append(box_,el('span','switch-track'));
+    row.append(text,label);
+    box.appendChild(row);
   }
 }
 async function refresh() {
@@ -238,7 +227,8 @@ async function refresh() {
     renderAttention(latest);
     renderRunning(latest);
     renderQueue(latest);
-    renderActivity(latest);
+    const routines=await api('/api/routines'+suffix);
+    renderRoutines(routines.routines||[]);
   } catch(e){
     $('livePanel').classList.add('is-offline');
     $('liveSummary').textContent=e.status===401?

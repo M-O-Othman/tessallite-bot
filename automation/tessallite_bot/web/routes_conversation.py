@@ -1,0 +1,101 @@
+"""The conversation and routine switches (spec 3.2, 3.3, D4, D6)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+
+from .. import conversation, narrator, routines
+from ..config import ConfigError
+from ..coordinator import Coordinator
+from . import chief_front
+
+router = APIRouter(prefix="/api", tags=["conversation"])
+
+
+class OwnerMessage(BaseModel):
+    message: str
+    project: str | None = None
+
+
+class DecisionChoice(BaseModel):
+    choice: str
+
+
+class RoutineSwitch(BaseModel):
+    on: bool
+
+
+def _coordinator(request: Request) -> Coordinator:
+    return request.app.state.coordinator
+
+
+@router.get("/conversation")
+def get_conversation(request: Request, project: str | None = None, after: int = 0) -> dict[str, Any]:
+    """Entries newer than ``after``; the page polls this.  Narrates new events first."""
+    coordinator = _coordinator(request)
+    narrator.narrate(coordinator)
+    with coordinator._lock:
+        items = conversation.entries(coordinator.db, project or None, after=max(0, after))
+        return {"entries": items, "pending": chief_front.pending(coordinator, project or None)}
+
+
+@router.post("/conversation")
+def post_conversation(payload: OwnerMessage, request: Request) -> dict[str, Any]:
+    """The owner's message; the Chief of Staff's reply arrives through polling."""
+    coordinator = _coordinator(request)
+    try:
+        entry = chief_front.submit(coordinator, payload.project or None, payload.message,
+                                   background=request.app.state.chief_in_background)
+    except (ValueError, ConfigError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return {"entry_id": entry, "pending": chief_front.pending(coordinator, payload.project or None)}
+
+
+@router.post("/conversation/decisions/{entry_id}")
+def post_decision(entry_id: int, payload: DecisionChoice, request: Request) -> dict[str, Any]:
+    coordinator = _coordinator(request)
+    try:
+        chief_front.decide(coordinator, entry_id, payload.choice)
+    except (ValueError, ConfigError) as exc:
+        with coordinator._lock:
+            coordinator.db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return {"ok": True}
+
+
+@router.get("/conversation/suggestions")
+def get_suggestions() -> dict[str, Any]:
+    """Ready-made questions for the chips under the message box (content, not code)."""
+    data = chief_front.suggestions()
+    return {"ask": list(data.get("ask", [])), "edit": list(data.get("edit", []))}
+
+
+@router.get("/routines")
+def get_routines(request: Request, project: str | None = None) -> dict[str, Any]:
+    coordinator = _coordinator(request)
+    with coordinator._lock:
+        return {"routines": routines.rows(coordinator, project or None)}
+
+
+@router.put("/routines/{name}")
+def put_routine(name: str, payload: RoutineSwitch, request: Request) -> dict[str, Any]:
+    """The switch in the Routines panel; the change is told in the conversation."""
+    coordinator = _coordinator(request)
+    with coordinator._lock:
+        try:
+            changed = routines.switch(coordinator, name, payload.on)
+        except ConfigError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        if changed:
+            scenario = coordinator.config.scenarios[name]
+            project = scenario.projects[0] if len(scenario.projects) == 1 else None
+            words = name.replace("_", " ")
+            conversation.append(coordinator.db, project, "chief",
+                                f"You switched the {words} on. Queued branches will start at their turn."
+                                if payload.on else
+                                f"You paused the {words}. Work in progress finishes its current step; nothing new starts.")
+        coordinator.db.commit()
+        return {"routines": routines.rows(coordinator)}

@@ -1,0 +1,63 @@
+# Event chips: one plain sentence per recorded event (spec D5).
+#
+# Keys are matched most specific first:
+#   "<kind>:<adapter>:<outcome>"  then  "<kind>:<adapter>"  then  "<kind>:*:<outcome>"  then  "<kind>"
+# A key mapped to "" is deliberately silent.  An event with no matching key is silent.
+# Placeholders: {branch} {bot} {machine} {routine} {integration} {severities} {reason}
+# Never put identifiers (plan ids, SHAs, run ids) in a sentence; they go to Details.
+
+[events]
+"scenario_enqueued" = "Enrolled **{branch}** in the {routine}; its review is queued"
+
+"scenario_tool_claimed:gpt_bridge" = "Review of **{branch}** started"
+"scenario_tool_claimed:chief_of_staff" = ""
+"scenario_tool_claimed:fixer_bot" = ""
+"scenario_tool_claimed:git_merge" = "Merging **{branch}** into {integration}"
+
+"loop_activity:fixer_bot" = "{bot} is fixing **{branch}**"
+"loop_activity:gpt_bridge" = ""
+"loop_activity:chief_of_staff" = ""
+"loop_activity:git_merge" = ""
+
+"scenario_outcome:gpt_bridge:reported" = "Review of **{branch}** finished: {severities}"
+"scenario_outcome:chief_of_staff:needs_fix" = "**{branch}** has findings that must be fixed; it goes to the next free fixer"
+"scenario_outcome:chief_of_staff:ready_to_merge" = "**{branch}** is ready to merge into {integration}"
+"scenario_outcome:chief_of_staff:trusted" = "**{branch}** passed its review and is trusted"
+"scenario_outcome:chief_of_staff:waived_insignificant" = "**{branch}**: the remaining minor findings were waived and it is trusted"
+"scenario_outcome:chief_of_staff:unclear" = "The Chief of Staff could not judge the review of **{branch}**; it is waiting for you"
+"scenario_outcome:fixer_bot:pushed" = "{bot} pushed a fix to **{branch}**; a fresh review is queued"
+"scenario_outcome:git_merge:merged" = "Merged **{branch}** into {integration}"
+"scenario_outcome:*:failed" = "**{branch}** is blocked: {reason}"
+
+"scenario_task_released" = ""
+
+"integration_trust:untrusted" = "**{branch}** is untrusted until its review passes; merges into it are paused"
+"integration_trust:trusted" = "**{branch}** is trusted again; merges may continue"
+
+"machine_unreachable" = "{machine} is not answering; work there waits"
+"machine_reachable" = "{machine} is answering again"
+"approval_required" = "A task on {machine} is waiting for your approval"
+"job_failed" = "A task on {machine} failed: {reason}"
+"job_blocked" = "A task on {machine} is blocked: {reason}"
+
+[words]
+no_findings = "no findings"
+routine_fallback = "loop"
+integration_fallback = "the integration branch"
+bot_fallback = "The fixer"
+reason_fallback = "no reason was recorded"
+
+# One present-tense line per team member (spec 3.1), from its current or last task.
+# Keys: "<state>:<purpose>" then "<state>"; states running, queued, waiting, done, blocked, idle.
+[activity]
+"running:fix" = "Fixing **{branch}**"
+"running:implement" = "Building on **{branch}**"
+"running:review" = "Reviewing **{branch}**"
+"running:test" = "Running tests on **{branch}**"
+"running" = "Working on **{branch}**"
+"queued" = "Next up: **{branch}**"
+"waiting" = "Waiting for your approval on **{branch}**"
+"done" = "Finished work on **{branch}**"
+"blocked" = "Stuck on **{branch}**; needs attention"
+"idle" = "Available"
+"unreachable" = "Its machine is not answering"

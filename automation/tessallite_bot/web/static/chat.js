@@ -7,8 +7,8 @@ import { api, badge, decodeAnsi, el, esc, initTheme, openLogStream, shortTime } 
 import { renderHelper } from './helper.js';
 import { botAvatarMarkup, hydrateBotAvatars } from './avatars.js';
 import { currentProject, initProjectSelector } from './project-selector.js';
+import { renderMarkdown } from './markdown.js';
 
-const HISTORY_KEY = 'tessallite_bot_chat';
 const log = document.getElementById('chatLog');
 const input = document.getElementById('chatInput');
 const sendButton = document.getElementById('btnSend');
@@ -18,76 +18,126 @@ const scroller = document.getElementById('chatScroll');
 const sent = [];
 let recall = -1;
 const timers = new Set();
+const POLL_MS = 2500;
+let lastId = 0;
+let polling = null;
+let thinking = null;
 
 // ---------------------------------------------------------------- conversation
-function save(entry) {
-  entry.project = currentProject();
-  try {
-    const items = JSON.parse(sessionStorage.getItem(HISTORY_KEY) || '[]');
-    items.push(entry);
-    sessionStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(-40)));
-  } catch (e) { /* storage unavailable or full */ }
-}
-
+// The conversation lives on the server (one per project): the owner's messages,
+// the Chief of Staff's replies, event lines from recorded work, and decisions.
 function started() {
   welcome.hidden = true;
   pane.classList.remove('empty');
 }
 
-function addUser(text, remember = true) {
+const BYLINE = `<div class="message-byline"><img src="/static/brand/tessallite-logo-submark.svg" alt="" width="26" height="26"><span>Chief of Staff</span></div>`;
+
+function detailsBlock(details) {
+  const keys = Object.keys(details || {});
+  if (!keys.length) return '';
+  const rows = keys.map(k => `<div><span class="k">${esc(k.replace(/_/g, ' '))}</span> <span class="v">${esc(String(details[k]))}</span></div>`).join('');
+  return `<details class="entry-details"><summary>Details</summary><div class="entry-details-body">${rows}</div></details>`;
+}
+
+function addUser(text) {
   started();
   log.appendChild(el(`<div class="msg msg-user"><div class="bubble">${esc(text)}</div></div>`));
-  if (remember) save({ who: 'user', text });
   scrollDown();
 }
 
-function addReply(reply, remember = true) {
+// A reply shown only in this browser (card buttons, plan details); not stored.
+function addReply(reply) {
   started();
-  const node = el(`<div class="msg msg-bot ${reply.intent === 'error' ? 'msg-error' : ''}">
-    <div class="message-byline"><img src="/static/brand/tessallite-logo-submark.svg" alt="" width="26" height="26"><span>Chief of Staff</span></div>
-    <div class="text">${esc(reply.text)}</div><div class="cards"></div>
-    <div class="meta">${reply.read_only ? 'Answered from the records; nothing was started.' : ''}</div></div>`);
+  const node = el(`<div class="msg msg-bot ${reply.intent === 'error' ? 'msg-error' : ''}">${BYLINE}
+    <div class="text md">${renderMarkdown(reply.text)}</div><div class="cards"></div></div>`);
   const cards = node.querySelector('.cards');
   for (const card of reply.cards || []) cards.appendChild(renderCard(card));
   log.appendChild(node);
   hydrateBotAvatars(node);
-  if (remember) save({ who: 'bot', reply });
   scrollDown();
   return node;
 }
 
 function addError(message) {
-  return addReply({ intent: 'error', read_only: false, text: message, cards: [] }, false);
+  return addReply({ intent: 'error', text: message, cards: [] });
+}
+
+function decisionButtons(entry) {
+  const decision = entry.decision || {};
+  if (decision.resolved) {
+    const chosen = (decision.options || []).find(o => o.id === decision.resolved.choice);
+    return `<div class="decision-done">${esc(chosen ? chosen.label : 'Answered')}</div>`;
+  }
+  return `<div class="decision-actions">${(decision.options || []).map((o, i) =>
+    `<button class="${i === 0 ? 'primary' : 'ghost'}" data-decision="${entry.id}" data-choice="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`;
+}
+
+function renderEntry(entry) {
+  if (entry.kind === 'owner') return el(`<div class="msg msg-user" data-entry="${entry.id}"><div class="bubble">${esc(entry.text)}</div></div>`);
+  if (entry.kind === 'event') {
+    return el(`<div class="event-chip" data-entry="${entry.id}"><span class="event-dot" aria-hidden="true"></span>
+      <span class="event-text">${renderMarkdown(entry.text).replace(/^<p>|<\/p>$/g, '')}</span>
+      <span class="event-time">${esc(shortTime(entry.utc))}</span>${detailsBlock(entry.details)}</div>`);
+  }
+  const node = el(`<div class="msg msg-bot ${entry.kind === 'decision' ? 'msg-decision' : ''}" data-entry="${entry.id}">${BYLINE}
+    <div class="text md">${renderMarkdown(entry.text)}</div><div class="cards"></div>
+    ${entry.kind === 'decision' ? decisionButtons(entry) : ''}${detailsBlock(entry.details)}</div>`);
+  const cards = node.querySelector('.cards');
+  for (const card of entry.cards || []) cards.appendChild(renderCard(card));
+  hydrateBotAvatars(node);
+  return node;
+}
+
+function showThinking(on) {
+  if (on && !thinking) {
+    thinking = el(`<div class="msg msg-bot msg-thinking">${BYLINE}<div class="text"><span class="typing"><i></i><i></i><i></i></span> Thinking…</div></div>`);
+    log.appendChild(thinking);
+    scrollDown();
+  } else if (!on && thinking) {
+    thinking.remove();
+    thinking = null;
+  }
 }
 
 function scrollDown() {
   scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
 }
 
-function clearConversation() {
-  timers.forEach(t => clearInterval(t));
-  timers.clear();
-  log.innerHTML = '';
-  try { sessionStorage.removeItem(HISTORY_KEY); } catch (e) { /* ignore */ }
-  welcome.hidden = false;
-  pane.classList.add('empty');
+async function poll() {
+  const project = currentProject() || '';
+  try {
+    const data = await api(`/api/conversation?project=${encodeURIComponent(project)}&after=${lastId}`);
+    if ((currentProject() || '') !== project) return;   // the project changed meanwhile
+    const fresh = data.entries.filter(e => e.id > lastId);
+    if (fresh.length) {
+      started();
+      showThinking(false);
+      for (const entry of fresh) {
+        const existing = log.querySelector(`[data-entry="${entry.id}"]`);
+        if (existing) existing.replaceWith(renderEntry(entry)); else log.appendChild(renderEntry(entry));
+        lastId = Math.max(lastId, entry.id);
+      }
+      scrollDown();
+      window.dispatchEvent(new CustomEvent('ops:refresh'));
+    }
+    showThinking(Boolean(data.pending));
+  } catch (err) {
+    if (err.status === 401) showThinking(false);
+  }
 }
 
-// The conversation shown is the selected project's; entries from before projects
-// existed (no project recorded) are shown under All projects only.
 function showConversation() {
   timers.forEach(t => clearInterval(t));
   timers.clear();
   log.innerHTML = '';
+  thinking = null;
+  lastId = 0;
   welcome.hidden = false;
   pane.classList.add('empty');
-  const project = currentProject();
-  try {
-    for (const item of JSON.parse(sessionStorage.getItem(HISTORY_KEY) || '[]')) {
-      if (project && item.project !== project) continue;
-      if (item.who === 'user') addUser(item.text, false); else addReply(item.reply, false);
-    }
-  } catch (e) { /* no stored conversation */ }
+  if (polling) clearInterval(polling);
+  poll();
+  polling = setInterval(poll, POLL_MS);
 }
 
 async function send(text) {
@@ -97,20 +147,27 @@ async function send(text) {
   recall = -1;
   input.value = '';
   autoGrow();
-  addUser(message);
-  const waiting = addReply({ intent: 'wait', text: 'Working...', cards: [] }, false);
   try {
-    const reply = await api('/api/chat', { method: 'POST', body: { message, project: currentProject() || null } });
-    waiting.remove();
-    if (reply.intent === 'clear') { clearConversation(); return; }
-    if (reply.intent === 'settings') { addReply(reply); return; }
-    addReply(reply);
-    if (!reply.read_only) window.dispatchEvent(new CustomEvent('ops:refresh'));
+    await api('/api/conversation', { method: 'POST', body: { message, project: currentProject() || null } });
+    await poll();
   } catch (err) {
-    waiting.remove();
     addError(err.status === 401 ? 'The server needs the access token: open Settings (the gear, top right) and enter it.' : err.message);
   }
 }
+
+log.addEventListener('click', async (e) => {
+  const button = e.target.closest('[data-decision]');
+  if (!button) return;
+  button.closest('.decision-actions').querySelectorAll('button').forEach(b => { b.disabled = true; });
+  try {
+    await api(`/api/conversation/decisions/${button.dataset.decision}`, { method: 'POST', body: { choice: button.dataset.choice } });
+    const entry = button.closest('[data-entry]');
+    if (entry) lastId = Math.min(lastId, Number(entry.dataset.entry) - 1);   // re-render the answered card
+    await poll();
+  } catch (err) {
+    addError(err.message);
+  }
+});
 
 async function act(body, button) {
   if (button) button.disabled = true;
@@ -635,20 +692,19 @@ window.addEventListener('chat:open-plan', async (event) => {
   } catch (err) { addError(err.message); }
 });
 
-// Ready-made prompts under the box: the supported questions, with this estate's names.
-// Questions are sent at once; instructions and actions are put in the box to edit first.
-const EDIT_FIRST = /^(preview|amend|stop|approve|run|help me)\b/i;
+// Ready-made questions under the box: questions are sent at once; the others are
+// put in the box to complete first.
 async function loadPromptChips() {
   const box = document.getElementById('promptChips');
   try {
-    const help = await api('/api/chat', { method: 'POST', body: { message: 'help' } });
-    const examples = (help.cards[0] || {}).examples || [];
-    // six questions only; "help" lists everything the chat understands
-    box.innerHTML = examples.filter(x => !EDIT_FIRST.test(x)).slice(0, 6)
-      .map(x => `<button class="chip" type="button">${esc(x)}</button>`).join('');
+    const data = await api('/api/conversation/suggestions');
+    const chip = (text, edit) => `<button class="chip" type="button" data-edit="${edit ? 1 : ''}">${esc(text)}</button>`;
+    box.innerHTML = data.ask.map(x => chip(x, false)).join('') + data.edit.map(x => chip(x, true)).join('');
     box.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
-      if (EDIT_FIRST.test(c.textContent)) { input.value = c.textContent; autoGrow(); input.focus(); }
-      else send(c.textContent);
+      if (!c.dataset.edit) { send(c.textContent); return; }
+      input.value = c.textContent; autoGrow(); input.focus();
+      const gap = input.value.indexOf('  ');
+      if (gap >= 0) input.setSelectionRange(gap + 1, gap + 1);
     }));
   } catch (e) { box.innerHTML = ''; }
 }
@@ -675,10 +731,11 @@ initTheme(null);
 window.addEventListener('projectchange', showConversation);
 initProjectSelector(document.getElementById('projectSelect'));
 loadPromptChips();
+showConversation();
 refreshStatus();
 setInterval(refreshStatus, 30000);
 autoGrow();
 // deep link: /?plan=<id> or #plan=<id> opens that plan
 const linked = new URLSearchParams(window.location.search).get('plan') || (window.location.hash.match(/^#plan=(.+)$/) || [])[1];
-if (linked) send(`show plan ${decodeURIComponent(linked)}`);
+if (linked) window.dispatchEvent(new CustomEvent('chat:open-plan', { detail: { planId: decodeURIComponent(linked) } }));
 input.focus();

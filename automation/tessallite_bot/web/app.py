@@ -16,9 +16,11 @@ from fastapi.staticfiles import StaticFiles
 
 from ..config import Config
 from ..coordinator import Coordinator
+from .. import narrator
 from ..loop_driver import LoopDriver
 from .routes_bots import router as bots_router
 from .routes_chat import router as chat_router
+from .routes_conversation import router as conversation_router
 from .routes_operations import router as operations_router
 from .routes_plans import router as plans_router
 from .routes_saved import router as saved_router
@@ -53,6 +55,11 @@ async def start_background_scheduler(app: FastAPI) -> None:
                 await asyncio.to_thread(app.state.loop.tick)
             except Exception:  # pragma: no cover - the loop must never die, but must say why
                 logging.getLogger("tessallite_bot.loop").exception("scenario loop pass failed")
+            # recorded events become conversation chips without anyone polling
+            try:
+                await asyncio.to_thread(narrator.narrate, coordinator)
+            except Exception:  # pragma: no cover - narration must never stop the loop
+                logging.getLogger("tessallite_bot.loop").exception("narration pass failed")
     except asyncio.CancelledError:  # pragma: no cover - shutdown path
         raise
 
@@ -84,6 +91,7 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
     app.state.config = config
     app.state.coordinator = coordinator
     app.state.loop = LoopDriver(coordinator)
+    app.state.chief_in_background = True  # tests answer inline
 
     # CORS middleware
     origins = list(config.web.cors_origins) if config.web.cors_origins else ["*"]
@@ -122,6 +130,7 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
 
     # Register API routers
     app.include_router(system_router)
+    app.include_router(conversation_router)
     app.include_router(plans_router)
     app.include_router(settings_router)
     app.include_router(saved_router)

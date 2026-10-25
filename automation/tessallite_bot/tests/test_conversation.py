@@ -1,0 +1,159 @@
+"""The conversation, the narrator, routine switches and the Chief of Staff front door."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from starlette.testclient import TestClient
+
+from tessallite_bot import conversation, events, narrator, routines, scenario_runs
+from tessallite_bot.config import load_config
+from tessallite_bot.coordinator import Coordinator
+from tessallite_bot.tests.test_loop import LOOP_TOML
+from tessallite_bot.tests.test_web import build_test_config
+from tessallite_bot.web import chief_front
+from tessallite_bot.web.app import create_app
+
+
+class ConversationCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="conversation-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        config = build_test_config(self.tmp)
+        config.source.write_text(config.source.read_text() + LOOP_TOML, encoding="utf-8")
+        self.coordinator = Coordinator(load_config(config.source))
+        self.addCleanup(self.coordinator.close)
+        self.db = self.coordinator.db
+
+    def entries(self, project="default"):
+        return conversation.entries(self.db, project)
+
+    def model_says(self, reply: str, *actions: dict):
+        payload = json.dumps({"reply": reply, "actions": list(actions)})
+        return mock.patch.object(chief_front, "ask_model", return_value=payload)
+
+    def fake_enrol(self):
+        """Enrolment without a Git remote: the branch is queued at a fixed commit."""
+        def enrol(coordinator, scenario, project, branch):
+            return scenario_runs.enqueue(coordinator, scenario, project, branch, sha="a" * 40)
+        return mock.patch.object(chief_front.loop_enrol, "enrol", side_effect=enrol)
+
+
+class TestEntries(ConversationCase):
+    def test_a_project_sees_its_own_and_global_entries_in_order(self):
+        conversation.append(self.db, "default", "owner", "hello")
+        conversation.append(self.db, None, "event", "linuxOX is answering again")
+        conversation.append(self.db, "other", "owner", "elsewhere")
+        self.db.commit()
+        self.assertEqual([e["text"] for e in self.entries()], ["hello", "linuxOX is answering again"])
+        newest = self.entries()[-1]["id"]
+        conversation.append(self.db, "default", "chief", "hi")
+        self.assertEqual([e["text"] for e in conversation.entries(self.db, "default", after=newest)], ["hi"])
+
+    def test_a_decision_is_answered_once(self):
+        entry = conversation.append(self.db, "default", "decision", "Switch on?",
+                                    decision={"options": [{"id": "yes", "label": "Yes"}]})
+        self.assertEqual(conversation.resolve(self.db, entry, "yes")["label"], "Yes")
+        with self.assertRaises(ValueError):
+            conversation.resolve(self.db, entry, "yes")
+
+
+class TestNarrator(ConversationCase):
+    def test_history_is_not_replayed_and_new_events_become_plain_chips(self):
+        events.record(self.db, "machine_unreachable", machine="old")
+        self.db.commit()
+        self.assertEqual(narrator.narrate(self.coordinator), 0)  # first pass sets the cursor only
+        routines.switch(self.coordinator, "loop", True)
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-1", sha="b" * 40)
+        self.assertEqual(narrator.narrate(self.coordinator), 1)
+        chip = self.entries()[-1]
+        self.assertEqual(chip["kind"], "event")
+        self.assertIn("**demo-1**", chip["text"])
+        self.assertNotIn("b" * 12, chip["text"])          # identifiers stay in details
+        self.assertIn("run_id", chip["details"])
+
+    def test_a_review_outcome_reports_severities_from_the_recorded_evidence(self):
+        narrator.narrate(self.coordinator)
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-1", sha="c" * 40)
+        self.db.execute(
+            "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (run["id"], "now", "queued", "review", "reported", "assess",
+             json.dumps({"counts": {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 0}})))
+        events.record(self.db, "scenario_outcome", repository="default", branch="demo-1", scenario="loop",
+                      run_id=run["id"], event="queued", tool="review", outcome="reported", next_event="assess")
+        self.db.commit()
+        narrator.narrate(self.coordinator)
+        self.assertEqual(self.entries()[-1]["text"], "Review of **demo-1** finished: 1 HIGH, 2 MEDIUM")
+
+    def test_a_repeated_sentence_is_written_once(self):
+        narrator.narrate(self.coordinator)
+        for _ in range(3):
+            events.record(self.db, "machine_unreachable", machine="cleo")
+        self.db.commit()
+        self.assertEqual(narrator.narrate(self.coordinator), 1)
+
+
+class TestRoutineSwitch(ConversationCase):
+    def test_routines_start_off_and_the_queue_waits_until_switched_on(self):
+        self.assertFalse(routines.is_on(self.db, "loop"))
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-1", sha="d" * 40)
+        self.assertIsNone(scenario_runs.claim(self.coordinator, "review"))
+        routines.switch(self.coordinator, "loop", True)
+        self.assertIsNotNone(scenario_runs.claim(self.coordinator, "review"))
+
+
+class TestFrontDoor(ConversationCase):
+    def test_a_question_gets_the_models_reply_and_no_work_starts(self):
+        with self.model_says("Nothing is running right now."):
+            chief_front.submit(self.coordinator, "default", "How are we doing?", background=False)
+        kinds = [(e["kind"], e["text"]) for e in self.entries()]
+        self.assertEqual(kinds, [("owner", "How are we doing?"), ("chief", "Nothing is running right now.")])
+        self.assertFalse(chief_front.pending(self.coordinator, "default"))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM scenario_runs").fetchone()[0], 0)
+
+    def test_enrolment_queues_the_branch_and_offers_to_switch_a_paused_routine_on(self):
+        with self.model_says("Adding **demo-1** to the loop.", {"type": "enrol_branch", "branch": "demo-1"}), \
+                self.fake_enrol():
+            chief_front.submit(self.coordinator, "default", "add branch demo-1 to the loop", background=False)
+        self.assertEqual(scenario_runs.list_runs(self.coordinator, "default")[0]["subject"], "demo-1")
+        card = self.entries()[-1]
+        self.assertEqual(card["kind"], "decision")
+        chief_front.decide(self.coordinator, card["id"], "yes")
+        self.assertTrue(routines.is_on(self.db, "loop"))
+        self.assertIn("is on", self.entries()[-1]["text"])
+
+    def test_an_unreadable_model_answer_falls_back_to_the_records(self):
+        with mock.patch.object(chief_front, "ask_model", return_value="not json at all"):
+            chief_front.submit(self.coordinator, "default", "status", background=False)
+        reply = self.entries()[-1]
+        self.assertEqual(reply["kind"], "chief")
+        self.assertIn("records say directly", reply["text"])
+
+
+class TestRoutes(ConversationCase):
+    def setUp(self):
+        super().setUp()
+        app = create_app(self.coordinator.config, self.coordinator)
+        app.state.chief_in_background = False
+        self.client = TestClient(app)
+
+    def test_post_then_poll_and_switch_a_routine(self):
+        with self.model_says("Hello."):
+            posted = self.client.post("/api/conversation", json={"message": "hi", "project": "default"})
+        self.assertEqual(posted.status_code, 200)
+        listed = self.client.get("/api/conversation", params={"project": "default"}).json()
+        self.assertEqual([e["kind"] for e in listed["entries"]], ["owner", "chief"])
+        self.assertFalse(listed["pending"])
+        switched = self.client.put("/api/routines/loop", json={"on": True}).json()
+        self.assertEqual(next(r for r in switched["routines"] if r["id"] == "loop")["state"], "Active")
+        self.assertEqual(self.client.put("/api/routines/nope", json={"on": True}).status_code, 400)
+
+
+if __name__ == "__main__":
+    unittest.main()

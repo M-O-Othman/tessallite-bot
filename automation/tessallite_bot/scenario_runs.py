@@ -12,7 +12,7 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Callable
 
-from . import events, task_ledger
+from . import events, routines, task_ledger
 from .branches import sanitize_ref
 from .models import ConfigError
 from .scenario_defs import ScenarioDefinition, describe_scenario
@@ -213,6 +213,8 @@ def claim(
             step = next((s for s in snapshot["steps"] if s["event"] == run["event"]), None)
             if step is None or step["tool"] != tool:
                 continue
+            if not routines.is_on(coordinator.db, run["scenario"]):
+                continue  # the owner's switch is off: the branch waits in the queue
             if accept is not None and not accept(
                 {"run_id": run["id"], "scenario": run["scenario"], "project": run["project"],
                  "branch": run["subject"], "event": run["event"], "snapshot": snapshot}

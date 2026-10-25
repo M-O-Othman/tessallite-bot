@@ -1,0 +1,245 @@
+"""The Chief of Staff front door (spec D4): every owner message goes through here.
+
+The owner's message is stored, then the Chief of Staff model receives the recent
+conversation, a facts snapshot and the action catalogue, and returns
+``{"reply": ..., "actions": [...]}``.  Software validates every action:
+
+* ``enrol_branch``   runs at once (the owner asked for it; the branch only queues)
+* ``switch_routine`` becomes a decision card; the owner's button switches it
+* ``run_plan``       becomes a plan preview card; the owner's Dispatch button starts it
+
+If the model is unavailable or its answer cannot be read, the deterministic chat
+path answers instead, so the owner never meets a dead end.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import threading
+import tomllib
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from .. import conversation, loop_enrol, routines
+from ..config import ConfigError
+from . import chat
+from .chief_chat import _snapshot, ask_model
+from .routes_plans import run_preview
+
+if TYPE_CHECKING:
+    from ..coordinator import Coordinator
+
+__all__ = ["submit", "respond", "decide", "pending", "suggestions"]
+
+PROMPTS_FILE = Path(__file__).resolve().parents[1] / "data" / "chief_prompts.toml"
+HISTORY = 16
+MAX_MESSAGE = 4000
+_JSON = re.compile(r"\{.*\}", re.DOTALL)
+
+
+def _prompts() -> dict[str, Any]:
+    return tomllib.loads(PROMPTS_FILE.read_text(encoding="utf-8"))
+
+
+def suggestions() -> dict[str, Any]:
+    return _prompts().get("suggestions", {})
+
+
+def _pending_key(project: str | None) -> str:
+    return f"pending:{project or '*'}"
+
+
+def pending(coordinator: "Coordinator", project: str | None) -> bool:
+    return conversation.state_get(coordinator.db, _pending_key(project)) is not None
+
+
+# -- facts ---------------------------------------------------------------------
+
+def _facts(coordinator: "Coordinator", project: str | None) -> dict[str, Any]:
+    facts = _snapshot(coordinator, project)
+    facts["routines"] = [
+        {k: r[k] for k in ("id", "title", "state", "queued", "running", "blocked")}
+        for r in routines.rows(coordinator, project)
+    ]
+    return facts
+
+
+def _history(coordinator: "Coordinator", project: str | None) -> list[dict[str, str]]:
+    items = conversation.entries(coordinator.db, project, limit=HISTORY)
+    return [{"who": e["kind"], "text": e["text"][:600]} for e in items]
+
+
+def _prompt(coordinator: "Coordinator", project: str | None, message: str) -> str:
+    prompts = _prompts()["respond"]
+    return (
+        prompts["system"].strip()
+        + "\n\nACTIONS:\n" + prompts["actions"].strip()
+        + "\n\nSELECTED PROJECT: " + (project or "all projects")
+        + "\n\nRECENT CONVERSATION (oldest first):\n"
+        + json.dumps(_history(coordinator, project), ensure_ascii=False)
+        + "\n\nRECORDED FACTS:\n"
+        + json.dumps(_facts(coordinator, project), ensure_ascii=False, default=str)[:16000]
+        + "\n\nOWNER'S LATEST MESSAGE:\n" + message
+    )
+
+
+def _parse(raw: str | None) -> dict[str, Any] | None:
+    if not raw:
+        return None
+    match = _JSON.search(raw)
+    if not match:
+        return None
+    try:
+        data = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("reply"), str):
+        return None
+    actions = data.get("actions") or []
+    data["actions"] = [a for a in actions if isinstance(a, dict)] if isinstance(actions, list) else []
+    return data
+
+
+# -- actions -------------------------------------------------------------------
+
+def _routine_for(coordinator: "Coordinator", project: str | None, name: str | None):
+    available = [s for s in coordinator.config.scenarios.values()
+                 if s.enabled and (not project or project in s.projects)]
+    if name:
+        available = [s for s in available if s.name == name]
+    if len(available) != 1:
+        return None, available
+    return available[0], available
+
+
+def _switch_card(coordinator: "Coordinator", project: str | None, routine: str, on: bool, why: str) -> None:
+    verb = "Switch on" if on else "Pause"
+    conversation.append(
+        coordinator.db, project, "decision",
+        f"{why} {verb} the {routine.replace('_', ' ')}?".strip(),
+        decision={"options": [
+            {"id": "yes", "label": verb, "action": {"type": "switch_routine", "routine": routine, "on": on}},
+            {"id": "no", "label": "Not now", "action": {"type": "none"}},
+        ]},
+        details={"routine": routine},
+    )
+
+
+def _enrol(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    branch = str(action.get("branch") or "").strip()
+    scenario, available = _routine_for(coordinator, project, action.get("routine"))
+    db = coordinator.db
+    if not branch:
+        conversation.append(db, project, "chief", "Which branch should I add? I need its exact name.")
+        return
+    if scenario is None:
+        names = ", ".join(s.name.replace("_", " ") for s in available) or "none is available"
+        conversation.append(db, project, "chief",
+                            f"I could not tell which routine should take **{branch}** ({names}). "
+                            "Tell me the routine, or select the project first.")
+        return
+    target = project or (scenario.projects[0] if len(scenario.projects) == 1 else None)
+    if target is None:
+        conversation.append(db, project, "chief", "Select the project first, so I know where the branch lives.")
+        return
+    try:
+        loop_enrol.enrol(coordinator, scenario.name, target, branch)
+    except ConfigError as exc:
+        conversation.append(db, project, "chief", f"I could not add **{branch}**: {exc}.")
+        return
+    if not routines.is_on(db, scenario.name):
+        _switch_card(coordinator, project, scenario.name, True,
+                     f"**{branch}** is queued, but the {scenario.name.replace('_', ' ')} is paused, so nothing will start.")
+
+
+def _run_plan(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    text = str(action.get("text") or "").strip()
+    if not text:
+        return
+    preview = run_preview(coordinator, text, project)
+    conversation.append(coordinator.db, project, "chief",
+                        "Here is how the team would do that. Nothing has started; start it when you are ready.",
+                        cards=[{"type": "preview", "plan_text": text, "preview": preview}])
+
+
+def _apply(coordinator: "Coordinator", project: str | None, actions: list[dict[str, Any]]) -> None:
+    for action in actions[:4]:
+        kind = action.get("type")
+        if kind == "enrol_branch":
+            _enrol(coordinator, project, action)
+        elif kind == "switch_routine":
+            scenario, _ = _routine_for(coordinator, project, action.get("routine"))
+            if scenario is not None:
+                _switch_card(coordinator, project, scenario.name, bool(action.get("on", True)), "")
+        elif kind == "run_plan":
+            _run_plan(coordinator, project, action)
+
+
+# -- entry points --------------------------------------------------------------
+
+def _fallback(coordinator: "Coordinator", project: str | None, message: str) -> None:
+    reply = chat.answer(coordinator, message, project)
+    text = _prompts()["fallback"]["unavailable"] + "\n\n" + str(reply.get("text") or "")
+    conversation.append(coordinator.db, project, "chief", text, cards=reply.get("cards") or [])
+
+
+def respond(coordinator: "Coordinator", project: str | None, message: str) -> None:
+    """Produce the Chief of Staff's reply to the owner's latest message (slow: calls the model)."""
+    try:
+        with coordinator._lock:
+            prompt = _prompt(coordinator, project, message)
+        parsed = _parse(ask_model(coordinator, prompt))
+        with coordinator._lock:
+            if parsed is None:
+                _fallback(coordinator, project, message)
+            else:
+                conversation.append(coordinator.db, project, "chief", parsed["reply"][:4000])
+                _apply(coordinator, project, parsed["actions"])
+            coordinator.db.commit()
+    finally:
+        with coordinator._lock:
+            conversation.state_set(coordinator.db, _pending_key(project), None)
+            coordinator.db.commit()
+
+
+def submit(coordinator: "Coordinator", project: str | None, message: str, *,
+           background: bool = True) -> int:
+    """Store the owner's message and start the reply; returns the stored entry id."""
+    text = message.strip()
+    if not text:
+        raise ValueError("write a message")
+    if len(text) > MAX_MESSAGE:
+        raise ValueError("that message is too long")
+    if project:
+        coordinator.config.repository(project)
+    with coordinator._lock:
+        entry = conversation.append(coordinator.db, project, "owner", text)
+        conversation.state_set(coordinator.db, _pending_key(project),
+                               datetime.now(timezone.utc).isoformat())
+        coordinator.db.commit()
+    if background:
+        threading.Thread(target=respond, args=(coordinator, project, text), daemon=True).start()
+    else:
+        respond(coordinator, project, text)
+    return entry
+
+
+def decide(coordinator: "Coordinator", entry_id: int, choice: str) -> None:
+    """The owner pressed a button on a decision card."""
+    with coordinator._lock:
+        entry = conversation.get(coordinator.db, entry_id)
+        if entry is None:
+            raise ValueError("no such decision")
+        option = conversation.resolve(coordinator.db, entry_id, choice)
+        action = option.get("action") or {}
+        project = entry["project"]
+        if action.get("type") == "switch_routine":
+            name, on = action["routine"], bool(action.get("on"))
+            routines.switch(coordinator, name, on)
+            words = name.replace("_", " ")
+            conversation.append(coordinator.db, project, "chief",
+                                f"The {words} is on. Queued branches will start at their turn." if on else
+                                f"The {words} is paused. Work in progress finishes its current step; nothing new starts.")
+        coordinator.db.commit()

@@ -140,7 +140,8 @@ class LoopDriver:
                 if self._adapter(task["tool"]) == "fixer_bot":
                     ok, evidence, patch = loop_adapters.collect_fix(self.coordinator, task["plan_id"], task)
                 else:
-                    ok, evidence, patch = loop_adapters.collect_review(self.coordinator, task["plan_id"])
+                    ok, evidence, patch = loop_adapters.collect_review(
+                        self.coordinator, task["plan_id"], (task.get("context") or {}).get("head_sha"))
             except ConfigError as exc:
                 ok, evidence, patch = False, {"plan_id": task["plan_id"], "error": str(exc)}, {}
             self._finish(task, "ok" if ok else "fail", evidence, patch)

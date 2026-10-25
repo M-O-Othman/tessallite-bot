@@ -54,6 +54,29 @@ def severity_counts(report: str) -> dict[str, int]:
     return counts
 
 
+VERDICT = re.compile(r"^\s*REVIEW_SEVERITIES:\s*CRITICAL=(\d+)\s+HIGH=(\d+)\s+MEDIUM=(\d+)\s+LOW=(\d+)\s*$",
+                     re.MULTILINE)
+REVIEWED = re.compile(r"^\s*REVIEW_SHA:\s*([0-9a-f]{7,40})\s*$", re.MULTILINE | re.IGNORECASE)
+
+
+def read_verdict(report: str, head_sha: str | None) -> tuple[dict[str, int] | None, str]:
+    """(counts, '') for a readable report about ``head_sha``; (None, why) otherwise.
+
+    A report counts only when it states its totals in one REVIEW_SEVERITIES line
+    and names the reviewed commit in one REVIEW_SHA line.  An unreadable report is
+    never treated as clean.
+    """
+    verdicts = VERDICT.findall(report)
+    if len(verdicts) != 1:
+        return None, "the report has no single REVIEW_SEVERITIES line"
+    shas = REVIEWED.findall(report)
+    if len(shas) != 1:
+        return None, "the report does not name the reviewed commit"
+    if head_sha and not head_sha.lower().startswith(shas[0].lower()):
+        return None, "the report describes a different commit"
+    return dict(zip(ALL_SEVERITIES, (int(n) for n in verdicts[0]))), ""
+
+
 def guard(policy: ScenarioPolicy | None, outcome: str, counts: dict[str, int], reason: str) -> tuple[str, str]:
     """Apply the scenario's rules to a decision: (final outcome, why it was replaced or '')."""
     if policy is None:
@@ -134,7 +157,8 @@ def _report_text(context: dict[str, Any]) -> str:
     return Path(path).read_text(encoding="utf-8", errors="replace")
 
 
-def collect_review(coordinator: "Coordinator", plan_id: str) -> tuple[bool, dict[str, Any], dict[str, Any]]:
+def collect_review(coordinator: "Coordinator", plan_id: str,
+                   head_sha: str | None = None) -> tuple[bool, dict[str, Any], dict[str, Any]]:
     """(succeeded, evidence, context facts) for a finished review plan."""
     plan = coordinator.plan(plan_id)
     job = plan.jobs[0] if plan and plan.jobs else None
@@ -148,7 +172,10 @@ def collect_review(coordinator: "Coordinator", plan_id: str) -> tuple[bool, dict
     if not artifact or not saved.is_file() or not saved.read_text(encoding="utf-8", errors="replace").strip():
         evidence["error"] = "the review produced no report; an empty review is not an approval"
         return False, evidence, {}
-    counts = severity_counts(saved.read_text(encoding="utf-8", errors="replace"))
+    counts, problem = read_verdict(saved.read_text(encoding="utf-8", errors="replace"), head_sha)
+    if counts is None:
+        evidence.update({"report": str(saved), "error": f"the review report is not readable: {problem}"})
+        return False, evidence, {}
     evidence.update({"report": str(saved), "counts": counts, "machine": job.machine})
     return True, evidence, {"report_path": str(saved), "counts": counts}
 
@@ -207,8 +234,10 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
     reason = str(answer.get("reason", ""))[:2000]
     claimed = answer.get("counts") if isinstance(answer.get("counts"), dict) else {}
     measured = severity_counts(report)
-    # the stricter of what the report shows and what the Chief of Staff counted
-    counts = {s: max(measured[s], int(claimed.get(s, 0) or 0)) for s in ALL_SEVERITIES}
+    stated = task["context"].get("counts") or {}
+    # the strictest of the report's stated totals, its labelled lines and the Chief of Staff's count
+    counts = {s: max(measured[s], int(stated.get(s, 0) or 0), int(claimed.get(s, 0) or 0))
+              for s in ALL_SEVERITIES}
     if chosen not in outcomes:
         chosen, note = (scenario.policy.fallback_outcome if scenario.policy else ""), f"{chosen!r} is not a declared outcome"
         if not chosen:

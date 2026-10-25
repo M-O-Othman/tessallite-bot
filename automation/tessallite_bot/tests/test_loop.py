@@ -14,6 +14,7 @@ from unittest import mock
 from tessallite_bot import loop_adapters, loop_driver, loop_git, scenario_runs
 from tessallite_bot.config import load_config
 from tessallite_bot.coordinator import Coordinator
+from tessallite_bot.tests.helpers import switch_on_routines
 from tessallite_bot.models import ConfigError
 from tessallite_bot.scenario_defs import ScenarioPolicy, parse_scenarios
 from tessallite_bot.tests.test_web import build_test_config
@@ -142,6 +143,18 @@ class TestPolicyAndFindings(unittest.TestCase):
                          {"CRITICAL": 1, "HIGH": 1, "MEDIUM": 1, "LOW": 1})
         self.assertEqual(sum(loop_adapters.severity_counts("NO FINDINGS").values()), 0)
 
+    def test_a_report_counts_only_with_its_stated_totals_and_the_reviewed_commit(self):
+        sha = "abc1234def5678"
+        good = "- [HIGH] F1: a.py:3 - bug\nREVIEW_SEVERITIES: CRITICAL=0 HIGH=1 MEDIUM=0 LOW=0\nREVIEW_SHA: abc1234\n"
+        self.assertEqual(loop_adapters.read_verdict(good, sha)[0],
+                         {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 0, "LOW": 0})
+        # unlabelled prose is unreadable, never clean
+        self.assertIsNone(loop_adapters.read_verdict("Looks fine to me.", sha)[0])
+        # a verdict about another commit does not count
+        self.assertIn("different commit", loop_adapters.read_verdict(good.replace("abc1234", "9999999"), sha)[1])
+        # two verdict lines are ambiguous
+        self.assertIsNone(loop_adapters.read_verdict(good + good, sha)[0])
+
     def test_policy_overrides_decisions_that_break_the_owners_rules(self):
         high = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 0, "LOW": 0}
         minor = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 2, "LOW": 0}
@@ -173,6 +186,7 @@ class LoopCase(unittest.TestCase):
         config.source.write_text(config.source.read_text() + LOOP_TOML, encoding="utf-8")
         self.coordinator = Coordinator(load_config(config.source))
         self.addCleanup(self.coordinator.close)
+        switch_on_routines(self.coordinator)  # the owner's switch; routines start off
 
 
 class TestConfiguration(LoopCase):
@@ -229,7 +243,7 @@ class FakeWork:
         self.fixed_by.append(bot)
         return pid
 
-    def collect_review(self, coordinator, plan_id):
+    def collect_review(self, coordinator, plan_id, head_sha=None):
         return True, {"report": "r"}, {"report_path": "r"}
 
     def collect_fix(self, coordinator, plan_id, task):

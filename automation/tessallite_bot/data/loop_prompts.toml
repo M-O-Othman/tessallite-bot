@@ -41,6 +41,11 @@ exactly this form:
 SEVERITY is one of: {severities}.
 If there are no findings at all, write exactly: NO FINDINGS
 
+End the report with exactly these two plain-text lines, counting every finding above:
+
+REVIEW_SEVERITIES: CRITICAL=<n> HIGH=<n> MEDIUM=<n> LOW=<n>
+REVIEW_SHA: {head_sha}
+
 The change:
 
 {diff}

@@ -608,7 +608,7 @@ class TestOperatorExperienceMarkup(unittest.TestCase):
     def test_main_screen_is_one_chief_conversation_with_team_and_activity(self):
         html = self.client.get("/").text
         for needle in ('id="projectSelect"', 'id="promptChips"', 'id="teamRoster"',
-                       'id="chatPane"', 'id="livePanel"', 'id="activityFeed"',
+                       'id="chatPane"', 'id="livePanel"', 'id="routineFeed"',
                        'aria-label="Chief of Staff conversation"', 'Chief of Staff',
                        'workspace.js', 'class="gear" href="/settings"'):
             self.assertIn(needle, html)
@@ -638,12 +638,16 @@ class TestOperatorExperienceMarkup(unittest.TestCase):
         self.assertEqual(links[0]["href"], "/setup")
 
     def test_live_activity_uses_observed_events_and_not_demo_data(self):
+        # Activity is told in the conversation as event lines written by the narrator
+        # from recorded events (spec D5); the side panel shows routines and live work.
         js = self.client.get("/static/workspace.js").text
         for needle in ("api('/api/operations'", "renderTeam(", "renderAttention(",
-                       "renderQueue(", "renderActivity(", "hydrateBotAvatars(",
-                       "event.kind", "scenario_outcome"):
+                       "renderQueue(", "renderRoutines(", "hydrateBotAvatars("):
             self.assertIn(needle, js)
-        self.assertNotIn("Demonstration only", js)
+        chat = self.client.get("/static/chat.js").text
+        for needle in ("/api/conversation", "event-chip", "renderMarkdown("):
+            self.assertIn(needle, chat)
+        self.assertNotIn("Demonstration only", js + chat)
         self.assertIn("prefers-reduced-motion: reduce", self.client.get("/static/app.css").text)
 
     def test_plan_list_is_narrated_instead_of_a_technical_table(self):

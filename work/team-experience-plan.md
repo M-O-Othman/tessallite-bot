@@ -23,13 +23,24 @@ conversation, without opening settings.
 
 | Lane | Status | Acceptance | Depends on | Verification |
 |---|---|---|---|---|
-| A1 Conversation on the server | TODO | One persistent conversation per project (`conversation_entries`): owner, Chief of Staff, event chip, decision card, briefing. Browser loads and polls it; no sessionStorage history. Markdown rendered safely (own small renderer, no new dependency). Identifiers only inside a Details expander. | — | API tests; two browsers see the same conversation |
-| A2 Chief of Staff front door | TODO | Every owner message goes to the Chief of Staff with recent conversation, a ledger facts snapshot and the action catalogue; returns `{reply, actions[]}`. Actions: enrol_branch, switch_routine, stop_task, retry_task, answer_decision, run_plan (preview card). Software validates; work-changing actions run or become a decision card per catalogue entry. Phrase matching kept only for button actions. Canned overview and host/database cards removed. | A1 | tests with a stub model: question, enrolment, switch; live: "how are we doing?" answered from records |
-| A3 Narration | TODO | Each significant task or routine transition writes one event chip from per-outcome sentence templates in a data file; identical repeats collapse. Covers enrol, review started/finished (with severity counts), fix assigned/pushed, re-review, merged, integration untrusted/trusted, blocked (reason), needs owner. | A1 | tests per transition; live chip sequence |
-| A4 Routine switches | TODO | Per-routine persisted switch (database), off by default; engine always ticks, runs only switched-on routines; switch-off finishes current step and starts nothing new. Right panel Routines tab lists routines with description, switch, state, last/next run. Chief of Staff can switch with confirmation. `background_tick` becomes emergency stop only. | — | tests; live toggle |
-| A5 Team activity lines | TODO | Left column: role badge and one present-tense sentence from the member's current or last task. | A3 | UI test; visual check |
-| A6 Truthful review results | TODO | A review report without a severities line and the reviewed SHA is `invalid`, never clean; the review prompt asks for both. Sample review machine and integration branch ready. | — | parser tests on real report fixtures |
+| A1 Conversation on the server | DONE | One persistent conversation per project (`conversation_entries`): owner, Chief of Staff, event chip, decision card, briefing. Browser loads and polls it; no sessionStorage history. Markdown rendered safely (own small renderer, no new dependency). Identifiers only inside a Details expander. | — | API tests; two browsers see the same conversation |
+| A2 Chief of Staff front door | DONE | Every owner message goes to the Chief of Staff with recent conversation, a ledger facts snapshot and the action catalogue; returns `{reply, actions[]}`. Actions: enrol_branch, switch_routine, stop_task, retry_task, answer_decision, run_plan (preview card). Software validates; work-changing actions run or become a decision card per catalogue entry. Phrase matching kept only for button actions. Canned overview and host/database cards removed. | A1 | tests with a stub model: question, enrolment, switch; live: "how are we doing?" answered from records |
+| A3 Narration | DONE | Each significant task or routine transition writes one event chip from per-outcome sentence templates in a data file; identical repeats collapse. Covers enrol, review started/finished (with severity counts), fix assigned/pushed, re-review, merged, integration untrusted/trusted, blocked (reason), needs owner. | A1 | tests per transition; live chip sequence |
+| A4 Routine switches | DONE | Per-routine persisted switch (database), off by default; engine always ticks, runs only switched-on routines; switch-off finishes current step and starts nothing new. Right panel Routines tab lists routines with description, switch, state, last/next run. Chief of Staff can switch with confirmation. `background_tick` becomes emergency stop only. | — | tests; live toggle |
+| A5 Team activity lines | DONE | Left column: role badge and one present-tense sentence from the member's current or last task. | A3 | UI test; visual check |
+| A6 Truthful review results | DONE | A review report without a severities line and the reviewed SHA is `invalid`, never clean; the review prompt asks for both. Sample review machine and integration branch ready. | — | parser tests on real report fixtures |
 | A7 Live story | TODO | Full sample story run live, plus one failure (branch moved during review) reported in plain words. Recorded in `docs/VERIFICATION_LOG.md`. | A1–A6, Q2 | live run evidence |
+
+## Evidence (phase A so far)
+
+- Suite: 235 passed (`python3 -m pytest tessallite_bot/tests`), including `tests/test_conversation.py`
+  (entries, narrator, routine switch gating claims, front door with stub model, routes) and the
+  report verdict test in `tests/test_loop.py`.
+- Live on http://linuxOX:8123/ (sample project): "How are we doing?" answered by the Chief of
+  Staff from the records in markdown, no identifiers; Routines panel with switches; team
+  activity lines and role badges. The service needed `~/.npm-global/bin` on its PATH for `pi`.
+- Q1 settled by measurement: `pi` with DeepSeek at high thinking answers in about 3 seconds,
+  so one model setting serves conversation and planning.
 
 ## Working rules for this plan
 
