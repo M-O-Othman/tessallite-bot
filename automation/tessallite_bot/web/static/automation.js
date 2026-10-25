@@ -82,6 +82,7 @@ function display(definition=null){
   get('scenarioName').value=definition?.id||'';
   get('scenarioName').disabled=!!editing;
   get('scenarioEnabled').checked=Boolean(definition?.enabled);
+  get('scenarioIntegration').value=definition?.integration_branch||'';
   links=structuredClone(definition?.steps||[defaultLink(0)]);
   renderLinks();
   if(definition){
@@ -139,6 +140,7 @@ get('scenarioExample').addEventListener('click',()=>{
   links=sampleScenario();renderLinks();
   get('scenarioStart').value=links[0].event;
   get('scenarioName').value='branch_convergence';
+  get('scenarioIntegration').value='enhancement-tasks-loop-integration-work';
   get('scenarioEnabled').checked=false;
   notice('Example loaded but disabled. Adapt events, outcomes and tools before enabling.');
 });
@@ -158,7 +160,8 @@ get('scenarioSave').addEventListener('click',async()=>{
     const name=get('scenarioName').value.trim();
     const project=get('scenarioProject').value;
     const body={enabled:get('scenarioEnabled').checked,projects:project?[project]:[],
-      start_event:get('scenarioStart').value,steps:links,description:''};
+      start_event:get('scenarioStart').value,steps:links,description:'',
+      integration_branch:get('scenarioIntegration').value.trim()||null};
     const saved=await api('/api/scenarios/'+encodeURIComponent(name),{method:'PUT',body});
     editing=saved.definition.id;
     notice('Scenario saved. No tools have been started.');

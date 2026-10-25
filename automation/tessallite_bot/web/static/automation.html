@@ -42,6 +42,9 @@
         <label>First event<select id="scenarioStart"></select></label>
         <label class="scenario-enabled"><input id="scenarioEnabled" type="checkbox"> Enabled for this project</label>
       </div>
+      <label class="scenario-integration">Integration branch (optional, only for scenarios that merge branches)
+        <input id="scenarioIntegration" placeholder="e.g. enhancement-tasks-loop-integration-work">
+      </label>
       <p class="scenario-helper">Every row is one link. Outcomes use <code>result=next_event</code>, separated by commas. <code>$done</code>, <code>$blocked</code> and <code>$pause</code> are terminal outcomes. Cycles are allowed.</p>
       <div class="scenario-column-head" aria-hidden="true">
         <span>Event</span><span>Task</span><span>Tool</span><span>Outcome → next event</span>

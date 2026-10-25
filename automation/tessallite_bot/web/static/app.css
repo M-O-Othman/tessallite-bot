@@ -671,6 +671,7 @@ a.net-detail-link { text-decoration: underline; }
 .scenario-metadata label,.scenario-enroll label {min-width:0;color:var(--text-2);font-size:12px;font-weight:600;display:grid;gap:5px;}
 .scenario-metadata .scenario-enabled {display:flex;align-items:center;gap:6px;margin-bottom:11px;}
 .scenario-metadata input[type="checkbox"] {width:17px;height:17px;accent-color:var(--primary);}
+.scenario-integration {display:grid;gap:5px;max-width:580px;margin-top:17px;font-size:12px;font-weight:600;color:var(--text-2);}
 .scenario-helper {margin:22px 0 13px;color:var(--muted);font-size:12.5px;line-height:1.5;}
 .scenario-column-head,.scenario-link {display:grid;grid-template-columns:minmax(90px,.9fr) minmax(180px,2.2fr) minmax(105px,.9fr) minmax(170px,1.5fr) 28px;gap:12px;align-items:start;}
 .scenario-column-head {color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:0 4px 8px;font-weight:650;}
