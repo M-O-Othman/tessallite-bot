@@ -30,3 +30,44 @@ export function glyph(id, name) {
   if (GLYPHS[id]) return `<rect width="24" height="24" rx="7" class="glyph-bg"/><g transform="translate(2 2) scale(0.833)">${GLYPHS[id]}</g>`;
   return `<rect width="24" height="24" rx="7" class="glyph-bg"/><text x="12" y="16" text-anchor="middle" class="glyph-text">${initials(name)}</text>`;
 }
+
+
+// Custom PNG images are fetched through the authenticated API and cached in memory.
+// The glyph is a fallback only; never put access tokens in image URLs.
+import { headers, esc } from './common.js';
+const botImages = new Map();
+
+export async function botAvatarUrl(id) {
+  if (!id) return null;
+  if (!botImages.has(id)) {
+    botImages.set(id, fetch('/api/bots/' + encodeURIComponent(id) + '/avatar', {headers: headers()})
+      .then(async (response) => response.ok && response.headers.get('content-type')?.startsWith('image/png')
+        ? URL.createObjectURL(await response.blob()) : null)
+      .catch(() => null));
+  }
+  return botImages.get(id);
+}
+
+export function invalidateBotAvatar(id) {
+  const previous = botImages.get(id);
+  botImages.delete(id);
+  if (previous) previous.then((url) => { if (url) URL.revokeObjectURL(url); });
+}
+
+export function botAvatarMarkup(id, symbol, name) {
+  return '<span class="bot-avatar" data-bot-avatar-id="' + esc(id) + '">' + avatar(symbol, name) + '</span>';
+}
+
+export function hydrateBotAvatars(container) {
+  for (const node of container.querySelectorAll('[data-bot-avatar-id]')) {
+    const id = node.getAttribute('data-bot-avatar-id');
+    botAvatarUrl(id).then((url) => {
+      if (!url || !node.isConnected || node.querySelector('img')) return;
+      const img = document.createElement('img');
+      img.src = url;
+      img.alt = '';
+      img.className = 'bot-avatar-image';
+      node.appendChild(img);
+    });
+  }
+}

@@ -27,9 +27,9 @@
       <div id="chatScroll" class="chat-scroll">
         <main class="chat" aria-label="Conversation">
           <section id="welcome" class="welcome">
-            <div class="eyebrow">Your team, one conversation</div>
-            <h1>Tell your agents what to do.</h1>
-            <p>Give work in plain words, then watch it happen on the right. Questions never start work.</p>
+            <div class="eyebrow">Tessallite workspace</div>
+            <h1>What needs to get done?</h1>
+            <p>Brief your Bots here. Their work appears live alongside the conversation.</p>
           </section>
           <div id="chatLog" role="log" aria-live="polite" aria-label="Conversation"></div>
         </main>
@@ -47,20 +47,17 @@
     <section id="network" class="network-pane" aria-label="Live agent network">
       <div class="net-head">
         <div>
-          <div class="eyebrow">Live operations</div>
-          <h2>Watch the work flow.</h2>
+          <div class="eyebrow">Your coding team</div>
+          <h2>Live execution</h2>
         </div>
         <div class="net-head-actions">
           <span id="netBadge" class="net-badge" hidden>Sample data · not live</span>
-          <button id="btnPreview" class="btn" type="button">Preview motion</button>
+          <button id="btnPreview" class="net-demo" type="button" title="Show an illustrative animation without starting work">Motion demo</button>
         </div>
       </div>
       <div id="netStats" class="net-stats" aria-live="polite"></div>
-      <div id="netCanvas" class="net-canvas">
-        <div class="net-svg-host"></div>
-        <span class="net-watermark">Sample work · not live data</span>
-      </div>
-      <div id="netStatus" class="net-status" role="status" aria-live="polite">Loading</div>
+      <div id="netCanvas" class="net-canvas" aria-label="Automation and independent Bots"></div>
+      <div id="netStatus" class="net-status" role="status" aria-live="polite">Loading team…</div>
     </section>
   </div>
 
