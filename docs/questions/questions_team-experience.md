@@ -32,7 +32,10 @@ requirement says activating a routine never creates branches by itself.
   that branch only; then switch OpenClaw's loop off. **Recommended.**
 - B. Switch OpenClaw off first and run all branches here.
 
-## Q4. Can the Chief of Staff waive minor findings on the Tessallite integration branch? (blocks phase B profile)
+## Q4. Can the Chief of Staff waive minor findings on the Tessallite integration branch? — ANSWERED
+
+Owner, 2026-10-25: "keep it open, every project has its scenarios." Waiving MEDIUM/LOW is a
+per-scenario policy setting; the product does not fix it globally (spec section 6).
 
 The two owner statements differ:
 - Workday scenario 5.1.2: the Chief of Staff may declare MEDIUM/LOW findings ceremonial or

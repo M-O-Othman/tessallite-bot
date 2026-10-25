@@ -219,9 +219,12 @@ Configuration of the `branch_convergence` pack, Tessallite profile:
   the latest integration changes, resolves, pushes, and is reviewed again.
 - **Integration trust**: after each merge the integration branch is untrusted, blocks
   further merges and is reviewed with priority. Remaining findings of the merged branch are
-  carried over to the integration branch's open findings. Tessallite profile: every finding,
-  including MEDIUM and LOW, must be fixed; waivers are not allowed. Other profiles may allow
-  a recorded waiver for MEDIUM and LOW only.
+  carried over to the integration branch's open findings. Whether the Chief of Staff may
+  declare remaining MEDIUM and LOW findings insignificant and mark the integration branch
+  trusted is a setting of each project's own scenario (`waiver_outcomes` in its policy):
+  one scenario may allow it with a written reason shown in the conversation, another may
+  require every finding fixed. The product never fixes this rule globally. CRITICAL and HIGH
+  can never be waived.
 - **Recovery**: a fixer session that ends without pushing is resumed with a standard
   continue instruction at most twice, 45 minutes apart; then the task is blocked for the
   Chief of Staff.
