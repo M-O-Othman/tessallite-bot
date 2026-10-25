@@ -124,24 +124,6 @@ export function initTheme(button) {
   }
 }
 
-// The token field in the top bar (the API needs it when the server sets one).
-export function initToken(button, pop, input, onChange) {
-  input.value = getToken();
-  button.addEventListener('click', () => {
-    pop.classList.toggle('open');
-    if (pop.classList.contains('open')) input.focus();
-  });
-  input.addEventListener('change', () => {
-    setToken(input.value);
-    pop.classList.remove('open');
-    if (onChange) onChange();
-  });
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') input.dispatchEvent(new Event('change'));
-    if (e.key === 'Escape') pop.classList.remove('open');
-  });
-}
-
 // Log stream (Server-Sent Events).  The token travels as a query parameter
 // because EventSource cannot send headers.
 export function openLogStream(planId, jobId, onData) {
@@ -161,20 +143,3 @@ export function openLogStream(planId, jobId, onData) {
   return source;
 }
 
-// The top bar's Menu button on narrow screens.
-export function initMenu() {
-  const button = document.getElementById('btnMenu');
-  const menu = document.getElementById('navMore');
-  if (!button || !menu) return;
-  button.addEventListener('click', () => {
-    const open = !menu.classList.contains('open');
-    menu.classList.toggle('open', open);
-    button.setAttribute('aria-expanded', String(open));
-  });
-  document.addEventListener('click', (e) => {
-    if (!menu.contains(e.target) && e.target !== button) {
-      menu.classList.remove('open');
-      button.setAttribute('aria-expanded', 'false');
-    }
-  });
-}

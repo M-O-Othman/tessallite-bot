@@ -3,7 +3,7 @@
 // The draft lives in this browser until it is saved, so the wizard can be left and
 // resumed.  Saving goes through the server's validation; a rejected save changes nothing.
 
-import { api, esc, initMenu, initTheme, initToken } from './common.js';
+import { api, esc, initTheme } from './common.js';
 import { avatar } from './avatars.js';
 
 const DRAFT_KEY = 'tessallite_bot_setup_draft';
@@ -246,7 +246,7 @@ async function review() {
       const r = await api('/api/setup/save', { method: 'POST', body: { draft: strip(draft) } });
       try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ }
       out.className = 'notice notice-ok';
-      out.innerHTML = `Saved: ${esc(r.summary)}.${r.token_created ? ' A web token was created in ~/.config/tessallite-bot/.env; enter it under Token to use the pages.' : ''}
+      out.innerHTML = `Saved: ${esc(r.summary)}.${r.token_created ? ' A web token was created in ~/.config/tessallite-bot/.env; enter it in Settings under This browser.' : ''}
         ${r.restarting ? ' The server is restarting in normal mode...' : ' <a href="/">Open the chat</a>.'}`;
       if (r.restarting) waitForRestart();
     } catch (e) { out.className = 'notice notice-error'; out.textContent = e.message; }
@@ -274,7 +274,7 @@ async function start() {
   try {
     state = await api('/api/setup/state');
   } catch (e) {
-    main.innerHTML = `<div class="notice notice-error">${esc(e.status === 401 ? 'The server needs the access token: set it with Token at the top.' : e.message)}</div>`;
+    main.innerHTML = `<div class="notice notice-error">${esc(e.status === 401 ? 'The server needs the access token: open Settings (the gear) and enter it under This browser.' : e.message)}</div>`;
     return;
   }
   if (state.mode === 'bootstrap') document.querySelectorAll('[data-configured-only]').forEach((n) => n.remove());
@@ -288,8 +288,5 @@ window.addEventListener('hashchange', () => { if (draft) render(); });
 window.addEventListener('beforeunload', () => { if (draft) collect(); });
 nav.addEventListener('click', () => { if (draft) collect(); });
 main.addEventListener('click', (e) => { if (e.target.matches('a[href^="#"]') && draft) collect(); });
-initTheme(document.getElementById('btnTheme'));
-initMenu();
-const tokenButton = document.getElementById('btnToken');
-if (tokenButton) initToken(tokenButton, document.getElementById('tokenPop'), document.getElementById('tokenInput'), start);
+initTheme(null);
 start();

@@ -9,53 +9,34 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand-group">
-      <a class="brand" href="/" aria-label="tessallite-bot chat">
-        <img class="logo-light" src="/static/brand/tessallite-logo-horizontal.svg" alt="Tessallite">
-        <img class="logo-dark" src="/static/brand/tessallite-logo-horizontal-white.svg" alt="Tessallite">
-        <span class="brand-name">bot</span>
+    <a class="brand" href="/" aria-label="tessallite-bot chat">
+      <img class="logo-light" src="/static/brand/tessallite-logo-horizontal.svg" alt="Tessallite">
+      <img class="logo-dark" src="/static/brand/tessallite-logo-horizontal-white.svg" alt="Tessallite">
+      <span class="brand-name">bot</span>
+    </a>
+    <div class="topbar-actions">
+      <select id="projectSelect" class="project-picker" aria-label="Project"></select>
+      <a class="gear" href="/settings" aria-label="Settings" title="Settings, token, theme and the Setup Wizard">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.4 1a7.5 7.5 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.6A7.5 7.5 0 0 0 7 6.6l-2.4-1-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.4-1a7.5 7.5 0 0 0 2.6 1.5l.4 2.6h4l.4-2.6a7.5 7.5 0 0 0 2.6-1.5l2.4 1 2-3.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
       </a>
-      <div class="project-select">
-        <label for="projectSelect">Project</label>
-        <select id="projectSelect" aria-label="Project"></select>
-      </div>
-    </div>
-    <nav class="topbar-actions" aria-label="Pages">
-      <a class="ghost" href="/" aria-current="page">Chat</a>
-      <a class="ghost setup-link" href="/setup">Setup</a>
-      <button id="btnMenu" class="ghost nav-menu-button" type="button" aria-controls="navMore" aria-expanded="false">Menu</button>
-      <div id="navMore" class="nav-more">
-        <a class="ghost" href="/settings#operators">Operators</a>
-        <a class="ghost" href="/settings">Settings</a>
-        <button id="btnToken" class="ghost" type="button">Token</button>
-        <button id="btnTheme" class="ghost" type="button">Dark</button>
-      </div>
-      <button id="btnOps" class="ghost" type="button" aria-controls="opsPanel" aria-expanded="true"><span class="ops-label">Operations</span><span class="ops-short">Ops</span><span id="opsAttention" class="count-pill" hidden></span></button>
-    </nav>
-    <div id="tokenPop" class="token-pop">
-      <div class="field">
-        <label for="tokenInput">Access token</label>
-        <input type="password" id="tokenInput" aria-label="API bearer token" autocomplete="off" placeholder="Needed when the server sets one">
-        <div class="help">Kept in this browser only. Press Enter to save.</div>
-      </div>
     </div>
   </header>
 
-  <div id="workspace" class="workspace">
+  <div class="shell">
     <section id="chatPane" class="chat-pane empty" aria-label="Chat">
       <div id="chatScroll" class="chat-scroll">
         <main class="chat" aria-label="Conversation">
           <section id="welcome" class="welcome">
-            <h1>What should happen?</h1>
-            <p>Talk to your team. Questions never start work.</p>
-            <p class="welcome-setup">Setting up machines, projects or Operators? <a href="/setup">Open the Setup Wizard</a>.</p>
+            <div class="eyebrow">Your team, one conversation</div>
+            <h1>Tell your agents what to do.</h1>
+            <p>Give work in plain words, then watch it happen on the right. Questions never start work.</p>
           </section>
           <div id="chatLog" role="log" aria-live="polite" aria-label="Conversation"></div>
         </main>
       </div>
       <div id="composerDock" class="composer-dock">
         <div class="composer">
-          <textarea id="chatInput" rows="1" aria-label="Message" placeholder="Ask a question or describe the work"></textarea>
+          <textarea id="chatInput" rows="1" aria-label="Message" placeholder="Tell your team what to do next"></textarea>
           <button id="btnSend" class="send" type="button" disabled>Send</button>
         </div>
         <div id="promptChips" class="prompt-chips" aria-label="Ready-made questions"></div>
@@ -63,10 +44,27 @@
       </div>
     </section>
 
-    <aside id="opsPanel" class="ops" aria-label="Live operations"></aside>
+    <section id="network" class="network-pane" aria-label="Live agent network">
+      <div class="net-head">
+        <div>
+          <div class="eyebrow">Live operations</div>
+          <h2>Watch the work flow.</h2>
+        </div>
+        <div class="net-head-actions">
+          <span id="netBadge" class="net-badge" hidden>Sample data · not live</span>
+          <button id="btnPreview" class="btn" type="button">Preview motion</button>
+        </div>
+      </div>
+      <div id="netStats" class="net-stats" aria-live="polite"></div>
+      <div id="netCanvas" class="net-canvas">
+        <div class="net-svg-host"></div>
+        <span class="net-watermark">Sample work · not live data</span>
+      </div>
+      <div id="netStatus" class="net-status" role="status" aria-live="polite">Loading</div>
+    </section>
   </div>
 
   <script type="module" src="/static/chat.js"></script>
-  <script type="module" src="/static/operations-panel.js"></script>
+  <script type="module" src="/static/network.js"></script>
 </body>
 </html>

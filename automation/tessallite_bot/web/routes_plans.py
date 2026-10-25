@@ -58,6 +58,10 @@ def _serialize_job(job: JobView, coordinator: Coordinator, include_result: bool 
         "approval": job.approval,
         "requires": job.requires or [],
         "operator": job.operator,
+        "operator_name": (
+            coordinator.config.operators[job.operator].display_name
+            if job.operator in coordinator.config.operators else job.operator
+        ),
         "purpose": job.purpose,
     }
     if include_result:

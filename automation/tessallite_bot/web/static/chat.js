@@ -3,7 +3,7 @@
 // instructions go to the planner.  Replies carry compact cards; Stop, Resume and
 // Approve are buttons on those cards.
 
-import { api, badge, decodeAnsi, el, esc, initMenu, initTheme, initToken, openLogStream, shortTime } from './common.js';
+import { api, badge, decodeAnsi, el, esc, initTheme, openLogStream, shortTime } from './common.js';
 import { renderHelper } from './helper.js';
 import { currentProject, initProjectSelector } from './project-selector.js';
 
@@ -105,7 +105,7 @@ async function send(text) {
     if (!reply.read_only) window.dispatchEvent(new CustomEvent('ops:refresh'));
   } catch (err) {
     waiting.remove();
-    addError(err.status === 401 ? 'The server needs the access token: set it with Token at the top right.' : err.message);
+    addError(err.status === 401 ? 'The server needs the access token: open Settings (the gear, top right) and enter it.' : err.message);
   }
 }
 
@@ -161,7 +161,7 @@ function renderPolicy(job) {
 }
 
 function jobRow(planId, job) {
-  const where = `${job.operator ? '<strong>' + esc(job.operator) + '</strong> · ' : ''}${esc(job.agent)} on <strong>${esc(job.machine)}</strong> · ${esc(job.mode)}${job.purpose ? ' · ' + esc(job.purpose) : ''}`
+  const where = `${job.operator ? '<strong>' + esc(job.operator_name || job.operator) + '</strong> · ' : ''}${esc(job.agent)} on <strong>${esc(job.machine)}</strong> · ${esc(job.mode)}${job.purpose ? ' · ' + esc(job.purpose) : ''}`
     + (job.branch ? ` · ${esc(job.branch)}` : (job.branch_rule === 'dynamic' ? ' · new branch' : ''))
     + (job.repository ? ` · ${esc(job.repository)}` : '');
   const waiting = job.approval === 'required' && job.state === 'QUEUED';
@@ -236,6 +236,47 @@ function renderPlan(data) {
         node.replaceWith(replacement);
         clearInterval(timer);
         timers.delete(timer);
+      } catch (e) { /* keep the last view */ }
+    }, 5000);
+    timers.add(timer);
+  }
+  return node;
+}
+
+// The default plan card: title, progress and one or two job rows in plain words.
+// Everything else (reports, policy, logs, amend) is behind one "Show details".
+const FINISHED = ['DONE', 'FAILED', 'BLOCKED', 'STOPPED'];
+function jobSentence(job) {
+  const who = job.operator ? `${job.operator_name || job.operator}, ` : '';
+  const what = job.purpose || job.mode;
+  const state = job.approval === 'required' && job.state === 'QUEUED' ? 'waits for your approval' : job.state.toLowerCase();
+  return `${who}${job.agent} on ${job.machine} · ${what}${job.branch ? ' · ' + job.branch : ''} — ${state}`;
+}
+
+function renderPlanCompact(data) {
+  const plan = data.plan;
+  const jobs = plan.jobs || [];
+  const finished = jobs.filter(j => FINISHED.includes(j.state)).length;
+  const shown = [...jobs].sort((a, b) => (FINISHED.includes(a.state) ? 1 : 0) - (FINISHED.includes(b.state) ? 1 : 0)).slice(0, 2);
+  const node = el(`<div class="card plan-compact"><div class="card-head"><div><div class="card-title">Plan ${esc(plan.id)} ${badge(plan.state)}</div>
+      <div class="card-sub">${finished} of ${jobs.length} job${jobs.length === 1 ? '' : 's'} finished</div></div>
+      <div class="actions"><button class="btn" type="button" data-details>Show details</button></div></div>
+    <div class="progress"><span style="width:${jobs.length ? Math.round(100 * finished / jobs.length) : 0}%"></span></div>
+    ${shown.map(j => `<div class="job-line plain">${badge(j.approval === 'required' && j.state === 'QUEUED' ? 'waiting' : j.state)} <span>${esc(jobSentence(j))}</span>
+      ${j.approval === 'required' && j.state === 'QUEUED' ? `<button class="btn btn-primary" type="button" data-approve="${esc(j.short_id)}">Approve</button>` : ''}</div>`).join('')}
+    ${jobs.length > 2 ? `<div class="card-sub">and ${jobs.length - 2} more</div>` : ''}
+    ${plan.interpretation_error ? `<div class="job-error">${esc(plan.interpretation_error)}</div>` : ''}</div>`);
+  node.querySelector('[data-details]').addEventListener('click', () => node.replaceWith(renderPlan(data)));
+  node.querySelectorAll('[data-approve]').forEach(b => b.addEventListener('click', () => act({ action: 'approve', plan_id: plan.id, job_id: b.dataset.approve }, b)));
+  if (plan.state === 'RUNNING') {
+    const timer = setInterval(async () => {
+      if (!document.body.contains(node)) { clearInterval(timer); timers.delete(timer); return; }
+      try {
+        const fresh = await api(`/api/chat/plan/${encodeURIComponent(plan.id)}`);
+        if (fresh.plan.state !== plan.state || JSON.stringify(fresh.plan.jobs.map(j => j.state)) !== JSON.stringify(jobs.map(j => j.state))) {
+          clearInterval(timer); timers.delete(timer);
+          node.replaceWith(renderPlanCompact(fresh));
+        }
       } catch (e) { /* keep the last view */ }
     }, 5000);
     timers.add(timer);
@@ -398,7 +439,7 @@ const CARDS = {
     <dt>Database</dt><dd class="mono">${esc(d.database)}</dd><dt>Configuration</dt><dd class="mono">${esc(d.config_source)}</dd></dl>`,
     '<button class="btn" data-tick>Run the scheduler now</button>'),
   plans: renderPlans,
-  plan: renderPlan,
+  plan: renderPlanCompact,
   job: (d) => { const n = card(`Job ${esc(d.job.id)} ${badge(d.job.state)}`, '', ''); n.appendChild(jobRow(d.plan_id, d.job)); n.querySelector('[data-job-detail]').innerHTML = renderJobDetail(d.job); return n; },
   logs: renderLogs,
   machines: renderMachines,
@@ -496,17 +537,10 @@ async function loadPromptChips() {
   try {
     const help = await api('/api/chat', { method: 'POST', body: { message: 'help' } });
     const examples = (help.cards[0] || {}).examples || [];
-    // the first eight are questions; the rest (instructions and actions) behind More
-    box.innerHTML = examples.map((x, i) => `<button class="chip" type="button" ${i >= 8 ? 'data-more hidden' : ''}>${esc(x)}</button>`).join('')
-      + (examples.length > 8 ? '<button class="chip" type="button" data-toggle aria-expanded="false">More</button>' : '');
-    const toggleMore = box.querySelector('[data-toggle]');
-    if (toggleMore) toggleMore.addEventListener('click', () => {
-      const open = toggleMore.getAttribute('aria-expanded') !== 'true';
-      box.querySelectorAll('[data-more]').forEach(c => { c.hidden = !open; });
-      toggleMore.setAttribute('aria-expanded', String(open));
-      toggleMore.textContent = open ? 'Fewer' : 'More';
-    });
-    box.querySelectorAll('.chip:not([data-toggle])').forEach(c => c.addEventListener('click', () => {
+    // six questions only; "help" lists everything the chat understands
+    box.innerHTML = examples.filter(x => !EDIT_FIRST.test(x)).slice(0, 6)
+      .map(x => `<button class="chip" type="button">${esc(x)}</button>`).join('');
+    box.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
       if (EDIT_FIRST.test(c.textContent)) { input.value = c.textContent; autoGrow(); input.focus(); }
       else send(c.textContent);
     }));
@@ -523,16 +557,13 @@ async function refreshStatus() {
     line.textContent = `Coordinator online · ${sys.hostname} · ${Object.keys(sys.machines).length} machine(s) · ${shortTime(sys.utc)}`;
   } catch (err) {
     dot.classList.add('offline');
-    line.textContent = err.status === 401 ? 'Access token required' : 'Coordinator unreachable';
+    line.textContent = err.status === 401 ? 'Access token required: open Settings' : 'Coordinator unreachable';
   }
 }
 
 // ---------------------------------------------------------------- start
-initTheme(document.getElementById('btnTheme'));
-initMenu();
-initToken(document.getElementById('btnToken'), document.getElementById('tokenPop'), document.getElementById('tokenInput'), () => {
-  refreshStatus(); loadPromptChips(); window.dispatchEvent(new CustomEvent('ops:refresh'));
-});
+// the theme and token are set in Settings; here the stored theme is only applied
+initTheme(null);
 window.addEventListener('projectchange', showConversation);
 initProjectSelector(document.getElementById('projectSelect'));
 loadPromptChips();

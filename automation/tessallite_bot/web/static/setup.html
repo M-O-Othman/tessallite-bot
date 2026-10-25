@@ -14,22 +14,11 @@
       <img class="logo-dark" src="/static/brand/tessallite-logo-horizontal-white.svg" alt="Tessallite">
       <span class="brand-name">bot</span>
     </a>
-    <nav class="topbar-actions" aria-label="Pages">
-      <a class="ghost" href="/" data-configured-only>Chat</a>
-      <a class="ghost setup-link" href="/setup" aria-current="page">Setup</a>
-      <button id="btnMenu" class="ghost nav-menu-button" type="button" aria-controls="navMore" aria-expanded="false">Menu</button>
-      <div id="navMore" class="nav-more">
-        <a class="ghost" href="/settings" data-configured-only>Settings</a>
-        <button id="btnToken" class="ghost" type="button" data-configured-only>Token</button>
-        <button id="btnTheme" class="ghost" type="button">Dark</button>
-      </div>
-    </nav>
-    <div id="tokenPop" class="token-pop">
-      <div class="field">
-        <label for="tokenInput">Access token</label>
-        <input type="password" id="tokenInput" aria-label="API bearer token" autocomplete="off" placeholder="Needed when the server sets one">
-        <div class="help">Kept in this browser only. Press Enter to save.</div>
-      </div>
+    <div class="topbar-actions">
+      <a class="ghost" href="/" data-configured-only>Back to chat</a>
+      <a class="gear" href="/settings" aria-label="Settings" aria-current="page" data-configured-only>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.4 1a7.5 7.5 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.6A7.5 7.5 0 0 0 7 6.6l-2.4-1-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.4-1a7.5 7.5 0 0 0 2.6 1.5l.4 2.6h4l.4-2.6a7.5 7.5 0 0 0 2.6-1.5l2.4 1 2-3.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+      </a>
     </div>
   </header>
 

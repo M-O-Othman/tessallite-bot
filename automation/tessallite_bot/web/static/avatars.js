@@ -14,11 +14,19 @@ const GLYPHS = {
 };
 
 function initials(name) {
-  return String(name || '?').split(/[\s·/_-]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+  // letters only: the result is placed into markup
+  return String(name || '?').split(/[\s·/_-]+/).filter(Boolean).slice(0, 2)
+    .map((w) => w[0].toUpperCase()).join('').replace(/[^A-Z0-9]/g, '') || '?';
 }
 
 export function avatar(id, name) {
   const glyph = GLYPHS[id];
   if (!glyph) return `<span class="avatar monogram" aria-hidden="true">${initials(name)}</span>`;
   return `<span class="avatar" aria-hidden="true"><svg viewBox="0 0 24 24">${glyph}</svg></span>`;
+}
+
+// The same glyph for use inside an SVG (24 x 24 units, drawn in the current colour).
+export function glyph(id, name) {
+  if (GLYPHS[id]) return `<rect width="24" height="24" rx="7" class="glyph-bg"/><g transform="translate(2 2) scale(0.833)">${GLYPHS[id]}</g>`;
+  return `<rect width="24" height="24" rx="7" class="glyph-bg"/><text x="12" y="16" text-anchor="middle" class="glyph-text">${initials(name)}</text>`;
 }

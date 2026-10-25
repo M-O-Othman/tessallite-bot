@@ -446,11 +446,12 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn('role="log"', html)
         self.assertIn('aria-live="polite"', html)
         self.assertIn('aria-label="Message"', html)
-        self.assertIn('aria-label="API bearer token"', html)
-        self.assertIn('aria-label="Pages"', html)
+        self.assertIn('aria-label="Project"', html)
+        self.assertIn('aria-label="Settings"', html)
+        self.assertIn('aria-label="Live agent network"', html)
         settings = self.client.get("/settings").text
         self.assertIn('aria-label="Configuration pages"', settings)
-        self.assertIn('aria-label="API bearer token"', settings)
+        self.assertIn('aria-label="API bearer token"', self.client.get("/static/settings.js").text)
         # the log card keeps its live, labelled log region
         js = self.client.get("/static/chat.js").text
         self.assertIn('role="log"', js)
@@ -518,7 +519,8 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn("--bg: var(--tess-white)", css)
         self.assertIn(':root[data-theme="dark"]', css)
         self.assertIn("prefers-color-scheme: dark", css)
-        self.assertNotIn("gradient", css)
+        # the only gradient is the live network canvas (owner's reference design)
+        self.assertEqual(css.count("gradient("), 5, "canvas glow, grid lines (2) and the grid mask (with its -webkit- form) only")
     def test_worker_safeguards_are_configurable_and_exposed(self):
         resp = self.client.get("/api/config")
         worker = resp.json()["parsed"]["worker"]
@@ -554,8 +556,8 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn("function renderMachines", js)
         self.assertIn("PLANNER", js)
     def test_console_offers_the_brand_and_spec_themes(self):
-        for page in ("/", "/settings"):
-            self.assertIn("btnTheme", self.client.get(page).text, page)
+        self.assertIn("btnTheme", self.client.get("/static/settings.js").text)
+        self.assertIn("initTheme(null)", self.client.get("/static/chat.js").text, "the chosen theme applies to the chat")
         js = self.client.get("/static/common.js").text
         self.assertIn("tessallite_bot_theme", js)
         self.assertIn("data-theme", js)
@@ -597,19 +599,27 @@ class TestOperatorExperienceMarkup(unittest.TestCase):
         self.coordinator.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_chat_page_has_the_project_selector_prompts_and_live_operations(self):
+    def test_main_screen_is_chat_beside_the_live_network(self):
         html = self.client.get("/").text
-        for needle in ('id="projectSelect"', 'id="promptChips"', 'id="opsPanel"', 'aria-label="Live operations"',
-                       'href="/setup"', 'href="/settings#operators"', "operations-panel.js"):
+        for needle in ('id="projectSelect"', 'id="promptChips"', 'id="network"', 'id="netCanvas"', 'id="btnPreview"',
+                       'id="netStats"', 'id="netStatus"', 'class="gear" href="/settings"', "network.js"):
             self.assertIn(needle, html)
-        self.assertEqual(self.client.get("/setup").status_code, 200)
+        # the header is logo, project and one gear: no menus, drawers or extra entries
+        header = html[html.index('<header'):html.index('</header>')]
+        self.assertEqual(header.count("<a "), 2, "the logo and the gear")
+        for gone in ("btnMenu", "navMore", "opsPanel", "btnToken", "btnTheme"):
+            self.assertNotIn(gone, html)
+        self.assertEqual(self.client.get("/static/operations-panel.js").status_code, 404)
+        css = self.client.get("/static/app.css").text
+        self.assertIn("grid-template-columns: minmax(360px, 40fr) minmax(0, 60fr)", css)
+        self.assertIn("min-height: 430px", css)
+        self.assertIn("@media (max-width: 950px)", css)
 
-    def test_the_setup_wizard_is_reachable_from_every_surface(self):
-        for page in ("/", "/settings", "/setup"):
-            html = self.client.get(page).text
-            self.assertIn('class="ghost setup-link" href="/setup"', html, page)
-        self.assertIn("Open the Setup Wizard", self.client.get("/").text)
-        self.assertIn("Run the Setup Wizard", self.client.get("/static/settings.js").text)
+    def test_the_setup_wizard_is_reachable_from_settings_and_the_chat(self):
+        self.assertIn('class="gear" href="/settings"', self.client.get("/").text)
+        settings_js = self.client.get("/static/settings.js").text
+        self.assertIn('<a href="/setup"><strong>Setup Wizard</strong></a>', settings_js)
+        self.assertIn("Run the Setup Wizard", settings_js)
         for message in ("setup", "setup wizard", "add a machine", "configure operators"):
             reply = self.client.post("/api/chat", json={"message": message}).json()
             self.assertEqual(reply["intent"], "setup", message)
@@ -620,10 +630,12 @@ class TestOperatorExperienceMarkup(unittest.TestCase):
     def test_motion_is_event_driven_and_respects_reduced_motion(self):
         css = self.client.get("/static/app.css").text
         self.assertIn("prefers-reduced-motion: reduce", css)
-        js = self.client.get("/static/operations-panel.js").text
+        js = self.client.get("/static/network.js").text
         self.assertIn("pauseAnimations", js)
-        self.assertIn("e.tone === 'active'", js, "dots only on paths whose job is RUNNING")
-        self.assertIn("MAX_NODES = 7", js)
+        self.assertIn("if (r.status === 'Working') particles", js, "particles only for running work")
+        self.assertIn("key !== builtKey", js, "the picture is rebuilt only when it changes")
+        self.assertIn("MAX_ROWS = 4", js)
+        self.assertIn("demo: true", js, "Preview motion uses labelled sample data")
 
     def test_avatars_are_abstract_glyphs(self):
         js = self.client.get("/static/avatars.js").text

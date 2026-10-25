@@ -2,7 +2,7 @@
 // Each page edits tables of the configuration file; the server validates every save
 // with the real loader, keeps a backup and changes nothing when a save is rejected.
 
-import { api, badge, el, esc, initMenu, initTheme, initToken, shortTime } from './common.js';
+import { api, badge, el, esc, getToken, initTheme, setToken, shortTime } from './common.js';
 import { renderHelper } from './helper.js';
 
 const nav = document.getElementById('settingsNav');
@@ -12,12 +12,13 @@ let state = null;
 const SETUP_STEP = { repositories: 'project', machines: 'machines', operators: 'operators', agents: 'operators', general: 'tools' };
 
 async function load() {
+  if (!document.querySelector('#settingsMain .browser-settings')) main.replaceChildren(browserSettings());
   try {
     state = await api('/api/settings');
     [state.saved, state.schedules] = await Promise.all([api('/api/saved-plans'), api('/api/schedules')]);
   } catch (err) {
-    main.innerHTML = `<div class="notice notice-error">${esc(err.status === 401
-      ? 'The server needs the access token: set it with Token at the top right.' : err.message)}</div>`;
+    main.append(el(`<div class="notice notice-error">${esc(err.status === 401
+      ? 'The server needs the access token: enter it under This browser.' : err.message)}</div>`));
     return false;
   }
   return true;
@@ -29,8 +30,25 @@ function route() {
 }
 
 function renderNav(current) {
-  nav.innerHTML = state.pages.map(p =>
+  nav.innerHTML = '<a href="/setup"><strong>Setup Wizard</strong></a>' + state.pages.map(p =>
     `<a href="#${esc(p.id)}" ${p.id === current ? 'aria-current="page"' : ''}>${esc(p.title)}</a>`).join('');
+}
+
+// This browser's own settings: the access token the pages send, and the theme.
+function browserSettings() {
+  const box = el(`<div class="section"><h2>This browser</h2><div class="browser-settings">
+    <div class="field"><label for="tokenInput">Access token</label>
+      <input type="password" id="tokenInput" aria-label="API bearer token" autocomplete="off" placeholder="Needed when the server sets one"></div>
+    <button class="btn btn-primary" type="button" data-save-token>Save token</button>
+    <button class="btn" type="button" id="btnTheme">Dark</button></div>
+    <div class="help">The token is kept in this browser only. The server's token lives in ~/.config/tessallite-bot/.env.</div></div>`);
+  const input = box.querySelector('#tokenInput');
+  input.value = getToken();
+  const saveToken = () => { setToken(input.value); load().then(ok => ok && show()); };
+  box.querySelector('[data-save-token]').addEventListener('click', saveToken);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveToken(); });
+  initTheme(box.querySelector('#btnTheme'));
+  return box;
 }
 
 // ---------------------------------------------------------------- fields
@@ -271,10 +289,12 @@ async function show() {
   const { page: pageId, name } = route();
   const page = state.pages.find(p => p.id === pageId) || state.pages[0];
   renderNav(page.id);
+  const browser = main.querySelector('.browser-settings') ? main.querySelector('.browser-settings').closest('.section') : browserSettings();
   main.innerHTML = `<div class="entry-head"><h1 style="font-size:22px;margin:0 0 6px">${esc(page.title)}</h1>
     <a class="btn btn-primary" href="/setup${SETUP_STEP[page.id] ? '#' + SETUP_STEP[page.id] : ''}">Run the Setup Wizard</a></div>
     <p class="page-intro">${esc(page.intro)}</p>
     <p class="card-sub mono">${esc(state.source)}</p>`;
+  main.prepend(browser);
   pageActions(page, main);
   if (page.raw) { await renderAdvanced(main); return; }
   for (const section of page.sections || []) {
@@ -283,9 +303,6 @@ async function show() {
   }
 }
 
-initTheme(document.getElementById('btnTheme'));
-initMenu();
-initToken(document.getElementById('btnToken'), document.getElementById('tokenPop'), document.getElementById('tokenInput'),
-  () => load().then(ok => ok && show()));
+initTheme(null);
 window.addEventListener('hashchange', show);
 load().then(ok => ok && show());

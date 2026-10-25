@@ -232,12 +232,16 @@ the channels hear `stopped` or `converged`. "Let it run again" clears the series
 
 Authority: `docs/enhancements/Tessallite_Bot_Experience_Redesign_Spec.md`.
 
-**Layout.** The chat keeps about 64% of the width; the **Live Operations** panel takes about
-36% (at least 350 px) on the right. The **Operations** button collapses it (remembered in the
-browser). Below 1100 px it becomes a slide-over; on a phone it covers the chat when opened.
-Ready-made prompts (the supported questions, with this estate's names) sit under the input;
-the first eight are shown, the rest behind **More**. Instructions and actions among them are
-put in the box to edit; questions are sent at once.
+**Layout** (owner's correction brief, `docs/enhancements/review1`). Header: logo, project
+selector, one settings gear; nothing else. Main screen: **chat about 40%**, **Live Agent
+Network about 60%**; under 950 px the network stacks below the chat. No drawers, menus,
+filters or tabs are needed to see what is happening. The access token, the theme and the Setup
+Wizard live in Settings (the gear). Six ready-made questions sit under the input; `help` lists
+the rest.
+
+**Chat plan cards** show the title, a progress bar ("2 of 4 jobs finished") and one or two
+job rows in plain words, with **Approve** on a job that waits. Reports, branch policy, logs
+and amendments are behind one **Show details**.
 
 **Project selector.** In the top bar: every configured repository by its display name, **All
 projects** (a read-only overview) and **Add or manage projects** (the wizard). The selection
@@ -255,15 +259,22 @@ to Atlas's machine and preferred harness before the usual checks; a contradictin
 harness blocks the job with the reason. Jobs without an Operator are shown by machine and
 harness while that group has current or recent work. Edited on **Settings > Operators** (one form) or in the wizard.
 
-**Live Operations panel**, top to bottom:
+**Live Agent Network** (`network.js`), top to bottom:
 
 | Region | Content |
 |---|---|
-| Summary | Running, Waiting (approval), Attention (blocked, failed, machine not answering), active Branches; each filters the Operator cards. Today's finished jobs, saved reviews, branches touched, approvals requested. |
-| Active work | SVG topology of running and waiting work only: Plan, Operator (machine · harness), Branch (repository), and a Review or Test node only when a job with that purpose exists. At most 7 nodes, the rest as "+N active". A soft dot travels along a path only while its job is RUNNING; waiting paths are amber and dashed; no flashing. Every node opens its detail. Hidden tab: animation paused. `prefers-reduced-motion`: no dots, no lift. |
-| Operator cards | Avatar, name, status (Working, Waiting, Queued, Blocked, Completed, Unknown, Idle), real machine and harness, branch, elapsed time, task, last event, counters. A card opens a drawer with the job, commit, events and the existing Approve, Stop job, Show and Logs actions. |
-| Attention | Approvals (Approve), blocked or failed jobs with their reason (Show), machines not answering (Probe). |
-| Timeline / Branches | The newest recorded events, or branch cards keyed by (repository, branch). |
+| Three numbers | Operators working, fix jobs completed, reviews completed (selected project). |
+| Canvas (at least 430 px, deep brand green in both themes) | Workplan → every configured Operator (glyph avatar, name, status, real machine → harness) → its current or latest branch with counters (fix jobs, reviews, tests). Shown even when idle. At most 4 rows, the rest as "+N more Operators". |
+| Status line | The last recorded event; after selecting a node, one inline detail line (machine, harness, branch, job, counters); selecting that line asks the chat for the job's logs. |
+
+Motion: glowing paths and bright particles move only along an Operator's two paths while its
+job is RUNNING; working cards gently lift; waiting cards breathe gold (no particles); blocked
+cards are a steady amber; idle cards are dimmed but visible. The SVG is rebuilt only when the
+picture changes (Operators, status, branch, plan), so particles keep moving through the
+4-second polls; selection only changes a class. Hidden tab: animation paused.
+`prefers-reduced-motion`: no particles, no lift or breathing. **Preview motion** shows clearly
+labelled sample data ("Sample data · not live", gold border, watermark) for 30 seconds or until
+**Back to live**; sample data never mixes with real records.
 
 Status comes from the coordinator: RUNNING is Working; QUEUED with an approval is Waiting; a
 RUNNING job on a machine that does not answer is Unknown, never Idle.
@@ -278,10 +289,9 @@ is a label from the planner, separate from its permission mode, and never proof 
 job_started, job_finished, job_blocked, job_failed, job_stopped, approval_required,
 review_artifact_saved, git_sha_observed, machine_unreachable, machine_reachable.
 
-**Setup Wizard** (`/setup`), reachable from: **Setup** in the top bar of every page (never
-folded into the Menu), the link under the chat's welcome text, the **Run the Setup Wizard**
-button on every configuration page (opening the matching step), and the chat ("setup",
-"setup wizard", "add a machine", also first in the `settings` links). Five steps: Projects, Machines (with a
+**Setup Wizard** (`/setup`), reachable from Settings (the gear): **Setup Wizard** at the top
+of the Settings menu and **Run the Setup Wizard** on every configuration page (opening the
+matching step); also from the chat ("setup", "setup wizard", "add a machine"). Five steps: Projects, Machines (with a
 light **Test connection**: reachability, Python, checkout remotes, harness commands; nothing
 is changed), Operators and harnesses, Tools and safety (planner harness, review bridge
 command, scheduler, who can open the pages), Review and save (the loader's verdict, a plain

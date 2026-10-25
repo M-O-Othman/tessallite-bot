@@ -46,8 +46,8 @@ for example `ssh -L 8123:127.0.0.1:8123 <host>`). Five steps:
 5. **Review and save**: the configuration is checked by the coordinator's own loader before
    anything is written. The server then restarts in normal mode.
 
-Later, **Setup** in the top bar (or **Run the Setup Wizard** on any Settings page, or typing
-`setup` in the chat) opens the same wizard filled in from the current
+Later, the gear (Settings) > **Setup Wizard** (or **Run the Setup Wizard** on any Settings
+page, or typing `setup` in the chat) opens the same wizard filled in from the current
 configuration. It adds and updates; it never deletes anything, and running work is unaffected.
 
 ## 1b. Projects, Operators and Live Operations
@@ -58,11 +58,15 @@ configuration. It adds and updates; it never deletes anything, and running work 
 * **Operators** are named workers, for example *Atlas on cleo with Codex*. Say "Ask Atlas to
   inspect issue 12" and the plan uses Atlas's machine and preferred harness. Edit them on
   **Operators**. The real machine and harness are always shown beside the name.
-* **Live Operations** (right side, **Operations** to hide or show): what is running, waiting
-  or blocked, a small picture of the active work, a card per Operator, what needs your
-  attention, and a timeline. A dot moves only while a job really runs. Counters count recorded
-  evidence only: a *fix job* is a finished fix with a new commit; a *review* is a saved review
-  file, not an approval.
+* **Live Agent Network** (right side): every Operator with its machine, harness and branch,
+  and three numbers above (Operators working, fix jobs completed, reviews completed). Light
+  moves along an Operator's paths only while its job really runs; a gold card waits for your
+  approval; amber is blocked. Select a card for one line of detail; select that line for the
+  logs. **Preview motion** shows labelled sample data so you can see what live work looks like.
+  Counters count recorded evidence only: a *fix job* is a finished fix with a new commit; a
+  *review* is a saved review file, not an approval.
+* **Settings** (the gear, top right): the Setup Wizard, all configuration pages, and under
+  *This browser* the access token and light or dark mode.
 * The ready-made prompts under the box are the questions the chat understands; select one to
   ask it.
 

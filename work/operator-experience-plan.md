@@ -46,3 +46,9 @@ D3, WebSockets, broker or new engine. No new review/fix/merge workflow.
   planner (pi, DeepSeek V4 Pro) as Atlas / sample / claude / read / inspect, dispatched as
   `P-20261025-005`; the operations summary showed Atlas Working on that job, then Completed,
   with `job_started` and `job_finished` recorded; no file changes, no policy violations.
+
+## Correction lane (owner: docs/enhancements/review1, "UI Correction Brief")
+
+| Lane | Status | Acceptance | Verification |
+|---|---|---|---|
+| R1 Main screen | DONE | Header: logo, project selector, one settings gear (token, theme and the wizard live in Settings). Chat 40% / Live Agent Network 60%, stacked under 950 px. Network at least 430 px: Workplan, every configured Operator (avatar, name, machine, harness), branch with counters; at most 4 rows, "+N"; glowing paths and particles only for RUNNING jobs; waiting gold breathing border, blocked steady amber; DOM kept across polls (rebuilt only when the topology changes); "Preview motion" with labelled sample data; three numbers above; one status line and one inline detail line; no drawers, filters, tabs or menus. Chat plan cards compact with one "Show details". Old panel code removed. | markup tests, browser check, live read-only job |

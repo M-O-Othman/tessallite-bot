@@ -15,8 +15,8 @@ ui = [["chat.js", "e.key.toLowerCase() === 'k'"], ["chat.js", "ArrowUp"]]
 
 [features.token]
 former = "Header: API token field"
-now = "Token in the top bar of both pages, kept in the browser."
-ui = [["index.html", "id=\"tokenInput\""], ["settings.html", "id=\"tokenInput\""]]
+now = "Settings (the gear) > This browser: access token, kept in the browser."
+ui = [["settings.js", "id=\"tokenInput\""], ["index.html", "class=\"gear\" href=\"/settings\""]]
 
 [features.tick]
 former = "Header: Tick Scheduler"
@@ -26,12 +26,12 @@ intent = "tick"
 
 [features.theme]
 former = "Header: theme switch"
-now = "Light and dark mode in the top bar of both pages, remembered."
-ui = [["common.js", "THEME_KEY"], ["settings.html", "btnTheme"]]
+now = "Settings (the gear) > This browser: light or dark, remembered and applied on every page."
+ui = [["common.js", "THEME_KEY"], ["settings.js", "btnTheme"]]
 
 [features.refresh]
 former = "Header: Refresh"
-now = "Ask again; running plan cards refresh themselves."
+now = "Ask again; running plan cards and the live network refresh themselves."
 ui = [["chat.js", "/api/chat/plan/"]]
 
 [features.metrics]
