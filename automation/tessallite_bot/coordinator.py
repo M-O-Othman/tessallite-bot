@@ -67,6 +67,9 @@ MIGRATIONS = {
     },
 }
 
+# How much of a running agent's log is copied on each scheduler pass.
+LIVE_LOG_BYTES = 400_000
+
 # Files the coordinator ships to a worker host for every job.
 WORKER_MODULES = ("worker.py", "agents.py", "models.py", "branches.py")
 
@@ -821,7 +824,9 @@ class Coordinator:
 
         start_command = (
             f"cd {shlex.quote(remote_dir_str)} && "
-            f"nohup {shlex.quote(machine.python)} worker.py --payload payload.json "
+            # setsid: the worker leads its own process group, so Stop can end the
+            # worker and the agent it started together
+            f"nohup setsid {shlex.quote(machine.python)} worker.py --payload payload.json "
             f"> agent.log 2>&1 & echo $!"
         )
         code, out, err = self._run_remote(machine, start_command)
@@ -858,6 +863,7 @@ class Coordinator:
                     if plan.state != "RUNNING":
                         continue
                     changed += self._collect_results(plan)
+                    changed += self._block_unreachable_dependents(plan)
                     changed += self._dispatch_ready(plan)
                     # reflect reality first, so a slow follow-up pass cannot leave a
                     # finished plan looking active
@@ -921,45 +927,81 @@ class Coordinator:
             if self._collect_job_result(plan, job):
                 changed += 1
                 continue
-            # no result yet: if the worker process is gone, the job cannot finish.
-            # The worker writes its result and then exits, so look once more after
-            # finding it gone: it may have finished between the two checks.
-            if job.remote_pid and not self._worker_alive(job):
-                if self._collect_job_result(plan, job):
-                    changed += 1
-                    continue
-                self.db.execute(
-                    "UPDATE jobs SET state = 'FAILED' WHERE id = ?", (job.id,)
-                )
-                local_dir = self.plan_dir(plan.id) / job.short_id
-                local_dir.mkdir(parents=True, exist_ok=True)
-                (local_dir / "result.json").write_text(
-                    json.dumps(
-                        {
-                            "plan_id": plan.id,
-                            "job_id": job.short_id,
-                            "machine": job.machine,
-                            "agent": job.agent,
-                            "state": "FAILED",
-                            "error": "the worker process is gone and produced no result file",
-                            "finished_utc": _now(),
-                        },
-                        indent=2,
-                    ),
-                    encoding="utf-8",
-                )
+            # no result yet.  An unreachable machine says nothing about the
+            # worker: the job stays RUNNING (and keeps its branch) until the
+            # machine answers again.
+            if not job.remote_pid:
+                continue
+            worker = self._worker_state(job)
+            if worker == "alive":
+                self._fetch_live_log(plan, job)
+                continue
+            if worker == "unknown":
+                self._note_unreachable(plan, job)
+                continue
+            # The worker is gone.  It writes its result and then exits, so look
+            # once more: it may have finished between the two checks.
+            if self._collect_job_result(plan, job):
                 changed += 1
+                continue
+            path = self._write_result(
+                plan.id, job.short_id, job.machine, job.agent, "FAILED",
+                "the worker process is gone and produced no result file",
+            )
+            self.db.execute(
+                "UPDATE jobs SET state = 'FAILED', result_path = ? WHERE id = ?", (path, job.id)
+            )
+            changed += 1
         self.db.commit()
         return changed
 
-    def _worker_alive(self, job: JobView) -> bool:
+    def _worker_state(self, job: JobView) -> str:
+        """'alive', 'dead', or 'unknown' when the machine cannot be asked.
+
+        Only an answer from the machine proves the worker gone; an SSH failure
+        or timeout proves nothing.
+        """
         machine = self.config.machines.get(job.machine)
         if machine is None or not job.remote_pid:
-            return False
+            return "dead"
         code, out, _ = self._run_remote(
-            machine, f"kill -0 {int(job.remote_pid)} 2>/dev/null && echo alive"
+            machine,
+            f"if kill -0 {int(job.remote_pid)} 2>/dev/null; then echo worker-alive; "
+            f"else echo worker-dead; fi",
         )
-        return code == 0 and "alive" in out
+        if code == 0 and "worker-alive" in out:
+            return "alive"
+        if code == 0 and "worker-dead" in out:
+            return "dead"
+        return "unknown"
+
+    def _worker_alive(self, job: JobView) -> bool:
+        return self._worker_state(job) == "alive"
+
+    def _remote_job_dir(self, plan_id: str, machine: MachineConfig, short_id: str) -> Path:
+        return Path(machine.remote_state_dir).expanduser() / "jobs" / plan_id / short_id
+
+    def _fetch_live_log(self, plan: PlanView, job: JobView) -> None:
+        """Copy the running agent's log so far, for the logs card and stream."""
+        machine = self.config.machines.get(job.machine)
+        if machine is None:
+            return
+        remote_log = self._remote_job_dir(plan.id, machine, job.short_id) / "agent.log"
+        code, text, _ = self._run_remote(
+            machine, f"tail -c {LIVE_LOG_BYTES} {shlex.quote(str(remote_log))} 2>/dev/null"
+        )
+        if code == 0 and text:
+            local_dir = self.plan_dir(plan.id) / job.short_id
+            local_dir.mkdir(parents=True, exist_ok=True)
+            (local_dir / "agent.log").write_text(text, encoding="utf-8", errors="replace")
+
+    def _note_unreachable(self, plan: PlanView, job: JobView) -> None:
+        local_dir = self.plan_dir(plan.id) / job.short_id
+        local_dir.mkdir(parents=True, exist_ok=True)
+        (local_dir / "unreachable.txt").write_text(
+            f"{_now()} machine {job.machine!r} did not answer; the job stays RUNNING\n",
+            encoding="utf-8",
+        )
 
     def _collect_job_result(self, plan: PlanView, job: JobView) -> bool:
         """Fetch one job's result from the worker host, if it has produced one."""
@@ -1047,6 +1089,40 @@ class Coordinator:
                 )
                 self.db.commit()
             changed += 1
+        return changed
+
+    def _block_unreachable_dependents(self, plan: PlanView) -> int:
+        """A queued job whose dependency ended without DONE can never run: block it."""
+        changed = 0
+        progress = True
+        while progress:  # a blocked job may in turn block its own dependents
+            progress = False
+            states = {
+                r["id"].split(":", 1)[-1]: r["state"]
+                for r in self.db.execute("SELECT id, state FROM jobs WHERE plan_id = ?", (plan.id,))
+            }
+            for row in self.db.execute(
+                "SELECT * FROM jobs WHERE plan_id = ? AND state = 'QUEUED'", (plan.id,)
+            ).fetchall():
+                job = self._job_view(row)
+                failed = [
+                    f"{dep} ended {states[dep]}"
+                    for dep in job.depends_on
+                    if states.get(dep) in TERMINAL_STATES - {"DONE"}
+                ]
+                if not failed:
+                    continue
+                path = self._write_result(
+                    plan.id, job.short_id, job.machine, job.agent, "BLOCKED",
+                    "a job this one depends on did not finish: " + ", ".join(failed),
+                )
+                self.db.execute(
+                    "UPDATE jobs SET state = 'BLOCKED', result_path = ? WHERE id = ?", (path, job.id)
+                )
+                changed += 1
+                progress = True
+        if changed:
+            self.db.commit()
         return changed
 
     def _dependencies_met(self, plan: PlanView, job: JobView) -> bool:
@@ -1153,11 +1229,22 @@ class Coordinator:
                 continue
             machine = self.config.machines.get(row["machine"])
             if machine is not None and row["remote_pid"]:
-                self._run_remote(machine, f"kill {int(row['remote_pid'])} 2>/dev/null || true")
+                pid = int(row["remote_pid"])
+                # the whole process group: the worker and the agent it started
+                self._run_remote(
+                    machine, f"kill -TERM -{pid} 2>/dev/null || kill -TERM {pid} 2>/dev/null || true"
+                )
             self.db.execute("UPDATE jobs SET state = 'STOPPED' WHERE id = ?", (row["id"],))
             affected.append(row["id"])
-        self.db.execute("UPDATE plans SET state = 'STOPPED' WHERE id = ?", (plan_id,))
+        if job_id is None:
+            self.db.execute("UPDATE plans SET state = 'STOPPED' WHERE id = ?", (plan_id,))
         self.db.commit()
+        # stopping one job leaves the plan running; its state follows its jobs
+        if job_id is not None:
+            plan = self.plan(plan_id)
+            if plan is not None:
+                self._block_unreachable_dependents(plan)
+                self._sync_plan_state(plan)
         return affected
 
     def resume(self, plan_id: str) -> list[str]:
@@ -1176,10 +1263,7 @@ class Coordinator:
                 continue
             # a worker that is still alive is re-adopted, never launched twice
             machine = self.config.machines.get(job.machine)
-            alive = False
-            if machine is not None and job.remote_pid:
-                code, out, _ = self._run_remote(machine, f"kill -0 {job.remote_pid} 2>/dev/null && echo alive")
-                alive = code == 0 and "alive" in out
+            alive = machine is not None and bool(job.remote_pid) and self._worker_alive(job)
             if alive:
                 self.db.execute("UPDATE jobs SET state = 'RUNNING' WHERE id = ?", (job.id,))
                 resumed.append(f"{job.id} (worker still running, re-adopted)")

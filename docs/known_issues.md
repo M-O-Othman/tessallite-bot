@@ -4,6 +4,32 @@ Paths are relative to the repository root.
 
 ## Open
 
+## Resolved (independent review of 25 October 2026, findings TB-01 to TB-10)
+
+Each fix is guarded by `automation/tessallite_bot/tests/test_review_findings.py` unless noted.
+
+| Review | Finding | Fix |
+|---|---|---|
+| TB-01 | GPT review could not complete | fixed in the external bridge (ISSUE-017, ISSUE-018) |
+| TB-02 | an SSH failure was taken as a dead worker; the job failed and released its branch while the agent kept working | `coordinator._worker_state` answers alive, dead or unknown; only the machine's own answer proves a worker gone; an unreachable machine leaves the job RUNNING (noted in `unreachable.txt`) |
+| TB-03 | Stop killed the worker but not the agent it started | the worker starts with `setsid` and leads its own process group; Stop signals the whole group (`kill -TERM -PID`, which dash and bash both accept; the `--` form is rejected by dash and was caught by the test) |
+| TB-04 | stopping one job marked the whole plan STOPPED | a job stop leaves the plan alone; its state follows its jobs |
+| TB-05 | jobs waiting on a failed job stayed QUEUED and the plan never ended | a queued job whose dependency ended FAILED, BLOCKED or STOPPED is BLOCKED with the reason, transitively; the plan then ends |
+| TB-06 | a read-only job could change files without being caught | the worker takes a tree snapshot of the whole working tree (tracked and untracked, in a private index) before and after; any difference blocks a read-only job and is listed in `policy.files_changed`. Files covered by `.gitignore` are outside the snapshot |
+| TB-07 | `cleanup_worktree` force-removed worktrees even after failures | only a DONE job's worktree is removed, and never with `--force` (git refuses a worktree with changes); the outcome is recorded |
+| TB-08 | a plan naming a machine by its alias ("machine 1") was refused | the mention check accepts the machine's configured aliases |
+| TB-09 | `review_target` claimed the checkout's start and end commits were the reviewed range | `review_target` now holds `requested` (commit ids named in the job's wording, each resolved in the checkout or `null`) and, separately, `checkout_start` and `checkout_end` |
+| TB-10 | agent output reached the log only when the agent finished | the agent's output is written to its log line by line; the coordinator copies the running job's log on every pass, so the logs card and stream show progress |
+
+Not changed, by design or outside this repository:
+
+* Server-side branch protection (the review's advice to rely on the Git server, not only on
+  the worker's after-the-fact check) is a setting of each Git server and repository, for the
+  owner to apply. The worker's checks stay as a second line.
+* The live evidence still covers the sample project only; an end-to-end Tessallite cycle
+  (several agents, local deployments, CI, reviews, merges on disposable branches) has not
+  been run.
+
 ## Resolved (chat interface and fleet work, 25 October 2026)
 
 ### ISSUE-018: GPT bridge answers lost list markers and code fences

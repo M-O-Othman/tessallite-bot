@@ -293,6 +293,11 @@ Browser ──HTTP/JSON──► FastAPI (web/) ──► Coordinator ──► 
 | Schedules and series | `schedules.py` | due runs start in the tick; stop conditions end the series; `converged` when the stop word appears |
 | Approvals | coordinator | a job matching an approval point waits (`approval = required`) until approved |
 | Notifications | `notify.py` | file, command or webhook channels; failures are logged, never fatal |
+| Worker liveness | coordinator | alive, dead or unknown; only the machine's answer proves a worker gone, an unreachable machine leaves the job RUNNING |
+| Stop | coordinator | the worker leads its own process group (`setsid`); Stop ends the group; a job stop does not stop the plan |
+| Dependencies | coordinator | a queued job whose dependency ended without DONE is blocked, so a plan always ends |
+| Read-only evidence | worker | tree snapshot of the working tree before and after; any change blocks a read-only job |
+| Live logs | `agents.py`, coordinator | agent output is written as it arrives; running jobs' logs are copied on every pass |
 
 ---
 

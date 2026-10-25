@@ -22,6 +22,7 @@ from __future__ import annotations
 import os
 import shlex
 import subprocess
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
@@ -103,35 +104,65 @@ def run_agent(
     log_path = Path(context.log_file)
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
+    # The output is written to the log as it arrives, so a running job can be
+    # followed; it is also kept in memory for the result.
+    stdout_parts: list[str] = []
+    stderr_parts: list[str] = []
     timed_out = False
-    try:
-        completed = subprocess.run(
-            argv,
-            input=prompt_bytes if agent.prompt_via == "stdin" else None,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            cwd=cwd,
-            env=run_env,
-            timeout=agent.timeout_seconds,
-            check=False,
-        )
-        exit_code = completed.returncode
-        stdout = completed.stdout.decode("utf-8", "replace")
-        stderr = completed.stderr.decode("utf-8", "replace")
-    except subprocess.TimeoutExpired as exc:
-        timed_out = True
-        exit_code = 124
-        stdout = (exc.stdout or b"").decode("utf-8", "replace")
-        stderr = (exc.stderr or b"").decode("utf-8", "replace") + "\n[tessallite-bot] agent timed out"
-
     with log_path.open("a", encoding="utf-8") as handle:
         handle.write(f"\n===== {context.job_id} :: {agent.name} =====\n")
         handle.write(f"$ {command_summary(argv)}\n")
-        if stdout:
-            handle.write(stdout)
-        if stderr:
-            handle.write("\n--- stderr ---\n")
-            handle.write(stderr)
+        handle.flush()
+        lock = threading.Lock()
+
+        def pump(stream, parts: list[str], prefix: str) -> None:
+            for raw in iter(stream.readline, b""):
+                line = raw.decode("utf-8", "replace")
+                parts.append(line)
+                with lock:
+                    handle.write(prefix + line)
+                    handle.flush()
+            stream.close()
+
+        try:
+            process = subprocess.Popen(
+                argv,
+                stdin=subprocess.PIPE if agent.prompt_via == "stdin" else subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=cwd,
+                env=run_env,
+            )
+        except OSError as exc:
+            handle.write(f"[tessallite-bot] cannot start the agent: {exc}\n")
+            return AgentRun(argv=argv, exit_code=127, stdout="", stderr=str(exc), message="", timed_out=False)
+        readers = [
+            threading.Thread(target=pump, args=(process.stdout, stdout_parts, ""), daemon=True),
+            threading.Thread(target=pump, args=(process.stderr, stderr_parts, "[stderr] "), daemon=True),
+        ]
+        for reader in readers:
+            reader.start()
+        if agent.prompt_via == "stdin":
+            try:
+                process.stdin.write(prompt_bytes)
+                process.stdin.close()
+            except BrokenPipeError:
+                pass
+        try:
+            exit_code = process.wait(timeout=agent.timeout_seconds)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            process.kill()
+            process.wait()
+            exit_code = 124
+        for reader in readers:
+            reader.join(timeout=10)
+        if timed_out:
+            with lock:
+                handle.write("\n[tessallite-bot] agent timed out\n")
+
+    stdout = "".join(stdout_parts)
+    stderr = "".join(stderr_parts) + ("\n[tessallite-bot] agent timed out" if timed_out else "")
 
     message = stdout
     message_path = Path(context.message_file)

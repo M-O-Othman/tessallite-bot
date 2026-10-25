@@ -17,6 +17,7 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -94,6 +95,39 @@ def _branch_state(repo: str) -> dict[str, str]:
         if len(parts) == 2:
             state[parts[0]] = parts[1]
     return state
+
+
+def _tree_snapshot(workdir: str, index_file: Path) -> str | None:
+    """A tree id for every file in the working tree (tracked and untracked).
+
+    Built in a private index file, so the checkout's own index is untouched.
+    Files covered by .gitignore are not part of it.
+    """
+    env = dict(os.environ, GIT_INDEX_FILE=str(index_file))
+    for args in (["read-tree", "HEAD"], ["add", "-A"], ["write-tree"]):
+        completed = subprocess.run(
+            ["git", "-C", workdir, *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, check=False
+        )
+        if completed.returncode != 0:
+            return None
+    return completed.stdout.decode("utf-8", "replace").strip() or None
+
+
+def _tree_changes(workdir: str, before: str, after: str) -> list[str]:
+    code, out = _git(workdir, "diff-tree", "-r", "--name-only", before, after)
+    return [line for line in out.splitlines() if line.strip()] if code == 0 else []
+
+
+_REVISION = re.compile(r"\b[0-9a-f]{7,40}\b")
+
+
+def _requested_revisions(repo: str, text: str) -> list[dict[str, Any]]:
+    """Commit ids named in the job's own wording, and what they resolve to here."""
+    found = []
+    for ref in dict.fromkeys(_REVISION.findall(text or "")):
+        code, full = _git(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+        found.append({"ref": ref, "commit": full if code == 0 else None})
+    return found
 
 
 def _remote_refs(repo: str) -> dict[str, str]:
@@ -373,6 +407,8 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
                 return result
 
         # -- 2d. policy snapshot -------------------------------------------
+        snapshot_index = job_dir / "snapshot.index"
+        tree_before = _tree_snapshot(workdir, snapshot_index)
         branches_before = _branch_state(repo)
         if create_branch:
             # the worker itself created the new branch; it is not the agent's change
@@ -458,8 +494,16 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         result["changed_paths"] = [line[3:] for line in status.splitlines() if line.strip()]
 
         if output_file:
-            # the reviewed target, so a review can be tied to a commit range
-            result["review_target"] = {"base": result.get("start_sha"), "head": result.get("end_sha")}
+            # what the review was asked to look at (commit ids in the job's own
+            # wording, resolved here when this checkout has them) and the
+            # checkout it ran in; the two need not be the same
+            result["review_target"] = {
+                "requested": _requested_revisions(
+                    repo, payload.get("instructions") or payload.get("prompt", "")
+                ),
+                "checkout_start": result.get("start_sha"),
+                "checkout_end": result.get("end_sha"),
+            }
 
         # -- 5b. policy comparison (spec §7 Git ownership) -------------------
         branches_after = _branch_state(repo)
@@ -490,7 +534,22 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
 
         mode_allows_branch_creation = bool(payload.get("mode_allows_branch_creation"))
 
+        tree_after = _tree_snapshot(workdir, snapshot_index)
+        files_changed = (
+            _tree_changes(workdir, tree_before, tree_after)
+            if tree_before and tree_after and tree_before != tree_after
+            else []
+        )
+        policy["files_changed"] = files_changed
+        snapshot_index.unlink(missing_ok=True)
+
         violations: list[str] = []
+        if not writes and (files_changed or (tree_before and tree_after and tree_before != tree_after)):
+            policy["read_only_violation"] = True
+            violations.append(
+                "a read-only job changed files in the checkout: "
+                + (", ".join(files_changed[:20]) or "(contents changed)")
+            )
         if not writes and (created or moved or deleted):
             policy["read_only_violation"] = True
             violations.append(
@@ -558,8 +617,13 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         return result
     finally:
         _release_lock(handle)
-        if payload.get("cleanup_worktree") and result.get("worktree"):
-            _git(result["worktree"], "worktree", "remove", "--force", result["worktree"])
+        # only a finished job's worktree is removed, and never by force: git
+        # refuses to remove one with uncommitted or untracked changes
+        if payload.get("cleanup_worktree") and result.get("worktree") and result.get("state") == "DONE":
+            code, out = _git(repo, "worktree", "remove", result["worktree"])
+            result["worktree_removed"] = code == 0
+            if code != 0:
+                result["worktree_kept"] = out[-500:]
 
 
 def _write_result(result: dict[str, Any], path: Path) -> None:

@@ -277,7 +277,12 @@ def validate_jobs(
             if (
                 config.validation.require_plan_mentions_machine
                 and not _mentions(plan_text, machine.name)
-                and machine.name not in (config.aliases and plan_text)
+                # the owner may name the machine by any of its aliases ("machine 1")
+                and not any(
+                    _mentions(plan_text, alias)
+                    for alias, target in config.aliases.items()
+                    if target == machine.name
+                )
             ):
                 job_problems.append(
                     f"the workplan does not mention machine {machine.name!r}; refusing to "

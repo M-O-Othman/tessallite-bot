@@ -423,3 +423,18 @@ Throwaway material left in place as evidence: branches `bot/L-20261025-003-…` 
 `bot/L-20261025-004-…` (commit `2909342`) in the sample project with their worktrees under
 `~/.local/share/tessallite-bot/worktrees`, and `~/tessallite-bot-sandbox` on cleo. None of it
 is in the Tessallite workspace or on any Tessallite branch.
+
+---
+
+## 13. Fixes for the independent review (25 October 2026)
+
+`tests/test_review_findings.py` (14 tests) covers TB-02 to TB-10: unreachable machine versus
+dead worker, process-group stop (real processes), single-job stop, dependents of a failed
+job, read-only file changes (untracked and tracked), worktree cleanup only after success,
+machine aliases, requested review commits, and live agent output. The process-group test
+found that dash rejects `kill -TERM -- -PID`; the coordinator now uses `kill -TERM -PID`.
+
+```bash
+cd automation
+python3 -m unittest discover -s tessallite_bot/tests      # 140 tests, OK (three runs)
+```
