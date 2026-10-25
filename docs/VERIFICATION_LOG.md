@@ -450,3 +450,18 @@ python3 -m unittest discover -s tessallite_bot/tests      # 140 tests, OK (three
   mode" into Atlas / sample / claude / read / inspect; plan `P-20261025-005` ran; the Live
   Operations summary showed the same job Working, then Completed; events `job_started`,
   `job_finished`; worker evidence: no file changes, no policy violations.
+
+---
+
+## 15. Main screen correction (owner brief `docs/enhancements/review1`, 25 October 2026)
+
+* Suite: 165 tests passing (markup tests restated for the chat beside the network, the gear,
+  Settings holding token, theme and wizard; feature map updated).
+* Scratch data (one running, one waiting, one failed job): particles on the running Operator's
+  two paths only; the same SVG element kept through two polls and a node selection; Preview
+  motion shows the "Sample data · not live" badge and four sample particles, Back to live
+  restores the real view; no console errors; 1440 px, 900 px (stacked) and 390 px layouts.
+* Live server, real read-only job `P-20261025-006` (Atlas, sample, claude, inspect): idle
+  canvas had 0 particles; while the job ran, 2 particles along Atlas's paths and the same SVG
+  element through eight 4-second polls; on completion the picture was rebuilt with 0 particles
+  and the status line read "Atlas finished J1".
