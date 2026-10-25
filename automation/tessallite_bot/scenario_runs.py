@@ -12,7 +12,7 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Callable
 
-from . import events
+from . import events, task_ledger
 from .branches import sanitize_ref
 from .models import ConfigError
 from .scenario_defs import ScenarioDefinition, describe_scenario
@@ -171,6 +171,14 @@ def enqueue(
         except sqlite3.IntegrityError:
             coordinator.db.rollback()
             raise ConfigError(f"branch {branch!r} is already enrolled in this scenario") from None
+        first = scenario.steps[first_event]
+        task_ledger.scenario_step(
+            coordinator.db, run_id=cursor.lastrowid, index=0, project=project,
+            scenario=scenario.name, branch=branch, event=first_event,
+            task=first.task, tool=first.tool,
+            trigger_type="event" if context and context.get("enrolled_by") == "loop driver after merge"
+                else "manual", trigger_ref=first_event,
+        )
         events.record(coordinator.db, "scenario_enqueued", repository=project, branch=branch,
                       scenario=scenario.name, run_id=cursor.lastrowid, event=first_event)
         coordinator.db.commit()
@@ -221,6 +229,15 @@ def claim(
             if updated.rowcount != 1:
                 coordinator.db.rollback()
                 continue
+            task = task_ledger.scenario_step(
+                coordinator.db, run_id=run["id"], index=run["transitions"],
+                project=run["project"], scenario=run["scenario"],
+                branch=run["subject"], event=run["event"],
+                task=step["task"], tool=tool,
+            )
+            task_ledger.change(coordinator.db, task["id"], state="RUNNING",
+                               executor=tool, progress="Tool accepted this step.",
+                               next_action="Awaiting tool result", actor="scenario engine")
             events.record(coordinator.db, "scenario_tool_claimed", repository=run["project"],
                           branch=run["subject"], scenario=run["scenario"], run_id=run["id"],
                           event=run["event"], tool=tool)
@@ -282,6 +299,43 @@ def complete(
             (run_id, now, run["event"], step["tool"], outcome, target,
              json.dumps(evidence, sort_keys=True, default=str)),
         )
+        recorded = task_ledger.by_source(coordinator.db, f"scenario:{run_id}:{run['transitions']}")
+        if recorded is None:
+            recorded = task_ledger.scenario_step(
+                coordinator.db, run_id=run_id, index=run["transitions"],
+                project=run["project"], scenario=run["scenario"],
+                branch=run["subject"], event=step["event"],
+                task=step["task"], tool=step["tool"],
+            )
+        factual = dict(evidence)
+        if isinstance(factual.get("counts"), dict) and factual.get("report"):
+            factual["head_sha"] = merged_context.get("head_sha")
+        failed = target in {"$blocked", "$pause"} or outcome.lower() in {
+            "failed", "error", "timeout", "blocked", "review_failed"
+        }
+        next_step = next((item for item in snapshot["steps"] if item["event"] == target), None)
+        reason = str(evidence.get("error") or evidence.get("reason") or outcome)[:1500]
+        task_ledger.change(
+            coordinator.db, recorded["id"],
+            state="BLOCKED" if target in {"$blocked", "$pause"} else "FAILED" if failed else "COMPLETED",
+            outcome=outcome if not failed else None,
+            completion=(str(evidence.get("summary") or outcome)[:200] if not failed else None),
+            progress="Step finished: " + outcome,
+            blocker=reason if failed else None,
+            evidence=factual if not failed else None,
+            next_action=(next_step["task"][:250] if next_step
+                         else "Workflow complete" if next_state == "DONE"
+                         else "Attention required"),
+            actor="scenario engine",
+        )
+        if next_step is not None:
+            task_ledger.scenario_step(
+                coordinator.db, run_id=run_id, index=turns,
+                project=run["project"], scenario=run["scenario"],
+                branch=run["subject"], event=target, task=next_step["task"],
+                tool=next_step["tool"], parent_id=recorded["id"],
+                trigger_type="outcome", trigger_ref=outcome,
+            )
         events.record(coordinator.db, "scenario_outcome", repository=run["project"],
                       branch=run["subject"], scenario=run["scenario"], run_id=run_id,
                       event=run["event"], tool=step["tool"], outcome=outcome, next_event=target)
@@ -301,6 +355,17 @@ def attach(coordinator: "Coordinator", run_id: int, claim_token: str, facts: dic
             "UPDATE scenario_runs SET context_json = ?, updated_utc = ? WHERE id = ?",
             (json.dumps(context, sort_keys=True), _now(), run_id),
         )
+        record = task_ledger.by_source(coordinator.db, f"scenario:{run_id}:{run['transitions']}")
+        if record and record["state"] == "RUNNING":
+            tool_plan = facts.get("loop_plan")
+            bot = facts.get("loop_bot")
+            task_ledger.change(
+                coordinator.db, record["id"],
+                progress="Executing assigned work" if tool_plan else "Tool progress recorded",
+                executor=str(bot) if bot else None,
+                next_action="Await result and verify evidence",
+                actor="scenario engine",
+            )
         coordinator.db.commit()
 
 
@@ -314,6 +379,15 @@ def release(coordinator: "Coordinator", run_id: int, claim_token: str, reason: s
         )
         if updated.rowcount == 1:
             run = _get(coordinator, run_id)
+            task = task_ledger.by_source(coordinator.db, f"scenario:{run_id}:{run['transitions']}")
+            if task:
+                task_ledger.change(
+                    coordinator.db, task["id"], state="BLOCKED",
+                    blocker=reason[:1500] or "Tool could not start",
+                    progress="Retry pending",
+                    next_action="Retry when capacity or dependency is available",
+                    actor="scenario engine",
+                )
             events.record(coordinator.db, "scenario_task_released", repository=run["project"],
                           branch=run["subject"], scenario=run["scenario"], run_id=run_id,
                           event=run["event"], reason=reason[:300])
