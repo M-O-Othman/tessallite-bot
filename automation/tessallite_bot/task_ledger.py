@@ -440,7 +440,8 @@ def brief(db: sqlite3.Connection, project: str | None = None) -> dict[str, Any]:
             result["merged_into"] = evidence.get("target")
             result["merge_sha"] = evidence.get("merged_sha")
         result.update(status=task["state"], next=task["next_action"],
-                      owner=task["owner"], machine=task["machine"])
+                      owner=task["owner"], machine=task["machine"],
+                      updated_utc=task["updated_utc"])
     for item in branches.values():
         counts_found = item["last_findings"]
         item["convergence"] = (
@@ -464,10 +465,15 @@ def brief(db: sqlite3.Connection, project: str | None = None) -> dict[str, Any]:
         params = (project,)
     trust = [{**dict(row), "trusted": bool(row["trusted"])}
              for row in db.execute(trust_query, params)]
+    ordered_branches = sorted(branches.values(),
+                             key=lambda b: b.get("updated_utc") or "", reverse=True)
+    priorities = {"BLOCKED": 0, "FAILED": 0, "RUNNING": 1,
+                  "QUEUED": 2, "ASSIGNED": 2, "COMPLETED": 3}
+    ordered_branches.sort(key=lambda b: priorities.get(b["status"], 9))
     return {
         "counts": counts, "today": {"completed": finished_today},
         "running": running[:20], "blocked": blocked[:20],
-        "next": next_tasks[:20], "branches": list(branches.values()),
+        "next": next_tasks[:20], "branches": ordered_branches,
         "integration_trust": trust,
     }
 
