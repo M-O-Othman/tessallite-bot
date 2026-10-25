@@ -622,6 +622,18 @@ window.addEventListener('keydown', (e) => {
 });
 // requests from the operations panel (show a job, logs, probe a machine)
 window.addEventListener('chat:send', (e) => send(e.detail.text));
+// A click in the activity panel opens real work details, without echoing an
+// opaque database ID as though the user had typed it in the conversation.
+window.addEventListener('chat:open-plan', async (event) => {
+  const id = event.detail?.planId;
+  if (!id) return;
+  try {
+    const detail = await api('/api/chat/plan/' + encodeURIComponent(id));
+    addReply({intent:'show_plan',read_only:true,
+      text:(detail.plan.title || 'Work update') + ': ' + (detail.plan.update || ''),
+      cards:[detail]});
+  } catch (err) { addError(err.message); }
+});
 
 // Ready-made prompts under the box: the supported questions, with this estate's names.
 // Questions are sent at once; instructions and actions are put in the box to edit first.

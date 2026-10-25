@@ -124,7 +124,7 @@ function renderAttention(data) {
     if(item.job?.id) {
       const link=el('button','text-link','See details');
       link.addEventListener('click',()=>window.dispatchEvent(
-        new CustomEvent('chat:send',{detail:{text:'show job '+item.job.id}})));
+        new CustomEvent('chat:open-plan',{detail:{planId:item.job.plan_id||item.job.id.split(':')[0]}})));
       row.appendChild(link);
     }
     box.appendChild(row);
