@@ -17,6 +17,7 @@ import argparse
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -73,6 +74,108 @@ def _release_lock(handle) -> None:
         fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
     finally:
         handle.close()
+
+
+# --------------------------------------------------------------------------
+# pre-flight and policy checks (spec §7)
+# --------------------------------------------------------------------------
+
+
+def _branch_state(repo: str) -> dict[str, str]:
+    """Every local branch and the commit it points at."""
+    code, out = _git(repo, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads")
+    if code != 0:
+        return {}
+    state: dict[str, str] = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 2:
+            state[parts[0]] = parts[1]
+    return state
+
+
+def _remote_refs(repo: str) -> dict[str, str]:
+    """Every remote branch and the commit it points at (best effort)."""
+    try:
+        completed = subprocess.run(
+            ["git", "-C", repo, "ls-remote", "--heads", "origin"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    refs: dict[str, str] = {}
+    for line in completed.stdout.decode("utf-8", "replace").splitlines():
+        parts = line.split()
+        if len(parts) == 2:
+            refs[parts[1].replace("refs/heads/", "")] = parts[0]
+    return refs
+
+
+def _agent_binary_available(command: str) -> bool:
+    """Is the configured agent binary usable on this host?"""
+    if not command:
+        return False
+    if os.path.sep in command:
+        return os.path.isfile(command) and os.access(command, os.X_OK)
+    return shutil.which(command) is not None
+
+
+def _foreign_agent_processes(command: str, repo: str) -> list[dict[str, Any]]:
+    """Agent processes that are already running on this host.
+
+    A process counts only when the executable it runs *is* the configured agent
+    binary — a helper that merely mentions the name (a plugin daemon, a browser
+    host) is not an agent session.  The worker's own process is excluded; a
+    process whose working directory is this checkout is reported as a collision
+    risk.
+    """
+    binary = Path(command).name
+    if not binary:
+        return []
+    try:
+        completed = subprocess.run(
+            ["ps", "-eo", "pid=,etimes=,args="],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    found: list[dict[str, Any]] = []
+    own_pid = os.getpid()
+    for line in completed.stdout.decode("utf-8", "replace").splitlines():
+        parts = line.split(None, 2)
+        if len(parts) < 3:
+            continue
+        try:
+            pid = int(parts[0])
+        except ValueError:
+            continue
+        if pid == own_pid:
+            continue
+        cmd = parts[2].strip()
+        argv0 = cmd.split()[0] if cmd.split() else ""
+        if Path(argv0).name != binary:
+            continue
+        cwd = ""
+        try:
+            cwd = os.readlink(f"/proc/{pid}/cwd")
+        except OSError:
+            cwd = ""
+        found.append(
+            {
+                "pid": pid,
+                "elapsed_seconds": int(parts[1]) if parts[1].isdigit() else None,
+                "cmd": cmd[:200],
+                "cwd": cwd,
+                "same_checkout": bool(cwd) and os.path.realpath(cwd) == os.path.realpath(repo),
+            }
+        )
+    return found
 
 
 def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
@@ -198,6 +301,53 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             record(["git", "-C", workdir, "rev-parse", "HEAD"], code, wt_sha)
             result["start_sha"] = wt_sha if code == 0 else result["start_sha"]
 
+        # -- 2c. pre-flight: the agent must exist, and the host must be free ---
+        agent_command = agent_cfg.get("command") or ""
+        agent_available = _agent_binary_available(agent_command)
+        result["preflight"] = {
+            "agent_command": agent_command,
+            "agent_available": agent_available,
+            "foreign_agents": [],
+        }
+        if not agent_available:
+            result["state"] = "BLOCKED"
+            result["error"] = (
+                f"the agent {agent_command!r} is not installed or not executable on "
+                f"host {machine!r}"
+            )
+            result["finished_utc"] = _now()
+            return result
+
+        if worker_cfg.get("detect_foreign_agents", True):
+            foreign = _foreign_agent_processes(agent_command, repo)
+            result["preflight"]["foreign_agents"] = foreign
+            colliding = [p for p in foreign if p.get("same_checkout")]
+            if colliding and worker_cfg.get("block_on_foreign_agent", False):
+                result["state"] = "BLOCKED"
+                result["error"] = (
+                    "another agent is already working in this checkout (pid "
+                    + ", ".join(str(p["pid"]) for p in colliding)
+                    + "); refusing to run a second writer there"
+                )
+                result["finished_utc"] = _now()
+                return result
+
+        # -- 2d. policy snapshot -------------------------------------------
+        protected = tuple(worker_cfg.get("protected_branches") or ())
+        branches_before = _branch_state(repo)
+        remotes_before = _remote_refs(repo)
+        result["policy"] = {
+            "protected_branches": list(protected),
+            "branches_before": branches_before,
+            "branches_after": {},
+            "created_branches": [],
+            "deleted_branches": [],
+            "moved_branches": [],
+            "protected_changed": [],
+            "pushed_refs": [],
+            "read_only_violation": False,
+        }
+
         # -- 3. prompt -----------------------------------------------------
         prompt_file = job_dir / "prompt.txt"
         prompt_content = agent_cfg.get("prompt_content", "full")
@@ -264,6 +414,70 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         code, status = _git(workdir, "status", "--porcelain")
         record(["git", "-C", workdir, "status", "--porcelain"], code, status)
         result["changed_paths"] = [line[3:] for line in status.splitlines() if line.strip()]
+
+        if output_file:
+            # the reviewed target, so a review can be tied to a commit range
+            result["review_target"] = {"base": result.get("start_sha"), "head": result.get("end_sha")}
+
+        # -- 5b. policy comparison (spec §7 Git ownership) -------------------
+        branches_after = _branch_state(repo)
+        policy = result["policy"]
+        policy["branches_after"] = branches_after
+        created = sorted(set(branches_after) - set(branches_before))
+        deleted = sorted(set(branches_before) - set(branches_after))
+        moved = sorted(
+            name
+            for name in set(branches_before) & set(branches_after)
+            if branches_before[name] != branches_after[name]
+        )
+        policy["created_branches"] = created
+        policy["deleted_branches"] = deleted
+        policy["moved_branches"] = moved
+        protected_changed = [
+            name for name in protected if name in moved or name in created or name in deleted
+        ]
+        policy["protected_changed"] = protected_changed
+
+        remotes_after = _remote_refs(repo)
+        pushed = sorted(
+            name
+            for name in set(remotes_after)
+            if remotes_before.get(name) != remotes_after.get(name)
+        )
+        policy["pushed_refs"] = pushed
+
+        writes = bool(payload.get("writes"))
+        mode_allows_branch_creation = bool(payload.get("mode_allows_branch_creation"))
+        mode_allows_main = bool(payload.get("mode_allows_main"))
+        wanted_branch = payload.get("branch")
+
+        violations: list[str] = []
+        if not writes and (created or moved):
+            policy["read_only_violation"] = True
+            violations.append(
+                "a read-only job modified the checkout"
+                + (f" (branches created: {', '.join(created)})" if created else "")
+                + (f" (branches moved: {', '.join(moved)})" if moved else "")
+            )
+        unauthorised = [b for b in created if b != wanted_branch]
+        if writes and not mode_allows_branch_creation and unauthorised:
+            violations.append(
+                "the agent created branch(es) without authorisation: " + ", ".join(unauthorised)
+            )
+        protected_violations = [
+            b for b in protected_changed if b != wanted_branch or not mode_allows_main
+        ]
+        if writes and not mode_allows_main and protected_violations:
+            violations.append(
+                "the agent wrote to protected branch(es): " + ", ".join(protected_violations)
+            )
+        if violations:
+            policy["violations"] = violations
+            result["state"] = "BLOCKED"
+            result["error"] = "; ".join(violations)
+            result["finished_utc"] = _now()
+            return result
+        policy["violations"] = []
 
         result["agent_exit_code"] = run.exit_code
         result["agent_message_path"] = context.message_file

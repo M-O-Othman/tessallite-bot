@@ -195,6 +195,21 @@
         </div>
       </div>
 
+      <!-- Policy & Pre-flight: what the safeguards found for this job -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Policy &amp; Pre-flight</div>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <span id="policyJobLabel" class="terminal-title">no job selected</span>
+          </div>
+        </div>
+        <div id="policyPanel" class="policy-panel">
+          <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">
+            Select a job in the graph or the filter to see its pre-flight checks and branch policy.
+          </div>
+        </div>
+      </div>
+
       <!-- Amendment Modal / Drawer -->
       <div id="amendModal" class="card" style="display: none; border-color: var(--accent-primary);">
         <div class="card-header">
@@ -268,6 +283,16 @@
                   <div><strong>Require Branch in Plan:</strong> <span id="cfgValidationBranch">-</span></div>
                   <div><strong>Require Machine Mention:</strong> <span id="cfgValidationMachine">-</span></div>
                   <div><strong>Max Jobs Per Plan:</strong> <span id="cfgValidationMaxJobs">-</span></div>
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Worker Safeguards</label>
+                <div style="background: var(--bg-input); padding: 10px; border-radius: 4px; font-family: var(--font-mono); font-size: 11px;">
+                  <div><strong>Protected Branches:</strong> <span id="cfgWorkerProtected">-</span></div>
+                  <div><strong>Detect Foreign Agents:</strong> <span id="cfgWorkerDetect">-</span></div>
+                  <div><strong>Block On Foreign Agent:</strong> <span id="cfgWorkerBlock">-</span></div>
+                  <div><strong>Verify Remote Before Run:</strong> <span id="cfgWorkerRemote">-</span></div>
+                  <div><strong>Require Clean Worktree:</strong> <span id="cfgWorkerClean">-</span></div>
                 </div>
               </div>
             </div>

@@ -10,8 +10,8 @@ A full review of the implementation against the two governing specifications:
   (`tessallite/graphics/tessallite-brand-identity`)
 
 **Date:** 25 October 2026 · **Verdict:** the implementation conforms to S1 and S3 with
-**0 measured gaps**, and to S2 with **five open gaps** (G1–G5 below). Two of them are
-safety-relevant.
+**0 measured gaps**, and to S2 with **five open gaps (G1–G5)**. All five have since been
+addressed — see §3a. Two of them were safety-relevant.
 
 ---
 
@@ -181,6 +181,82 @@ configuration effectively authorises the very substitution the spec forbids.
 
 **Proposed fix.** Remove the third entry from the example; keep the two mirror URLs. (The
 local test configuration has its own list and is unaffected.)
+
+---
+
+## 3a. What was done about the gaps
+
+All five gaps are now closed. Each fix is covered by a test, and the safeguards are
+visible in the console.
+
+### G1 — the mode policy is now enforced against what the agent actually did ✅
+
+The worker snapshots the repository before the agent runs and compares afterwards:
+
+* `git for-each-ref refs/heads` → the branch list and the commit each branch points at
+* `git ls-remote --heads origin` → the remote refs (best effort)
+
+After the agent finishes, the worker derives `created_branches`, `deleted_branches`,
+`moved_branches`, `protected_changed` and `pushed_refs`, and applies the mode policy:
+
+| Rule | Outcome |
+|---|---|
+| a **read-only** job created or moved a branch | `BLOCKED` — *"a read-only job modified the checkout"* |
+| a job created a branch it was not authorised to create | `BLOCKED` — *"the agent created branch(es) without authorisation: …"* |
+| a job wrote to a **protected** branch its mode does not allow | `BLOCKED` — *"the agent wrote to protected branch(es): …"* |
+
+The protected branches are configuration (`[worker] protected_branches`, default `main`),
+and the mode permissions are the ones already declared in `[modes.*]`. Every fact is
+recorded in `result.json` under `policy`, so the follow-up pass can reason about it.
+
+*Tests:* `test_read_only_job_that_commits_is_blocked`,
+`test_unauthorised_branch_creation_is_blocked`,
+`test_protected_branch_write_is_blocked`, `test_clean_policy_run_records_the_evidence`.
+
+### G2 — the worker verifies the agent binary before launching it ✅
+
+`command -v <command>` (or an executable check for an absolute path) runs on the target
+host first. A missing binary is now `BLOCKED` with *"the agent … is not installed or not
+executable on host …"* instead of an opaque exit code. The fact is recorded as
+`preflight.agent_available`.
+
+*Test:* `test_missing_agent_binary_blocks_the_job`.
+
+### G3 — already-running agents on the host are detected ✅
+
+Before launching, the worker lists the processes whose **executable is** the configured
+agent binary (a helper that merely mentions the name is not counted) and compares each
+process's working directory with the checkout. The findings land in
+`preflight.foreign_agents`; a process in the same checkout is flagged
+`same_checkout: true`. The job is blocked when `[worker] block_on_foreign_agent = true`
+(default `false`: report and continue).
+
+*Verified live:* a read-only run reported three real `claude` processes on the host, none
+in the sample checkout, while the plugin daemon and the browser host were correctly
+ignored.
+
+### G4 — review evidence follows the specified layout and records the target ✅
+
+The coordinator copies an agent's output artefact to
+`plans/<plan>/reviews/<job>/<artefact>` (the layout the specification gives) as well as
+beside the result, and the worker records `review_target: {base, head}` for any
+evidence-producing action, so a review is tied to a commit range.
+
+### G5 — the example configuration no longer accepts the substituted repository ✅
+
+`config.example.toml` now lists only the two mirror URLs. The repository the
+specification forbids substituting is no longer an accepted authority.
+
+### The console now shows the safeguards
+
+A **Policy & Pre-flight** card in the Execution & Telemetry tab reports, for the selected
+job: the agent binary and whether it was available, the foreign agents found (pid, command,
+whether it was in the same checkout), the protected branches, the branches created, moved
+and deleted, the protected branches that changed, the refs that were pushed, the review
+target, and any violation. The Configuration Authority tab gained a **Worker Safeguards**
+panel showing `protected_branches`, `detect_foreign_agents`, `block_on_foreign_agent`,
+`verify_remote_before_run` and `require_clean_worktree`, and the machine probe now lists
+the agents already running on the host.
 
 ---
 

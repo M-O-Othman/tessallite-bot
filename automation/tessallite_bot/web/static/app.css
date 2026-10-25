@@ -937,6 +937,48 @@ textarea:focus-visible {
   gap: 6px;
 }
 
+/* Policy & pre-flight panel */
+.policy-panel {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+
+.policy-head {
+  color: var(--text-primary);
+  font-weight: 700;
+  margin-bottom: 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.policy-panel .fact-key {
+  color: var(--text-muted);
+  display: inline-block;
+  min-width: 120px;
+}
+
+.policy-note {
+  padding-left: 120px;
+  color: var(--text-muted);
+}
+
+.policy-ok {
+  color: var(--state-done);
+}
+
+.policy-bad {
+  color: var(--state-failed);
+  font-weight: 700;
+}
+
+.policy-violation {
+  color: var(--state-failed);
+  font-weight: 600;
+  margin: 2px 0;
+}
+
 /* Alerts */
 .alert {
   padding: 9px 14px;

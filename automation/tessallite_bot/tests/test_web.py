@@ -503,6 +503,32 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn('[data-theme="dark"]', css)
         self.assertIn("--bg-app: #080c14", css)
 
+    def test_worker_safeguards_are_configurable_and_exposed(self):
+        resp = self.client.get("/api/config")
+        worker = resp.json()["parsed"]["worker"]
+        self.assertIn("protected_branches", worker)
+        self.assertIn("detect_foreign_agents", worker)
+        self.assertIn("block_on_foreign_agent", worker)
+        self.assertIsInstance(worker["protected_branches"], list)
+
+    def test_console_shows_the_policy_and_preflight_panel(self):
+        html = self.client.get("/").text
+        self.assertIn("policyPanel", html)
+        self.assertIn("Policy &amp; Pre-flight", html)
+        self.assertIn("cfgWorkerProtected", html)
+        js = self.client.get("/static/app.js").text
+        self.assertIn("renderPolicyPanel", js)
+        self.assertIn("foreign_agents", js)
+        self.assertIn("protected_changed", js)
+
+    def test_example_configuration_does_not_allow_the_substituted_repository(self):
+        css = self.client.get("/static/app.css").text
+        example = (
+            Path(__file__).resolve().parents[1] / "config.example.toml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("tessallite-workspace-mirror", example)
+        self.assertNotIn("tessallite/tessallite-workspace.git", example)
+
     def test_console_carries_the_tessallite_brand_identity(self):
         html = self.client.get("/").text
         self.assertIn("brand-mark", html)

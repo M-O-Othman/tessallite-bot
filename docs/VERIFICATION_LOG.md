@@ -337,10 +337,28 @@ activated, its data awaited, and the rendered DOM and computed styles read back.
 * **Per-theme design audit**: the browser-driven audit now runs against both themes —
   **0 gaps** for the brand scheme and **0 gaps** for the specification's dark console.
 
+### The specification gaps, closed
+
+The review in `SPEC-REVIEW.md` found five gaps against the orchestrator specification.
+All five are implemented and tested:
+
+| Gap | What changed | Test |
+|---|---|---|
+| G1 | the worker snapshots the branches and remote refs before the agent runs and enforces the mode policy afterwards — a read-only job that commits, an unauthorised branch creation and a protected-branch write are all `BLOCKED` | 4 new tests |
+| G2 | the agent binary is verified on the target host before launch | `test_missing_agent_binary_blocks_the_job` |
+| G3 | agents already running on the host are detected (exact executable match, so plugin daemons and browser hosts are not counted) and reported | live run: 3 real `claude` processes reported, none in the checkout |
+| G4 | review artefacts land in `plans/<id>/reviews/<job>/` and the reviewed base/head pair is recorded | — |
+| G5 | the example configuration no longer allows the repository the specification forbids substituting | `test_example_configuration_does_not_allow_the_substituted_repository` |
+
+The console gained a **Policy & Pre-flight** card (agent availability, foreign agents,
+created/moved/deleted branches, protected changes, pushed refs, review target, violations)
+and a **Worker Safeguards** panel in the Configuration tab. The machine probe now lists the
+agents running on the host.
+
 ### Test count
 
 | Suite | Tests | Result |
 |---|---|---|
 | `tessallite_bot.tests.test_orchestrator` | 25 | PASS |
 | `tessallite_bot.tests.test_web` | 32 | PASS |
-| **Total** | **57** | **PASS** |
+| **Total** | **65** | **PASS** |

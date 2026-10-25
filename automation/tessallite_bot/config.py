@@ -119,6 +119,9 @@ class WorkerConfig:
     result_file: str
     lock_file: str
     lock_wait_seconds: float
+    protected_branches: tuple[str, ...] = ("main",)
+    detect_foreign_agents: bool = True
+    block_on_foreign_agent: bool = False
 
 
 @dataclass(frozen=True)
@@ -375,6 +378,9 @@ def _parse_worker(raw: dict[str, Any]) -> WorkerConfig:
         result_file=_str(raw, "result_file", where, "result.json"),
         lock_file=_str(raw, "lock_file", where, "machine.lock"),
         lock_wait_seconds=_float(raw, "lock_wait_seconds", where, 0.0),
+        protected_branches=_str_tuple(raw.get("protected_branches", ["main"]), f"{where}.protected_branches"),
+        detect_foreign_agents=_bool(raw, "detect_foreign_agents", where, True),
+        block_on_foreign_agent=_bool(raw, "block_on_foreign_agent", where, False),
     )
 
 

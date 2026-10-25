@@ -41,7 +41,7 @@ automation/tessallite_bot/
   gpt_bridge.py   the optional review bridge
   web/            FastAPI server and minimalist corporate dashboard UI
   config.example.toml   the annotated configuration template
-  tests/          unit tests for orchestrator and web API (57 in total)
+  tests/          unit tests for orchestrator and web API (65 in total)
 docs/             usage, architecture, verification log, UI conformance, the governing spec
 ```
 

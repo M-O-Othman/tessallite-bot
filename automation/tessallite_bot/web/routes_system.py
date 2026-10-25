@@ -190,6 +190,9 @@ def get_config(request: Request) -> dict[str, Any]:
             "verify_remote_before_run": cfg.worker.verify_remote_before_run,
             "require_clean_worktree": cfg.worker.require_clean_worktree,
             "lock_wait_seconds": cfg.worker.lock_wait_seconds,
+            "protected_branches": list(cfg.worker.protected_branches),
+            "detect_foreign_agents": cfg.worker.detect_foreign_agents,
+            "block_on_foreign_agent": cfg.worker.block_on_foreign_agent,
         },
         "dispatch": {
             "poll_interval_seconds": cfg.dispatch.poll_interval_seconds,
@@ -400,12 +403,24 @@ def _probe_machine(coordinator: Coordinator, machine) -> dict[str, Any]:
     this plan may assign to it?".
     """
     agent_probes = []
+    binaries = []
     for agent_name in machine.agents:
         agent_cfg = coordinator.config.agents.get(agent_name)
         cmd_target = agent_cfg.command if agent_cfg else agent_name
+        binaries.append(Path(cmd_target).name)
         agent_probes.append(f"(command -v {cmd_target} >/dev/null 2>&1 || test -x {cmd_target})")
     agent_cmds = " && ".join(agent_probes) if agent_probes else "true"
-    check_cmd = f"uname -a && {machine.python} --version && {agent_cmds}"
+    # the probe also reports agents that are already running on the host
+    pattern = "|".join(b for b in binaries if b)
+    running = (
+        f"ps -eo pid,etimes,args | grep -E '{pattern}' | grep -v grep || true"
+        if pattern
+        else "true"
+    )
+    check_cmd = (
+        f"uname -a && {machine.python} --version && {agent_cmds} && "
+        f"echo '--- agents running on this host ---' && {running}"
+    )
     code, stdout, stderr = coordinator._run_remote(machine, check_cmd, timeout=10)
     return {
         "enabled": True,

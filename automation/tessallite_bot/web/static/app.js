@@ -573,10 +573,82 @@ async function loadPlanDetail(planId) {
     jobFilter.innerHTML = '<option value="">All Jobs</option>' + plan.jobs.map(j => `<option value="${j.short_id}">${j.short_id} (${j.agent}@${j.machine})</option>`).join('');
     jobFilter.value = prevVal;
 
+    renderPolicyPanel(null, plan.jobs);
     setupLogViewer(planId, jobFilter.value);
   } catch (err) {
     showAlert(`Failed loading plan details: ${err.message}`, 'danger');
   }
+}
+
+// Policy & pre-flight panel: the safeguards the worker applied and what they
+// found — agent availability, foreign agents, branch policy, review target.
+function renderPolicyPanel(job, allJobs) {
+  const panel = document.getElementById('policyPanel');
+  const label = document.getElementById('policyJobLabel');
+  if (!panel) return;
+
+  const jobs = job ? [job] : (allJobs || []);
+  if (!jobs.length) {
+    if (label) label.textContent = 'no job selected';
+    panel.innerHTML = '<div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">Select a job in the graph or the filter to see its pre-flight checks and branch policy.</div>';
+    return;
+  }
+
+  const blocks = jobs.map(j => {
+    const r = j.result || {};
+    const pre = r.preflight || {};
+    const policy = r.policy || {};
+    const foreign = pre.foreign_agents || [];
+    const lines = [];
+
+    lines.push(`<div class="policy-head">${escapeHtml(j.short_id)} — ${escapeHtml(j.agent)}@${escapeHtml(j.machine)} <span class="badge badge-${(j.state || '').toLowerCase()}">${escapeHtml(j.state || 'UNKNOWN')}</span></div>`);
+
+    if (r.error) {
+      lines.push(`<div class="policy-violation">${escapeHtml(r.error)}</div>`);
+    }
+    if (pre.agent_command) {
+      const verdict = pre.agent_available === false
+        ? '<span class="policy-bad">NOT AVAILABLE on this host</span>'
+        : (pre.agent_available === true ? '<span class="policy-ok">available</span>' : 'not checked');
+      lines.push(`<div><span class="fact-key">Agent binary</span> ${escapeHtml(pre.agent_command)} — ${verdict}</div>`);
+    }
+    if (foreign.length) {
+      lines.push(`<div><span class="fact-key">Foreign agents</span> ${foreign.length} running on the host</div>`);
+      foreign.forEach(p => {
+        lines.push(`<div class="policy-note">pid ${p.pid} · ${p.same_checkout ? '<span class="policy-bad">same checkout</span>' : 'other directory'} · ${escapeHtml(p.cmd)}</div>`);
+      });
+    } else if (pre.agent_command) {
+      lines.push('<div><span class="fact-key">Foreign agents</span> none detected</div>');
+    }
+    if (policy.protected_branches) {
+      lines.push(`<div><span class="fact-key">Protected</span> ${escapeHtml((policy.protected_branches || []).join(', ') || 'none')}</div>`);
+    }
+    if ((policy.created_branches || []).length) {
+      lines.push(`<div><span class="fact-key">Created</span> ${escapeHtml(policy.created_branches.join(', '))}</div>`);
+    }
+    if ((policy.moved_branches || []).length) {
+      lines.push(`<div><span class="fact-key">Moved</span> ${escapeHtml(policy.moved_branches.join(', '))}</div>`);
+    }
+    if ((policy.deleted_branches || []).length) {
+      lines.push(`<div><span class="fact-key">Deleted</span> ${escapeHtml(policy.deleted_branches.join(', '))}</div>`);
+    }
+    if ((policy.protected_changed || []).length) {
+      lines.push(`<div><span class="fact-key">Protected changed</span> <span class="policy-bad">${escapeHtml(policy.protected_changed.join(', '))}</span></div>`);
+    }
+    if ((policy.pushed_refs || []).length) {
+      lines.push(`<div><span class="fact-key">Pushed</span> ${escapeHtml(policy.pushed_refs.join(', '))}</div>`);
+    }
+    if ((policy.violations || []).length) {
+      policy.violations.forEach(v => lines.push(`<div class="policy-violation">${escapeHtml(v)}</div>`));
+    }
+    if (r.review_target) {
+      lines.push(`<div><span class="fact-key">Review target</span> ${escapeHtml((r.review_target.base || '?').slice(0, 12))} → ${escapeHtml((r.review_target.head || '?').slice(0, 12))}</div>`);
+    }
+    return lines.join('');
+  });
+
+  if (label) label.textContent = job ? job.short_id : `${jobs.length} job(s)`;
+  panel.innerHTML = blocks.join('');
 }
 
 // Interactive SVG Execution Graph
@@ -697,6 +769,8 @@ function renderExecutionGraph(jobs) {
       document.getElementById('jobFilterDropdown').value = jId;
       setupLogViewer(state.selectedPlanId, jId);
       renderExecutionGraph(jobs);
+      const job = (jobs || []).find(x => x.short_id === jId);
+      renderPolicyPanel(job || null, jobs);
     });
   });
 }
@@ -778,6 +852,9 @@ function initPlanDetailControls() {
     if (state.selectedPlanId) {
       setupLogViewer(state.selectedPlanId, state.selectedJobId);
     }
+    const plan = state.plans.find(p => p.id === state.selectedPlanId);
+    const job = plan ? (plan.jobs || []).find(j => j.short_id === state.selectedJobId) : null;
+    renderPolicyPanel(job || null, plan ? plan.jobs : []);
   });
 
   document.getElementById('chkLiveStream').addEventListener('change', () => {
@@ -878,6 +955,12 @@ async function loadConfig() {
     document.getElementById('cfgValidationBranch').textContent = p.validation.require_branch_in_plan;
     document.getElementById('cfgValidationMachine').textContent = p.validation.require_plan_mentions_machine;
     document.getElementById('cfgValidationMaxJobs').textContent = p.validation.max_jobs_per_plan;
+
+    document.getElementById('cfgWorkerProtected').textContent = (p.worker.protected_branches || []).join(', ') || 'none';
+    document.getElementById('cfgWorkerDetect').textContent = p.worker.detect_foreign_agents;
+    document.getElementById('cfgWorkerBlock').textContent = p.worker.block_on_foreign_agent;
+    document.getElementById('cfgWorkerRemote').textContent = p.worker.verify_remote_before_run;
+    document.getElementById('cfgWorkerClean').textContent = p.worker.require_clean_worktree;
 
     // Backup dropdown
     const backupSel = document.getElementById('backupSelectDropdown');

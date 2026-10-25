@@ -30,10 +30,11 @@ repository = "M-O-Othman/tessallite-workspace-mirror"
 remote_url = "https://github.com/M-O-Othman/tessallite-workspace-mirror.git"
 
 # A worker refuses to act when its `origin` is not in this list.
+# The authoritative mirror, and only that: the specification forbids
+# substituting another repository for it.
 allowed_remotes = [
   "https://github.com/M-O-Othman/tessallite-workspace-mirror.git",
   "git@github.com:M-O-Othman/tessallite-workspace-mirror.git",
-  "https://git.tessallite.io/tessallite/tessallite-workspace.git",
 ]
 
 # Fetch the remote before a job starts.
@@ -128,6 +129,17 @@ lock_file = "machine.lock"
 
 # How long a worker waits for the machine lock before giving up (0 = fail fast).
 lock_wait_seconds = 0.0
+
+# Branches a job may not touch unless its mode explicitly allows it.
+protected_branches = ["main"]
+
+# Check that the agent binary is installed on the host before launching it,
+# and look for agent processes that are already running there.
+detect_foreign_agents = true
+
+# Block a job when another agent is already working in the same checkout
+# (false = record it in the result and continue).
+block_on_foreign_agent = false
 
 # --------------------------------------------------------------------------
 # [dispatch] — scheduling behaviour

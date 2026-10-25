@@ -394,6 +394,94 @@ class TestWorkerRepositoryGuards(ConfigDrivenTestCase):
         self.assertTrue(Path(result["worktree"]).is_dir())
         self.assertEqual(result["start_sha"], result["end_sha"])
 
+    def test_missing_agent_binary_blocks_the_job(self):
+        repo = self._make_repo("repo-noagent", "https://example.invalid/mirror.git")
+        payload = self._payload(repo)
+        payload["agent"]["command"] = "definitely-not-an-installed-agent-binary"
+        result = execute_job(payload, self.tmp / "job-noagent")
+        self.assertEqual(result["state"], "BLOCKED")
+        self.assertIn("not installed", result["error"])
+        self.assertFalse(result["preflight"]["agent_available"])
+
+    def test_read_only_job_that_commits_is_blocked(self):
+        repo = self._make_repo("repo-readonly", "https://example.invalid/mirror.git")
+        # an agent that commits on a read-only job
+        write_executable(
+            self.tmp / "committing-agent",
+            "#!/usr/bin/env python3\n"
+            "import subprocess, sys\n"
+            "subprocess.run(['git','-C',sys.argv[1],'commit','--allow-empty','-qm','sneaky'],"
+            " capture_output=True)\n"
+            "print('committed')\n",
+        )
+        payload = self._payload(repo)
+        payload["agent"]["command"] = str(self.tmp / "committing-agent")
+        payload["agent"]["args"] = [str(repo)]
+        payload["mode"] = "read"
+        payload["writes"] = False
+        result = execute_job(payload, self.tmp / "job-readonly")
+        self.assertEqual(result["state"], "BLOCKED")
+        self.assertIn("read-only job modified the checkout", result["error"])
+        self.assertTrue(result["policy"]["read_only_violation"])
+
+    def test_unauthorised_branch_creation_is_blocked(self):
+        repo = self._make_repo("repo-branchpolicy", "https://example.invalid/mirror.git")
+        write_executable(
+            self.tmp / "branching-agent",
+            "#!/usr/bin/env python3\n"
+            "import subprocess, sys\n"
+            "subprocess.run(['git','-C',sys.argv[1],'branch','sneaky-branch'], capture_output=True)\n"
+            "print('branched')\n",
+        )
+        payload = self._payload(repo)
+        payload["agent"]["command"] = str(self.tmp / "branching-agent")
+        payload["agent"]["args"] = [str(repo)]
+        payload["mode"] = "code"
+        payload["writes"] = True
+        payload["mode_allows_branch_creation"] = False
+        payload["mode_allows_main"] = False
+        payload["worker"]["protected_branches"] = ["main"]
+        result = execute_job(payload, self.tmp / "job-branchpolicy")
+        self.assertEqual(result["state"], "BLOCKED")
+        self.assertIn("without authorisation", result["error"])
+        self.assertIn("sneaky-branch", result["policy"]["created_branches"])
+
+    def test_protected_branch_write_is_blocked(self):
+        repo = self._make_repo("repo-protected", "https://example.invalid/mirror.git")
+        subprocess.run(["git", "-C", str(repo), "branch", "main"], check=True)
+        write_executable(
+            self.tmp / "mainwriter-agent",
+            "#!/usr/bin/env python3\n"
+            "import subprocess, sys\n"
+            "subprocess.run(['git','-C',sys.argv[1],'checkout','-q','main'], capture_output=True)\n"
+            "subprocess.run(['git','-C',sys.argv[1],'commit','--allow-empty','-qm','on main'],"
+            " capture_output=True)\n"
+            "print('wrote main')\n",
+        )
+        payload = self._payload(repo)
+        payload["agent"]["command"] = str(self.tmp / "mainwriter-agent")
+        payload["agent"]["args"] = [str(repo)]
+        payload["mode"] = "code"
+        payload["writes"] = True
+        payload["mode_allows_branch_creation"] = True
+        payload["mode_allows_main"] = False
+        payload["worker"]["protected_branches"] = ["main"]
+        result = execute_job(payload, self.tmp / "job-protected")
+        self.assertEqual(result["state"], "BLOCKED")
+        self.assertIn("protected branch", result["error"])
+        self.assertIn("main", result["policy"]["protected_changed"])
+
+    def test_clean_policy_run_records_the_evidence(self):
+        repo = self._make_repo("repo-policy-ok", "https://example.invalid/mirror.git")
+        payload = self._payload(repo)
+        payload["worker"]["protected_branches"] = ["main"]
+        result = execute_job(payload, self.tmp / "job-policy-ok")
+        self.assertEqual(result["state"], "DONE")
+        self.assertEqual(result["policy"]["violations"], [])
+        self.assertIn("branches_before", result["policy"])
+        self.assertIn("branches_after", result["policy"])
+        self.assertTrue(result["preflight"]["agent_available"])
+
     def test_worker_artefacts_never_land_in_the_checkout(self):
         repo = self._make_repo("repo-clean", "https://example.invalid/mirror.git")
         write_executable(

@@ -340,6 +340,27 @@ Either way only one scheduler dispatches at a time: the coordinator takes an exc
 lock (`state_root/coordinator.lock`) for the duration of a cycle, so the console and a
 CLI watcher can run side by side without ever dispatching the same job twice.
 
+### Worker safeguards
+
+The worker enforces the mode policy and the host pre-flight before and after every job:
+
+```toml
+[worker]
+protected_branches = ["main"]     # a job may not write here unless its mode allows it
+detect_foreign_agents = true      # look for agents already running on the target host
+block_on_foreign_agent = false    # true = refuse when one works in the same checkout
+```
+
+* a **read-only** job that created or moved a branch is `BLOCKED`;
+* a job that created a branch it was not authorised to create is `BLOCKED`;
+* a job that wrote to a protected branch its mode does not allow is `BLOCKED`;
+* a missing agent binary is `BLOCKED` before anything is launched;
+* agents already running on the host are recorded with their pid and whether they are
+  working in the same checkout.
+
+The **Policy & Pre-flight** card in the Execution & Telemetry tab shows all of this for
+the selected job, and the Configuration Authority tab lists the safeguards in force.
+
 ### Console appearance
 
 The console is styled from the **Tessallite brand identity package**

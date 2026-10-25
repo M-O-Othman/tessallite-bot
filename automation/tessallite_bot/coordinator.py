@@ -477,6 +477,9 @@ class Coordinator:
                 "result_file": self.config.worker.result_file,
                 "lock_file": self.config.worker.lock_file,
                 "lock_wait_seconds": self.config.worker.lock_wait_seconds,
+                "protected_branches": list(self.config.worker.protected_branches),
+                "detect_foreign_agents": self.config.worker.detect_foreign_agents,
+                "block_on_foreign_agent": self.config.worker.block_on_foreign_agent,
             },
             "agent": {
                 "name": agent.name,
@@ -492,6 +495,8 @@ class Coordinator:
                 "env": dict(agent.env),
             },
             "writes": mode_cfg.writes,
+            "mode_allows_branch_creation": mode_cfg.allows_branch_creation,
+            "mode_allows_main": mode_cfg.allows_main,
         }
 
     def _dispatch(self, plan: PlanView, job: JobView) -> str | None:
@@ -698,9 +703,12 @@ class Coordinator:
                 machine, f"cat {shlex.quote(str(remote_output))} 2>/dev/null"
             )
             if code == 0:
-                (local_dir / Path(output_artifact).name).write_text(
-                    output_text, encoding="utf-8", errors="replace"
-                )
+                name = Path(output_artifact).name
+                # the specification's layout: reviews/<job>/<artefact>
+                review_dir = self.plan_dir(plan.id) / "reviews" / job.short_id
+                review_dir.mkdir(parents=True, exist_ok=True)
+                (review_dir / name).write_text(output_text, encoding="utf-8", errors="replace")
+                (local_dir / name).write_text(output_text, encoding="utf-8", errors="replace")
         # the agent's final message feeds the follow-up planning pass
         message = result.get("agent_message")
         if message:
