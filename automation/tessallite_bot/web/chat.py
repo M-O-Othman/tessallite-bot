@@ -478,13 +478,13 @@ def _overview(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     recent = [_plan_summary(c, p) for p in reversed(plans)
               if p.state in {"RUNNING", "BLOCKED", "FAILED"}][:3]
     if running_jobs:
-        text = f"{running_jobs} task(s) are currently running."
+        text = f"{running_jobs} task{'' if running_jobs == 1 else 's'} {'is' if running_jobs == 1 else 'are'} currently running."
     elif card["active_plans"]:
         text = "There is work in progress, but no task is executing at this moment."
     else:
         text = "No tasks are executing right now."
     if waiting:
-        text += f" {waiting} task(s) need your approval."
+        text += f" {waiting} task{'' if waiting == 1 else 's'} need your approval."
     if recent:
         return _reply("overview", text, card, {"type": "plans", "filter": "", "plans": recent})
     return _reply("overview", text, card)

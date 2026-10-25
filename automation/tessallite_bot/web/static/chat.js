@@ -618,7 +618,9 @@ async function refreshStatus() {
   try {
     const sys = await api('/api/system');
     dot.classList.remove('offline');
-    line.textContent = `Coordinator online · ${sys.hostname} · ${Object.keys(sys.machines).length} machine(s) · ${shortTime(sys.utc)}`;
+    const count = Object.keys(sys.machines).length;
+    line.textContent = `Coordinator connected · ${count} machine${count===1 ? "" : "s"} configured`;
+    line.title = `Host: ${sys.hostname} · Last checked: ${shortTime(sys.utc)}`;
   } catch (err) {
     dot.classList.add('offline');
     line.textContent = err.status === 401 ? 'Access token required: open Settings' : 'Coordinator unreachable';
