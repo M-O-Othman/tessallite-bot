@@ -121,7 +121,11 @@ class SampleWorkdaySeedTests(unittest.TestCase):
         self.assertEqual(set(after.tools), set(seed.recipe_data()["tools"]))
         self.assertEqual(after.scenarios["workday_loop"].integration_branch,
                          "enhancement-tasks-loop-integration-work")
-        self.assertFalse(Coordinator(after).plans())  # no branch was submitted
+        coordinator = Coordinator(after)
+        try:
+            self.assertFalse(coordinator.plans())  # no branch was submitted
+        finally:
+            coordinator.close()
 
     def test_existing_adapter_or_custom_scenario_is_never_overwritten(self):
         changed = config_store.replace_table(self.before, ("tools", "gpt_review"), {

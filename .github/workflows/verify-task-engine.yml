@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - chatGPT-task-engine
+      - chatGPT-sample-seed
   workflow_dispatch:
 
 permissions:
