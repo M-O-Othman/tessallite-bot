@@ -204,6 +204,15 @@ function describeEvent(event,data) {
   if(kind==='machine_unreachable')return (event.machine||'A machine')+' is unreachable';
   if(kind==='machine_reachable')return (event.machine||'A machine')+' is reachable again';
   if(kind==='tool_executed')return (detail.tool||'A tool')+' completed its action';
+  if(kind==='work_task_changed'){
+    const label=detail.title||'Task';
+    if(detail.state==='BLOCKED'||detail.state==='FAILED')return label+
+      ' is blocked: '+(detail.blocker||'reason not recorded');
+    if(detail.state==='COMPLETED')return label+' completed: '+(detail.outcome||'result recorded');
+    if(detail.state==='RUNNING')return label+' is in progress';
+    if(detail.action==='created')return label+' was added to the worklist';
+    return '';
+  }
   return '';
 }
 function renderActivity(data) {

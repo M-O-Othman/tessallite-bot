@@ -106,6 +106,15 @@ def _history(db: sqlite3.Connection, task_id: str, actor: str, action: str,
         "INSERT INTO work_task_history (task_id,utc,actor,action,state,detail_json) VALUES (?,?,?,?,?,?)",
         (task_id, _utc(), actor, action, state, _json(detail, 96000)),
     )
+    task = db.execute("SELECT source_type,project,branch,title,owner FROM work_tasks WHERE id=?",
+                      (task_id,)).fetchone()
+    if task and task["source_type"] in {"manual", "planner", "bot", "tool", "event"}:
+        from . import events
+        events.record(db, "work_task_changed", repository=task["project"],
+                      branch=task["branch"], title=task["title"], owner=task["owner"],
+                      task_id=task_id, action=action, state=state,
+                      blocker=str(detail.get("blocker") or "")[:300],
+                      outcome=str(detail.get("outcome") or "")[:150])
 
 
 def _row(row: sqlite3.Row) -> dict[str, Any]:

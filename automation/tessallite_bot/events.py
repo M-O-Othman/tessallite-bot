@@ -49,6 +49,7 @@ EVENT_KINDS = (
     "scenario_task_released",
     "integration_trust",
     "loop_activity",
+    "work_task_changed",
 )
 
 
