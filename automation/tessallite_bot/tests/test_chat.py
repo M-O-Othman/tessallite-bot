@@ -116,7 +116,7 @@ class TestHumanNarration(ChatCase):
         plan = response["cards"][0]["plan"]
         self.assertEqual(plan["id"], plan_id, "technical references remain available")
         self.assertEqual(plan["title"], "read issues on localtest")
-        self.assertIn("waiting for their turn", plan["update"].replace("its turn", "their turn"))
+        self.assertIn("waiting to start", plan["update"])
 
     def test_list_work_sends_titles_and_real_updates(self):
         plan_id = self.dispatch_one_plan()

@@ -104,6 +104,8 @@ function updateSummary(data) {
   active.appendChild(el('span','live-indicator'+(counts.running?' is-active':'')));
   active.appendChild(el('strong','',counts.running?counts.running+' task'+(counts.running===1?'':'s')+' running':'No tasks running'));
   summary.appendChild(active);
+  const tools=(data.scenario_runs||[]).filter(run=>run.state==='RUNNING');
+  if(!counts.running && tools.length) active.querySelector('strong').textContent='Automation is running';
   const facts=el('p','live-secondary',
     (counts.waiting?counts.waiting+' awaiting approval · ':'')+
     (counts.blocked?counts.blocked+' blocked · ':'')+

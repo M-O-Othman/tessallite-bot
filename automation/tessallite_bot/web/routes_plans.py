@@ -122,10 +122,10 @@ def _human_progress(plan: PlanView, coordinator: Coordinator) -> str:
     if plan.state == "RUNNING":
         queued = sum(j.state == "QUEUED" for j in jobs)
         if queued:
-            return f"{queued} task{' is' if queued == 1 else 's are'} waiting for their turn."
+            return f"{queued} task{' is' if queued == 1 else 's are'} waiting to start."
         return "Work is in progress."
     if plan.state == "DONE":
-        return f"All {len(jobs)} task{'' if len(jobs) == 1 else 's'} completed."
+        return "The task is complete." if len(jobs) == 1 else f"All {len(jobs)} tasks are complete."
     if plan.state == "BLOCKED":
         return "Work is blocked. Details explain what prevented progress."
     if plan.state == "FAILED":
