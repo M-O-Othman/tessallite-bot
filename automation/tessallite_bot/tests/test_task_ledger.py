@@ -252,6 +252,50 @@ class TestScenarioLedger(TaskCase):
         self.assertIsNone(refreshed["blocker"])
         self.assertEqual(refreshed["attempt"], 2)
 
+    def test_coordinator_jobs_sync_into_the_same_task_contract(self):
+        db = self.coordinator.db
+        # A historical coordinator job can be adopted without re-running it.
+        db.execute(
+            "INSERT INTO jobs (id,plan_id,machine,agent,branch,mode,depends_on_json,"
+            "state,result_path,remote_pid,repository,branch_rule,approval,requires_json,"
+            "operator,purpose) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("P-older:J1", "P-older", "localtest", "fakeagent", "branch-history",
+             "read", "[]", "RUNNING", None, None, "default", "fixed",
+             None, "[]", None, "inspect"),
+        )
+        db.commit()
+        adopted = task_ledger.record_job(self.coordinator, "P-older:J1")
+        self.assertEqual(adopted["state"], "RUNNING")
+        self.assertEqual(adopted["owner"], "Chief of Staff")
+        self.assertEqual(adopted["machine"], "localtest")
+        # A completed job without a result file must not be described as verified.
+        db.execute("UPDATE jobs SET state='DONE' WHERE id='P-older:J1'")
+        db.commit()
+        finished = task_ledger.record_job(self.coordinator, "P-older:J1")
+        self.assertEqual(finished["outcome"], "unverified")
+        self.assertIn("missing", finished["completion"])
+        self.assertEqual(finished["evidence"]["observed_status"], "DONE")
+        self.assertEqual(task_ledger.reconcile_jobs(self.coordinator), 0)
+
+    def test_underlying_execution_job_not_counted_twice(self):
+        run = scenario_runs.enqueue(self.coordinator, "pm", "default", "task-work")
+        parent = task_ledger.by_source(self.coordinator.db, f"scenario:{run['id']}:0")
+        db = self.coordinator.db
+        db.execute(
+            "INSERT INTO jobs (id,plan_id,machine,agent,branch,mode,depends_on_json,"
+            "state,result_path,remote_pid,repository,branch_rule,approval,requires_json,"
+            "operator,purpose) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("P-child:J1", "P-child", "localtest", "fakeagent", "task-work",
+             "read", "[]", "QUEUED", None, None, "default", "fixed",
+             None, "[]", None, "review"),
+        )
+        task_ledger.record_job(self.coordinator, "P-child:J1")
+        task_ledger.link_plan(db, "P-child", parent["id"])
+        counted = task_ledger.brief(db, "default")["counts"]
+        self.assertEqual(counted["queued"], 1)
+        child = task_ledger.by_source(db, "job:P-child:J1")
+        self.assertEqual(child["parent_id"], parent["id"])
+
     def test_api_cannot_override_engine_owned_task(self):
         run = scenario_runs.enqueue(self.coordinator, "pm", "default", "branch-guard")
         current = task_ledger.by_source(self.coordinator.db, f"scenario:{run['id']}:0")
