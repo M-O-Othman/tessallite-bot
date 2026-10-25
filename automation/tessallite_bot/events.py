@@ -42,6 +42,9 @@ EVENT_KINDS = (
     "git_sha_observed",
     "machine_unreachable",
     "machine_reachable",
+    "scenario_enqueued",
+    "scenario_tool_claimed",
+    "scenario_outcome",
 )
 
 

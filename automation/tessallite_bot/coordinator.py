@@ -24,7 +24,7 @@ from typing import Any, Iterable
 
 import fcntl
 
-from . import events, fleet, notify, saved_plans, schedules
+from . import events, fleet, notify, saved_plans, schedules, scenario_runs
 from .branches import protected_set, protected_write_allowed, render_branch_name
 from .config import Config, ConfigError, MachineConfig
 from .planner import PlanInterpretation, PlannedJob, interpret_plan, validate_jobs
@@ -168,6 +168,7 @@ class Coordinator:
         self.db.executescript(SCHEMA)
         self.db.executescript(schedules.SERIES_SCHEMA)
         self.db.executescript(events.EVENTS_SCHEMA)
+        self.db.executescript(scenario_runs.SCENARIO_SCHEMA)
         for table, columns in MIGRATIONS.items():
             present = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
             for column, kind in columns.items():
