@@ -340,7 +340,7 @@ function renderProbe(data) {
 function renderAgents(data) {
   return card('Agents', `The planner is ${esc(data.planner_agent)}`, `<div class="table-wrap"><table class="rows">
     <thead><tr><th>Agent</th><th>Command</th><th>Prompt</th><th>Timeout</th><th>Machines</th></tr></thead><tbody>${data.agents.map(a => `
-    <tr><td class="mono">${esc(a.name)}${a.is_planner ? ' <span class="badge badge-running">PLANNER</span>' : ''}</td><td class="mono">${esc(a.command)}</td>
+    <tr><td class="mono">${esc(a.name)}${a.is_planner ? ' <span class="badge badge-planner">PLANNER</span>' : ''}</td><td class="mono">${esc(a.command)}</td>
     <td>${esc(a.prompt_via)} · ${esc(a.prompt_content)}</td><td>${a.timeout_seconds ? a.timeout_seconds + ' s' : ''}</td>
     <td>${esc(a.machines.map(m => m.name).join(', '))}</td></tr>`).join('')}</tbody></table></div>`,
     '<button class="btn" data-all>Verify binaries</button>');

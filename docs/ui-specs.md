@@ -18,7 +18,7 @@ mapped to its new place in section 9; none was dropped.
 | Instructions go to the planner | Anything that is not a recognised question or command is an instruction for the existing planner. |
 | Workflows are the owner's saved text | See section 6. |
 | Configuration stays a file | The pages read and write the TOML configuration file, validated by the same loader the coordinator uses. |
-| Plain and professional | Neutral palette, no gradients, no decorative icons, no emojis, plain wording. |
+| Plain and professional | Tessallite identity, calm and restrained: no gradients, no decorative icons, no emojis, plain wording. |
 
 ## 2. Layout
 
@@ -49,17 +49,31 @@ mapped to its new place in section 9; none was dropped.
 
 ## 3. Colour, type, components
 
-* Neutral surfaces: light `--bg #ffffff`, surface `#f6f6f7`; dark `--bg #0e0e10`, surface
-  `#18181b`. The theme follows the system until the owner chooses, and the choice is
-  remembered (`tessallite_bot_theme`).
-* The Tessallite brand tokens (`--tess-*`) stay defined; brand green is the focus ring and the
-  logo. Primary buttons are the text colour on the background (black in light mode, near
-  white in dark mode).
-* Fonts: Inter and JetBrains Mono when installed locally; no external font or script request.
-* State colours: queued and stopped grey, running blue, done green, blocked and waiting
-  amber, failed red. States are shown as outlined badges with the state word.
+The pages use the **Tessallite identity** (brand package `tessallite_brand_identity`:
+02_colour_palette, 03_typography, 04_brand_guidelines, 05_website_ui_kit).
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| Corporate Green `#006C35` | primary | primary | primary buttons (Send, Dispatch, Save), active navigation, focus ring, the status dot |
+| Premium Gold `#D4AF37` | accent | accent | sparingly: the PLANNER badge, search highlights; never white text on gold |
+| Charcoal `#333333` | text | — | headlines and body text (never pure black) |
+| White `#FFFFFF` | canvas | — | page background, cards |
+| Soft Mint `#F2F7F4` | surface | — | user messages, statistics, hover, alternate sections |
+| `#CBD5E1` / `#8A94A6` | borders | — | card borders / accessible input and UI boundaries |
+| Dark canvas | — | `#0C1511`, surface `#132019`, text `#EDF3EF` | the same identity on a deep green-charcoal canvas; green stays the primary, the focus ring lightens to `#3FAE73` for contrast |
+
+* Theme: follows the system until the owner chooses Light or Dark; the choice is remembered
+  (`tessallite_bot_theme`). The top bar shows the horizontal Tessallite logo (white version in
+  dark mode) followed by "bot".
+* Type: Inter (Arial fallback) for text, JetBrains Mono for logs, ids, paths and code; body
+  16 px with line height 1.6; tabular numerals for counts. Fonts are used when installed; no
+  external font or script request.
+* Radii from the UI kit: buttons and inputs 10 px, cards and the composer 14 px, badges 6 px.
+* State colours: queued and stopped grey, running blue, done Corporate Green, blocked and
+  waiting amber, failed red; shown as outlined badges with the state word.
 * Components: card (title, subtitle, actions on the right), compact table, badge, chip,
-  button (default, primary, danger), form field with guidance text under it.
+  button (default, primary green, danger), form field with guidance text under it. No
+  gradients, illustrations or decorative icons.
 
 ## 4. Chat
 

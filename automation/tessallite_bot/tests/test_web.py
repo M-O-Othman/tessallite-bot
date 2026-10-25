@@ -487,7 +487,8 @@ class TestUIConformance(unittest.TestCase):
             self.assertIn(needle, resp.text, asset)
         for page in ("/", "/settings"):
             html = self.client.get(page).text
-            self.assertIn("/static/brand/tessallite-logo-submark.svg", html, page)
+            self.assertIn("/static/brand/tessallite-logo-horizontal.svg", html, page)
+            self.assertIn("/static/brand/tessallite-logo-horizontal-white.svg", html, page)
             self.assertIn("/static/brand/favicon.svg", html, page)
     def test_brand_tokens_match_the_brand_package(self):
         css = self.client.get("/static/app.css").text
@@ -505,11 +506,18 @@ class TestUIConformance(unittest.TestCase):
             "--tess-border-accessible: #8a94a6",
         ):
             self.assertIn(token, css)
-        self.assertIn("--focus: var(--tess-brand-green)", css)
+        # 05_website_ui_kit/ui-tokens.json and 03_typography
+        self.assertIn("--radius-button: 10px", css)
+        self.assertIn("--radius-card: 14px", css)
         self.assertIn('--font-sans: "Inter"', css)
         self.assertIn('--font-mono: "JetBrains Mono"', css)
-        # the surfaces are neutral, in light and dark
-        self.assertIn("--bg: #ffffff", css)
+        # the identity drives the surfaces: green primary, charcoal text, mint surfaces
+        self.assertIn("--primary: var(--tess-brand-green)", css)
+        self.assertIn("--text: var(--tess-charcoal)", css)
+        self.assertIn("--surface: var(--tess-mint)", css)
+        self.assertIn("--border-strong: var(--tess-border-accessible)", css)
+        self.assertIn("--focus: var(--tess-brand-green)", css)
+        self.assertIn("--bg: var(--tess-white)", css)
         self.assertIn(':root[data-theme="dark"]', css)
         self.assertIn("prefers-color-scheme: dark", css)
         self.assertNotIn("gradient", css)
@@ -556,8 +564,8 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn("'light'", js)
         self.assertIn("'dark'", js)
         css = self.client.get("/static/app.css").text
-        self.assertIn("--bg: #ffffff", css)
-        self.assertIn("--bg: #0e0e10", css)
+        self.assertIn("--bg: var(--tess-white)", css)
+        self.assertIn("--bg: #0c1511", css)
     def test_agent_panels_precede_the_fleet_table(self):
         # agents and machines are both reachable: chat answers and configuration pages
         for message, card in (("agents", "agents"), ("machines", "machines")):

@@ -100,6 +100,14 @@ If the workplan needs a decision that depends on an earlier job's real result,
 express that with `depends_on` and keep the later job's instructions generic
 enough to be completed from the real result.  If a JSON job list is impossible,
 return {"jobs": []}.
+
+Optional job fields (leave them out when they do not apply):
+- "repository": a repository name from the list below; leave it out for the default repository.
+- "branch_rule": "dynamic" when the workplan asks for a new branch without naming it; the
+  coordinator then names the branch. Otherwise give the named "branch".
+- "machine": "any" when the workplan lets the coordinator choose the machine.
+- "requires": a list of machine capabilities the job needs.
+- "needs_approval": true when the workplan says a step must wait for the owner's approval.
 """
 
 extra_instructions = ""
@@ -269,7 +277,13 @@ timeout_seconds = 3600
 # [machines.*] — worker hosts
 #
 # `agents` lists the agent names that are actually installed on that host.
-# `repo` is that host's own checkout of the authoritative mirror.
+# `ssh` is the machine's host name; IP addresses are refused.
+# `repo` is that host's checkout of the default repository; `checkouts` maps
+# other repositories (see [repositories.*]) to their checkout on this host.
+# `capabilities` are free words a job may require; `max_jobs` is how many jobs
+# the machine runs at once (default: [dispatch].max_jobs_per_machine).
+# A job may name its machine or say "any": the coordinator then picks an enabled
+# machine with the agent, a checkout of the repository and the capabilities.
 # --------------------------------------------------------------------------
 [machines.linuxOX]
 enabled = true
@@ -297,6 +311,11 @@ ssh_user = "oz"
 ssh_options = []
 repo = "/work/my-code/tessallite-workspace/tessallite-workspace"
 agents = ["codex", "claude"]
+capabilities = []
+max_jobs = 1
+# a dynamic branch (a new branch per task) needs a dedicated worktree per job
+worktree_root = "/work/my-code/tessallite-workspace/bot-worktrees"
+create_worktree = true
 gpt = false
 python = "python3"
 remote_state_dir = "~/.local/share/tessallite-bot"
@@ -331,17 +350,78 @@ host = "127.0.0.1"
 port = 8123
 
 # Optional machine-to-machine authentication token (Bearer token).
-# If unset or null, unauthenticated access on the local network is allowed.
+# If unset or null, unauthenticated access on the local network is allowed:
+# anyone who can reach the port can then change this file.  Prefer token_env:
+# the token then lives in ~/.config/tessallite-bot/.env (outside every
+# repository) as TESSALLITE_BOT_WEB_TOKEN=..., and is never returned by the API.
 # token = "secret-orchestrator-token"
+# token_env = "TESSALLITE_BOT_WEB_TOKEN"
 
 # Run the coordinator on a timer inside the web service, so a plan dispatched
-# from the console starts by itself.  The "Tick Scheduler" button always works
-# as well and forces one cycle.
+# from the chat starts by itself (this also runs the schedules).  "run the
+# scheduler now" in the chat forces one cycle.
 background_tick = true
 background_tick_interval_seconds = 5.0
 
 # Browser origins allowed to call the API (use a narrow list off localhost).
 cors_origins = ["*"]
 
-# Allowed CORS origins for cross-machine browser requests
-cors_origins = ["*"]
+# --------------------------------------------------------------------------
+# [repositories.*] — the repositories the fleet works on
+#
+# Without this section the [git] section describes one default repository.
+# main is always protected.  `protected_branches` adds names or patterns;
+# a job writes a protected branch only when its mode allows it AND the branch
+# is listed in `allow_protected_writes`.  `branch_pattern` names dynamic
+# branches: {plan_id} {job_id} {task} {repository} {date}.
+# --------------------------------------------------------------------------
+[repositories.tessallite]
+description = "Tessallite workspace, authoritative mirror"
+default = true
+remote_url = "https://github.com/M-O-Othman/tessallite-workspace-mirror.git"
+allowed_remotes = [
+  "https://github.com/M-O-Othman/tessallite-workspace-mirror.git",
+  "git@github.com:M-O-Othman/tessallite-workspace-mirror.git",
+]
+protected_branches = ["main", "investor-demo", "merged-work", "integration-work", "issue-group-*", "group-*"]
+allow_protected_writes = []
+base_branch = "main"
+branch_pattern = "bot/{plan_id}-{task}"
+
+# --------------------------------------------------------------------------
+# [notifications.*] — who is told when plans start, end or wait for approval
+#
+# kind = "file" (path), "command" (command = [argv], event JSON on stdin) or
+# "webhook" (url_env names the environment variable that holds the URL).
+# events: started finished failed blocked stopped approval converged
+# --------------------------------------------------------------------------
+[notifications.owner-log]
+kind = "file"
+path = "~/.local/share/tessallite-bot/notifications.jsonl"
+
+# --------------------------------------------------------------------------
+# [plans.*] and [schedules.*] — saved plans: the owner's own workflows
+#
+# The text is the authority; the fields are enforced around it.  Write them with
+# the authoring helper (chat: "help me write a plan", or Settings > Plans).
+# --------------------------------------------------------------------------
+# [plans.nightly-tests]
+# text = "In read mode, run the full test suite and report every failing test."
+# repository = "tessallite"
+# branch_rule = "none"
+# machines = ["any"]
+# stop_on = ["FAILED"]
+# notify = ["owner-log"]
+# approve_before = ["none"]
+#
+# [schedules.nightly-tests]
+# plan = "nightly-tests"
+# daily_at = "02:00"
+
+# --------------------------------------------------------------------------
+# [chat] — the chat page
+# --------------------------------------------------------------------------
+[chat]
+# Show the planner's interpretation with Dispatch/Discard before anything runs.
+confirm_before_dispatch = true
+recent_plans = 10
