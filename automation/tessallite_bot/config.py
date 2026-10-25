@@ -40,6 +40,7 @@ from .config_sections import (
 )
 from .models import AgentConfig, ConfigError
 from .scenario_defs import ScenarioDefinition, parse_scenarios
+from .tool_registry import ToolDefinition, parse_tools
 
 __all__ = [
     "ConfigError",
@@ -212,6 +213,7 @@ class Config:
     chat: ChatConfig = field(default_factory=ChatConfig)
     operators: dict[str, OperatorConfig] = field(default_factory=dict)
     scenarios: dict[str, ScenarioDefinition] = field(default_factory=dict)
+    tools: dict[str, ToolDefinition] = field(default_factory=dict)
 
     # -- lookups ----------------------------------------------------------
     def agent(self, name: str) -> AgentConfig:
@@ -654,6 +656,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         chat=parse_chat(raw.get("chat") or {}),
         operators=parse_operators(raw.get("operators") or {}),
         scenarios=parse_scenarios(raw.get("scenarios") or {}),
+        tools=parse_tools(raw.get("tools") or {}),
     )
 
     _cross_validate(config)
@@ -720,10 +723,20 @@ def _cross_validate(config: Config) -> None:
         if target not in config.machines:
             raise ConfigError(f"[aliases].{alias} points at unconfigured machine {target!r}")
     _cross_validate_fleet(config)
+    for tool in config.tools.values():
+        for project in tool.projects:
+            if project not in config.repositories:
+                raise ConfigError(f"[tools.{tool.name}] references missing project {project!r}")
     for scenario in config.scenarios.values():
         for project in scenario.projects:
             if project not in config.repositories:
                 raise ConfigError(f"[scenarios.{scenario.name}] names unconfigured project {project!r}")
+        # Legacy scenario steps without a registered tool remain readable.
+        # Newly registered capabilities are validated when the runner claims them.
+        for step in scenario.steps.values():
+            tool = config.tools.get(step.tool)
+            if tool and tool.projects and any(p not in tool.projects for p in scenario.projects):
+                raise ConfigError(f"[scenarios.{scenario.name}] tool {tool.name!r} excludes a selected project")
 
 
 def _cross_validate_fleet(config: Config) -> None:
