@@ -63,25 +63,24 @@ def post_action(payload: ChatAction, request: Request) -> dict[str, Any]:
         if action == "stop":
             stopped = coordinator.stop(payload.plan_id, payload.job_id)
             return _plan_reply(coordinator, payload.plan_id,
-                               f"Stopped: {', '.join(stopped) if stopped else 'nothing was running'}.")
+                               "Stopped the requested work." if stopped else "Stopped: nothing was running.")
         if action == "resume":
             resumed = coordinator.resume(payload.plan_id)
             coordinator.tick()
             return _plan_reply(coordinator, payload.plan_id,
-                               f"Resumed: {', '.join(resumed) if resumed else 'nothing to resume'}.")
+                               "Resumed work and checked which task can run next." if resumed else "Nothing needed resuming.")
         if action == "approve":
             approved = coordinator.approve(payload.plan_id, payload.job_id or "")
             coordinator.tick()
-            return _plan_reply(coordinator, payload.plan_id, f"Approved {approved}.")
+            return _plan_reply(coordinator, payload.plan_id, "Approved. The next eligible task may proceed.")
         if action == "enroll":
             run = loop_enrol.enrol(coordinator, payload.name or "", payload.project or "", payload.branch or "")
             return {"intent": "action", "read_only": False, "cards": [],
-                    "text": f"Branch {run['subject']} is queued in scenario {run['scenario']} "
-                            f"(run #{run['id']}, commit {run['context']['submitted_sha'][:12]}). "
-                            "It starts at its turn."}
+                    "text": f"Queued branch {run['subject']} in automation scenario {run['scenario']}. "
+                            "It will start when its turn arrives; the exact commit is recorded."}
         if action == "run_saved":
             view = coordinator.run_saved_plan(payload.name or "")
-            return _plan_reply(coordinator, view.id, f"Saved plan {payload.name} started as plan {view.id}.")
+            return _plan_reply(coordinator, view.id, f"Started the saved workflow {payload.name}.")
         if action == "reset_saved":
             if (payload.name or "") not in coordinator.config.saved_plans:
                 raise HTTPException(status_code=404, detail=f"Saved plan {payload.name!r} not found")
@@ -108,8 +107,10 @@ def post_dispatch(payload: ChatDispatch, request: Request) -> dict[str, Any]:
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     coordinator.tick()
-    note = f" Planner: {interpretation.error}" if interpretation.error else ""
-    return _plan_reply(coordinator, plan.id, f"Plan {plan.id} dispatched.{note}")
+    current = coordinator.plan(plan.id) or plan
+    title = chat.plan_card(coordinator, current)["plan"]["title"]
+    note = f" The Chief of Staff reported: {interpretation.error}" if interpretation.error else ""
+    return _plan_reply(coordinator, plan.id, f"I've started work on {title}.{note}")
 
 
 @router.get("/plan/{plan_id}")

@@ -454,8 +454,10 @@ def _overview(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
 
     cfg = c.config
     plans = _in_project(c, c.plans(), g.get("_project"))
-    running_jobs = c.db.execute("SELECT COUNT(*) AS n FROM jobs WHERE state = 'RUNNING'").fetchone()["n"]
-    waiting = c.db.execute("SELECT COUNT(*) AS n FROM jobs WHERE approval = 'required' AND state = 'QUEUED'").fetchone()["n"]
+    # Scope counts to the selected project's plans, never the entire fleet.
+    running_jobs = sum(j.state == "RUNNING" for plan in plans for j in plan.jobs)
+    waiting = sum(j.state == "QUEUED" and j.approval == "required"
+                  for plan in plans for j in plan.jobs)
     card = {
         "type": "overview",
         "hostname": socket.gethostname(),
@@ -477,8 +479,13 @@ def _overview(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     # A status question needs a briefing, not the entire historical plans table.
     recent = [_plan_summary(c, p) for p in reversed(plans)
               if p.state in {"RUNNING", "BLOCKED", "FAILED"}][:3]
+    from .. import events, scenario_runs
+    active_tool_runs = scenario_runs.list_runs(c, g.get("_project"), limit=100)
+    tool_count = sum(r["state"] == "RUNNING" for r in active_tool_runs)
     if running_jobs:
         text = f"{running_jobs} task{'' if running_jobs == 1 else 's'} {'is' if running_jobs == 1 else 'are'} currently running."
+    elif tool_count:
+        text = "Automation is processing work right now."
     elif card["active_plans"]:
         text = "There is work in progress, but no task is executing at this moment."
     else:
@@ -486,15 +493,26 @@ def _overview(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     if waiting:
         text += f" {waiting} task{' needs' if waiting == 1 else 's need'} your approval."
     # Branch automation can be queued even when no coding Bot is actively running.
-    from .. import scenario_runs
-    runs = scenario_runs.list_runs(c, g.get("_project"), limit=100)
+    runs = active_tool_runs
     queued = sum(r["state"] == "QUEUED" for r in runs)
     blocked = sum(r["state"] == "BLOCKED" for r in runs)
     if queued:
         text += f" {queued} branch{' is' if queued == 1 else 'es are'} queued for automation."
     if blocked:
         text += f" {blocked} automation run{' needs' if blocked == 1 else 's need'} attention."
+    today = datetime.now(timezone.utc).date().isoformat()
+    observed = [event for event in events.recent(c.db, g.get("_project"), limit=500)
+                if event["utc"].startswith(today)]
+    completed_today = sum(e["kind"] == "job_finished" for e in observed)
+    reviews_today = sum(e["kind"] == "review_artifact_saved" for e in observed)
+    if completed_today:
+        text += f" Today, {completed_today} task{' has' if completed_today == 1 else 's have'} finished."
+    if reviews_today:
+        text += f" {reviews_today} review report{' was' if reviews_today == 1 else 's were'} saved."
     if recent:
+        current = recent[0]
+        label = "Current focus" if current["state"] == "RUNNING" else "Needs attention"
+        text += f" {label}: {current['title']}. {current['update']}"
         return _reply("overview", text, card, {"type": "plans", "filter": "", "plans": recent})
     return _reply("overview", text, card)
 
@@ -503,8 +521,9 @@ def _instruction(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     text = g["text"]
     if c.config.chat.confirm_before_dispatch:
         preview = run_preview(c, text, g.get("_project"))
-        reply = _reply(INSTRUCTION, "This is how the Team Lead understands the instruction. Nothing has started; "
-                       "dispatch it or discard it.", {"type": "preview", "plan_text": text, "preview": preview})
+        reply = _reply(INSTRUCTION, "Here is how I would handle that. Nothing has started; "
+                       "review the proposed steps and choose when to begin.",
+                       {"type": "preview", "plan_text": text, "preview": preview})
         return reply
     plan, interpretation = c.create_plan(text, default_repository=g.get("_project"))
     note = f" Team Lead: {interpretation.error}" if interpretation.error else ""
