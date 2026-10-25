@@ -23,11 +23,11 @@ let lastError = '';
 const sample = {
   bots: [
     {id:'atlas', name:'Atlas', avatar:'compass', status:'Working', configured:true,
-      machine:'cleo', harness:'Codex', harnesses:['Codex','Pi'],
+      machine:'machine-a', harness:'Codex', harnesses:['Codex','Pi'],
       branch:'issue-group-10-FIELDLIST', task:'Fixing field-list regressions',
       counters:{fixes:3,reviews:2,tests_passed:18,tests_failed:0}},
     {id:'mira', name:'Mira', avatar:'prism', status:'Working', configured:true,
-      machine:'linuxOX', harness:'Claude Code', harnesses:['Claude Code','OpenCode'],
+      machine:'machine-b', harness:'Claude Code', harnesses:['Claude Code','OpenCode'],
       branch:'issue-group-17-PERIOD', task:'Reviewing period calculations',
       counters:{fixes:2,reviews:4,tests_passed:12,tests_failed:0}}
   ],
