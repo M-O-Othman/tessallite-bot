@@ -14,6 +14,9 @@ the coordinator records actual exit codes, commits and output.
   cover machines, projects, saved plans, schedules and notifications in the existing TOML file.
 * **Saved plans**: recurring workflows written in your own words and run on a schedule, with a
   helper that checks them before they are saved. No workflow is built into the code.
+* **Scenarios** (/automation): optional project-scoped Event → Task → Tool → Outcome graphs.
+  Configuration and an auditable queue are implemented; the GPT/fixer/merge execution
+  adapters are not yet connected. See docs/enhancements/scenario-contract.md.
 * **Branch rules**: fixed or dynamic branch names; `main` and every protected branch are
   preserved unless the configuration allows a write for that repository.
 * **Fleet**: any configured machine can run work; one writer per branch across the fleet.
