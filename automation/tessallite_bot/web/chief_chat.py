@@ -79,6 +79,7 @@ def _snapshot(coordinator: "Coordinator", project: str | None) -> dict:
     return {
         "task_status": {
             "counts": task_brief.get("counts", {}),
+            "today": task_brief.get("today", {}),
             "running": [fact(x) for x in task_brief.get("running", [])[:15]],
             "blocked": [fact(x) for x in task_brief.get("blocked", [])[:15]],
             "next": [fact(x) for x in task_brief.get("next", [])[:15]],

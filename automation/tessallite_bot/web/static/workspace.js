@@ -98,6 +98,7 @@ function renderFocus(bots) {
 }
 function updateSummary(data) {
   const report=data.task_brief||{}, c=report.counts||{}, today=data.today||{};
+  const taskToday=report.today||{};
   const counts=data.counts||{};
   const summary=$('liveSummary');
   summary.replaceChildren();
@@ -110,7 +111,7 @@ function updateSummary(data) {
   const bits=[];
   if(c.blocked||c.failed)bits.push((c.blocked||0)+(c.failed||0)+' blocked or failed');
   if(counts.waiting)bits.push(counts.waiting+' awaiting approval');
-  if(today.completed)bits.push(today.completed+' tasks finished today');
+  if(taskToday.completed)bits.push(taskToday.completed+' tasks finished today');
   if(today.reviews)bits.push(today.reviews+' review reports saved');
   summary.appendChild(el('p','live-secondary',
     bits.join(' · ')||'The team is ready for its next assignment.'));

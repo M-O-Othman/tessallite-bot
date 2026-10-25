@@ -288,6 +288,8 @@ def record_job(coordinator: "Coordinator", job_id: str) -> dict[str, Any] | None
              if key in result}
     if state == "COMPLETED":
         facts["observed_status"] = "DONE"
+        if not result:
+            facts["verification"] = "result file missing; completion not independently verified"
     # Do not rewrite finished tasks that are already current.
     current = get(db, task["id"])
     if state == current["state"] and (not reason or reason == current["blocker"]) and (
@@ -302,8 +304,11 @@ def record_job(coordinator: "Coordinator", job_id: str) -> dict[str, Any] | None
                       "Running on " + job.machine if state == "RUNNING" else None),
             blocker=reason or ("Worker reported failure" if state == "FAILED" else
                                "Worker blocked without a reason" if state == "BLOCKED" else None),
-            completion="Job completed successfully" if state == "COMPLETED" else None,
-            outcome="completed" if state == "COMPLETED" else None,
+            completion=("Job completed with worker evidence" if result else
+                        "Coordinator says DONE; result evidence is missing")
+                       if state == "COMPLETED" else None,
+            outcome=("completed" if result else "unverified")
+                    if state == "COMPLETED" else None,
             evidence=facts if state == "COMPLETED" else None,
             next_action="Review results" if state == "COMPLETED" else None,
             actor="coordinator", strict=False,
