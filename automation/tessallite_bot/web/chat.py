@@ -56,12 +56,18 @@ def classify(coordinator: Coordinator, message: str) -> tuple[str, dict[str, str
         match = pattern.fullmatch(text)
         if match:
             return intent, {k: v for k, v in match.groupdict().items() if v}
+    # Keep questions read-only even when their exact wording wasn't preconfigured.
+    from .chief_chat import looks_like_question
+    if looks_like_question(message):
+        return "ask_chief", {"text": message.strip()}
     return INSTRUCTION, {"text": message.strip()}
 
 
 def _is_read_only(intent: str) -> bool:
     if intent == INSTRUCTION:
         return False
+    if intent == "ask_chief":
+        return True
     return bool(phrases()["intents"][intent].get("read_only", False))
 
 
@@ -517,6 +523,12 @@ def _overview(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     return _reply("overview", text, card)
 
 
+def _ask_chief(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    from .chief_chat import answer_question
+    text = answer_question(c, g.get("text", ""), g.get("_project"))
+    return _reply("ask_chief", text)
+
+
 def _instruction(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     text = g["text"]
     if c.config.chat.confirm_before_dispatch:
@@ -561,6 +573,7 @@ HANDLERS: dict[str, Callable[[Coordinator, dict[str, str]], dict[str, Any]]] = {
     "saved_plans": _saved_plans,
     "schedules": _schedules,
     "overview": _overview,
+    "ask_chief": _ask_chief,
     INSTRUCTION: _instruction,
 }
 
