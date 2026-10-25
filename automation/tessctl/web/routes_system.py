@@ -109,6 +109,54 @@ def workflow_templates(cfg: Config) -> list[dict[str, str]]:
     ]
 
 
+@router.get("/agents")
+def get_agents(request: Request) -> dict[str, Any]:
+    """The agent ("bot") registry: every configured agent and where it runs.
+
+    This is one of the five operational domains of the console (spec §1.2):
+    the installed coding-agent CLIs available for dispatch.
+    """
+    coordinator: Coordinator = request.app.state.coordinator
+    cfg = coordinator.config
+    planner_agent = cfg.planner.agent
+
+    agents: list[dict[str, Any]] = []
+    for name, agent in sorted(cfg.agents.items()):
+        machines = [
+            {
+                "name": machine.name,
+                "enabled": machine.enabled,
+                "ssh": machine.ssh,
+                "local": machine.local,
+            }
+            for machine in sorted(cfg.machines.values(), key=lambda m: m.name)
+            if name in machine.agents
+        ]
+        agents.append(
+            {
+                "name": name,
+                "command": agent.command,
+                "args": list(agent.args),
+                "prompt_via": agent.prompt_via,
+                "prompt_content": agent.prompt_content,
+                "timeout_seconds": agent.timeout_seconds,
+                "message_file": agent.message_file,
+                "output_file": agent.output_file,
+                "require_nonempty_output": agent.require_nonempty_output,
+                "sandbox_by_mode": dict(agent.sandbox_by_mode),
+                "is_planner": name == planner_agent,
+                "machines": machines,
+                "machine_count": len(machines),
+            }
+        )
+
+    return {
+        "planner_agent": planner_agent,
+        "agents": agents,
+        "count": len(agents),
+    }
+
+
 @router.get("/config")
 def get_config(request: Request) -> dict[str, Any]:
     coordinator: Coordinator = request.app.state.coordinator

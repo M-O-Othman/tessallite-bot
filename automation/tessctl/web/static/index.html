@@ -10,7 +10,10 @@
   <!-- Top Navigation Header -->
   <header class="app-header">
     <div class="brand-section">
-      <div class="brand-title">tessctl</div>
+      <div class="brand-mark">
+        <div class="brand-kicker">Tessallite</div>
+        <div class="brand-title">tessctl</div>
+      </div>
       <div class="brand-subtitle">Runtime Workplan Orchestrator</div>
     </div>
     <div class="header-controls">
@@ -52,7 +55,7 @@
           <div class="metric-label">Registered Worker Hosts</div>
           <div id="metricMachines" class="metric-value">0</div>
         </div>
-        <div class="metric-card">
+        <div class="metric-card metric-card-premium">
           <div class="metric-label">Planner Authority</div>
           <div id="metricPlannerAgent" class="metric-value">-</div>
         </div>
@@ -297,6 +300,20 @@
           <div class="card-title">Diagnostics Probe Log</div>
         </div>
         <pre id="diagnosticOutputText" style="background-color: var(--bg-input); padding: 12px; border-radius: 4px; font-family: var(--font-mono); font-size: 11px; overflow-x: auto; line-height: 1.4;"></pre>
+      </div>
+
+      <!-- Agent (bot) fleet: one panel per installed coding agent -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Agent Fleet — Installed Coding Agents</div>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <span class="badge badge-premium" id="agentPlannerBadge">PLANNER</span>
+            <button id="btnVerifyAgents" class="btn btn-sm">Verify Binaries</button>
+          </div>
+        </div>
+        <div id="agentGrid" class="agent-grid">
+          <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">Loading agent registry...</div>
+        </div>
       </div>
     </section>
   </main>

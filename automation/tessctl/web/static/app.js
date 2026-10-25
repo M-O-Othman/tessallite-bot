@@ -889,7 +889,10 @@ function initConfigControls() {
 // TAB 5: Machines & Diagnostics
 async function loadMachines() {
   try {
-    const system = await apiRequest('/api/system');
+    const [system, agentRegistry] = await Promise.all([
+      apiRequest('/api/system'),
+      apiRequest('/api/agents'),
+    ]);
     const tbody = document.getElementById('machinesTableBody');
     const machines = system.machines || {};
 
@@ -911,6 +914,8 @@ async function loadMachines() {
         </td>
       </tr>
     `).join('');
+
+    renderAgentPanels(agentRegistry);
 
     tbody.querySelectorAll('.btn-test-ssh').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -934,10 +939,73 @@ async function loadMachines() {
   }
 }
 
+// Agent ("bot") fleet panels — one panel per configured coding agent
+function renderAgentPanels(registry) {
+  const grid = document.getElementById('agentGrid');
+  if (!grid || !registry) return;
+  const agents = registry.agents || [];
+
+  const badge = document.getElementById('agentPlannerBadge');
+  if (badge) badge.textContent = `PLANNER: ${registry.planner_agent || '-'}`;
+
+  if (!agents.length) {
+    grid.innerHTML = '<div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">No agents declared.</div>';
+    return;
+  }
+
+  grid.innerHTML = agents.map(a => `
+    <div class="agent-panel ${a.is_planner ? 'is-planner' : ''}" data-agent="${escapeHtml(a.name)}">
+      <div class="agent-panel-header">
+        <span class="agent-name">${escapeHtml(a.name)}</span>
+        ${a.is_planner ? '<span class="badge badge-premium">PLANNER</span>' : ''}
+      </div>
+      <div class="agent-facts">
+        <div><span class="fact-key">Binary</span> ${escapeHtml(a.command)}</div>
+        <div><span class="fact-key">Prompt</span> ${escapeHtml(a.prompt_via)} / ${escapeHtml(a.prompt_content)}</div>
+        <div><span class="fact-key">Timeout</span> ${a.timeout_seconds !== null && a.timeout_seconds !== undefined ? a.timeout_seconds + 's' : 'none'}</div>
+        <div><span class="fact-key">Output</span> ${a.output_file ? escapeHtml(a.output_file) : 'stdout'}${a.require_nonempty_output ? ' (must be non-empty)' : ''}</div>
+        <div><span class="fact-key">Sandbox</span> ${escapeHtml(Object.entries(a.sandbox_by_mode || {}).map(([m, s]) => `${m}=${s}`).join(', ') || 'not configured')}</div>
+      </div>
+      <div class="agent-machines">
+        ${a.machines.length ? a.machines.map(m => `
+          <div class="agent-machine">
+            <span>${escapeHtml(m.name)}</span>
+            <span class="badge badge-${m.enabled ? 'done' : 'stopped'}">${m.enabled ? 'ENABLED' : 'DISABLED'}</span>
+          </div>`).join('') : '<div>Not installed on any machine</div>'}
+      </div>
+      <div class="agent-panel-actions">
+        ${a.machines.filter(m => m.enabled).map(m => `<button class="btn btn-sm btn-verify-agent" data-agent="${escapeHtml(a.name)}" data-machine="${escapeHtml(m.name)}">Verify on ${escapeHtml(m.name)}</button>`).join('')}
+      </div>
+    </div>
+  `).join('');
+
+  grid.querySelectorAll('.btn-verify-agent').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const agent = btn.getAttribute('data-agent');
+      const machine = btn.getAttribute('data-machine');
+      setButtonBusy(btn, 'Verifying...', true);
+      try {
+        const res = await apiRequest(`/api/machines/${encodeURIComponent(machine)}/test`, { method: 'POST' });
+        const card = document.getElementById('diagnosticOutputCard');
+        card.style.display = 'block';
+        const found = res.success ? 'all configured binaries were found' : 'the probe did not succeed';
+        document.getElementById('diagnosticOutputText').textContent =
+          `Agent: ${agent}\nMachine: ${machine}\nSuccess: ${res.success}\nExit Code: ${res.exit_code}\n` +
+          `Result: ${found}\nOutput:\n${res.stdout}\nErrors:\n${res.stderr || 'none'}`;
+        showAlert(`${agent} verified on ${machine}: ${res.success ? 'available' : 'not available'}`, res.success ? 'success' : 'danger');
+      } catch (err) {
+        showAlert(`Verify error: ${err.message}`, 'danger');
+      } finally {
+        setButtonBusy(btn, '', false);
+      }
+    });
+  });
+}
+
 function initMachinesControls() {
-  document.getElementById('btnTestAllMachines').addEventListener('click', async () => {
-    const btn = document.getElementById('btnTestAllMachines');
-    setButtonBusy(btn, 'Probing Fleet...', true);
+  document.getElementById('btnVerifyAgents').addEventListener('click', async () => {
+    const btn = document.getElementById('btnVerifyAgents');
+    setButtonBusy(btn, 'Verifying Fleet...', true);
     try {
       const res = await apiRequest('/api/machines/test-all', { method: 'POST' });
       const card = document.getElementById('diagnosticOutputCard');

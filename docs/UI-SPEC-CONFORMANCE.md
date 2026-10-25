@@ -52,10 +52,26 @@ Status legend: **✅ conformant** · **🔧 changed in this pass** · **➕ adde
 All tokens in Appendix A are present with the specified values: surfaces, borders, text
 scale, accents, and the six state colours.
 
+**The Tessallite brand identity (spec §3.1) is now applied.** The specification names
+Corporate Green `#006C35` as the brand anchor for primary buttons and active states, and
+Premium Gold `#D4AF37` as the accent for badges and premium highlights. The console now
+carries them as `--brand-green` / `--brand-gold` (with a dark-surface adaptation
+`--brand-green-bright: #35c07a` for underlines, focus rings and DAG strokes), and the
+generic blue accent has been replaced:
+
+| Role | Before | Now |
+|---|---|---|
+| Primary button fill | `#1d4ed8` (generic blue) | `#006c35` (Corporate Green) — white text, 6.4:1, which §21.2 explicitly permits |
+| Primary button hover | `#2563eb` | `#0a7a41` |
+| Active tab underline / focus ring | `#1d4ed8` | `#35c07a` (brand green, readable on dark) |
+| Premium accent (planner authority, agent badges) | — | `#d4af37` (Premium Gold), never as text on a gold fill (§21.2) |
+| Header rule | — | a 2px corporate-green → premium-gold hairline |
+
 | Requirement | Status | Note |
 |---|---|---|
 | ANSI colour map (`ansi-bold`, `ansi-dim`, `ansi-red` … `ansi-cyan`) | ✅ | seven classes present |
 | ANSI decoding | 🔧 | the decoder could emit a stray `</span>` when a reset arrived with no open span; open-span state is now tracked and every span is closed |
+| Brand palette applied, not just referenced | 🔧 | the brand tokens are live: verified in a browser (kicker gold, wordmark rule green, primary button `#006c35`, active underline `#35c07a`, planner metric gold) |
 
 ### §4 Typography & text hierarchy
 
@@ -90,6 +106,7 @@ scale, accents, and the six state colours.
 | Requirement | Status | Note |
 |---|---|---|
 | Brand title / subtitle with the left border separator | ✅ | |
+| The **brand identity** (spec §3.1) is visible | 🔧 | the header now carries a `TESSALLITE` kicker in Premium Gold above the monospace `tessctl` wordmark, whose underline is brand green, and a brand hairline under the header — the identity is a colour and type treatment, not an icon (per §5.1) |
 | `#btnCmdPalette`, `#authToken` (140px, password), `#btnTick`, `#btnRefresh` | ✅ | |
 | Token in `localStorage` under `tessctl_token` | ✅ | |
 | Token sent as `X-API-Token` **and** `Authorization: Bearer` | ✅ | |
@@ -153,6 +170,8 @@ UTC / Jobs / Actions), the 220px filter, the Inspect/Stop/Resume action rules an
 | Requirement | Status | Note |
 |---|---|---|
 | Fleet table columns, ENABLED/DISABLED badges, Probe Host per row | ✅ | |
+| **Agent (bot) panels** — §1.2 lists *Agents* as one of the five operational domains | 🔧 | the domain had no surface at all: agents appeared only as comma-separated text in the machine table. The tab now carries an **Agent Fleet** card with one panel per configured agent: binary, prompt delivery, timeout, output artefact, sandbox per mode, the machines it is installed on (with their enabled state), a gold `PLANNER` badge on the planner, and a per-machine **Verify** action |
+| Agent registry API | ➕ | `GET /api/agents` returns the planner identity and every agent with its machines |
 | Probe command | 🔧 | the probe used a hard-coded `python3`; it now uses the machine's configured `python` and the configured agent binaries |
 | Individual and fleet probe output formats | ✅ | |
 | `No machines declared.` empty state | ✅ | |

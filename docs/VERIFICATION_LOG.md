@@ -310,11 +310,23 @@ activated, its data awaited, and the rendered DOM and computed styles read back.
 * **Deep links**: `#tab-<id>` selects a tab and `?plan=<id>` selects a plan, so an
   operator can share a link to a specific view (and the console keeps the tab in the
   address bar across reloads).
+* **Tessallite brand identity applied** (§3.1): the generic blue accent was replaced by
+  Corporate Green `#006C35` for primary actions and active states, with Premium Gold
+  `#D4AF37` for premium accents (planner authority, planner badge) and a brand hairline
+  under the header. Verified in the browser: kicker `rgb(212,175,55)`, wordmark rule
+  `rgb(53,192,122)`, primary button `rgb(0,108,53)`, active tab underline
+  `rgb(53,192,122)`.
+* **Agent ("bot") panels** (§1.2): the Agents domain had no surface in the console. The
+  Machine Infrastructure tab now carries an **Agent Fleet** card with one panel per
+  configured agent — binary, prompt delivery, timeout, output artefact, sandbox per mode,
+  the machines it runs on, a gold `PLANNER` badge, and a per-machine **Verify** action.
+  Backed by a new `GET /api/agents` endpoint. Verified in the browser: 5 panels
+  (claude, codex, gpt, opencode, pi), the planner marked, 4 verify buttons.
 
 ### Test count
 
 | Suite | Tests | Result |
 |---|---|---|
 | `tessctl.tests.test_orchestrator` | 25 | PASS |
-| `tessctl.tests.test_web` | 26 | PASS |
-| **Total** | **51** | **PASS** |
+| `tessctl.tests.test_web` | 28 | PASS |
+| **Total** | **53** | **PASS** |

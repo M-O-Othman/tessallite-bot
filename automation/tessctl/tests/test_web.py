@@ -444,6 +444,36 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn('aria-label="API bearer token"', html)
         self.assertIn('role="log"', html)
 
+    def test_agent_registry_lists_every_bot_and_its_machines(self):
+        resp = self.client.get("/api/agents")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["planner_agent"], "fakeplanner")
+        names = [a["name"] for a in data["agents"]]
+        self.assertIn("fakeplanner", names)
+        self.assertIn("fakeagent", names)
+
+        planner = next(a for a in data["agents"] if a["name"] == "fakeplanner")
+        self.assertTrue(planner["is_planner"])
+        worker = next(a for a in data["agents"] if a["name"] == "fakeagent")
+        self.assertFalse(worker["is_planner"])
+        self.assertEqual([m["name"] for m in worker["machines"]], ["localtest"])
+        self.assertIn("prompt_via", worker)
+        self.assertIn("timeout_seconds", worker)
+
+    def test_console_carries_the_tessallite_brand_identity(self):
+        html = self.client.get("/").text
+        self.assertIn("brand-kicker", html)
+        self.assertIn("brand-mark", html)
+        self.assertIn("agentGrid", html)
+        self.assertIn("Agent Fleet", html)
+
+        css = self.client.get("/static/app.css").text
+        self.assertIn("--brand-green: #006c35", css)
+        self.assertIn("--brand-gold: #d4af37", css)
+        self.assertIn(".agent-panel", css)
+        self.assertIn(".badge-premium", css)
+
     def test_console_stylesheet_uses_local_brand_fonts(self):
         css = self.client.get("/static/app.css").text
         # no external stylesheet request: the console must work on an isolated LAN
