@@ -515,6 +515,14 @@ def _overview(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
         text += f" Today, {completed_today} task{' has' if completed_today == 1 else 's have'} finished."
     if reviews_today:
         text += f" {reviews_today} review report{' was' if reviews_today == 1 else 's were'} saved."
+    from .. import task_ledger
+    # PM facts are generated from one ledger, including manual/event/tool tasks
+    # rather than just coordinator jobs.
+    with c._lock:
+        task_ledger.reconcile_jobs(c)
+        c.db.commit()
+        pm = task_ledger.brief(c.db, g.get("_project"))
+    text += " " + task_ledger.narration(pm)
     if recent:
         current = recent[0]
         label = "Current focus" if current["state"] == "RUNNING" else "Needs attention"

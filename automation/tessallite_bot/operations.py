@@ -20,7 +20,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
-from . import events, scenario_runs
+from . import events, scenario_runs, task_ledger
 from .config import ConfigError
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -276,12 +276,20 @@ def summary(coordinator: "Coordinator", project: str | None = None, event_limit:
     for machine in sorted(unreachable):
         attention.append({"kind": "unreachable", "machine": machine, "text": f"machine {machine} does not answer"})
     branches = _branches(coordinator, rows, index)
+    with coordinator._lock:
+        task_ledger.reconcile_jobs(coordinator)
+        coordinator.db.commit()
+        task_brief = task_ledger.brief(coordinator.db, project)
+        task_brief["narration"] = task_ledger.narration(task_brief)
+        work_items = task_ledger.list_tasks(coordinator.db, project=project, limit=60)
     today = _now().date().isoformat()
     day_events = [e for e in events.recent(coordinator.db, project, 500) if e["utc"].startswith(today)]
     return {
         "project": project,
         "projects": projects(coordinator),
         "scenario_runs": [_scenario_run(run) for run in scenario_runs.list_runs(coordinator, project, limit=40)],
+        "tasks": work_items,
+        "task_brief": task_brief,
         "counts": {
             "running": sum(1 for c in active if c["state"] == "RUNNING"),
             "queued": sum(1 for c in active if c["state"] == "QUEUED" and not c["waiting_approval"]),

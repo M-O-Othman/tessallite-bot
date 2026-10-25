@@ -69,7 +69,22 @@ def _snapshot(coordinator: "Coordinator", project: str | None) -> dict:
         "state": run.get("state"), "event": run.get("event"),
         "tool": run.get("tool_label") or run.get("tool"),
     } for run in raw.get("scenario_runs", [])[:20]]
+    task_brief = raw.get("task_brief") or {}
+    def fact(task: dict) -> dict:
+        return {name: task.get(name) for name in (
+            "title", "owner", "executor", "machine", "branch",
+            "project", "state", "progress", "blocker", "completion",
+            "outcome", "next_action"
+        )}
     return {
+        "task_status": {
+            "counts": task_brief.get("counts", {}),
+            "running": [fact(x) for x in task_brief.get("running", [])[:15]],
+            "blocked": [fact(x) for x in task_brief.get("blocked", [])[:15]],
+            "next": [fact(x) for x in task_brief.get("next", [])[:15]],
+            "branches": task_brief.get("branches", [])[:40],
+            "integration_trust": task_brief.get("integration_trust", [])[:20],
+        },
         "project": project or "all",
         "counts": raw.get("counts", {}),
         "today": raw.get("today", {}),

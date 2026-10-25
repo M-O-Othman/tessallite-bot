@@ -408,7 +408,7 @@ def narration(briefing: dict[str, Any], *, max_items: int = 5) -> str:
     blockers = briefing["blocked"]
     pending = briefing["next"]
     completed = briefing["counts"].get("completed", 0)
-    result.append(f"{len(active)} task(s) running; {completed} completed tasks recorded.")
+    result.append(f"{briefing['counts'].get('running', 0)} task(s) running; {completed} completed tasks recorded.")
     for t in active[:max_items]:
         location = f" on {t['machine']}" if t["machine"] else ""
         result.append(f"{t['owner']} owns {t['title']}; {t['executor'] or 'assignee not chosen'}"
