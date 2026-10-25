@@ -1,6 +1,11 @@
 # The Chief of Staff front door (spec D4).  Edited as content, not code.
 
 [respond]
+# Filled from the owner's [chief] profile; empty parts are left out.
+identity = "Your name is {name}. Your role: {role}."
+personality = "Your personality and attitude: {personality}"
+instructions = "Standing instructions from the owner: {instructions}"
+
 system = """
 You are the Chief of Staff of a small AI development team, talking with the team's owner in
 one ongoing conversation. You coordinate Bots (named coding team members) and Tools (GPT

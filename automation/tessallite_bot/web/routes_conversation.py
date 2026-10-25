@@ -73,6 +73,13 @@ def get_suggestions() -> dict[str, Any]:
     return {"ask": list(data.get("ask", [])), "edit": list(data.get("edit", []))}
 
 
+@router.get("/chief")
+def get_chief(request: Request) -> dict[str, Any]:
+    """How the Chief of Staff is shown: name, role and fallback symbol (avatar via /api/bots/chief)."""
+    chief = _coordinator(request).config.chief
+    return {"id": "chief", "name": chief.display_name, "role": chief.role, "avatar": chief.avatar}
+
+
 @router.get("/routines")
 def get_routines(request: Request, project: str | None = None) -> dict[str, Any]:
     coordinator = _coordinator(request)

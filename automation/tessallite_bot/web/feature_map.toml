@@ -123,8 +123,8 @@ intent = "show_plan"
 
 [features.metadata]
 former = "Execution: plan metadata (revision, created, text, amendments)"
-now = "Plan card header and its Plan text section."
-ui = [["chat.js", "Plan text"], ["chat.js", "revision ${plan.revision}"]]
+now = "Plan card: its Plan text section with amendments. Plan ids, revisions and timestamps are internal and not shown in the chat."
+ui = [["chat.js", "Plan text"]]
 
 [features.amend]
 former = "Execution: Amend plan"
@@ -191,10 +191,10 @@ now = "Line count on the logs card."
 
 [features.policy_panel]
 former = "Execution: policy and pre-flight panel"
-now = "Job details: pre-flight and branch policy."
+now = "Guardrails act in the background; a stop is told as one plain sentence in the conversation (spec section 7). Branch protection is set in Settings."
 chat = "show job {plan}:J1"
 intent = "show_job"
-ui = [["chat.js", "function renderPolicy"]]
+ui = []
 
 [features.config_overview]
 former = "Configuration: visual overview (git, dispatch, planner, validation, worker safeguards)"

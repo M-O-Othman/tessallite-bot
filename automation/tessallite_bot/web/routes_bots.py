@@ -11,6 +11,8 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
+from ..config_sections import CHIEF_ID
+
 router = APIRouter(prefix="/api/bots", tags=["bots"])
 MAX_AVATAR_BYTES = 2 * 1024 * 1024
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -18,7 +20,8 @@ BOT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 
 
 def _avatar_file(request: Request, bot_id: str) -> Path:
-    if not BOT_ID.fullmatch(bot_id) or bot_id not in request.app.state.coordinator.config.operators:
+    known = bot_id == CHIEF_ID or bot_id in request.app.state.coordinator.config.operators
+    if not BOT_ID.fullmatch(bot_id) or not known:
         raise HTTPException(status_code=404, detail="Bot not found")
     return request.app.state.coordinator.config.source.parent / "bot-avatars" / f"{bot_id}.png"
 

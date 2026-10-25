@@ -34,6 +34,8 @@ from .config_sections import (
     parse_chat,
     parse_notifications,
     parse_operators,
+    ChiefConfig,
+    parse_chief,
     parse_repositories,
     parse_saved_plans,
     parse_schedules,
@@ -212,6 +214,7 @@ class Config:
     notifications: dict[str, NotificationConfig] = field(default_factory=dict)
     chat: ChatConfig = field(default_factory=ChatConfig)
     operators: dict[str, OperatorConfig] = field(default_factory=dict)
+    chief: ChiefConfig = field(default_factory=ChiefConfig)
     scenarios: dict[str, ScenarioDefinition] = field(default_factory=dict)
     tools: dict[str, ToolDefinition] = field(default_factory=dict)
 
@@ -655,6 +658,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         notifications=parse_notifications(raw.get("notifications") or {}),
         chat=parse_chat(raw.get("chat") or {}),
         operators=parse_operators(raw.get("operators") or {}),
+        chief=parse_chief(raw.get("chief") or {}),
         scenarios=parse_scenarios(raw.get("scenarios") or {}),
         tools=parse_tools(raw.get("tools") or {}),
     )

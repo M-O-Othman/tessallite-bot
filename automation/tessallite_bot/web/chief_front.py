@@ -74,8 +74,14 @@ def _history(coordinator: "Coordinator", project: str | None) -> list[dict[str, 
 
 def _prompt(coordinator: "Coordinator", project: str | None, message: str) -> str:
     prompts = _prompts()["respond"]
+    chief = coordinator.config.chief
+    identity = [prompts["identity"].format(name=chief.display_name, role=chief.role)]
+    if chief.personality.strip():
+        identity.append(prompts["personality"].format(personality=chief.personality.strip()))
+    if chief.instructions.strip():
+        identity.append(prompts["instructions"].format(instructions=chief.instructions.strip()))
     return (
-        prompts["system"].strip()
+        prompts["system"].strip() + "\n" + "\n".join(identity)
         + "\n\nACTIONS:\n" + prompts["actions"].strip()
         + "\n\nSELECTED PROJECT: " + (project or "all projects")
         + "\n\nRECENT CONVERSATION (oldest first):\n"
@@ -206,7 +212,8 @@ def _apply(coordinator: "Coordinator", project: str | None, actions: list[dict[s
 def _fallback(coordinator: "Coordinator", project: str | None, message: str) -> None:
     reply = chat.answer(coordinator, message, project)
     text = _prompts()["fallback"]["unavailable"] + "\n\n" + str(reply.get("text") or "")
-    conversation.append(coordinator.db, project, "chief", text, cards=reply.get("cards") or [])
+    # text only: the old reply cards carry plan ids, hosts and paths the owner has no use for
+    conversation.append(coordinator.db, project, "chief", text)
 
 
 def respond(coordinator: "Coordinator", project: str | None, message: str) -> None:

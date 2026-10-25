@@ -3,16 +3,15 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>tessallite-bot</title>
-  <link rel="icon" type="image/svg+xml" href="/static/brand/favicon.svg">
+  <title>Tessallite Bot</title>
+  <link rel="icon" type="image/svg+xml" href="/static/brand/bot-mark.svg">
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="tessallite-bot chat">
-      <img class="logo-light" src="/static/brand/tessallite-logo-horizontal.svg" alt="Tessallite">
-      <img class="logo-dark" src="/static/brand/tessallite-logo-horizontal-white.svg" alt="Tessallite">
-      <span class="brand-name">bot</span>
+    <a class="brand" href="/" aria-label="Tessallite Bot home">
+      <img class="brand-mark" src="/static/brand/bot-mark.svg" alt="" width="28" height="28">
+      <span class="brand-title">Tessallite Bot</span>
     </a>
     <div class="topbar-actions">
       <select id="projectSelect" class="project-picker" aria-label="Project"></select>
@@ -28,10 +27,11 @@
         <span class="eyebrow">Your team</span>
         <span id="teamCount" class="team-count"></span>
       </div>
-      <div class="chief-profile" aria-label="Your Chief of Staff coordinates work">
-        <img src="/static/brand/tessallite-logo-submark.svg" width="42" height="42" alt="">
-        <div><strong>Chief of Staff</strong><span>Planning and coordination</span></div>
-      </div>
+      <a class="chief-profile" href="/settings#chief" title="Edit the Chief of Staff">
+        <span class="chief-portrait" data-chief-avatar></span>
+        <div><strong data-chief-name>Chief of Staff</strong><span class="role-badge" data-chief-role>Planning and coordination</span></div>
+        <span class="chief-edit">Edit</span>
+      </a>
       <div class="team-divider"><span>CODING BOTS</span></div>
       <div id="teamRoster" class="team-roster" aria-live="polite">
         <div class="team-empty">Loading the team…</div>
@@ -44,8 +44,8 @@
     <section id="chatPane" class="chat-pane empty" aria-label="Chief of Staff conversation">
       <div class="conversation-top">
         <div class="conversation-identity">
-          <img src="/static/brand/tessallite-logo-submark.svg" width="34" height="34" alt="">
-          <div><strong>Chief of Staff</strong><span>One conversation. I coordinate the team and tools.</span></div>
+          <span class="chief-portrait" data-chief-avatar></span>
+          <div><strong data-chief-name>Chief of Staff</strong><span>One conversation. I coordinate the team and tools.</span></div>
         </div>
       </div>
       <div id="chatScroll" class="chat-scroll">

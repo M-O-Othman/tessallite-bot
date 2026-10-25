@@ -171,5 +171,26 @@ class TestRoutes(ConversationCase):
         self.assertEqual(self.client.put("/api/routines/nope", json={"on": True}).status_code, 400)
 
 
+class TestChiefProfile(ConversationCase):
+    def test_the_profile_shapes_the_page_and_the_voice(self):
+        text = self.coordinator.config.source.read_text()
+        self.coordinator.config.source.write_text(
+            text + '\n[chief]\ndisplay_name = "Cleo"\nrole = "Head of Delivery"\npersonality = "Brief and direct"\n')
+        coordinator = Coordinator(load_config(self.coordinator.config.source))
+        self.addCleanup(coordinator.close)
+        client = TestClient(create_app(coordinator.config, coordinator))
+        self.assertEqual(client.get("/api/chief").json()["name"], "Cleo")
+        prompt = chief_front._prompt(coordinator, "default", "hi")
+        self.assertIn("Your name is Cleo. Your role: Head of Delivery.", prompt)
+        self.assertIn("Brief and direct", prompt)
+
+    def test_no_bot_may_take_the_chief_of_staffs_id(self):
+        text = self.coordinator.config.source.read_text()
+        self.coordinator.config.source.write_text(text.replace("[operators.ada]", "[operators.chief]", 1))
+        with self.assertRaises(Exception) as refused:
+            load_config(self.coordinator.config.source)
+        self.assertIn("reserved", str(refused.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

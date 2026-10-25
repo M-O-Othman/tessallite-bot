@@ -31,13 +31,17 @@ function started() {
   pane.classList.remove('empty');
 }
 
-const BYLINE = `<div class="message-byline"><img src="/static/brand/tessallite-logo-submark.svg" alt="" width="26" height="26"><span>Chief of Staff</span></div>`;
+// The Chief of Staff's identity comes from its profile (Settings, Chief of Staff).
+let chief = { id: 'chief', name: 'Chief of Staff', role: '', avatar: 'keystone' };
+const byline = () => `<div class="message-byline">${botAvatarMarkup('chief', chief.avatar, chief.name)}<span>${esc(chief.name)}</span></div>`;
 
-function detailsBlock(details) {
-  const keys = Object.keys(details || {});
-  if (!keys.length) return '';
-  const rows = keys.map(k => `<div><span class="k">${esc(k.replace(/_/g, ' '))}</span> <span class="v">${esc(String(details[k]))}</span></div>`).join('');
-  return `<details class="entry-details"><summary>Details</summary><div class="entry-details-body">${rows}</div></details>`;
+async function loadChief() {
+  try { chief = await api('/api/chief'); } catch (e) { return; }
+  document.querySelectorAll('[data-chief-name]').forEach(n => { n.textContent = chief.name; });
+  document.querySelectorAll('[data-chief-role]').forEach(n => { n.textContent = chief.role; });
+  document.querySelectorAll('[data-chief-avatar]').forEach(n => { n.innerHTML = botAvatarMarkup('chief', chief.avatar, chief.name); });
+  document.getElementById('chatInput').placeholder = `Message ${chief.name}…`;
+  hydrateBotAvatars(document);
 }
 
 function addUser(text) {
@@ -49,7 +53,7 @@ function addUser(text) {
 // A reply shown only in this browser (card buttons, plan details); not stored.
 function addReply(reply) {
   started();
-  const node = el(`<div class="msg msg-bot ${reply.intent === 'error' ? 'msg-error' : ''}">${BYLINE}
+  const node = el(`<div class="msg msg-bot ${reply.intent === 'error' ? 'msg-error' : ''}">${byline()}
     <div class="text md">${renderMarkdown(reply.text)}</div><div class="cards"></div></div>`);
   const cards = node.querySelector('.cards');
   for (const card of reply.cards || []) cards.appendChild(renderCard(card));
@@ -78,11 +82,11 @@ function renderEntry(entry) {
   if (entry.kind === 'event') {
     return el(`<div class="event-chip" data-entry="${entry.id}"><span class="event-dot" aria-hidden="true"></span>
       <span class="event-text">${renderMarkdown(entry.text).replace(/^<p>|<\/p>$/g, '')}</span>
-      <span class="event-time">${esc(shortTime(entry.utc))}</span>${detailsBlock(entry.details)}</div>`);
+      <span class="event-time">${esc(shortTime(entry.utc))}</span></div>`);
   }
-  const node = el(`<div class="msg msg-bot ${entry.kind === 'decision' ? 'msg-decision' : ''}" data-entry="${entry.id}">${BYLINE}
+  const node = el(`<div class="msg msg-bot ${entry.kind === 'decision' ? 'msg-decision' : ''}" data-entry="${entry.id}">${byline()}
     <div class="text md">${renderMarkdown(entry.text)}</div><div class="cards"></div>
-    ${entry.kind === 'decision' ? decisionButtons(entry) : ''}${detailsBlock(entry.details)}</div>`);
+    ${entry.kind === 'decision' ? decisionButtons(entry) : ''}</div>`);
   const cards = node.querySelector('.cards');
   for (const card of entry.cards || []) cards.appendChild(renderCard(card));
   hydrateBotAvatars(node);
@@ -91,7 +95,7 @@ function renderEntry(entry) {
 
 function showThinking(on) {
   if (on && !thinking) {
-    thinking = el(`<div class="msg msg-bot msg-thinking">${BYLINE}<div class="text"><span class="typing"><i></i><i></i><i></i></span> Thinking…</div></div>`);
+    thinking = el(`<div class="msg msg-bot msg-thinking">${byline()}<div class="text"><span class="typing"><i></i><i></i><i></i></span> Thinking…</div></div>`);
     log.appendChild(thinking);
     scrollDown();
   } else if (!on && thinking) {
@@ -197,28 +201,10 @@ function planActions(plan) {
   const parts = [];
   if (plan.state === 'RUNNING') parts.push(`<button class="btn btn-danger" data-act="stop">Stop</button>`);
   if (['STOPPED', 'FAILED', 'BLOCKED'].includes(plan.state)) parts.push(`<button class="btn" data-act="resume">Resume</button>`);
-  parts.push(`<button class="btn" data-act="logs">Logs</button>`);
   parts.push(`<button class="btn" data-act="amend">Amend</button>`);
   return parts.join('');
 }
 
-function renderPolicy(job) {
-  const pre = job.preflight || {};
-  const pol = job.policy || {};
-  const foreign = (pre.foreign_agents || []).map(f => `pid ${f.pid}${f.same_checkout ? ' (same checkout)' : ''}`).join(', ');
-  const row = (k, v) => `<dt>${esc(k)}</dt><dd>${v === undefined || v === null || v === '' ? '<span class="card-sub">none</span>' : esc(v)}</dd>`;
-  return `<dl class="kv">
-    ${row('Agent installed', pre.agent_available === undefined ? '' : (pre.agent_available ? 'yes' : 'no'))}
-    ${row('Agents already running', foreign)}
-    ${row('Protected branches', (pol.protected_branches || []).join(', '))}
-    ${row('Branches created', (pol.created_branches || []).join(', '))}
-    ${row('Branches moved', (pol.moved_branches || []).join(', '))}
-    ${row('Branches deleted', (pol.deleted_branches || []).join(', '))}
-    ${row('Protected changed', (pol.protected_changed || []).join(', '))}
-    ${row('Pushed', (pol.pushed_refs || []).join(', '))}
-    ${row('Violations', (pol.violations || []).join('; '))}
-  </dl>`;
-}
 
 function jobRow(planId, job) {
   const where = `${job.operator ? '<strong>' + esc(job.operator_name || job.operator) + '</strong> · ' : ''}${esc(job.agent)} on <strong>${esc(job.machine)}</strong> · ${esc(job.mode)}${job.purpose ? ' · ' + esc(job.purpose) : ''}`
@@ -226,7 +212,7 @@ function jobRow(planId, job) {
     + (job.repository ? ` · ${esc(job.repository)}` : '');
   const waiting = job.approval === 'required' && job.state === 'QUEUED';
   const node = el(`<div class="job" style="padding-left:${Math.min(job.level || 0, 6) * 18}px">
-    <div class="job-line">${job.operator ? `<span class="chat-bot-portrait">${botAvatarMarkup(job.operator, 'compass', job.operator_name || job.operator)}</span>` : ''}<span class="job-id">${esc(job.short_id)}</span>${waiting ? badge('waiting') : badge(job.state)}
+    <div class="job-line">${job.operator ? `<span class="chat-bot-portrait">${botAvatarMarkup(job.operator, 'compass', job.operator_name || job.operator)}</span>` : ''}${waiting ? badge('waiting') : badge(job.state)}
       <span class="job-where">${where}</span>
       ${(job.depends_on || []).length ? `<span class="card-sub">after ${esc(job.depends_on.join(', '))}</span>` : ''}</div>
     ${job.error ? `<div class="job-error">${esc(job.error)}</div>` : ''}
@@ -234,28 +220,15 @@ function jobRow(planId, job) {
     <div class="actions" style="margin-top:4px">
       ${waiting ? '<button class="btn btn-primary" data-job-act="approve">Approve</button>' : ''}
       ${['QUEUED', 'RUNNING'].includes(job.state) ? '<button class="btn btn-danger" data-job-act="stop">Stop job</button>' : ''}
-      <button class="btn" data-job-act="details">Details</button>
-      <button class="btn" data-job-act="logs">Logs</button>
-    </div><div data-job-detail></div></div>`);
+    </div></div>`);
   node.querySelectorAll('[data-job-act]').forEach(b => b.addEventListener('click', () => {
     const what = b.dataset.jobAct;
     if (what === 'approve') act({ action: 'approve', plan_id: planId, job_id: job.short_id }, b);
     if (what === 'stop') act({ action: 'stop', plan_id: planId, job_id: job.short_id }, b);
-    if (what === 'logs') send(`logs ${planId} ${job.short_id}`);
-    if (what === 'details') {
-      const box = node.querySelector('[data-job-detail]');
-      box.innerHTML = box.innerHTML ? '' : renderJobDetail(job);
-    }
   }));
   return node;
 }
 
-function renderJobDetail(job) {
-  const kv = (k, v) => v ? `<dt>${esc(k)}</dt><dd class="mono">${esc(v)}</dd>` : '';
-  return `<dl class="kv" style="margin-top:6px">${kv('Job', job.id)}${kv('Machine', job.machine)}${kv('Start commit', job.start_sha)}
-    ${kv('End commit', job.end_sha)}${kv('Worktree', job.worktree)}${kv('Requires', (job.requires || []).join(', '))}</dl>
-    <div class="card-sub" style="margin-top:6px">Pre-flight and branch policy</div>${renderPolicy(job)}`;
-}
 
 function renderPlan(data) {
   const plan = data.plan;
@@ -263,9 +236,6 @@ function renderPlan(data) {
   const node = card(`${esc(plan.title || 'Work details')} ${badge(plan.state)}`, sub, `
     ${plan.interpretation_error ? `<div class="job-error">${esc(plan.interpretation_error)}</div>` : ''}
     <div data-jobs></div>
-    <details class="technical-details"><summary>Technical references</summary>
-      <div class="card-sub">${esc(plan.id)} · revision ${plan.revision} · created ${shortTime(plan.created_utc)}${plan.saved_plan ? ` · saved plan ${esc(plan.saved_plan)}` : ''}</div>
-    </details>
     <details><summary>Plan text${(plan.amendments || []).length ? ` and ${plan.amendments.length} amendment(s)` : ''}</summary>
       <pre class="block">${esc(plan.raw_plan_text || '')}</pre>
       ${(plan.amendments || []).map(a => `<div class="card-sub">${esc(a.name)}</div><pre class="block">${esc(a.text)}</pre>`).join('')}
@@ -277,7 +247,6 @@ function renderPlan(data) {
     const what = b.dataset.act;
     if (what === 'stop') act({ action: 'stop', plan_id: plan.id }, b);
     if (what === 'resume') act({ action: 'resume', plan_id: plan.id }, b);
-    if (what === 'logs') send(`logs ${plan.id}`);
     if (what === 'amend') {
       const box = node.querySelector('[data-amend]');
       if (box.innerHTML) { box.innerHTML = ''; return; }
@@ -285,7 +254,10 @@ function renderPlan(data) {
         <button class="btn btn-primary">Add amendment</button>`;
       box.querySelector('button').addEventListener('click', () => {
         const text = box.querySelector('textarea').value.trim();
-        if (text) send(`amend ${plan.id}: ${text}`);
+        if (!text) return;
+        api(`/api/plans/${encodeURIComponent(plan.id)}/amend`, { method: 'POST', body: { amendment_text: text } })
+          .then(() => { box.innerHTML = '<div class="card-sub">Amendment added. The team will take it into account.</div>'; })
+          .catch(err => addError(err.message));
       });
     }
   }));
@@ -551,17 +523,10 @@ const CARDS = {
     '<div class="briefing-points">'+
     '<p><strong>'+esc(d.running_jobs)+' working</strong> · '+esc(d.awaiting_approval)+' needing approval</p>'+
     (d.active_plans ? '<p>'+esc(d.active_plans)+' active workplan(s) are being tracked.</p>' : '<p>No active workplans right now.</p>')+
-    '<details class="technical-details"><summary>Technical details</summary>'+
-    '<dl class="kv"><dt>Coordinator</dt><dd>'+esc(d.hostname)+'</dd>'+
-    '<dt>Recorded at</dt><dd>'+esc(shortTime(d.utc))+'</dd>'+
-    '<dt>Chief of Staff harness</dt><dd>'+esc(d.planner_agent)+'</dd>'+
-    '<dt>Machines</dt><dd>'+esc(d.enabled_machines)+' of '+esc(d.machines)+'</dd>'+
-    '<dt>Database</dt><dd>'+esc(d.database)+'</dd>'+
-    '<dt>Configuration</dt><dd>'+esc(d.config_source)+'</dd></dl>'+
-    '<button class="btn" data-tick>Run the scheduler now</button></details></div>'),
+    '</div>'),
   plans: renderPlans,
   plan: renderPlanCompact,
-  job: (d) => { const n = card(`Task update ${badge(d.job.state)}`, '', ''); n.appendChild(jobRow(d.plan_id, d.job)); n.querySelector('[data-job-detail]').innerHTML = renderJobDetail(d.job); return n; },
+  job: (d) => { const n = card(`Task update ${badge(d.job.state)}`, '', ''); n.appendChild(jobRow(d.plan_id, d.job)); return n; },
   logs: renderLogs,
   machines: renderMachines,
   machine: renderMachine,
@@ -652,7 +617,6 @@ function wireChips(node) {
 log.addEventListener('click', (e) => {
   const target = e.target;
   if (target.matches('[data-all]')) send('probe all machines');
-  if (target.matches('[data-tick]')) send('run the scheduler now');
 });
 
 // ---------------------------------------------------------------- composer
@@ -731,7 +695,7 @@ initTheme(null);
 window.addEventListener('projectchange', showConversation);
 initProjectSelector(document.getElementById('projectSelect'));
 loadPromptChips();
-showConversation();
+loadChief().then(showConversation);
 refreshStatus();
 setInterval(refreshStatus, 30000);
 autoGrow();

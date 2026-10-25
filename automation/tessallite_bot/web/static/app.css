@@ -998,3 +998,13 @@ a.net-detail-link { text-decoration: underline; }
 .switch input:checked + .switch-track::after { transform: translateX(16px); }
 .switch input:focus-visible + .switch-track { outline: 2px solid var(--primary); outline-offset: 2px; }
 .switch input:disabled + .switch-track { opacity: 0.45; }
+
+/* ---------------------------------------------------------------- Tessallite Bot identity */
+.brand .brand-mark { height: 28px; width: 28px; border-radius: 8px; }
+.brand-title { font-weight: 650; font-size: 16px; letter-spacing: 0.01em; color: var(--text); white-space: nowrap; }
+.chief-profile { text-decoration: none; color: inherit; position: relative; }
+.chief-profile:hover { border-color: var(--border-strong); }
+.chief-portrait .bot-avatar, .chief-portrait .avatar { width: 40px; height: 40px; }
+.conversation-identity .chief-portrait .bot-avatar, .conversation-identity .chief-portrait .avatar { width: 34px; height: 34px; }
+.chief-edit { margin-left: auto; font-size: 11px; color: var(--primary); }
+.message-byline .bot-avatar, .message-byline .avatar { width: 26px; height: 26px; }

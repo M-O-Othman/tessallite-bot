@@ -25,6 +25,9 @@ __all__ = [
     "NotificationConfig",
     "ChatConfig",
     "OperatorConfig",
+    "ChiefConfig",
+    "CHIEF_ID",
+    "parse_chief",
     "AVATARS",
     "JOB_PURPOSES",
     "parse_operators",
@@ -42,6 +45,8 @@ __all__ = [
 BRANCH_RULES = ("fixed", "dynamic", "none")
 NOTIFICATION_KINDS = ("file", "command", "webhook")
 # Abstract glyphs the pages can draw for an Operator (no uploads, no faces).
+# The avatar id of the Chief of Staff; no Bot may use it.
+CHIEF_ID = "chief"
 AVATARS = ("compass", "prism", "orbit", "spark", "wave", "grid", "keystone", "delta")
 
 # What a job is for, as the planner labels it; separate from its permission mode.
@@ -69,6 +74,21 @@ class OperatorConfig:
     description: str
     instructions: str = ""
     personality: str = ""
+
+
+@dataclass(frozen=True)
+class ChiefConfig:
+    """The Chief of Staff's identity: how it is shown and how it speaks.
+
+    The Chief of Staff is software-controlled planning and coordination, not a
+    coding Bot; this profile only shapes its name, picture and voice.
+    """
+
+    display_name: str = "Chief of Staff"
+    role: str = "Planning and coordination"
+    avatar: str = "keystone"
+    personality: str = ""
+    instructions: str = ""
 
 
 @dataclass(frozen=True)
@@ -235,6 +255,8 @@ def parse_operators(raw: dict[str, Any]) -> dict[str, OperatorConfig]:
     operators: dict[str, OperatorConfig] = {}
     for name, body in raw.items():
         where = f"operators.{name}"
+        if name == CHIEF_ID:
+            raise ConfigError(f"[{where}]: {CHIEF_ID!r} is reserved for the Chief of Staff")
         body = _table(body, where)
         avatar = _opt_str(body, "avatar", where) or AVATARS[len(operators) % len(AVATARS)]
         if avatar not in AVATARS:
@@ -254,6 +276,21 @@ def parse_operators(raw: dict[str, Any]) -> dict[str, OperatorConfig]:
             personality=str(body.get("personality", "")),
         )
     return operators
+
+
+def parse_chief(raw: dict[str, Any]) -> ChiefConfig:
+    body = _table(raw, "chief")
+    default = ChiefConfig()
+    avatar = _opt_str(body, "avatar", "chief") or default.avatar
+    if avatar not in AVATARS:
+        raise ConfigError(f"[chief].avatar must be one of {', '.join(AVATARS)}, got {avatar!r}")
+    return ChiefConfig(
+        display_name=str(body.get("display_name") or default.display_name),
+        role=str(body.get("role") or default.role),
+        avatar=avatar,
+        personality=str(body.get("personality", "")),
+        instructions=str(body.get("instructions", "")),
+    )
 
 
 def parse_saved_plans(raw: dict[str, Any]) -> dict[str, SavedPlanConfig]:

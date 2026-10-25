@@ -172,7 +172,7 @@ class TestWebAPI(unittest.TestCase):
     def test_static_index_serves_html(self):
         resp = self.client.get("/")
         self.assertEqual(resp.status_code, 200)
-        self.assertIn("tessallite-bot", resp.text)
+        self.assertIn("Tessallite Bot", resp.text)
         self.assertIn('id="chatInput"', resp.text)
         settings = self.client.get("/settings")
         self.assertEqual(settings.status_code, 200)
@@ -474,22 +474,17 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn("prompt_via", worker)
         self.assertIn("timeout_seconds", worker)
 
-    def test_console_uses_the_tessallite_brand_identity_package(self):
-        # the brand assets are served
-        for asset, needle in [
-            ("/static/brand/tessallite-logo-horizontal.svg", "#006C35"),
-            ("/static/brand/tessallite-logo-horizontal-white.svg", "Tessallite"),
-            ("/static/brand/tessallite-logo-submark.svg", "#006C35"),
-            ("/static/brand/favicon.svg", "#006C35"),
-        ]:
-            resp = self.client.get(asset)
-            self.assertEqual(resp.status_code, 200, asset)
-            self.assertIn(needle, resp.text, asset)
-        for page in ("/", "/settings"):
+    def test_console_carries_the_tessallite_bot_identity_not_the_tessallite_logo(self):
+        # the product is Tessallite Bot (owner, 2026-10-25): its own mark, name and favicon
+        mark = self.client.get("/static/brand/bot-mark.svg")
+        self.assertEqual(mark.status_code, 200)
+        self.assertIn("Tessallite Bot", mark.text)
+        for page in ("/", "/settings", "/setup", "/automation"):
             html = self.client.get(page).text
-            self.assertIn("/static/brand/tessallite-logo-horizontal.svg", html, page)
-            self.assertIn("/static/brand/tessallite-logo-horizontal-white.svg", html, page)
-            self.assertIn("/static/brand/favicon.svg", html, page)
+            self.assertIn('class="brand-title">Tessallite Bot<', html, page)
+            self.assertIn('href="/static/brand/bot-mark.svg"', html, page)
+            self.assertNotIn("tessallite-logo", html, page)
+
     def test_brand_tokens_match_the_brand_package(self):
         css = self.client.get("/static/app.css").text
         # 02_colour_palette/palette.tokens.css stays defined (logo and focus ring)
@@ -530,12 +525,10 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn("block_on_foreign_agent", worker)
         self.assertIsInstance(worker["protected_branches"], list)
 
-    def test_console_shows_the_policy_and_preflight_panel(self):
+    def test_branch_protection_is_configured_in_settings_not_shown_in_the_chat(self):
+        # guardrails stay in the background (spec section 7): no policy panel in the conversation
         js = self.client.get("/static/chat.js").text
-        self.assertIn("function renderPolicy", js)
-        self.assertIn("foreign_agents", js)
-        self.assertIn("protected_changed", js)
-        self.assertIn("Pre-flight and branch policy", js)
+        self.assertNotIn("Pre-flight and branch policy", js)
         pages = self.client.get("/api/settings").json()["pages"]
         worker = next(s for p in pages for s in p.get("sections", []) if s["table"] == "worker")
         self.assertIn("protected_branches", [f["key"] for f in worker["fields"]])
@@ -550,7 +543,7 @@ class TestUIConformance(unittest.TestCase):
     def test_console_carries_the_tessallite_brand_identity(self):
         html = self.client.get("/").text
         self.assertIn('class="brand"', html)
-        self.assertIn("tessallite-bot", html)
+        self.assertIn("Tessallite Bot", html)
         js = self.client.get("/static/chat.js").text
         # agents and machines are cards in the chat
         self.assertIn("function renderAgents", js)
@@ -657,7 +650,7 @@ class TestOperatorExperienceMarkup(unittest.TestCase):
         self.assertIn("plan.update", listing)
         self.assertIn("See work", listing)
         self.assertNotIn("<table", listing)
-        self.assertIn("Technical references", js)
+        self.assertNotIn("Technical references", js)  # no internal identifiers in the chat
         self.assertIn("Chief of Staff", js)
 
     def test_uploaded_png_replaces_only_the_fallback_glyph(self):

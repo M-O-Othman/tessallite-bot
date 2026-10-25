@@ -155,7 +155,11 @@ function decorateBotEntry(entry, id, values) {
     const name=title.querySelector('.entry-name');
     if (name) name.textContent=values.display_name || id;
   }
-  const actions=head.querySelector('.actions');
+  avatarControls(head.querySelector('.actions'), entry, id);
+}
+
+// Upload and remove a PNG avatar through the authenticated API (Bots and the Chief of Staff).
+function avatarControls(actions, scope, id) {
   const label=document.createElement('label');
   label.className='bot-avatar-upload';
   label.textContent='Upload PNG';
@@ -167,11 +171,11 @@ function decorateBotEntry(entry, id, values) {
   const remove=document.createElement('button');
   remove.type='button'; remove.className='btn'; remove.textContent='Remove PNG';
   actions.insertBefore(remove,label.nextSibling);
-  const msg=entry.querySelector('[data-msg]');
+  const msg=scope.querySelector('[data-msg]');
   const refresh=()=>{
     invalidateBotAvatar(id);
-    entry.querySelector('.bot-avatar-image')?.remove();
-    hydrateBotAvatars(entry);
+    scope.querySelector('.bot-avatar-image')?.remove();
+    hydrateBotAvatars(scope);
   };
   input.addEventListener('change', async()=>{
     const file=input.files && input.files[0];
@@ -298,6 +302,13 @@ function renderSingle(section, container) {
       .filter(l => l.includes('=')).map(l => [l.split('=')[0].trim(), l.split('=').slice(1).join('=').trim()])) } : { values: collect(form, section) };
     saveAndReload(`/api/settings/${section.table}`, 'PUT', body, node.querySelector('[data-msg]'), show);
   });
+  if (section.table === 'chief') {
+    // the Chief of Staff's picture: the same PNG controls as a Bot's
+    const head = el(`<div class="entry-head bot-profile-head"><span>${botAvatarMarkup('chief', values.avatar, values.display_name || 'Chief of Staff')}</span><div class="actions"></div></div>`);
+    node.querySelector('h2').after(head);
+    avatarControls(head.querySelector('.actions'), node, 'chief');
+    hydrateBotAvatars(node);
+  }
   container.appendChild(node);
 }
 

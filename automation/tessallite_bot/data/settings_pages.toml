@@ -44,6 +44,23 @@ intro = "Worker hosts. Each machine is reached by its host name over SSH (or run
   help = "Words you use for machines in plans, for example machine 1 = build-host."
 
 [[pages]]
+id = "chief"
+title = "Chief of Staff"
+intro = "The one Chief of Staff you talk to. It plans, assigns work to Bots and tools, and keeps you informed. Its profile shapes how it looks and speaks; project rules and safety checks still apply."
+
+  [[pages.sections]]
+  table = "chief"
+  kind = "single"
+  title = "Profile"
+  fields = [
+    { key = "display_name", type = "text", label = "Name", help = "Shown in the team column and on every reply. Default: Chief of Staff." },
+    { key = "role", type = "text", label = "Role", help = "For example: Head of Delivery." },
+    { key = "avatar", type = "select", label = "Fallback symbol", options_from = "avatars", help = "Upload a PNG on this page. This symbol is used until a PNG is uploaded." },
+    { key = "personality", type = "textarea", label = "Personality and attitude", help = "How it talks to you: direct, warm, sceptical, brief. Does not override facts or rules." },
+    { key = "instructions", type = "textarea", label = "Standing instructions", help = "Permanent guidance, for example how to report or what to escalate." },
+  ]
+
+[[pages]]
 id = "operators"
 title = "Bots"
 intro = "Your independent coding Bots. Give each Bot a permanent identity, machine, harnesses and work instructions."
