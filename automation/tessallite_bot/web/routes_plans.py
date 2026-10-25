@@ -118,11 +118,11 @@ def _human_progress(plan: PlanView, coordinator: Coordinator) -> str:
         return f"{name} is {action}{target}."
     if approvals:
         count = len(approvals)
-        return f"{count} task{'' if count == 1 else 's'} need your approval before work can continue."
+        return f"{count} task{' needs' if count == 1 else 's need'} your approval before work can continue."
     if plan.state == "RUNNING":
         queued = sum(j.state == "QUEUED" for j in jobs)
         if queued:
-            return f"{queued} task{'' if queued == 1 else 's'} are waiting for their turn."
+            return f"{queued} task{' is' if queued == 1 else 's are'} waiting for their turn."
         return "Work is in progress."
     if plan.state == "DONE":
         return f"All {len(jobs)} task{'' if len(jobs) == 1 else 's'} completed."

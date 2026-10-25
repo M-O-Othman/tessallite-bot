@@ -146,7 +146,16 @@ patterns = ['(list |show )?(the )?schedules?', 'what(\x27s| is) scheduled\??', '
 
 [intents.overview]
 read_only = true
-patterns = ['status', 'overview', 'dashboard', 'summary', 'how(\x27s| is) it going\??', 'what(\x27s| is) running\??']
+patterns = [
+  'status', 'overview', 'dashboard', 'summary',
+  'how(\x27s| is) it going\??', 'what(\x27s| is) running\??',
+  'give me (an? )?(status |progress )?update\??',
+  'any progress\??', 'what happened today\??',
+  'what needs my attention\??', 'what is next\??',
+  'what is (the )?(team|automation|loop) doing\??',
+  'how is (the )?(team|work|automation|loop) (doing|going)\??',
+  'tell me (what is|what\x27s) happening\??',
+]
 
 # Shown by "help".  Plain examples, one per line.  {machine} is the first configured
 # machine, {other_machine} the second, {plan} an example plan id, {saved} the first

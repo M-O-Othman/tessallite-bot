@@ -484,7 +484,16 @@ def _overview(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     else:
         text = "No tasks are executing right now."
     if waiting:
-        text += f" {waiting} task{'' if waiting == 1 else 's'} need your approval."
+        text += f" {waiting} task{' needs' if waiting == 1 else 's need'} your approval."
+    # Branch automation can be queued even when no coding Bot is actively running.
+    from .. import scenario_runs
+    runs = scenario_runs.list_runs(c, g.get("_project"), limit=100)
+    queued = sum(r["state"] == "QUEUED" for r in runs)
+    blocked = sum(r["state"] == "BLOCKED" for r in runs)
+    if queued:
+        text += f" {queued} branch{' is' if queued == 1 else 'es are'} queued for automation."
+    if blocked:
+        text += f" {blocked} automation run{' needs' if blocked == 1 else 's need'} attention."
     if recent:
         return _reply("overview", text, card, {"type": "plans", "filter": "", "plans": recent})
     return _reply("overview", text, card)
