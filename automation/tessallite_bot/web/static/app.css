@@ -961,14 +961,14 @@ a.net-detail-link { text-decoration: underline; }
 .md li { margin: 2px 0; }
 .md code { font-family: 'JetBrains Mono', monospace; font-size: 0.9em; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
 .event-chip {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  display: flex; flex-wrap: nowrap; align-items: baseline; gap: 8px;
   margin: 6px auto; max-width: 92%; padding: 6px 12px;
   color: var(--text-2); font-size: 13px; line-height: 1.4;
 }
 .event-chip .event-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--primary); flex: none; }
-.event-chip .event-text { flex: 1 1 auto; }
+.event-chip .event-text { flex: 1 1 auto; min-width: 0; }
+.event-chip .event-time { flex: none; }
 .event-chip .event-time { color: var(--muted); font-size: 12px; }
-.event-chip .entry-details { flex-basis: 100%; }
 .entry-details { margin-top: 6px; font-size: 12px; color: var(--muted); }
 .entry-details summary { cursor: pointer; width: fit-content; }
 .entry-details-body { margin-top: 4px; font-family: 'JetBrains Mono', monospace; word-break: break-all; }

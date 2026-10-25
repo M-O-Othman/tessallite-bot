@@ -82,7 +82,7 @@ function renderEntry(entry) {
   if (entry.kind === 'event') {
     return el(`<div class="event-chip" data-entry="${entry.id}"><span class="event-dot" aria-hidden="true"></span>
       <span class="event-text">${renderMarkdown(entry.text).replace(/^<p>|<\/p>$/g, '')}</span>
-      <span class="event-time">${esc(shortTime(entry.utc))}</span></div>`);
+      <span class="event-time" title="${esc(shortTime(entry.utc))}">${esc(clock(entry.utc))}</span></div>`);
   }
   const node = el(`<div class="msg msg-bot ${entry.kind === 'decision' ? 'msg-decision' : ''}" data-entry="${entry.id}">${byline()}
     <div class="text md">${renderMarkdown(entry.text)}</div><div class="cards"></div>
@@ -91,6 +91,12 @@ function renderEntry(entry) {
   for (const card of entry.cards || []) cards.appendChild(renderCard(card));
   hydrateBotAvatars(node);
   return node;
+}
+
+// Time of day for an event line; the full date and time stay in the tooltip.
+function clock(utc) {
+  const when = new Date(utc);
+  return Number.isNaN(when.getTime()) ? '' : when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 function showThinking(on) {
