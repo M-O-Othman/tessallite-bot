@@ -45,6 +45,7 @@ EVENT_KINDS = (
     "scenario_enqueued",
     "scenario_tool_claimed",
     "scenario_outcome",
+    "tool_executed",
 )
 
 

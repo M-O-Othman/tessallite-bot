@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from .. import config_store, scenario_runs
 from ..models import ConfigError
 from ..scenario_defs import IDENTIFIER, describe_scenario
+from ..tool_registry import describe_tool
 
 router = APIRouter(prefix="/api/scenarios", tags=["scenarios"])
 
@@ -60,6 +61,7 @@ def list_scenarios(request: Request, project: str | None = Query(default=None)) 
             if not project or project in s.projects
         ],
         "projects": [{"id": r.name, "label": r.label} for r in coordinator.config.repositories.values()],
+        "tools": [describe_tool(t) for t in coordinator.config.tools.values()],
         "runs": scenario_runs.list_runs(coordinator, project),
     }
 

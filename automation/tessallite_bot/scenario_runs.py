@@ -16,6 +16,7 @@ from . import events
 from .branches import sanitize_ref
 from .models import ConfigError
 from .scenario_defs import ScenarioDefinition, describe_scenario
+from .tool_registry import describe_tool
 
 if TYPE_CHECKING:
     from .coordinator import Coordinator
@@ -135,6 +136,12 @@ def enqueue(
         if sha:
             payload["submitted_sha"] = sha.lower()
         doc = describe_scenario(scenario)
+        # Pin Tool signatures to this run so later catalog edits cannot silently
+        # rewrite the LLM parameter contract mid-automation.
+        doc["tool_contracts"] = {
+            step.tool: describe_tool(coordinator.config.tools[step.tool])
+            for step in scenario.steps.values() if step.tool in coordinator.config.tools
+        }
         try:
             cursor = coordinator.db.execute(
                 "INSERT INTO scenario_runs "
@@ -198,6 +205,7 @@ def claim(
                 "run_id": run["id"], "scenario": run["scenario"], "project": run["project"],
                 "branch": run["subject"], "event": run["event"], "task": step["task"],
                 "tool": step["tool"], "outcomes": step["outcomes"],
+                "tool_contract": snapshot.get("tool_contracts", {}).get(step["tool"]),
                 "context": json.loads(run["context_json"]), "claim_token": token,
             }
         return None
