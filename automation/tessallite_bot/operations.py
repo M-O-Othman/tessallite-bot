@@ -209,7 +209,9 @@ def _operators(coordinator, rows, index, unreachable) -> list[dict[str, Any]]:
             latest_sha=next((c["latest_sha"] for c in reversed(cards) if c["latest_sha"]), None),
             counters=_counters(rows_, index),
         )
-        if group["configured"] or cards:
+        # a configured Operator is always listed; a machine-and-harness group only
+        # while it has something to show (old finished work alone is not shown)
+        if group["configured"] or group["status"] != "Idle":
             out.append(group)
     order = {"Working": 0, "Unknown": 1, "Waiting": 2, "Queued": 3, "Blocked": 4, "Completed": 5, "Idle": 6}
     out.sort(key=lambda g: (order.get(g["status"], 9), g["name"].lower()))

@@ -161,7 +161,7 @@ function renderPolicy(job) {
 }
 
 function jobRow(planId, job) {
-  const where = `${esc(job.agent)} on <strong>${esc(job.machine)}</strong> · ${esc(job.mode)}`
+  const where = `${job.operator ? '<strong>' + esc(job.operator) + '</strong> · ' : ''}${esc(job.agent)} on <strong>${esc(job.machine)}</strong> · ${esc(job.mode)}${job.purpose ? ' · ' + esc(job.purpose) : ''}`
     + (job.branch ? ` · ${esc(job.branch)}` : (job.branch_rule === 'dynamic' ? ' · new branch' : ''))
     + (job.repository ? ` · ${esc(job.repository)}` : '');
   const waiting = job.approval === 'required' && job.state === 'QUEUED';

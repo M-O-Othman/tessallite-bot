@@ -253,7 +253,7 @@ harness, description. An Operator is a display and assignment profile over an ex
 machine and its harnesses; it runs nothing and adds no capacity. "Ask Atlas to ..." resolves
 to Atlas's machine and preferred harness before the usual checks; a contradicting machine or
 harness blocks the job with the reason. Jobs without an Operator are shown by machine and
-harness. Edited on **Settings > Operators** (one form) or in the wizard.
+harness while that group has current or recent work. Edited on **Settings > Operators** (one form) or in the wizard.
 
 **Live Operations panel**, top to bottom:
 

@@ -438,3 +438,15 @@ found that dash rejects `kill -TERM -- -PID`; the coordinator now uses `kill -TE
 cd automation
 python3 -m unittest discover -s tessallite_bot/tests      # 140 tests, OK (three runs)
 ```
+
+---
+
+## 14. Operator experience (25 October 2026)
+
+* `tests/test_operators_operations.py` (14) and `tests/test_setup.py` (7) plus markup tests;
+  suite 164 passing.
+* Live smoke on the real server, read-only: Operator Atlas on machine `sample` with `claude`;
+  project `sample`; the live planner turned "Ask Atlas to list the top-level files ... read
+  mode" into Atlas / sample / claude / read / inspect; plan `P-20261025-005` ran; the Live
+  Operations summary showed the same job Working, then Completed; events `job_started`,
+  `job_finished`; worker evidence: no file changes, no policy violations.

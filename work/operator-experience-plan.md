@@ -1,6 +1,6 @@
 # Operator experience redesign — plan
 
-Status: IN_PROGRESS. Authority: `docs/enhancements/bries.md`,
+Status: DONE. Authority: `docs/enhancements/bries.md`,
 `docs/enhancements/Tessallite_Bot_Experience_Redesign_Spec.md` (the specification),
 `docs/enhancements/high-level.md` (concept). Owner: "look at docs/enhancements" after asking
 for UI changes; commit and push at will.
@@ -22,7 +22,7 @@ D3, WebSockets, broker or new engine. No new review/fix/merge workflow.
 | E6 Frontend | DONE | top-bar project selector (`?project=`, browser fallback); Live Operations panel (summary with filters, SVG topology of active work only, operator cards with drawer, attention, branches/timeline), collapsible, slide-over at medium width, tab on phones; prompt chips under the composer; reduced motion; light/dark | `test_web` markup tests, browser check |
 | E7 Operator editor | DONE | Operators configuration page: one form per operator | `test_settings_api` |
 | E8 Setup wizard | DONE | `/setup` five steps, prefilled; bootstrap mode when the configuration is missing or invalid: loopback only, no coordinator or scheduler, token created in the protected `.env`; save validates and writes atomically, then the server restarts into normal mode | `test_setup` |
-| E9 Docs, spec, close | IN_PROGRESS | ui-specs, user guide, feature map unchanged features still reachable, full suite, one real non-destructive smoke, commit and push | suite + smoke |
+| E9 Docs, spec, close | DONE | ui-specs, user guide, feature map unchanged features still reachable, full suite, one real non-destructive smoke, commit and push | suite + smoke |
 
 ## Decisions
 
@@ -34,3 +34,15 @@ D3, WebSockets, broker or new engine. No new review/fix/merge workflow.
 * Avatars are a fixed set of abstract glyphs drawn in SVG by the page (no uploads, no robots).
 * The topology shows Plan, Operator, Branch and Result nodes for running and waiting work only,
   at most 7 nodes, the rest as "+N".
+
+## Evidence
+
+* Suite: 164 tests passing (`test_operators_operations`, `test_setup`, markup tests added).
+* Browser check (headless Chrome): desktop, dark, Operator drawer, Operators page, wizard on
+  demand and first run, medium width and phone; no console errors. Setup-only mode bound to
+  127.0.0.1 although 0.0.0.0 was requested.
+* Live smoke on the real server: Operator Atlas configured through the Operators API, project
+  `sample` selected, "Ask Atlas to list the top-level files ... read mode" previewed by the live
+  planner (pi, DeepSeek V4 Pro) as Atlas / sample / claude / read / inspect, dispatched as
+  `P-20261025-005`; the operations summary showed Atlas Working on that job, then Completed,
+  with `job_started` and `job_finished` recorded; no file changes, no policy violations.
