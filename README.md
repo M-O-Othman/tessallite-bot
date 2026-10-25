@@ -1,5 +1,7 @@
 # tessallite-bot
 
+> **Governing specification:** [docs/SPEC.md](docs/SPEC.md) (v3, team experience). Owner requirement: [docs/requirements-hl.md](docs/requirements-hl.md). Current work: [work/team-experience-plan.md](work/team-experience-plan.md).
+
 The Tessallite runtime workplan orchestrator. You describe the work in your own words; a
 Team Lead (the internal planner) turns it into jobs for independent, named Bots. Each Bot
 has a permanent identity, a custom PNG avatar, an assigned machine, supported coding harnesses

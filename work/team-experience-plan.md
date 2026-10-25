@@ -1,0 +1,47 @@
+# Team experience transformation — plan
+
+Governing spec: [`docs/SPEC.md`](../docs/SPEC.md). Owner requirement:
+[`docs/requirements-hl.md`](../docs/requirements-hl.md). Open questions:
+[`docs/questions/questions_team-experience.md`](../docs/questions/questions_team-experience.md).
+
+## Parent objective (owner, 2026-10-25, verbatim in substance)
+
+"I want you to undertake the responsibility of the big transformation. You know what we do
+with OpenClaw, what Grokbot offers, what is needed and the gap. Work spec-first so you do
+not get lost in the details." · "I want to deliver the ability to run these review and fix
+cycles with ease and joy, similar to what Grokbot offers." · "Governance and control are a
+helper function, not the target."
+
+Phases (spec section 8): A talk and watch · B Tessallite runs here · C team at a glance ·
+D new routines by configuration. Each phase is accepted live on http://linuxOX:8123/.
+
+## Phase A roster — Talk and watch
+
+Story to pass: on the sample project the owner types "add branch demo-1 to the enhancement
+loop" and watches review, fix, re-review, merge and integration review narrated in the
+conversation, without opening settings.
+
+| Lane | Status | Acceptance | Depends on | Verification |
+|---|---|---|---|---|
+| A1 Conversation on the server | TODO | One persistent conversation per project (`conversation_entries`): owner, Chief of Staff, event chip, decision card, briefing. Browser loads and polls it; no sessionStorage history. Markdown rendered safely (own small renderer, no new dependency). Identifiers only inside a Details expander. | — | API tests; two browsers see the same conversation |
+| A2 Chief of Staff front door | TODO | Every owner message goes to the Chief of Staff with recent conversation, a ledger facts snapshot and the action catalogue; returns `{reply, actions[]}`. Actions: enrol_branch, switch_routine, stop_task, retry_task, answer_decision, run_plan (preview card). Software validates; work-changing actions run or become a decision card per catalogue entry. Phrase matching kept only for button actions. Canned overview and host/database cards removed. | A1 | tests with a stub model: question, enrolment, switch; live: "how are we doing?" answered from records |
+| A3 Narration | TODO | Each significant task or routine transition writes one event chip from per-outcome sentence templates in a data file; identical repeats collapse. Covers enrol, review started/finished (with severity counts), fix assigned/pushed, re-review, merged, integration untrusted/trusted, blocked (reason), needs owner. | A1 | tests per transition; live chip sequence |
+| A4 Routine switches | TODO | Per-routine persisted switch (database), off by default; engine always ticks, runs only switched-on routines; switch-off finishes current step and starts nothing new. Right panel Routines tab lists routines with description, switch, state, last/next run. Chief of Staff can switch with confirmation. `background_tick` becomes emergency stop only. | — | tests; live toggle |
+| A5 Team activity lines | TODO | Left column: role badge and one present-tense sentence from the member's current or last task. | A3 | UI test; visual check |
+| A6 Truthful review results | TODO | A review report without a severities line and the reviewed SHA is `invalid`, never clean; the review prompt asks for both. Sample review machine and integration branch ready. | — | parser tests on real report fixtures |
+| A7 Live story | TODO | Full sample story run live, plus one failure (branch moved during review) reported in plain words. Recorded in `docs/VERIFICATION_LOG.md`. | A1–A6, Q2 | live run evidence |
+
+## Working rules for this plan
+
+- Judge every lane by what the owner sees; build supporting machinery only as deep as the
+  story needs (spec section 1).
+- Reuse the existing code: task ledger, scenario runs, loop driver, adapters, chief_chat.
+- Commit on `main` of tessallite-bot in lane-sized commits; full test suite green before
+  each push to `git.tessallite.io`.
+- Scratch and caches under `/media/oz/work`, never the root disk.
+
+## Scope check
+
+Items at risk of deferral: none yet. Phase B depends on owner decisions in the questions
+file (cutover approach). Ledger unification (D1), tool contract (D3) and policy pack (D2)
+are deliberately pulled into later phases only where their stories need them (spec 8).
