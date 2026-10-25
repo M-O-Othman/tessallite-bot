@@ -4,22 +4,21 @@ Paths are relative to the repository root.
 
 ## Open
 
-### ISSUE-014: The running web server on this host is open on the network
-- **File**: local `automation/tessallite_bot/config.toml` (not committed), process started with `web --host 0.0.0.0 --port 8123`
-- **Description**: the server binds every interface and its configuration sets no `[web].token`. Anyone who can reach port 8123 can read plans and rewrite the configuration file, which decides which commands every machine runs.
-- **Status**: owner decision (`docs/questions/questions_chat-interface.md`, Q4). The owner asked to keep binding and token authentication as they are. `[web].token_env` now lets the token live in `~/.config/tessallite-bot/.env`.
-
-### ISSUE-015: The configured planner agent is out of provider credit
-- **File**: `[planner].agent = "codex"` in the local configuration
-- **Description**: Codex answers "You've hit your usage limit" until 30 October 2026, so every plan fails at interpretation. The live verification runs used `claude` as the planner in an isolated copy of the configuration.
-- **Status**: environment; change `[planner].agent` on the Agents page if Codex stays unavailable.
-
 ### ISSUE-017: The GPT review bridge does not return after ChatGPT answers
 - **File**: external tool `~/.local/bin/GPT` (`/home/oz/gpt/chatgpt-cli/scripts/chatgpt.py`), used by `[agents.gpt]`
 - **Description**: in live run `L-20261025-007` ChatGPT produced the full review, but the bridge kept waiting and never wrote `--out` or exited. A review job therefore runs until the agent timeout (3,600 s) and ends FAILED. tessallite-bot behaves correctly (no output is never an approval); the completion detection of the external tool is at fault.
-- **Status**: open, outside this repository. Until it is fixed, review with another agent (for example `claude` in read mode) or lower `[agents.gpt].timeout_seconds`.
+- **Cause**: the tool has not changed since 22 August 2026; ChatGPT's page has. The bridge only returns once it can read the answer through `.markdown`/`.prose` elements or a "Thought for N seconds" line. On the live page the assistant turns no longer carry `data-message-author-role` (none were found), so the bridge never sees the answer it is waiting for. The page also showed "Thinking effort Medium" although the bridge asked for Pro, so selecting the effort level no longer works either.
+- **Status**: open, outside this repository (the bridge's selectors need updating for the current ChatGPT page). Until it is fixed, review with another agent (for example `claude` or `pi` in read mode) or lower `[agents.gpt].timeout_seconds`.
 
 ## Resolved (chat interface and fleet work, 25 October 2026)
+
+### ISSUE-014: The running web server was open on the network
+- **File**: local `automation/tessallite_bot/config.toml`
+- **Resolution**: on the owner's instruction the server now requires a token. It is kept in `~/.config/tessallite-bot/.env` (mode 600, outside every repository) and named by `[web].token_env`. Every API call without it answers 401.
+
+### ISSUE-015: The configured planner agent was out of provider credit
+- **File**: local `automation/tessallite_bot/config.toml`
+- **Resolution**: on the owner's instruction the planner is `pi` with `deepseek/deepseek-v4-pro` at high thinking; checked with a live preview through the server.
 
 ### ISSUE-003: The scheduler lock was taken but not honoured
 - **File**: `automation/tessallite_bot/coordinator.py` (`tick`)

@@ -78,4 +78,7 @@ python3 -m unittest discover -s tessallite_bot/tests
 ## Repository
 
 Remote: `https://git.tessallite.io/tessallite/tessallite-bot.git` (`origin`). Work is
-committed on `main`.
+committed on `main`. git.tessallite.io pushes every commit (and every 8 hours) to the private
+GitHub mirror `https://github.com/M-O-Othman/tessallite-bot` through a Gitea SSH push mirror;
+the GitHub side accepts it with a write deploy key limited to that repository. Never push to
+the GitHub mirror directly.

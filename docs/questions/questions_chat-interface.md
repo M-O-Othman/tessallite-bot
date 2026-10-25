@@ -1,6 +1,6 @@
 # Questions: chat interface, saved plans, branch rules and fleet
 
-Status: open. Each question records the conservative choice that was implemented so work
+Status: Q4, Q6 and Q7 answered; Q1, Q2, Q3 and Q5 stand as implemented unless the owner says otherwise. Each question records the conservative choice that was implemented so work
 could continue. None of them blocks the current build.
 
 ## Q1. Should a chat instruction run at once or after a preview?
@@ -38,7 +38,7 @@ The running web server on this host binds `0.0.0.0:8123` and its configuration h
 token authentication as they are; nothing was changed. `[web].token_env` was added so a token
 can live in a gitignored env file rather than in the configuration.
 
-Decision needed: set a token (recommended) or bind to a private interface.
+Answered (owner): a token is set (kept in the gitignored env file, named by `token_env`).
 
 ## Q5. Which folder holds the parent-folder documents?
 
@@ -56,7 +56,7 @@ The configured planner (`[planner].agent = "codex"`) answers "usage limit" until
 2026, so every new plan fails at interpretation. The live verification used `claude` as the
 planner in an isolated copy of the configuration; the real configuration was not changed.
 
-Decision needed: keep `codex` and wait, or set the planner to `claude` on the Agents page.
+Answered (owner): the planner is `pi` with `deepseek/deepseek-v4-pro` at high thinking.
 
 ## Q7. Claude in code mode needs edit permission
 
@@ -65,4 +65,4 @@ it cannot edit files. The live code-writing run added
 `--permission-mode acceptEdits --allowedTools Read,Edit,Write,Bash(git *)` for `code` mode in
 the isolated copy only.
 
-Decision needed: whether to add those arguments to the real configuration.
+Answered (owner): added to the real configuration.
