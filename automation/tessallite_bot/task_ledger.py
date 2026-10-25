@@ -240,7 +240,7 @@ def scenario_step(db: sqlite3.Connection, *, run_id: int, index: int, project: s
                   parent_id: str | None = None, trigger_type: str = "event",
                   trigger_ref: str | None = None) -> dict[str, Any]:
     return create(db, source_type="scenario", source_key=f"scenario:{run_id}:{index}",
-                  title=task, project=project, owner="Chief of Staff",
+                  title=task[:200], project=project, owner="Chief of Staff",
                   scenario=scenario, run_id=run_id, branch=branch,
                   executor=tool, parent_id=parent_id, trigger_type=trigger_type,
                   trigger_ref=trigger_ref or event,
@@ -277,8 +277,12 @@ def record_job(coordinator: "Coordinator", job_id: str) -> dict[str, Any] | None
     )
     state = {"DONE": "COMPLETED", "FAILED": "FAILED", "STOPPED": "CANCELLED",
              "BLOCKED": "BLOCKED", "RUNNING": "RUNNING", "QUEUED": "QUEUED"}.get(job.state, "QUEUED")
+    if job.state == "QUEUED" and job.approval == "required":
+        state = "BLOCKED"  # approval remains a real blocker until granted
     result = coordinator.job_result(job) or {}
-    reason = str(result.get("error") or "").strip()
+    reason = str(result.get("error") or "").strip()[:1500]
+    if job.state == "QUEUED" and job.approval == "required":
+        reason = "Waiting for your approval"
     facts = {key: result[key] for key in
              ("state", "start_sha", "end_sha", "output_artifact", "exit_code")
              if key in result}
@@ -378,13 +382,26 @@ def brief(db: sqlite3.Connection, project: str | None = None) -> dict[str, Any]:
     # both the parent and the job would falsely double the team's completed work.
     tasks = [t for t in list_tasks(db, project=project, limit=1000)
              if not (t["source_type"] == "job" and t["parent_id"])]
-    counts = {state.lower(): sum(t["state"] == state for t in tasks) for state in STATES}
+    where = (" WHERE project=? AND " if project else " WHERE ") + (
+        "NOT (source_type='job' AND parent_id IS NOT NULL)")
+    rows = db.execute("SELECT state, COUNT(*) AS n FROM work_tasks" + where
+                      + " GROUP BY state", (project,) if project else ())
+    counts = {state.lower(): 0 for state in STATES}
+    for row in rows:
+        counts[row["state"].lower()] = row["n"]
     running = [t for t in tasks if t["state"] == "RUNNING"]
     blocked = [t for t in tasks if t["state"] in ("BLOCKED", "FAILED")]
     next_tasks = [t for t in tasks if t["state"] in ("QUEUED", "ASSIGNED")]
     branches: dict[tuple[str, str], dict[str, Any]] = {}
-    for task in reversed(tasks):
-        if task["source_type"] != "scenario" or not task["branch"]:
+    branch_sql = "SELECT * FROM work_tasks WHERE source_type='scenario'"
+    branch_args = ()
+    if project:
+        branch_sql += " AND project=?"
+        branch_args = (project,)
+    branch_sql += " ORDER BY rowid ASC"
+    for raw_row in db.execute(branch_sql, branch_args).fetchall():
+        task = _row(raw_row)
+        if not task["branch"]:
             continue
         key = (task["project"] or "", task["branch"])
         result = branches.setdefault(key, {
@@ -438,7 +455,9 @@ def narration(briefing: dict[str, Any], *, max_items: int = 5) -> str:
     blockers = briefing["blocked"]
     pending = briefing["next"]
     completed = briefing["counts"].get("completed", 0)
-    result.append(f"{briefing['counts'].get('running', 0)} task(s) running; {completed} completed tasks recorded.")
+    total_running = briefing["counts"].get("running", 0)
+    result.append(f"{total_running} active task{'s' if total_running != 1 else ''}; "
+                  f"{completed} completed task{'s' if completed != 1 else ''} recorded.")
     for t in active[:max_items]:
         location = f" on {t['machine']}" if t["machine"] else ""
         result.append(f"{t['owner']} owns {t['title']}; {t['executor'] or 'assignee not chosen'}"
