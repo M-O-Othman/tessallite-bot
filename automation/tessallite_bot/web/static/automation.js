@@ -143,7 +143,13 @@ get('scenarioExample').addEventListener('click',()=>{
   notice('Example loaded but disabled. Adapt events, outcomes and tools before enabling.');
 });
 get('scenarioAdd').addEventListener('click',()=>{
-  try{collect();links.push(defaultLink(links.length));links[links.length-1].event='event_'+links.length;renderLinks();}
+  try{
+    collect();
+    const next=defaultLink(links.length);next.event='event_'+(links.length+1);
+    const previous=links[links.length-1];
+    if(previous && previous.outcomes.completed==='$done')previous.outcomes.completed=next.event;
+    links.push(next);renderLinks();
+  }
   catch(err){notice(err.message,true);}
 });
 get('scenarioSave').addEventListener('click',async()=>{
@@ -175,3 +181,7 @@ get('scenarioEnroll').addEventListener('submit',async e=>{
 });
 initTheme(null);
 refresh().then(()=>{if(state.definitions.length){display(state.definitions[0]);get('scenarioSelect').value=editing;}else display();});
+setInterval(async()=>{
+  if(document.hidden)return;
+  try{const updated=await api('/api/scenarios');state.runs=updated.runs;showRuns();}catch(e){/* last confirmed state stays visible */}
+},5000);

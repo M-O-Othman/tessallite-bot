@@ -232,8 +232,10 @@ function render() {
     return;
   }
   const counts=m.counts || {};
-  stats.textContent=(counts.running || 0)+' running · '+(counts.waiting || 0)+' awaiting approval · '+
-    ((counts.blocked || 0)+(counts.unreachable || 0))+' need attention · '+m.bots.length+' Bots';
+  const queuedScenarios=(!m.demonstration && data && data.scenario_runs || []).filter(r=>r.state==='QUEUED').length;
+  stats.textContent=(counts.running || 0)+' working · '+(counts.waiting || 0)+' approvals · '+
+    ((counts.blocked || 0)+(counts.unreachable || 0))+' attention · '+m.bots.length+' Bots'+
+    (queuedScenarios ? ' · '+queuedScenarios+' scenario branches queued' : '');
   badge.hidden=!m.demonstration;
   preview.textContent=m.demonstration?'Back to live':'Motion demo';
   const key=JSON.stringify([m.demonstration,m.bots.map((b) =>
