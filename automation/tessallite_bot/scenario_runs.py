@@ -293,62 +293,67 @@ def complete(
             "$done": "DONE", "$blocked": "BLOCKED", "$pause": "PAUSED",
         }.get(target, "QUEUED")
         now = _now()
-        updated = coordinator.db.execute(
-            "UPDATE scenario_runs SET state = ?, event = ?, transitions = ?, context_json = ?, "
-            "claim_token = NULL, claimed_utc = NULL, updated_utc = ? "
-            "WHERE id = ? AND state = 'RUNNING' AND claim_token = ?",
-            (next_state, target if next_state == "QUEUED" else run["event"],
-             turns, json.dumps(merged_context, sort_keys=True), now, run_id, claim_token),
-        )
-        if updated.rowcount != 1:
+        try:
+            updated = coordinator.db.execute(
+                "UPDATE scenario_runs SET state = ?, event = ?, transitions = ?, context_json = ?, "
+                "claim_token = NULL, claimed_utc = NULL, updated_utc = ? "
+                "WHERE id = ? AND state = 'RUNNING' AND claim_token = ?",
+                (next_state, target if next_state == "QUEUED" else run["event"],
+                 turns, json.dumps(merged_context, sort_keys=True), now, run_id, claim_token),
+            )
+            if updated.rowcount != 1:
+                coordinator.db.rollback()
+                raise ConfigError("scenario task was already completed or claimed elsewhere")
+            coordinator.db.execute(
+                "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (run_id, now, run["event"], step["tool"], outcome, target,
+                 json.dumps(evidence, sort_keys=True, default=str)),
+            )
+            recorded = task_ledger.by_source(coordinator.db, f"scenario:{run_id}:{run['transitions']}")
+            if recorded is None:
+                recorded = task_ledger.scenario_step(
+                    coordinator.db, run_id=run_id, index=run["transitions"],
+                    project=run["project"], scenario=run["scenario"],
+                    branch=run["subject"], event=step["event"],
+                    task=step["task"], tool=step["tool"],
+                )
+            factual = dict(evidence)
+            if isinstance(factual.get("counts"), dict) and factual.get("report"):
+                factual["head_sha"] = merged_context.get("head_sha")
+            failed = target in {"$blocked", "$pause"} or outcome.lower() in {
+                "failed", "error", "timeout", "blocked", "review_failed"
+            }
+            next_step = next((item for item in snapshot["steps"] if item["event"] == target), None)
+            reason = str(evidence.get("error") or evidence.get("reason") or outcome)[:1500]
+            task_ledger.change(
+                coordinator.db, recorded["id"],
+                state="BLOCKED" if target in {"$blocked", "$pause"} else "FAILED" if failed else "COMPLETED",
+                outcome=outcome if not failed else None,
+                completion=(str(evidence.get("summary") or outcome)[:200] if not failed else None),
+                progress="Step finished: " + outcome,
+                blocker=reason if failed else None,
+                evidence=factual,
+                next_action=(next_step["task"][:250] if next_step
+                             else "Workflow complete" if next_state == "DONE"
+                             else "Attention required"),
+                actor="scenario engine",
+            )
+            if next_step is not None:
+                task_ledger.scenario_step(
+                    coordinator.db, run_id=run_id, index=turns,
+                    project=run["project"], scenario=run["scenario"],
+                    branch=run["subject"], event=target, task=next_step["task"],
+                    tool=next_step["tool"], parent_id=recorded["id"],
+                    trigger_type="outcome", trigger_ref=outcome,
+                )
+            events.record(coordinator.db, "scenario_outcome", repository=run["project"],
+                          branch=run["subject"], scenario=run["scenario"], run_id=run_id,
+                          event=run["event"], tool=step["tool"], outcome=outcome, next_event=target)
+        except Exception:
+            # Revert the scenario claim and its audit task together on any error.
             coordinator.db.rollback()
-            raise ConfigError("scenario task was already completed or claimed elsewhere")
-        coordinator.db.execute(
-            "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
-            "VALUES (?,?,?,?,?,?,?)",
-            (run_id, now, run["event"], step["tool"], outcome, target,
-             json.dumps(evidence, sort_keys=True, default=str)),
-        )
-        recorded = task_ledger.by_source(coordinator.db, f"scenario:{run_id}:{run['transitions']}")
-        if recorded is None:
-            recorded = task_ledger.scenario_step(
-                coordinator.db, run_id=run_id, index=run["transitions"],
-                project=run["project"], scenario=run["scenario"],
-                branch=run["subject"], event=step["event"],
-                task=step["task"], tool=step["tool"],
-            )
-        factual = dict(evidence)
-        if isinstance(factual.get("counts"), dict) and factual.get("report"):
-            factual["head_sha"] = merged_context.get("head_sha")
-        failed = target in {"$blocked", "$pause"} or outcome.lower() in {
-            "failed", "error", "timeout", "blocked", "review_failed"
-        }
-        next_step = next((item for item in snapshot["steps"] if item["event"] == target), None)
-        reason = str(evidence.get("error") or evidence.get("reason") or outcome)[:1500]
-        task_ledger.change(
-            coordinator.db, recorded["id"],
-            state="BLOCKED" if target in {"$blocked", "$pause"} else "FAILED" if failed else "COMPLETED",
-            outcome=outcome if not failed else None,
-            completion=(str(evidence.get("summary") or outcome)[:200] if not failed else None),
-            progress="Step finished: " + outcome,
-            blocker=reason if failed else None,
-            evidence=factual,
-            next_action=(next_step["task"][:250] if next_step
-                         else "Workflow complete" if next_state == "DONE"
-                         else "Attention required"),
-            actor="scenario engine",
-        )
-        if next_step is not None:
-            task_ledger.scenario_step(
-                coordinator.db, run_id=run_id, index=turns,
-                project=run["project"], scenario=run["scenario"],
-                branch=run["subject"], event=target, task=next_step["task"],
-                tool=next_step["tool"], parent_id=recorded["id"],
-                trigger_type="outcome", trigger_ref=outcome,
-            )
-        events.record(coordinator.db, "scenario_outcome", repository=run["project"],
-                      branch=run["subject"], scenario=run["scenario"], run_id=run_id,
-                      event=run["event"], tool=step["tool"], outcome=outcome, next_event=target)
+            raise
         coordinator.db.commit()
         return _row(_get(coordinator, run_id))
 
