@@ -266,7 +266,7 @@ now = "Probe card shows each machine's output."
 
 [features.status_coordinator]
 former = "Status bar: coordinator state"
-ui = [["chat.js", "Coordinator online"]]
+ui = [["chat.js", "Coordinator connected"]]
 now = "Status line under the input."
 
 [features.status_db]
