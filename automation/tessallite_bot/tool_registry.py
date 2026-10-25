@@ -17,6 +17,8 @@ ID = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
 TYPES = frozenset({"string", "integer", "number", "boolean", "string_list"})
 MAX_TOOLS = 100
 MAX_FIELDS = 24
+# Trusted installed controller-side runners, not hardcoded scenario workflows.
+CONNECTED_ADAPTERS = frozenset({"archive_zip"})
 
 @dataclass(frozen=True)
 class ToolParameter:
@@ -78,7 +80,7 @@ def parse_tools(raw: dict[str, Any]) -> dict[str, ToolDefinition]:
             desc = spec.get("description", "")
             required = spec.get("required", False)
             choices = spec.get("choices", [])
-            if kind not in TYPES:
+            if not isinstance(kind, str) or kind not in TYPES:
                 raise _error(ref, f"type must be one of {', '.join(sorted(TYPES))}")
             if not isinstance(desc, str) or not desc.strip() or len(desc) > 500:
                 raise _error(ref, "description must be 1–500 characters")
@@ -97,6 +99,7 @@ def describe_tool(tool: ToolDefinition) -> dict[str, Any]:
     return {
         "id": tool.name, "label": tool.label, "description": tool.description,
         "adapter": tool.adapter, "enabled": tool.enabled, "projects": list(tool.projects),
+        "adapter_connected": tool.adapter in CONNECTED_ADAPTERS,
         "parameters": {
             name: {"type": spec.type, "description": spec.description,
                    "required": spec.required, "choices": list(spec.choices)}

@@ -68,8 +68,9 @@ function liveModel() {
     || a.name.localeCompare(b.name));
   const event = data.events && data.events[0];
   const who = event && bots.find((b) => b.id === event.operator);
+  const toolName = event && event.kind === 'tool_executed' && event.detail && event.detail.tool;
   const latest = event
-    ? (who ? who.name : (event.machine || 'Team')) + ' · ' +
+    ? (toolName || (who ? who.name : (event.machine || 'Team'))) + ' · ' +
       (event.kind || 'activity').replace(/_/g,' ') +
       (event.branch ? ' · ' + event.branch : '')
     : 'Your Bots are ready. Assign work in the conversation.';

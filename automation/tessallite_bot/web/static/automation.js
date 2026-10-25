@@ -53,7 +53,7 @@ function toolOptions(selected) {
   }
   options.push('<option value=""'+(!selected?' selected':'')+'>Choose a Tool</option>');
   for(const tool of state.tools || []) {
-    add(tool.id, tool.label + (tool.enabled?'':' · disabled'));
+    add(tool.id, tool.label + (tool.enabled?(tool.adapter_connected?'':' · adapter not connected'):' · disabled'));
   }
   // Preserve legacy/older scenario steps until their Tool is registered.
   if(selected && !ids.has(selected))add(selected, selected+' · not registered');
@@ -158,7 +158,7 @@ function renderToolList(){
     const row=html('<div class="tool-library-row">'+
       '<div><strong>'+esc(tool.label)+'</strong><p>'+esc(tool.description)+'</p>'+
       '<small>'+esc(Object.keys(tool.parameters||{}).join(' · ')||'No inputs')+'</small></div>'+
-      '<div class="tool-library-row-actions"><span>'+esc(tool.enabled?'Enabled':'Disabled')+'</span>'+
+      '<div class="tool-library-row-actions"><span>'+esc(tool.enabled?(tool.adapter_connected?'Adapter installed':'Needs adapter'):'Disabled')+'</span>'+
       '<button type="button" class="btn" data-edit-tool="'+esc(tool.id)+'">Edit</button></div></div>');
     row.querySelector('button').addEventListener('click',()=>showTool(tool));
     host.appendChild(row);
