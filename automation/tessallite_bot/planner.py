@@ -79,7 +79,7 @@ def _capability_summary(config: Config) -> str:
     lines.append(f"- machine {ANY_MACHINE!r}: let the coordinator choose a suitable machine")
     if config.operators:
         lines.append("")
-        lines.append("Operators (named workers; each works on one machine with the harnesses listed):")
+        lines.append("Bots (persistent team identities; each has its own machine, coding harnesses and role):")
         for op in sorted(config.operators.values(), key=lambda o: o.name):
             lines.append(
                 f"- operator {op.name!r} ({op.display_name}): machine {op.machine!r}; harnesses: "

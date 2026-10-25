@@ -95,8 +95,8 @@ intro = "Coding harness commands installed on your machines and assigned to Bots
     { key = "max_passes", type = "int", label = "Planning passes" },
     { key = "timeout_seconds", type = "int", label = "Timeout (seconds)" },
     { key = "follow_up_requires_dependency", type = "bool", label = "Follow-up pass only for plans with dependencies" },
-    { key = "system_prompt", type = "textarea", label = "Planner instructions" },
-    { key = "extra_instructions", type = "textarea", label = "Extra planner instructions" },
+    { key = "system_prompt", type = "textarea", label = "Team Lead instructions" },
+    { key = "extra_instructions", type = "textarea", label = "Additional Team Lead instructions" },
   ]
 
   [[pages.sections]]
@@ -272,7 +272,7 @@ intro = "Scheduling, validation, worker safeguards, the chat page and the web se
   kind = "single"
   title = "Chat"
   fields = [
-    { key = "confirm_before_dispatch", type = "bool", label = "Show the planner's interpretation before dispatching" },
+    { key = "confirm_before_dispatch", type = "bool", label = "Review the Team Lead workplan before dispatching" },
     { key = "recent_plans", type = "int", label = "Plans listed by default" },
   ]
 

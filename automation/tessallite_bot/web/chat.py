@@ -209,10 +209,10 @@ def _setup(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
         {"label": "Setup Wizard", "href": "/setup"},
         {"label": "Projects", "href": "/setup#project"},
         {"label": "Machines", "href": "/setup#machines"},
-        {"label": "Operators", "href": "/setup#operators"},
+        {"label": "Bots", "href": "/setup#operators"},
         {"label": "Tools and safety", "href": "/setup#tools"},
     ]
-    return _reply("setup", "The Setup Wizard walks through projects, machines, Operators and tools, and checks "
+    return _reply("setup", "The Setup Wizard walks through projects, machines, Bots and automation, and checks "
                   "everything before saving. It changes nothing until you save.", {"type": "links", "links": links})
 
 
@@ -267,7 +267,7 @@ def _amend(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     if plan is None:
         return _reply("amend", f"There is no plan {g.get('plan')}.")
     updated, interpretation = c.amend(plan.id, g["text"].strip())
-    note = f" Planner: {interpretation.error}" if interpretation and interpretation.error else ""
+    note = f" Team Lead: {interpretation.error}" if interpretation and interpretation.error else ""
     return _reply("amend", f"Amendment added to plan {plan.id}.{note}", plan_card(c, updated))
 
 
@@ -294,7 +294,7 @@ def _tick(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
 def _preview(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     text = g["text"].strip()
     preview = run_preview(c, text, g.get("_project"))
-    return _reply("preview", "The planner's interpretation. Nothing has been recorded or started.",
+    return _reply("preview", "The Team Lead interpreted your workplan. Nothing has been started.",
                   {"type": "preview", "plan_text": text, "preview": preview})
 
 
@@ -396,7 +396,7 @@ def _machines(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
 
 def _agents(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     registry = agent_registry(c.config)
-    return _reply("agents", f"{registry['count']} agent(s); the planner is {registry['planner_agent']}.",
+    return _reply("agents", f"{registry['count']} coding harness(es); Team Lead uses {registry['planner_agent']}.",
                   {"type": "agents", **registry})
 
 
@@ -459,11 +459,11 @@ def _instruction(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     text = g["text"]
     if c.config.chat.confirm_before_dispatch:
         preview = run_preview(c, text, g.get("_project"))
-        reply = _reply(INSTRUCTION, "This is how the planner reads the instruction. Nothing has started; "
+        reply = _reply(INSTRUCTION, "This is how the Team Lead understands the instruction. Nothing has started; "
                        "dispatch it or discard it.", {"type": "preview", "plan_text": text, "preview": preview})
         return reply
     plan, interpretation = c.create_plan(text, default_repository=g.get("_project"))
-    note = f" Planner: {interpretation.error}" if interpretation.error else ""
+    note = f" Team Lead: {interpretation.error}" if interpretation.error else ""
     return _reply(INSTRUCTION, f"Plan {plan.id} created.{note}", plan_card(c, plan))
 
 
