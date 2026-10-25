@@ -1,7 +1,12 @@
-# Workday loop — open questions
+# Workday loop — questions (ANSWERED 2026-10-25)
 
-Blocks: lanes W2 to W6 in `work/workday-loop-plan.md`. The scenario is configured but
-nothing executes until these are answered.
+Owner answers, verbatim in substance:
+- Q1: B (the AI decides each step; software only enforces the rules).
+- Q2: the severity format is already defined in GPT.
+- Q3: fine for the sample, where Bots may override each other's work; a real project needs isolated work.
+- Q4: defined in the flow; the Chief of Staff (planner) creates the integration branch.
+- Q5: starts with a user request and continues until every branch is converged, merged, reviewed and its findings fixed.
+- Clarification: the workday flow is one configured scenario; scenarios are configured, so the engine stays generic.
 
 ## Q1. How does the Chief of Staff decide?
 

@@ -24,6 +24,7 @@ class ScenarioInput(BaseModel):
     projects: list[str] = Field(default_factory=list)
     description: str = ""
     integration_branch: str | None = None
+    policy: dict[str, Any] | None = None
     start_event: str
     steps: list[dict[str, Any]]
 
@@ -90,6 +91,8 @@ def save_scenario(scenario_id: str, payload: ScenarioInput, request: Request) ->
         "start_event": payload.start_event,
         "steps": steps,
     }
+    if payload.policy is not None:
+        candidate["policy"] = payload.policy
     coordinator = request.app.state.coordinator
     with coordinator._lock:
         source = coordinator.config.source

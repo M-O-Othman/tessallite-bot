@@ -46,6 +46,9 @@ EVENT_KINDS = (
     "scenario_tool_claimed",
     "scenario_outcome",
     "tool_executed",
+    "scenario_task_released",
+    "integration_trust",
+    "loop_activity",
 )
 
 

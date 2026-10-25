@@ -32,6 +32,25 @@ class ScenarioDefinition:
     steps: dict[str, ScenarioStep]
     description: str = ""
     integration_branch: str | None = None
+    policy: "ScenarioPolicy | None" = None
+
+
+@dataclass(frozen=True)
+class ScenarioPolicy:
+    """Owner-configured decision rules; the loop driver enforces them, the AI cannot override them.
+
+    Outcome names refer to the scenario's own declared outcomes, so each
+    scenario defines its own vocabulary and rules.
+    """
+    blocking_severities: tuple[str, ...] = ()
+    minor_severities: tuple[str, ...] = ()
+    approving_outcomes: tuple[str, ...] = ()   # refused while any blocking finding exists
+    clean_outcomes: tuple[str, ...] = ()       # refused while any finding exists
+    waiver_outcomes: tuple[str, ...] = ()      # no blocking finding, and a written reason
+    trust_outcomes: tuple[str, ...] = ()       # mark the integration branch trusted
+    fallback_outcome: str = ""                 # used when a decision breaks a rule
+    integration_start_event: str = ""          # where a run for the integration branch starts
+    merge_requires_trusted_integration: bool = True
 
 
 def parse_scenarios(raw: dict[str, Any]) -> dict[str, ScenarioDefinition]:
@@ -89,6 +108,9 @@ def parse_scenarios(raw: dict[str, Any]) -> dict[str, ScenarioDefinition]:
             for outcome, target in step.outcomes.items():
                 if target not in TERMINALS and target not in steps:
                     raise ConfigError(f"[{where}] {step.event}.{outcome} leads to missing event {target!r}")
+        policy = _parse_policy(where, node.get("policy"), steps)
+        if policy and policy.integration_start_event and not node.get("integration_branch"):
+            raise ConfigError(f"[{where}.policy].integration_start_event needs an integration_branch")
         integration = node.get("integration_branch")
         if integration is not None and (not isinstance(integration, str) or not integration.strip()):
             raise ConfigError(f"[{where}].integration_branch must be a branch name or omitted")
@@ -97,8 +119,72 @@ def parse_scenarios(raw: dict[str, Any]) -> dict[str, ScenarioDefinition]:
             start_event=start, steps=steps,
             description=str(node.get("description") or ""),
             integration_branch=integration,
+            policy=policy,
         )
     return definitions
+
+
+_OUTCOME_LISTS = ("approving_outcomes", "clean_outcomes", "waiver_outcomes", "trust_outcomes")
+
+
+def _parse_policy(where: str, raw: Any, steps: dict[str, ScenarioStep]) -> ScenarioPolicy | None:
+    if raw is None:
+        return None
+    ref = f"{where}.policy"
+    if not isinstance(raw, dict):
+        raise ConfigError(f"[{ref}] must be a table")
+    declared = {name for step in steps.values() for name in step.outcomes}
+
+    def names(key: str, *, outcomes: bool) -> tuple[str, ...]:
+        value = raw.get(key, [])
+        if not isinstance(value, list) or any(not isinstance(v, str) or not v.strip() for v in value):
+            raise ConfigError(f"[{ref}].{key} must be a list of names")
+        if outcomes:
+            unknown = [v for v in value if v not in declared]
+            if unknown:
+                raise ConfigError(f"[{ref}].{key} names undeclared outcome(s): {', '.join(unknown)}")
+            return tuple(value)
+        return tuple(v.upper() for v in value)
+
+    fallback = raw.get("fallback_outcome", "")
+    if not isinstance(fallback, str) or (fallback and fallback not in declared):
+        raise ConfigError(f"[{ref}].fallback_outcome must be a declared outcome")
+    start = raw.get("integration_start_event", "")
+    if not isinstance(start, str) or (start and start not in steps):
+        raise ConfigError(f"[{ref}].integration_start_event must match a step's event")
+    gate = raw.get("merge_requires_trusted_integration", True)
+    if not isinstance(gate, bool):
+        raise ConfigError(f"[{ref}].merge_requires_trusted_integration must be true or false")
+    known = {"blocking_severities", "minor_severities", "fallback_outcome",
+             "integration_start_event", "merge_requires_trusted_integration", *_OUTCOME_LISTS}
+    extra = sorted(set(raw) - known)
+    if extra:
+        raise ConfigError(f"[{ref}] has unknown key(s): {', '.join(extra)}")
+    policy = ScenarioPolicy(
+        blocking_severities=names("blocking_severities", outcomes=False),
+        minor_severities=names("minor_severities", outcomes=False),
+        fallback_outcome=fallback,
+        integration_start_event=start,
+        merge_requires_trusted_integration=gate,
+        **{key: names(key, outcomes=True) for key in _OUTCOME_LISTS},
+    )
+    guarded = policy.approving_outcomes + policy.clean_outcomes + policy.waiver_outcomes
+    if guarded and not policy.fallback_outcome:
+        raise ConfigError(f"[{ref}] guards outcomes, so it needs a fallback_outcome")
+    return policy
+
+
+def policy_dict(policy: ScenarioPolicy | None) -> dict[str, Any] | None:
+    if policy is None:
+        return None
+    return {
+        "blocking_severities": list(policy.blocking_severities),
+        "minor_severities": list(policy.minor_severities),
+        "fallback_outcome": policy.fallback_outcome,
+        "integration_start_event": policy.integration_start_event,
+        "merge_requires_trusted_integration": policy.merge_requires_trusted_integration,
+        **{key: list(getattr(policy, key)) for key in _OUTCOME_LISTS},
+    }
 
 
 def describe_scenario(scenario: ScenarioDefinition) -> dict[str, Any]:
@@ -108,6 +194,7 @@ def describe_scenario(scenario: ScenarioDefinition) -> dict[str, Any]:
         "enabled": scenario.enabled, "projects": list(scenario.projects),
         "start_event": scenario.start_event, "description": scenario.description,
         "integration_branch": scenario.integration_branch,
+        "policy": policy_dict(scenario.policy),
         "steps": [
             {"event": step.event, "task": step.task, "tool": step.tool, "outcomes": dict(step.outcomes)}
             for step in scenario.steps.values()

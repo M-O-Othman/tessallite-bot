@@ -10,7 +10,7 @@ import json
 import secrets
 import sqlite3
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 from . import events
 from .branches import sanitize_ref
@@ -53,6 +53,16 @@ CREATE TABLE IF NOT EXISTS scenario_history (
   next_event TEXT NOT NULL,
   evidence_json TEXT NOT NULL,
   FOREIGN KEY (run_id) REFERENCES scenario_runs(id)
+);
+CREATE TABLE IF NOT EXISTS integration_trust (
+  scenario TEXT NOT NULL,
+  project TEXT NOT NULL,
+  branch TEXT NOT NULL,
+  trusted INTEGER NOT NULL,
+  sha TEXT,
+  reason TEXT NOT NULL DEFAULT '',
+  updated_utc TEXT NOT NULL,
+  PRIMARY KEY (scenario, project, branch)
 );
 """
 
@@ -110,13 +120,21 @@ def history(coordinator: "Coordinator", run_id: int) -> list[dict[str, Any]]:
 def enqueue(
     coordinator: "Coordinator", scenario_name: str, project: str, branch: str,
     *, sha: str | None = None, context: dict[str, Any] | None = None,
+    start_event: str | None = None,
 ) -> dict[str, Any]:
-    """Submitting a branch records work, never automatically starts a tool."""
+    """Submitting a branch records work, never automatically starts a tool.
+
+    ``start_event`` lets the loop driver start an integration-branch run at the
+    event its scenario policy names; owners always start at the scenario start.
+    """
     with coordinator._lock:
         scenario: ScenarioDefinition | None = coordinator.config.scenarios.get(scenario_name)
         if not scenario or not scenario.enabled or project not in scenario.projects:
             raise ConfigError(f"scenario {scenario_name!r} is not enabled for project {project!r}")
         coordinator.config.repository(project)
+        first_event = start_event or scenario.start_event
+        if first_event not in scenario.steps:
+            raise ConfigError(f"scenario {scenario_name!r} has no event {first_event!r}")
         if not branch or sanitize_ref(branch) != branch:
             raise ConfigError("branch must be a valid, unchanged Git ref name")
         if sha is not None and (len(sha) != 40 or any(c not in "0123456789abcdefABCDEF" for c in sha)):
@@ -147,20 +165,21 @@ def enqueue(
                 "INSERT INTO scenario_runs "
             "(scenario, project, subject, state, event, snapshot_json, context_json, created_utc, updated_utc) "
             "VALUES (?,?,?,?,?,?,?,?,?)",
-            (scenario.name, project, branch, "QUEUED", scenario.start_event,
+            (scenario.name, project, branch, "QUEUED", first_event,
                  json.dumps(doc), json.dumps(payload, sort_keys=True), moment, moment),
             )
         except sqlite3.IntegrityError:
             coordinator.db.rollback()
             raise ConfigError(f"branch {branch!r} is already enrolled in this scenario") from None
         events.record(coordinator.db, "scenario_enqueued", repository=project, branch=branch,
-                      scenario=scenario.name, run_id=cursor.lastrowid, event=scenario.start_event)
+                      scenario=scenario.name, run_id=cursor.lastrowid, event=first_event)
         coordinator.db.commit()
         return _row(_get(coordinator, cursor.lastrowid))
 
 
 def claim(
     coordinator: "Coordinator", tool: str, *, project: str | None = None,
+    accept: "Callable[[dict[str, Any]], bool] | None" = None,
 ) -> dict[str, Any] | None:
     """A registered tool runner requests its next turn; oldest waiting branch wins.
 
@@ -185,6 +204,11 @@ def claim(
             snapshot = _definition(run)
             step = next((s for s in snapshot["steps"] if s["event"] == run["event"]), None)
             if step is None or step["tool"] != tool:
+                continue
+            if accept is not None and not accept(
+                {"run_id": run["id"], "scenario": run["scenario"], "project": run["project"],
+                 "branch": run["subject"], "event": run["event"], "snapshot": snapshot}
+            ):
                 continue
             token = secrets.token_hex(24)
             now = _now()
@@ -213,9 +237,13 @@ def claim(
 
 def complete(
     coordinator: "Coordinator", run_id: int, claim_token: str,
-    outcome: str, evidence: dict[str, Any],
+    outcome: str, evidence: dict[str, Any], context_patch: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Advance only on the current tool's attested outcome; preserve full audit history."""
+    """Advance only on the current tool's attested outcome; preserve full audit history.
+
+    ``context_patch`` carries facts later steps need (the reviewed SHA, the
+    report path); it is merged into the run context in the same transaction.
+    """
     with coordinator._lock:
         run = _get(coordinator, run_id)
         if run["state"] != "RUNNING" or not secrets.compare_digest(run["claim_token"] or "", claim_token):
@@ -227,6 +255,10 @@ def complete(
             raise ConfigError(f"{step['event']!r} has no declared outcome {outcome!r}")
         if not isinstance(evidence, dict) or not evidence or len(json.dumps(evidence)) > 64_000:
             raise ConfigError("tool results require bounded, nonempty evidence")
+        merged_context = json.loads(run["context_json"])
+        merged_context.update(context_patch or {})
+        if len(json.dumps(merged_context)) > 64_000:
+            raise ConfigError("scenario context must stay smaller than 64 KB")
         turns = run["transitions"] + 1
         if turns > 500:
             raise ConfigError("scenario exceeded 500 transitions; pause and inspect the loop")
@@ -235,11 +267,11 @@ def complete(
         }.get(target, "QUEUED")
         now = _now()
         updated = coordinator.db.execute(
-            "UPDATE scenario_runs SET state = ?, event = ?, transitions = ?, "
+            "UPDATE scenario_runs SET state = ?, event = ?, transitions = ?, context_json = ?, "
             "claim_token = NULL, claimed_utc = NULL, updated_utc = ? "
             "WHERE id = ? AND state = 'RUNNING' AND claim_token = ?",
             (next_state, target if next_state == "QUEUED" else run["event"],
-             turns, now, run_id, claim_token),
+             turns, json.dumps(merged_context, sort_keys=True), now, run_id, claim_token),
         )
         if updated.rowcount != 1:
             coordinator.db.rollback()
@@ -255,3 +287,92 @@ def complete(
                       event=run["event"], tool=step["tool"], outcome=outcome, next_event=target)
         coordinator.db.commit()
         return _row(_get(coordinator, run_id))
+
+
+def attach(coordinator: "Coordinator", run_id: int, claim_token: str, facts: dict[str, Any]) -> None:
+    """Record facts about a claimed task in progress (for example its plan id), so a restart can resume it."""
+    with coordinator._lock:
+        run = _get(coordinator, run_id)
+        if run["state"] != "RUNNING" or not secrets.compare_digest(run["claim_token"] or "", claim_token):
+            raise ConfigError("scenario task is no longer claimed by this runner")
+        context = json.loads(run["context_json"])
+        context.update(facts)
+        coordinator.db.execute(
+            "UPDATE scenario_runs SET context_json = ?, updated_utc = ? WHERE id = ?",
+            (json.dumps(context, sort_keys=True), _now(), run_id),
+        )
+        coordinator.db.commit()
+
+
+def release(coordinator: "Coordinator", run_id: int, claim_token: str, reason: str) -> None:
+    """Give a claimed task back to the queue unchanged (a tool could not start it)."""
+    with coordinator._lock:
+        updated = coordinator.db.execute(
+            "UPDATE scenario_runs SET state = 'QUEUED', claim_token = NULL, claimed_utc = NULL, "
+            "updated_utc = ? WHERE id = ? AND state = 'RUNNING' AND claim_token = ?",
+            (_now(), run_id, claim_token),
+        )
+        if updated.rowcount == 1:
+            run = _get(coordinator, run_id)
+            events.record(coordinator.db, "scenario_task_released", repository=run["project"],
+                          branch=run["subject"], scenario=run["scenario"], run_id=run_id,
+                          event=run["event"], reason=reason[:300])
+        coordinator.db.commit()
+
+
+def claimed(coordinator: "Coordinator") -> list[dict[str, Any]]:
+    """Tasks currently claimed, with their tokens: only the loop driver uses this, to resume after a restart."""
+    with coordinator._lock:
+        rows = coordinator.db.execute("SELECT * FROM scenario_runs WHERE state = 'RUNNING'").fetchall()
+        result = []
+        for row in rows:
+            snapshot = _definition(row)
+            step = next((s for s in snapshot["steps"] if s["event"] == row["event"]), None)
+            result.append({
+                "run_id": row["id"], "scenario": row["scenario"], "project": row["project"],
+                "branch": row["subject"], "event": row["event"], "claim_token": row["claim_token"],
+                "task": step["task"] if step else "", "tool": step["tool"] if step else "",
+                "outcomes": step["outcomes"] if step else {},
+                "context": json.loads(row["context_json"]), "snapshot": snapshot,
+            })
+        return result
+
+
+def active_subjects(coordinator: "Coordinator", scenario: str, project: str) -> set[str]:
+    with coordinator._lock:
+        return {
+            row["subject"] for row in coordinator.db.execute(
+                "SELECT subject FROM scenario_runs WHERE scenario = ? AND project = ? "
+                "AND state IN ('QUEUED','RUNNING','PAUSED')", (scenario, project),
+            )
+        }
+
+
+def trust(coordinator: "Coordinator", scenario: str, project: str, branch: str) -> dict[str, Any]:
+    """An integration branch nobody has merged into yet is trusted."""
+    with coordinator._lock:
+        row = coordinator.db.execute(
+            "SELECT * FROM integration_trust WHERE scenario = ? AND project = ? AND branch = ?",
+            (scenario, project, branch),
+        ).fetchone()
+        if row is None:
+            return {"trusted": True, "sha": None, "reason": "nothing merged yet", "updated_utc": None}
+        return {"trusted": bool(row["trusted"]), "sha": row["sha"], "reason": row["reason"],
+                "updated_utc": row["updated_utc"]}
+
+
+def set_trust(
+    coordinator: "Coordinator", scenario: str, project: str, branch: str,
+    *, trusted: bool, sha: str | None, reason: str,
+) -> None:
+    with coordinator._lock:
+        coordinator.db.execute(
+            "INSERT INTO integration_trust (scenario, project, branch, trusted, sha, reason, updated_utc) "
+            "VALUES (?,?,?,?,?,?,?) ON CONFLICT(scenario, project, branch) DO UPDATE SET "
+            "trusted = excluded.trusted, sha = excluded.sha, reason = excluded.reason, "
+            "updated_utc = excluded.updated_utc",
+            (scenario, project, branch, int(trusted), sha, reason[:2000], _now()),
+        )
+        events.record(coordinator.db, "integration_trust", repository=project, branch=branch,
+                      scenario=scenario, trusted=trusted, sha=sha, reason=reason[:300])
+        coordinator.db.commit()

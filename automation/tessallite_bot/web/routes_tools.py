@@ -49,7 +49,13 @@ def list_tools(request: Request) -> dict[str, Any]:
     return {
         "tools": [describe_tool(t) for t in cfg.tools.values()],
         "examples": starter_tools(),
-        "executors": {"archive_zip": "Available locally", "gpt_bridge": "Not connected to scenario runner"},
+        "executors": {
+            "archive_zip": "Available locally",
+            "gpt_bridge": "Scenario step: review job by the configured review agent",
+            "chief_of_staff": "Scenario step: decision by the planner, checked against the scenario policy",
+            "fixer_bot": "Scenario step: a free fixer Bot fixes, self-reviews, commits and pushes",
+            "git_merge": "Scenario step: software merges the reviewed commit into the integration branch",
+        },
     }
 
 
@@ -117,7 +123,7 @@ def execute_tool(tool_id: str, payload: ExecuteInput, request: Request) -> dict[
     if not tool.enabled:
         raise HTTPException(status_code=403, detail="Tool is disabled")
     if tool.adapter != "archive_zip":
-        raise HTTPException(status_code=409, detail="This tool's execution adapter is not connected")
+        raise HTTPException(status_code=409, detail="This tool runs only as a scenario step, not on its own")
     coordinator = request.app.state.coordinator
     try:
         # File compression is I/O-heavy: do not hold the coordinator state lock

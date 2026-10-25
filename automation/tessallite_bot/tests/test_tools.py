@@ -75,14 +75,14 @@ class TestToolAPI(ToolApiCase):
             "parameters": {"sources": ["README.md"], "archive_name": "x.zip"}})
         self.assertEqual(res.status_code, 403)
 
-    def test_unconnected_gpt_adapter_returns_explicit_error(self):
+    def test_gpt_adapter_refuses_direct_execution_outside_a_scenario(self):
         self.register("gpt_review")
         res = self.client.post("/api/tools/gpt_review/execute", json={
             "project": "default", "parameters": {
                 "repository": "default", "branch": "main",
                 "base_sha": "a"*40, "head_sha": "b"*40}})
         self.assertEqual(res.status_code, 409)
-        self.assertIn("not connected", res.text)
+        self.assertIn("only as a scenario step", res.text)
 
     def test_chief_of_staff_proposes_inputs_without_executing_zip(self):
         self.register("zip")

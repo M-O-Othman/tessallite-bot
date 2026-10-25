@@ -1,0 +1,88 @@
+# What the scenario loop driver sends to its tools, and how much it runs at once.
+#
+# This is content, not code.  Placeholders in braces are filled by the driver:
+#   {scenario} {repository} {branch} {task} {head_sha} {base_sha} {diff}
+#   {report} {severities} {blocking} {outcomes} {rules} {bot}
+#   {integration_note}
+# Which outcomes are allowed, and the rules a decision must keep, come from the
+# scenario's own [scenarios.<id>.policy] table, never from this file.
+
+# The agent that runs a review job ("gpt_bridge" adapter) and the largest diff it
+# is given.  A larger diff blocks the step instead of reviewing part of it.
+review_agent = "gpt"
+# Job modes used for review jobs (must not write) and fixer jobs (write one named branch).
+review_mode = "read"
+fix_mode = "code"
+max_diff_chars = 90000
+# A step that could not start or decide waits this long before it is tried again,
+# so a failing tool is never called in rapid succession.
+retry_after_seconds = 600
+
+# How many tasks of each adapter run at the same time.  Fixer Bots are limited by
+# the number of free Bots instead: each Bot works on one task at a time.
+[capacity]
+gpt_bridge = 1
+chief_of_staff = 1
+git_merge = 1
+
+[prompts]
+review = """
+Deep review of branch {branch} in repository {repository}.
+Reviewed commit: {head_sha}. Compared with: {base_sha}.
+
+Task for this review: {task}
+
+Review the change below in depth: correctness, security, data loss, error handling,
+tests, and whether it does what it claims.  Report every finding on its own line in
+exactly this form:
+
+- [SEVERITY] F<number>: <file>:<line> - <title>. <one-sentence explanation>
+
+SEVERITY is one of: {severities}.
+If there are no findings at all, write exactly: NO FINDINGS
+
+The change:
+
+{diff}
+"""
+
+decision = """
+You are the Chief of Staff of an automation loop.  You decide exactly one outcome for
+one step.  You do not write code and you do not run commands.
+
+Scenario: {scenario}
+Repository: {repository}
+Branch: {branch}{integration_note}
+Step task: {task}
+
+Allowed outcomes (choose exactly one): {outcomes}
+
+Rules set by the owner; software enforces them and replaces a decision that breaks them:
+{rules}
+
+Review report:
+<<<
+{report}
+>>>
+
+Answer with one JSON object and nothing else:
+{{"outcome": "<one allowed outcome>", "counts": {{"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}}, "reason": "<one or two plain sentences>"}}
+"""
+
+fix = """
+You are {bot}, a fixer on branch {branch} of repository {repository}.
+(Your personality and working attitude are added below by the worker.)
+
+1. Bring the branch up to date first: git pull --ff-only origin {branch}
+2. Task: {task}
+3. Fix every {blocking} finding in the review report below.  Fix lower findings
+   when the fix is small and safe.
+4. Run your own deep review of your changes and address what it finds.  Run the tests.
+5. Commit with a clear message, then push: git push origin {branch}
+   Never force-push.  Never commit to, merge into or push any other branch.
+
+Review report:
+<<<
+{report}
+>>>
+"""

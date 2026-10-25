@@ -262,6 +262,28 @@ def _approve(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
                     plan_id=plan.id, job_id=job.short_id)
 
 
+def _enroll(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    """The Chief of Staff queues a pushed branch in an enabled scenario; the loop starts it at its turn."""
+    project = g.get("_project")
+    enabled = [s for s in c.config.scenarios.values()
+               if s.enabled and (not project or project in s.projects)]
+    if g.get("name"):
+        enabled = [s for s in enabled if s.name == g["name"]]
+    if not enabled:
+        where = f" for project {project}" if project else ""
+        return _reply("enroll", f"No enabled scenario{where} can take the branch. Open Automation to enable one.")
+    if len(enabled) > 1:
+        return _reply("enroll", "More than one scenario is enabled; name one: add "
+                      f"{g['branch']} to scenario " + " | ".join(s.name for s in enabled) + ".")
+    scenario = enabled[0]
+    if not project and len(scenario.projects) != 1:
+        return _reply("enroll", f"Select the project first; scenario {scenario.name} serves "
+                      + ", ".join(scenario.projects) + ".")
+    target = project or scenario.projects[0]
+    return _confirm("enroll", f"queue branch {g['branch']} of {target} in scenario {scenario.name}",
+                    name=scenario.name, branch=g["branch"], project=target)
+
+
 def _amend(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     plan = _find_plan(c, g.get("plan"))
     if plan is None:
@@ -474,6 +496,7 @@ HANDLERS: dict[str, Callable[[Coordinator, dict[str, str]], dict[str, Any]]] = {
     "setup": _setup,
     "settings": _settings,
     "clear": _clear,
+    "enroll": _enroll,
     "approve": _approve,
     "stop": _stop,
     "resume": _resume,

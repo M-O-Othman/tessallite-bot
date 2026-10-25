@@ -8,6 +8,7 @@ let toolExamples = {};
 let editingTool = null;
 let links = [];
 let editing = null;
+let kept={description:'',policy:null};
 
 function notice(message, error=false) {
   const box=get('scenarioNotice'); box.textContent=message;
@@ -97,6 +98,8 @@ function collect() {
 }
 function display(definition=null){
   editing=definition?.id||null;
+  // fields this one-screen editor does not show are carried through unchanged on save
+  kept={description:definition?.description||'',policy:definition?.policy||null};
   get('scenarioName').value=definition?.id||'';
   get('scenarioName').disabled=!!editing;
   get('scenarioEnabled').checked=Boolean(definition?.enabled);
@@ -254,7 +257,7 @@ get('scenarioSave').addEventListener('click',async()=>{
     const name=get('scenarioName').value.trim();
     const project=get('scenarioProject').value;
     const body={enabled:get('scenarioEnabled').checked,projects:project?[project]:[],
-      start_event:get('scenarioStart').value,steps:links,description:'',
+      start_event:get('scenarioStart').value,steps:links,description:kept.description,policy:kept.policy,
       integration_branch:get('scenarioIntegration').value.trim()||null};
     const saved=await api('/api/scenarios/'+encodeURIComponent(name),{method:'PUT',body});
     editing=saved.definition.id;

@@ -18,7 +18,16 @@ TYPES = frozenset({"string", "integer", "number", "boolean", "string_list"})
 MAX_TOOLS = 100
 MAX_FIELDS = 24
 # Trusted installed controller-side runners, not hardcoded scenario workflows.
-CONNECTED_ADAPTERS = frozenset({"archive_zip"})
+# The scenario loop adapters (tessallite_bot.loop_driver) run only as scenario steps.
+SCENARIO_ADAPTERS = frozenset({"gpt_bridge", "fixer_bot", "chief_of_staff", "git_merge"})
+CONNECTED_ADAPTERS = frozenset({"archive_zip"}) | SCENARIO_ADAPTERS
+# The outcome each scenario adapter reports on success and on failure.  A step that
+# uses the adapter must declare both; a chief_of_staff step chooses among its own.
+ADAPTER_OUTCOMES = {
+    "gpt_bridge": ("reported", "failed"),
+    "fixer_bot": ("pushed", "failed"),
+    "git_merge": ("merged", "failed"),
+}
 
 @dataclass(frozen=True)
 class ToolParameter:

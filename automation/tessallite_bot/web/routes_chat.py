@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import schedules
+from .. import loop_enrol, schedules
 from ..config import ConfigError
 from ..coordinator import Coordinator
 from . import chat
@@ -26,6 +26,8 @@ class ChatAction(BaseModel):
     plan_id: str | None = None
     job_id: str | None = None
     name: str | None = None
+    branch: str | None = None
+    project: str | None = None
 
 
 class ChatDispatch(BaseModel):
@@ -71,6 +73,12 @@ def post_action(payload: ChatAction, request: Request) -> dict[str, Any]:
             approved = coordinator.approve(payload.plan_id, payload.job_id or "")
             coordinator.tick()
             return _plan_reply(coordinator, payload.plan_id, f"Approved {approved}.")
+        if action == "enroll":
+            run = loop_enrol.enrol(coordinator, payload.name or "", payload.project or "", payload.branch or "")
+            return {"intent": "action", "read_only": False, "cards": [],
+                    "text": f"Branch {run['subject']} is queued in scenario {run['scenario']} "
+                            f"(run #{run['id']}, commit {run['context']['submitted_sha'][:12]}). "
+                            "It starts at its turn."}
         if action == "run_saved":
             view = coordinator.run_saved_plan(payload.name or "")
             return _plan_reply(coordinator, view.id, f"Saved plan {payload.name} started as plan {view.id}.")

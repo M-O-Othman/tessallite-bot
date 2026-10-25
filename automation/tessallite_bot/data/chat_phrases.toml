@@ -11,7 +11,7 @@
 
 order = [
   "help", "author_plan", "snippets", "setup", "settings", "clear",
-  "approve", "stop", "resume", "amend", "run_saved", "reset_saved", "tick", "preview",
+  "enroll", "approve", "stop", "resume", "amend", "run_saved", "reset_saved", "tick", "preview",
   "show_job", "logs", "show_plan", "list_plans",
   "machine_status", "probe_all", "probe_machine", "machines", "agents",
   "groups", "saved_plans", "schedules", "overview",
@@ -56,6 +56,13 @@ patterns = ['stop (plan )?(?P<plan>{plan_id})( (job )?(?P<job>[\w-]+))?', 'cance
 [intents.resume]
 read_only = false
 patterns = ['resume (plan )?(?P<plan>{plan_id})', 'restart plan (?P<plan>{plan_id})']
+
+[intents.enroll]
+read_only = false
+patterns = [
+  '(please )?(add|queue|enrol|enroll|put) (the )?(branch )?(?P<branch>[A-Za-z0-9][\w./-]*) (in|into|to|on) (the )?(automation )?loop',
+  '(please )?(add|queue|enrol|enroll|put) (the )?(branch )?(?P<branch>[A-Za-z0-9][\w./-]*) (in|into|to|on) (the )?scenario (?P<name>{name})',
+]
 
 [intents.amend]
 read_only = false

@@ -153,6 +153,18 @@ def _job_card(coordinator: "Coordinator", row: dict[str, Any], facts: dict[str, 
     }
 
 
+def _scenario_run(run: dict[str, Any]) -> dict[str, Any]:
+    """A run without its snapshot, plus the tool its current step uses (for the live network)."""
+    snapshot = run.get("snapshot") or {}
+    step = next((s for s in snapshot.get("steps", []) if s.get("event") == run.get("event")), {})
+    tool = step.get("tool", "")
+    contract = (snapshot.get("tool_contracts") or {}).get(tool) or {}
+    item = {k: v for k, v in run.items() if k != "snapshot"}
+    item.update(tool=tool, tool_label=contract.get("label") or tool, adapter=contract.get("adapter", ""),
+                task=step.get("task", ""))
+    return item
+
+
 def _operator_status(jobs: list[dict[str, Any]], unreachable: bool) -> str:
     states = [j["state"] for j in jobs]
     if unreachable and "RUNNING" in states:
@@ -269,10 +281,7 @@ def summary(coordinator: "Coordinator", project: str | None = None, event_limit:
     return {
         "project": project,
         "projects": projects(coordinator),
-        "scenario_runs": [
-            {k: v for k, v in run.items() if k != "snapshot"}
-            for run in scenario_runs.list_runs(coordinator, project, limit=40)
-        ],
+        "scenario_runs": [_scenario_run(run) for run in scenario_runs.list_runs(coordinator, project, limit=40)],
         "counts": {
             "running": sum(1 for c in active if c["state"] == "RUNNING"),
             "queued": sum(1 for c in active if c["state"] == "QUEUED" and not c["waiting_approval"]),

@@ -92,7 +92,7 @@ The generic router remains independent of this branch-specific trust policy.
 Integration review uses the same scenario mechanism; its priority is a property of
 the branch-convergence policy adapter, not every scenario on every project.
 
-## Implemented on chatGPT-changes
+## Implemented on chatGPT-changes (configuration and queue)
 
 - Validated project-specific Event/Task/Tool/Outcome graphs saved in existing TOML.
 - One-screen Automation editor; no nested scenario configuration wizard.
@@ -101,17 +101,63 @@ the branch-convergence policy adapter, not every scenario on every project.
 - GET/PUT scenario APIs plus enrollment, tool claim, outcome and history operations.
 - Disabled by default, no automatic tool runs from simply saving/enrolling a branch.
 
-## NOT IMPLEMENTED — must not be reported as running
+## The loop driver (implemented)
 
-- Automatic GPT invocation, report extraction/severity parsing.
-- Chief of Staff AI verdict engine and logged waiver decisions.
-- Real Bot fixer pool selection, capacity-aware dispatch, self-review and push verification.
-- Trust-gated merger and special integration-priority execution.
-- Recovery/lease handling for disconnected tool invocations and full end-to-end live tests.
+The web server runs enabled scenarios.  It is generic: steps, outcomes and rules are the
+scenario's configuration.  The code knows only four adapter contracts.
 
-In this version the claim/complete API is a **tool adapter protocol**. It does not
-prove that an external GPT/fixer/merge tool was installed or run. Tool names such
-as git_merge are data labels only until safe runtime adapters have been implemented.
+| Adapter | What runs | Reports |
+|---|---|---|
+| `gpt_bridge` | a review job by the review agent on any machine with it; the prompt holds the exact diff of the branch's current remote SHA against the project base branch | `reported` / `failed` |
+| `chief_of_staff` | the planner AI reads the saved report and picks one of the step's declared outcomes | the chosen outcome, after the policy check |
+| `fixer_bot` | a job by the next free fixer Bot (round robin); it pulls, fixes, self-reviews, commits and pushes | `pushed` (a new SHA is on the remote) / `failed` |
+| `git_merge` | software merges the exact reviewed SHA into the integration branch and pushes, never forced; creates the branch from the base branch the first time | `merged` / `failed` |
+
+A step whose tool uses `gpt_bridge`, `fixer_bot` or `git_merge` must declare both outcomes
+that adapter reports; the configuration is refused otherwise.
+
+### Policy: the owner's rules, per scenario
+
+```toml
+[scenarios.<id>.policy]
+blocking_severities = ["CRITICAL", "HIGH"]
+minor_severities = ["MEDIUM", "LOW"]
+approving_outcomes = ["ready_to_merge"]   # refused while a blocking finding exists
+clean_outcomes = ["trusted"]              # refused while any finding exists
+waiver_outcomes = ["waived_insignificant"] # no blocking finding, and a written reason
+trust_outcomes = ["trusted", "waived_insignificant"]  # mark the integration branch trusted
+fallback_outcome = "needs_fix"            # replaces a decision that breaks a rule
+integration_start_event = "integration_review"  # where the integration branch's own run starts
+merge_requires_trusted_integration = true
+```
+
+Severity counts are the larger of what the report shows and what the Chief of Staff
+counted.  Every decision, with its reason and any override, is saved and recorded.
+
+### Integration trust
+
+- A merge makes the integration branch untrusted and queues its own run at
+  `integration_start_event`.  That run is claimed before any other branch.
+- While it is untrusted, or has an active run, no merge step is claimed.
+- A `trust_outcomes` decision on the integration branch marks it trusted again.
+
+### Capacity, retries and restarts
+
+- `data/loop_prompts.toml` holds the prompts, the review agent, the diff limit, the per-adapter
+  capacity (GPT reviews one at a time) and `retry_after_seconds`.
+- A step that cannot start or decide goes back to the queue and is not retried before
+  `retry_after_seconds`, so no tool is called in rapid succession.
+- After a restart, review and fix steps resume from their recorded plan; interrupted
+  decisions and merges return to the queue.
+- The loop runs only inside the web server process.
+- A machine whose fixer Bots work in a loop needs `cleanup_worktree = true`: a fixer job's
+  worktree has its branch checked out, and git refuses a second worktree for the same branch
+  while the first one exists.  Finished, clean worktrees are removed (never forced).
+
+### Starting it
+
+In chat: `add branch <name> to the loop` (or `... to scenario <id>` when several are
+enabled).  The branch must be on origin; it is queued at the SHA the remote shows now.
 
 ## UI principle
 

@@ -40,7 +40,7 @@ from .config_sections import (
 )
 from .models import AgentConfig, ConfigError
 from .scenario_defs import ScenarioDefinition, parse_scenarios
-from .tool_registry import ToolDefinition, parse_tools
+from .tool_registry import ADAPTER_OUTCOMES, ToolDefinition, parse_tools
 
 __all__ = [
     "ConfigError",
@@ -735,6 +735,13 @@ def _cross_validate(config: Config) -> None:
         # Newly registered capabilities are validated when the runner claims them.
         for step in scenario.steps.values():
             tool = config.tools.get(step.tool)
+            words = ADAPTER_OUTCOMES.get(tool.adapter) if tool else None
+            missing = [w for w in (words or ()) if w not in step.outcomes]
+            if scenario.enabled and missing:
+                raise ConfigError(
+                    f"[scenarios.{scenario.name}.steps.{step.event}] uses tool {tool.name!r}, which "
+                    f"reports {' and '.join(words)}; declare outcome(s): {', '.join(missing)}"
+                )
             if tool and tool.projects and any(p not in tool.projects for p in scenario.projects):
                 raise ConfigError(f"[scenarios.{scenario.name}] tool {tool.name!r} excludes a selected project")
 

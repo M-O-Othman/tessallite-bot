@@ -15,11 +15,13 @@ the coordinator records actual exit codes, commits and output.
 * **Saved plans**: recurring workflows written in your own words and run on a schedule, with a
   helper that checks them before they are saved. No workflow is built into the code.
 * **Scenarios** (/automation): optional project-scoped Event → Task → Tool → Outcome graphs.
-  Configuration and an auditable queue are implemented; the GPT/fixer/merge execution
-  adapters are not yet connected. See docs/enhancements/scenario-contract.md.
+  The web server runs enabled scenarios through four generic adapters: GPT review, Chief of
+  Staff decision (checked against the scenario's own policy), fixer Bot, and a software merge
+  into a trust-gated integration branch. Queue a branch from chat: `add branch <name> to the
+  loop`. See docs/enhancements/scenario-contract.md.
 * **Tools**: reusable capabilities in the same Automation screen (collapsed by default).
-  Chief of Staff proposes typed inputs from the task. ZIP has a safe local adapter; GPT
-  is a registered review Tool example pending its scenario runner connection.
+  Chief of Staff proposes typed inputs from the task. ZIP has a safe local adapter; the
+  review, decision, fixer and merge adapters run only as scenario steps.
 * **Branch rules**: fixed or dynamic branch names; `main` and every protected branch are
   preserved unless the configuration allows a write for that repository.
 * **Fleet**: any configured machine can run work; one writer per branch across the fleet.

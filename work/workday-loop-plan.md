@@ -1,7 +1,11 @@
 # Workday loop — plan
 
-Status: CONFIGURED, ENGINE NOT BUILT. Waiting for owner answers in
-`docs/questions/questions_workday-loop.md` before lane W2 starts.
+Status: ENGINE BUILT; live end-to-end run (W9) waits for the owner to push a task branch
+to the sample project (the brief forbids the agent creating branches).
+Answers: `docs/questions/questions_workday-loop.md`.  Design: `docs/enhancements/scenario-contract.md`.
+
+Owner clarification: the workday flow is one configured scenario.  Every workday rule is
+configuration (`[scenarios.workday_loop.policy]`); the engine knows only generic adapters.
 
 ## Owner request (verbatim intent, 2026-10-25)
 
@@ -27,15 +31,25 @@ Status: CONFIGURED, ENGINE NOT BUILT. Waiting for owner answers in
 | Lane | Status | Acceptance | Dependency | Verification |
 |---|---|---|---|---|
 | W1 Configure sample project | DONE | `workday_loop` scenario enabled for `sample` with integration branch `enhancement-tasks-loop-integration-work`; Tools `gpt_review`, `chief_of_staff`, `fixer_bot`, `integration_merge`; fixer Bots Atlas, Mira, Juno with personalities | none | live config loads; Automation page and network show them |
-| W2 Loop driver | TODO | background tick claims queued scenario tasks and dispatches them to adapters; integration-branch tasks claimed first; round-robin across queued branches | Q1, Q5 | unit tests on claim order; live run on sample |
-| W3 GPT review adapter | TODO | runs `GPT` against the exact pinned SHA on any machine with the gpt capability; saves the report; parses findings with stable ids and severities; malformed report blocks | Q2 | parser tests on real report fixtures; one live review |
-| W4 Chief of Staff adapter | TODO | reads the saved report; deterministic severity rule decides needs_fix / ready_to_merge; waiver of MEDIUM/LOW only, with a recorded reason; never waives HIGH/CRITICAL | Q1 | decision tests; waiver audit event |
-| W5 Fixer adapter | TODO | next free fixer Bot by round robin; job prompt carries findings and the Bot's personality; Bot self-reviews, commits, pushes; pushed SHA verified; earlier review invalidated | Q3 | live fix on sample |
-| W6 Integration merge adapter | TODO | software-owned merge of the exact reviewed SHA; refuses when untrusted, on SHA drift, or on a protected branch; never force-pushes; trust resets after each merge | Q4 | merge/refusal tests; live merge on sample |
-| W7 Chat enrolment | TODO | "add branch X to the loop" in chat enrols the branch through the Chief of Staff with its pinned SHA | W2 | chat test |
-| W8 Team-member presentation | TODO | network cards show each Bot's personality line and current activity in first person; Chief of Staff and GPT shown as tools, not Bots | none | UI test; visual check |
-| W9 Live end-to-end | TODO | one branch with a seeded HIGH finding converges and merges; integration review runs with priority | W2-W7 | live run, events recorded |
+| W2 Loop driver | DONE | background tick claims queued scenario tasks and dispatches them to adapters; integration-branch tasks claimed first; round-robin across queued branches | Q1, Q5 | unit tests on claim order; live run on sample |
+| W3 GPT review adapter | DONE | runs `GPT` against the exact pinned SHA on any machine with the gpt capability; saves the report; parses findings with stable ids and severities; malformed report blocks | Q2 | parser tests on real report fixtures; one live review |
+| W4 Chief of Staff adapter | DONE | (Q1 = B) the AI picks a declared outcome from the saved report; the scenario policy replaces a decision that breaks a rule; waivers need a reason and never cover HIGH/CRITICAL | Q1 | decision tests; waiver audit event |
+| W5 Fixer adapter | DONE | next free fixer Bot by round robin; job prompt carries findings and the Bot's personality; Bot self-reviews, commits, pushes; pushed SHA verified; earlier review invalidated | Q3 | live fix on sample |
+| W6 Integration merge adapter | DONE | software-owned merge of the exact reviewed SHA; refuses when untrusted, on SHA drift, or on a protected branch; never force-pushes; trust resets after each merge | Q4 | merge/refusal tests; live merge on sample |
+| W7 Chat enrolment | DONE | "add branch X to the loop" in chat enrols the branch through the Chief of Staff with its pinned SHA | W2 | chat test |
+| W8 Team-member presentation | DONE | network cards show each Bot's personality line and current activity in first person; Chief of Staff and GPT shown as tools, not Bots | none | UI test; visual check |
+| W9 Live end-to-end | BLOCKED (owner pushes a task branch) | one branch with a seeded HIGH finding converges and merges; integration review runs with priority | W2-W7 | live run, events recorded |
+
+## Evidence
+
+- `tests/test_loop.py` (13 tests): policy override rules, severity counting, policy validation,
+  adapter outcome declaration, chat enrolment, live feed fields, driver flow (converge, merge,
+  integration review until trusted, round robin across Bots), merge gate while untrusted,
+  no rapid retry, software merge into a new integration branch, drift and protected refusals,
+  review diff.  Full suite: 199 passed.
 
 ## Scope Check
 
-At risk of deferral: none deferred. W2 to W9 wait only on the owner answers.
+At risk of deferral: W9 only, blocked on the owner pushing a task branch.  Real-project
+isolation (Q3: each fixer in its own worktree) applies when a real project is configured;
+worktrees per Bot already exist when the machine enables create_worktree.

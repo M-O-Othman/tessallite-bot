@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import contextlib
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 
 from ..config import Config
 from ..coordinator import Coordinator
+from ..loop_driver import LoopDriver
 from .routes_bots import router as bots_router
 from .routes_chat import router as chat_router
 from .routes_operations import router as operations_router
@@ -44,7 +46,12 @@ async def start_background_scheduler(app: FastAPI) -> None:
             try:
                 await asyncio.to_thread(coordinator.tick)
             except Exception:  # pragma: no cover - the loop must never die
-                continue
+                pass
+            # enabled scenarios advance here only, in the one web server process
+            try:
+                await asyncio.to_thread(app.state.loop.tick)
+            except Exception:  # pragma: no cover - the loop must never die, but must say why
+                logging.getLogger("tessallite_bot.loop").exception("scenario loop pass failed")
     except asyncio.CancelledError:  # pragma: no cover - shutdown path
         raise
 
@@ -75,6 +82,7 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
     )
     app.state.config = config
     app.state.coordinator = coordinator
+    app.state.loop = LoopDriver(coordinator)
 
     # CORS middleware
     origins = list(config.web.cors_origins) if config.web.cors_origins else ["*"]

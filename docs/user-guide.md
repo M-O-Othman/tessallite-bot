@@ -76,6 +76,28 @@ configuration. It adds and updates; it never deletes anything, and running work 
 * The ready-made prompts under the box are the questions the chat understands; select one to
   ask it.
 
+## 1c. The automation loop (scenarios)
+
+A scenario is a loop you configure: each step names a tool, and each outcome names the next
+step.  The **Automation** page edits scenarios; the rules a decision must keep are the
+scenario's `policy` in the configuration file.
+
+1. Push a task branch.
+2. In chat, write `add branch <name> to the loop` and confirm.  The branch is queued at the
+   commit the remote shows now.
+3. At its turn the loop runs the scenario: for example GPT reviews the branch, the Chief of
+   Staff reads the report and decides, a free fixer Bot fixes, self-reviews, commits and
+   pushes, and the branch is reviewed again until it converges; then software merges it into
+   the scenario's integration branch.
+4. After a merge, the integration branch is untrusted: it is reviewed first, and nothing else
+   merges into it until the Chief of Staff marks it trusted (or waives minor findings with a
+   written reason).
+
+The Chief of Staff and the review tool are tools, not Bots: their current work shows on the
+Team Lead element of the live network.  Fixer Bots show on their own cards with their
+personality.  A step that fails to start waits `retry_after_seconds` (10 minutes by default)
+before it is tried again.
+
 ## 2. The chat
 
 Type in the box and press Enter (Shift+Enter for a new line, Up arrow to recall, Ctrl+K to

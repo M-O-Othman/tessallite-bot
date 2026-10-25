@@ -460,7 +460,7 @@ const CARDS = {
   confirm: (d) => {
     const n = card(esc(d.label.charAt(0).toUpperCase() + d.label.slice(1)) + '?', '', '',
       '<button class="btn btn-primary" data-yes>Confirm</button><button class="btn" data-no>Cancel</button>');
-    n.querySelector('[data-yes]').addEventListener('click', (e) => { act({ action: d.action, plan_id: d.plan_id, job_id: d.job_id, name: d.name }, e.target); n.querySelector('.actions').innerHTML = ''; });
+    n.querySelector('[data-yes]').addEventListener('click', (e) => { act({ action: d.action, plan_id: d.plan_id, job_id: d.job_id, name: d.name, branch: d.branch, project: d.project }, e.target); n.querySelector('.actions').innerHTML = ''; });
     n.querySelector('[data-no]').addEventListener('click', () => { n.querySelector('.actions').innerHTML = '<span class="card-sub">Cancelled.</span>'; });
     return n;
   },

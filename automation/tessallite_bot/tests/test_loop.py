@@ -1,0 +1,361 @@
+"""The scenario loop: configured policy, generic driver flow, integration trust, software merge."""
+from __future__ import annotations
+
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from concurrent.futures import wait
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from tessallite_bot import loop_adapters, loop_driver, loop_git, scenario_runs
+from tessallite_bot.config import load_config
+from tessallite_bot.coordinator import Coordinator
+from tessallite_bot.models import ConfigError
+from tessallite_bot.scenario_defs import ScenarioPolicy, parse_scenarios
+from tessallite_bot.tests.test_web import build_test_config
+from tessallite_bot.web import chat
+
+LOOP_TOML = """
+[operators.ada]
+display_name = "Ada"
+avatar = "compass"
+machine = "localtest"
+allowed_harnesses = ["fakeagent"]
+description = "Fixer"
+personality = "Calm"
+
+[operators.bo]
+display_name = "Bo"
+avatar = "prism"
+machine = "localtest"
+allowed_harnesses = ["fakeagent"]
+description = "Fixer"
+personality = "Quick"
+
+[tools.review]
+label = "Review"
+description = "Review a branch"
+adapter = "gpt_bridge"
+enabled = true
+
+[tools.chief]
+label = "Chief"
+description = "Decide"
+adapter = "chief_of_staff"
+enabled = true
+
+[tools.fixer]
+label = "Fixer"
+description = "Fix"
+adapter = "fixer_bot"
+enabled = true
+
+[tools.merger]
+label = "Merge"
+description = "Merge"
+adapter = "git_merge"
+enabled = true
+
+[scenarios.loop]
+enabled = true
+projects = ["default"]
+start_event = "queued"
+integration_branch = "loop-integration"
+
+[scenarios.loop.policy]
+blocking_severities = ["CRITICAL", "HIGH"]
+minor_severities = ["MEDIUM", "LOW"]
+approving_outcomes = ["ready"]
+clean_outcomes = ["trusted"]
+waiver_outcomes = ["waived"]
+trust_outcomes = ["trusted", "waived"]
+fallback_outcome = "needs_fix"
+integration_start_event = "integration_review"
+
+[scenarios.loop.steps.queued]
+task = "Review"
+tool = "review"
+[scenarios.loop.steps.queued.outcomes]
+reported = "assess"
+failed = "$blocked"
+
+[scenarios.loop.steps.assess]
+task = "Assess"
+tool = "chief"
+[scenarios.loop.steps.assess.outcomes]
+needs_fix = "fix"
+ready = "merge"
+
+[scenarios.loop.steps.fix]
+task = "Fix"
+tool = "fixer"
+[scenarios.loop.steps.fix.outcomes]
+pushed = "queued"
+failed = "$blocked"
+
+[scenarios.loop.steps.merge]
+task = "Merge"
+tool = "merger"
+[scenarios.loop.steps.merge.outcomes]
+merged = "$done"
+failed = "$blocked"
+
+[scenarios.loop.steps.integration_review]
+task = "Review integration"
+tool = "review"
+[scenarios.loop.steps.integration_review.outcomes]
+reported = "integration_assess"
+failed = "$blocked"
+
+[scenarios.loop.steps.integration_assess]
+task = "Assess integration"
+tool = "chief"
+[scenarios.loop.steps.integration_assess.outcomes]
+trusted = "$done"
+waived = "$done"
+needs_fix = "integration_fix"
+
+[scenarios.loop.steps.integration_fix]
+task = "Fix integration"
+tool = "fixer"
+[scenarios.loop.steps.integration_fix.outcomes]
+pushed = "integration_review"
+failed = "$blocked"
+"""
+
+SHA = "a" * 40
+POLICY = ScenarioPolicy(
+    blocking_severities=("CRITICAL", "HIGH"), minor_severities=("MEDIUM", "LOW"),
+    approving_outcomes=("ready",), clean_outcomes=("trusted",), waiver_outcomes=("waived",),
+    fallback_outcome="needs_fix",
+)
+
+
+class TestPolicyAndFindings(unittest.TestCase):
+    def test_severity_labels_are_counted_in_common_report_forms(self):
+        report = "- [HIGH] F1: a.py:3 - x\n| F2 | medium | b |\nSeverity: **LOW**\n- [critical] F4"
+        self.assertEqual(loop_adapters.severity_counts(report),
+                         {"CRITICAL": 1, "HIGH": 1, "MEDIUM": 1, "LOW": 1})
+        self.assertEqual(sum(loop_adapters.severity_counts("NO FINDINGS").values()), 0)
+
+    def test_policy_overrides_decisions_that_break_the_owners_rules(self):
+        high = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 0, "LOW": 0}
+        minor = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 2, "LOW": 0}
+        none = dict.fromkeys(("CRITICAL", "HIGH", "MEDIUM", "LOW"), 0)
+        self.assertEqual(loop_adapters.guard(POLICY, "ready", high, "fine")[0], "needs_fix")
+        self.assertEqual(loop_adapters.guard(POLICY, "ready", minor, "")[0], "ready")
+        self.assertEqual(loop_adapters.guard(POLICY, "trusted", minor, "ok")[0], "needs_fix")
+        self.assertEqual(loop_adapters.guard(POLICY, "trusted", none, "")[0], "trusted")
+        self.assertEqual(loop_adapters.guard(POLICY, "waived", minor, "")[0], "needs_fix")
+        self.assertEqual(loop_adapters.guard(POLICY, "waived", minor, "cosmetic only")[0], "waived")
+        self.assertEqual(loop_adapters.guard(POLICY, "waived", high, "cosmetic")[0], "needs_fix")
+
+    def test_policy_must_name_declared_outcomes_and_a_fallback(self):
+        steps = {"a": {"task": "T", "tool": "t", "outcomes": {"ok": "$done", "no": "$blocked"}}}
+        base = {"enabled": False, "projects": ["default"], "start_event": "a", "steps": steps}
+        with self.assertRaises(ConfigError):
+            parse_scenarios({"s": {**base, "policy": {"approving_outcomes": ["missing"], "fallback_outcome": "no"}}})
+        with self.assertRaises(ConfigError):
+            parse_scenarios({"s": {**base, "policy": {"approving_outcomes": ["ok"]}}})
+        with self.assertRaises(ConfigError):
+            parse_scenarios({"s": {**base, "policy": {"surprise": 1}}})
+
+
+class LoopCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="scenario-loop-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        config = build_test_config(self.tmp)
+        config.source.write_text(config.source.read_text() + LOOP_TOML, encoding="utf-8")
+        self.coordinator = Coordinator(load_config(config.source))
+        self.addCleanup(self.coordinator.close)
+
+
+class TestConfiguration(LoopCase):
+    def test_a_step_must_declare_the_outcomes_its_adapter_reports(self):
+        text = self.coordinator.config.source.read_text().replace('reported = "assess"\n', "", 1)
+        self.coordinator.config.source.write_text(text, encoding="utf-8")
+        with self.assertRaises(ConfigError) as caught:
+            load_config(self.coordinator.config.source)
+        self.assertIn("reported", str(caught.exception))
+
+    def test_chat_offers_to_queue_a_branch_in_the_enabled_scenario(self):
+        reply = chat.answer(self.coordinator, "add branch task/one to the loop", "default")
+        card = reply["cards"][0]
+        self.assertEqual((card["action"], card["name"], card["branch"], card["project"]),
+                         ("enroll", "loop", "task/one", "default"))
+
+
+class TestLiveNetworkFeed(LoopCase):
+    def test_the_feed_names_the_tool_each_branch_is_with_and_each_bots_personality(self):
+        from tessallite_bot import operations
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "task-one", sha=SHA)
+        scenario_runs.claim(self.coordinator, "review")
+        feed = operations.summary(self.coordinator, "default")
+        run = feed["scenario_runs"][0]
+        self.assertEqual((run["state"], run["tool_label"], run["adapter"]), ("RUNNING", "Review", "gpt_bridge"))
+        self.assertNotIn("snapshot", run)
+        bots = {b["id"]: b for b in feed["operators"]}
+        self.assertEqual(bots["ada"]["personality"], "Calm")
+
+
+class FakeWork:
+    """Stands in for review/fix plans and the Chief of Staff; the driver logic is real."""
+
+    def __init__(self, decisions: dict[str, list[str]]):
+        self.decisions = decisions
+        self.plans: dict[str, str] = {}
+        self.fixed_by: list[str] = []
+        self.merged: list[str] = []
+        self.counter = 0
+
+    def plan(self, plan_id):
+        return SimpleNamespace(state="DONE") if plan_id in self.plans else None
+
+    def start_review(self, coordinator, task):
+        self.counter += 1
+        pid = f"P{self.counter}"
+        self.plans[pid] = task["branch"]
+        return pid, {"head_sha": SHA}
+
+    def start_fix(self, coordinator, task, bot):
+        self.counter += 1
+        pid = f"P{self.counter}"
+        self.plans[pid] = task["branch"]
+        self.fixed_by.append(bot)
+        return pid
+
+    def collect_review(self, coordinator, plan_id):
+        return True, {"report": "r"}, {"report_path": "r"}
+
+    def collect_fix(self, coordinator, plan_id, task):
+        return True, {"pushed_sha": SHA}, {"head_sha": SHA}
+
+    def decide(self, coordinator, task):
+        outcome = self.decisions[task["branch"]].pop(0)
+        return outcome, {"final": outcome, "reason": "test"}
+
+    def merge(self, coordinator, task):
+        self.merged.append(task["branch"])
+        return {"merged_sha": "b" * 40}
+
+
+class TestDriverFlow(LoopCase):
+    def run_driver(self, fake: FakeWork, passes: int = 30) -> loop_driver.LoopDriver:
+        driver = loop_driver.LoopDriver(self.coordinator)
+        patches = [mock.patch.object(loop_adapters, name, getattr(fake, name)) for name in
+                   ("start_review", "start_fix", "collect_review", "collect_fix", "decide", "merge")]
+        patches.append(mock.patch.object(self.coordinator, "plan", fake.plan))
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        for _ in range(passes):
+            driver.tick()
+            with driver._mutex:
+                futures = [t["future"] for t in driver._inflight.values() if "future" in t]
+            wait(futures)
+        return driver
+
+    def states(self):
+        return {r["subject"]: (r["state"], r["event"]) for r in scenario_runs.list_runs(self.coordinator)}
+
+    def test_branch_converges_merges_and_the_integration_branch_is_reviewed_until_trusted(self):
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "task-one", sha=SHA)
+        fake = FakeWork({"task-one": ["needs_fix", "ready"], "loop-integration": ["needs_fix", "waived"]})
+        self.run_driver(fake)
+        self.assertEqual(fake.merged, ["task-one"])
+        self.assertEqual(self.states()["task-one"], ("DONE", "merge"))
+        self.assertEqual(self.states()["loop-integration"], ("DONE", "integration_assess"))
+        self.assertEqual(len(fake.fixed_by), 2)
+        self.assertEqual(len(set(fake.fixed_by)), 2, "fixes rotate across the free Bots")
+        trust = scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")
+        self.assertTrue(trust["trusted"])
+
+    def test_no_branch_merges_while_the_integration_branch_is_untrusted(self):
+        scenario_runs.set_trust(self.coordinator, "loop", "default", "loop-integration",
+                                trusted=False, sha="b" * 40, reason="test")
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "task-two", sha=SHA)
+        fake = FakeWork({"task-two": ["ready"]})
+        self.run_driver(fake, passes=6)
+        self.assertEqual(fake.merged, [])
+        self.assertEqual(self.states()["task-two"], ("QUEUED", "merge"))
+
+    def test_a_failed_decision_is_not_retried_in_rapid_succession(self):
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "task-three", sha=SHA)
+        calls = []
+
+        def failing(coordinator, task):
+            calls.append(time.monotonic())
+            raise ConfigError("planner unavailable")
+
+        fake = FakeWork({})
+        fake.decide = failing
+        self.run_driver(fake, passes=8)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.states()["task-three"], ("QUEUED", "assess"))
+
+
+def _git(*args: str, cwd: Path | None = None) -> str:
+    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)
+    return done.stdout.strip()
+
+
+class TestSoftwareMerge(LoopCase):
+    def setUp(self):
+        super().setUp()
+        origin = self.tmp / "origin.git"
+        _git("init", "--bare", "-b", "main", str(origin))
+        self.repo = self.tmp / "clone"
+        _git("clone", str(origin), str(self.repo))
+        for key, value in (("user.email", "t@example.invalid"), ("user.name", "Test")):
+            _git("config", key, value, cwd=self.repo)
+        (self.repo / "a.txt").write_text("base\n")
+        _git("add", ".", cwd=self.repo)
+        _git("commit", "-m", "base", cwd=self.repo)
+        _git("push", "origin", "HEAD:refs/heads/main", cwd=self.repo)
+        _git("checkout", "-b", "task-one", cwd=self.repo)
+        (self.repo / "b.txt").write_text("task\n")
+        _git("add", ".", cwd=self.repo)
+        _git("commit", "-m", "task", cwd=self.repo)
+        _git("push", "origin", "task-one", cwd=self.repo)
+        self.sha = _git("rev-parse", "HEAD", cwd=self.repo)
+        self.config = self.coordinator.config
+
+    def merge(self, target: str, sha: str | None = None):
+        repository = SimpleNamespace(protected_branches=("main",), base_branch="main")
+        with mock.patch.object(type(self.config), "repository", lambda _self, name: repository):
+            return loop_git.merge_into(self.config, "default", str(self.repo), self.tmp / "wt",
+                                       source_branch="task-one", source_sha=sha or self.sha,
+                                       target=target, message="merge")
+
+    def test_merges_the_reviewed_commit_into_a_new_integration_branch(self):
+        result = self.merge("loop-integration")
+        self.assertTrue(result["created"])
+        _git("fetch", "origin", cwd=self.repo)
+        self.assertEqual(_git("rev-parse", "origin/loop-integration", cwd=self.repo), result["merged_sha"])
+        _git("merge-base", "--is-ancestor", self.sha, "origin/loop-integration", cwd=self.repo)
+
+    def test_refuses_unreviewed_commits_and_protected_targets(self):
+        with self.assertRaises(ConfigError) as drift:
+            self.merge("loop-integration", sha="c" * 40)
+        self.assertIn("moved after its review", str(drift.exception))
+        with self.assertRaises(ConfigError) as protected:
+            self.merge("main")
+        self.assertIn("protected", str(protected.exception))
+
+    def test_review_diff_is_the_branch_change_and_a_too_large_change_is_refused(self):
+        _git("fetch", "origin", cwd=self.repo)
+        base, diff = loop_git.review_diff(str(self.repo), "main", self.sha, 10_000)
+        self.assertEqual(base, _git("rev-parse", "origin/main", cwd=self.repo))
+        self.assertIn("b.txt", diff)
+        self.assertNotIn("a.txt", diff)
+        with self.assertRaises(ConfigError):
+            loop_git.review_diff(str(self.repo), "main", self.sha, 10)
+
+
+if __name__ == "__main__":
+    unittest.main()

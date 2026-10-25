@@ -1,0 +1,238 @@
+"""The four generic scenario tool adapters.
+
+* ``gpt_bridge``      review job: the configured review agent reviews one exact SHA.
+* ``fixer_bot``       fixer job: a Bot fixes, self-reviews, commits and pushes.
+* ``chief_of_staff``  decision: the planner AI picks one declared outcome; the
+                      scenario policy (configuration) overrides a decision that
+                      breaks the owner's rules.
+* ``git_merge``       software merges the exact reviewed SHA into the integration branch.
+
+Review and fixer work are ordinary coordinator plans, so they use the same
+placement, Bot identities, branch protection and live network as every other job.
+Scenario-specific rules live in ``[scenarios.<id>.policy]``, never in this module.
+"""
+from __future__ import annotations
+
+import json
+import re
+import tomllib
+import uuid
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from . import loop_git
+from .agents import run_agent
+from .models import AgentContext, ConfigError
+from .planner import _extract_json
+from .scenario_defs import ScenarioPolicy
+
+if TYPE_CHECKING:
+    from .coordinator import Coordinator
+
+PROMPTS_FILE = Path(__file__).parent / "data" / "loop_prompts.toml"
+ALL_SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
+
+
+def settings() -> dict[str, Any]:
+    return tomllib.loads(PROMPTS_FILE.read_text(encoding="utf-8"))
+
+
+def _render(name: str, **values: Any) -> str:
+    return settings()["prompts"][name].strip().format_map({k: str(v) for k, v in values.items()})
+
+
+# -- findings -----------------------------------------------------------------
+
+def severity_counts(report: str) -> dict[str, int]:
+    """Count findings by severity label: '[HIGH]', '| HIGH |' or 'Severity: HIGH'."""
+    pattern = re.compile(
+        r"(?:\[\s*|\|\s*|severity\s*[:=]\s*\**\s*)(CRITICAL|HIGH|MEDIUM|LOW)\b", re.IGNORECASE
+    )
+    counts = dict.fromkeys(ALL_SEVERITIES, 0)
+    for match in pattern.finditer(report):
+        counts[match.group(1).upper()] += 1
+    return counts
+
+
+def guard(policy: ScenarioPolicy | None, outcome: str, counts: dict[str, int], reason: str) -> tuple[str, str]:
+    """Apply the scenario's rules to a decision: (final outcome, why it was replaced or '')."""
+    if policy is None:
+        return outcome, ""
+    blocking = sum(counts.get(s, 0) for s in policy.blocking_severities)
+    minor = sum(counts.get(s, 0) for s in policy.minor_severities)
+    if outcome in policy.approving_outcomes + policy.waiver_outcomes + policy.clean_outcomes and blocking:
+        return policy.fallback_outcome, f"{blocking} blocking finding(s) remain"
+    if outcome in policy.clean_outcomes and minor:
+        return policy.fallback_outcome, f"{minor} finding(s) remain and were not waived"
+    if outcome in policy.waiver_outcomes and not reason.strip():
+        return policy.fallback_outcome, "a waiver needs a written reason"
+    return outcome, ""
+
+
+def _rules(policy: ScenarioPolicy | None) -> str:
+    if policy is None:
+        return "- No extra rules."
+    lines = []
+    if policy.approving_outcomes:
+        lines.append(f"- {', '.join(policy.approving_outcomes)}: only when there are no "
+                     f"{'/'.join(policy.blocking_severities)} findings.")
+    if policy.clean_outcomes:
+        lines.append(f"- {', '.join(policy.clean_outcomes)}: only when there are no findings at all.")
+    if policy.waiver_outcomes:
+        lines.append(f"- {', '.join(policy.waiver_outcomes)}: only when there are no "
+                     f"{'/'.join(policy.blocking_severities)} findings and the remaining "
+                     f"{'/'.join(policy.minor_severities)} findings are insignificant; give the reason.")
+    if policy.fallback_outcome:
+        lines.append(f"- Otherwise: {policy.fallback_outcome}.")
+    return "\n".join(lines) or "- No extra rules."
+
+
+# -- review and fix jobs (coordinator plans) -----------------------------------
+
+def _start_plan(coordinator: "Coordinator", project: str, text: str, job: dict[str, Any]) -> str:
+    plan, interpretation = coordinator.create_plan(text, preview={"jobs": [job]}, default_repository=project)
+    if interpretation.error:
+        raise ConfigError(f"plan {plan.id} could not start: {interpretation.error}")
+    return plan.id
+
+
+def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    cfg = settings()
+    repo = loop_git.local_checkout(coordinator.config, task["project"])
+    loop_git.fetch(repo)
+    head = loop_git.remote_sha(repo, task["branch"])
+    if head is None:
+        raise ConfigError(f"branch {task['branch']} does not exist on origin")
+    repository = coordinator.config.repository(task["project"])
+    base, diff = loop_git.review_diff(repo, repository.base_branch, head, int(cfg["max_diff_chars"]))
+    policy = coordinator.config.scenarios[task["scenario"]].policy
+    severities = (policy.blocking_severities + policy.minor_severities) if policy else ALL_SEVERITIES
+    text = _render("review", repository=task["project"], branch=task["branch"], head_sha=head,
+                   base_sha=base, task=task["task"], severities=", ".join(severities) or "LOW", diff=diff)
+    job = {"id": "J1", "machine": "any", "agent": cfg["review_agent"], "mode": cfg["review_mode"],
+           "repository": task["project"], "instructions": text, "purpose": "review"}
+    return _start_plan(coordinator, task["project"], text, job), {"head_sha": head, "base_sha": base}
+
+
+def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str:
+    cfg = settings()
+    operator = coordinator.config.operators[bot]
+    policy = coordinator.config.scenarios[task["scenario"]].policy
+    blocking = "/".join(policy.blocking_severities) if policy and policy.blocking_severities else "reported"
+    report = _report_text(task["context"])
+    text = _render("fix", bot=operator.display_name, branch=task["branch"], repository=task["project"],
+                   task=task["task"], blocking=blocking, report=report)
+    job = {"id": "J1", "operator": bot, "mode": cfg["fix_mode"], "branch": task["branch"],
+           "branch_rule": "fixed", "repository": task["project"], "instructions": text, "purpose": "fix"}
+    return _start_plan(coordinator, task["project"], text, job)
+
+
+def _report_text(context: dict[str, Any]) -> str:
+    path = context.get("report_path")
+    if not path or not Path(path).is_file():
+        raise ConfigError("this step needs a saved review report, and the run has none")
+    return Path(path).read_text(encoding="utf-8", errors="replace")
+
+
+def collect_review(coordinator: "Coordinator", plan_id: str) -> tuple[bool, dict[str, Any], dict[str, Any]]:
+    """(succeeded, evidence, context facts) for a finished review plan."""
+    plan = coordinator.plan(plan_id)
+    job = plan.jobs[0] if plan and plan.jobs else None
+    result = coordinator.job_result(job) if job else None
+    evidence: dict[str, Any] = {"plan_id": plan_id, "plan_state": plan.state if plan else "missing"}
+    if not job or plan.state != "DONE" or not result:
+        evidence["error"] = (result or {}).get("error") or "the review job did not finish"
+        return False, evidence, {}
+    artifact = result.get("output_artifact")
+    saved = coordinator.plan_dir(plan_id) / "reviews" / job.short_id / Path(artifact or "-").name
+    if not artifact or not saved.is_file() or not saved.read_text(encoding="utf-8", errors="replace").strip():
+        evidence["error"] = "the review produced no report; an empty review is not an approval"
+        return False, evidence, {}
+    counts = severity_counts(saved.read_text(encoding="utf-8", errors="replace"))
+    evidence.update({"report": str(saved), "counts": counts, "machine": job.machine})
+    return True, evidence, {"report_path": str(saved), "counts": counts}
+
+
+def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) -> tuple[bool, dict[str, Any], dict[str, Any]]:
+    plan = coordinator.plan(plan_id)
+    job = plan.jobs[0] if plan and plan.jobs else None
+    result = coordinator.job_result(job) if job else None
+    evidence: dict[str, Any] = {"plan_id": plan_id, "plan_state": plan.state if plan else "missing",
+                                "bot": job.operator if job else None}
+    if not job or plan.state != "DONE":
+        evidence["error"] = (result or {}).get("error") or "the fixer job did not finish"
+        return False, evidence, {}
+    repo = loop_git.local_checkout(coordinator.config, task["project"])
+    loop_git.fetch(repo)
+    pushed = loop_git.remote_sha(repo, task["branch"])
+    reviewed = task["context"].get("head_sha")
+    if not pushed or pushed == reviewed:
+        evidence["error"] = "the fixer finished without pushing a new commit to the branch"
+        return False, evidence, {}
+    evidence.update({"previous_sha": reviewed, "pushed_sha": pushed})
+    # the earlier review described the old SHA; the next review must start fresh
+    return True, evidence, {"head_sha": pushed, "report_path": None, "counts": None}
+
+
+# -- decision and merge (run in the driver's worker threads) -------------------
+
+def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    config = coordinator.config
+    scenario = config.scenarios[task["scenario"]]
+    report = _report_text(task["context"])
+    outcomes = list(task["outcomes"])
+    integration = bool(scenario.integration_branch and task["branch"] == scenario.integration_branch)
+    prompt = _render(
+        "decision", scenario=scenario.name, repository=task["project"], branch=task["branch"],
+        integration_note=" (the scenario's integration branch)" if integration else "",
+        task=task["task"], outcomes=", ".join(outcomes), rules=_rules(scenario.policy), report=report,
+    )
+    folder = config.paths.local_work_dir / "decisions" / uuid.uuid4().hex
+    folder.mkdir(parents=True, mode=0o700)
+    (folder / "prompt.txt").write_text(prompt, encoding="utf-8")
+    agent = config.agent(config.planner.agent)
+    run = run_agent(agent, AgentContext(
+        repo=str(folder), mode="read", plan_id="decision", job_id=task["scenario"],
+        prompt_file=str(folder / "prompt.txt"), message_file=str(folder / "message.txt"),
+        log_file=str(folder / "agent.log"), plan_file=str(folder / "prompt.txt"),
+        sandbox=agent.sandbox_by_mode.get("read", ""),
+    ), cwd=str(folder))
+    if run.exit_code != 0 or run.timed_out:
+        raise ConfigError(f"the Chief of Staff could not decide (exit {run.exit_code})")
+    try:
+        answer = _extract_json(run.message)
+    except (ValueError, json.JSONDecodeError):
+        raise ConfigError("the Chief of Staff did not answer with a JSON decision") from None
+    chosen = str(answer.get("outcome", ""))
+    reason = str(answer.get("reason", ""))[:2000]
+    claimed = answer.get("counts") if isinstance(answer.get("counts"), dict) else {}
+    measured = severity_counts(report)
+    # the stricter of what the report shows and what the Chief of Staff counted
+    counts = {s: max(measured[s], int(claimed.get(s, 0) or 0)) for s in ALL_SEVERITIES}
+    if chosen not in outcomes:
+        chosen, note = (scenario.policy.fallback_outcome if scenario.policy else ""), f"{chosen!r} is not a declared outcome"
+        if not chosen:
+            raise ConfigError(f"the Chief of Staff chose {answer.get('outcome')!r}, which this step does not declare")
+    else:
+        chosen, note = guard(scenario.policy, chosen, counts, reason)
+    (folder / "decision.json").write_text(json.dumps(answer, indent=2), encoding="utf-8")
+    evidence = {"decision": answer.get("outcome"), "final": chosen, "reason": reason, "counts": counts,
+                "overridden": note or None, "record": str(folder / "decision.json")}
+    return chosen, evidence
+
+
+def merge(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
+    config = coordinator.config
+    scenario = config.scenarios[task["scenario"]]
+    if not scenario.integration_branch:
+        raise ConfigError(f"scenario {scenario.name!r} has no integration_branch to merge into")
+    sha = task["context"].get("head_sha")
+    if not sha:
+        raise ConfigError("the run has no reviewed SHA to merge")
+    repo = loop_git.local_checkout(config, task["project"])
+    work = config.paths.local_work_dir / "merges" / f"{task['run_id']}-{uuid.uuid4().hex[:8]}"
+    return loop_git.merge_into(
+        config, task["project"], repo, work, source_branch=task["branch"], source_sha=sha,
+        target=scenario.integration_branch,
+        message=f"Merge {task['branch']} ({sha[:12]}) into {scenario.integration_branch} [{scenario.name}]",
+    )

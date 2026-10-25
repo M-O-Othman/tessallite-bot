@@ -69,12 +69,13 @@ function liveModel() {
   const event = data.events && data.events[0];
   const who = event && bots.find((b) => b.id === event.operator);
   const toolName = event && event.kind === 'tool_executed' && event.detail && event.detail.tool;
-  const latest = event
+  const loopText = event && event.kind === 'loop_activity' && event.detail && event.detail.text;
+  const latest = loopText ? loopText + (event.branch ? ' · ' + event.branch : '') : event
     ? (toolName || (who ? who.name : (event.machine || 'Team'))) + ' · ' +
       (event.kind || 'activity').replace(/_/g,' ') +
       (event.branch ? ' · ' + event.branch : '')
     : 'Your Bots are ready. Assign work in the conversation.';
-  return {bots,counts:data.counts,latest,demonstration:false};
+  return {bots,counts:data.counts,latest,tools:toolActivity(),demonstration:false};
 }
 
 function counters(c) {
@@ -112,6 +113,19 @@ function renderStatus(m) {
   }
 }
 
+// A Bot is a team member: its card leads with how it works, in its own first sentence.
+function attitude(text) {
+  const first = String(text).split(/(?<=[.!?])\s/)[0];
+  return first.length > 90 ? first.slice(0, 87) + '…' : first;
+}
+
+// The Chief of Staff and review tools are tools, not Bots: they appear on the hub.
+function toolActivity() {
+  const runs = (!demo && data && data.scenario_runs) || [];
+  return runs.filter((r) => r.state === 'RUNNING' && r.adapter !== 'fixer_bot')
+    .map((r) => (r.tool_label || r.tool) + ' · ' + r.subject);
+}
+
 function createBotCard(bot) {
   const card = node('button', 'bot-card', '');
   card.type='button';
@@ -125,7 +139,8 @@ function createBotCard(bot) {
     '<span class="bot-state"><span class="bot-state-dot"></span>' + esc(readable(bot.status)) + '</span></span>' +
     '<span class="bot-runtime"><span class="bot-machine">' + esc(bot.machine) + '</span>' +
     '<span class="bot-separator">/</span><span class="bot-harness">' + esc(bot.harness) + '</span></span>' +
-    '<span class="bot-tools">' + esc(bot.role || bot.personality || tools) + '</span></span>';
+    '<span class="bot-tools">' + esc(bot.role || tools) + '</span>' +
+    (bot.personality ? '<span class="bot-attitude">' + esc(attitude(bot.personality)) + '</span>' : '') + '</span>';
   return card;
 }
 
@@ -148,7 +163,9 @@ function renderPicture(m) {
   const hub = node('a','automation-hub','<span class="automation-icon"><img src="/static/brand/tessallite-logo-submark.svg" alt=""></span>' +
     '<span class="automation-overline">TEAM LEAD</span>' +
     '<strong>Automation</strong>' +
-    '<span class="automation-sub">Assign · coordinate · review</span>' +
+    (m.tools && m.tools.length
+      ? m.tools.map((t) => '<span class="automation-sub automation-activity">' + esc(t) + '</span>').join('')
+      : '<span class="automation-sub">Assign · coordinate · review</span>') +
     '<span class="automation-link">Configure team <span aria-hidden="true">↗</span></span>');
   hub.href = '/automation';
   hub.title = 'Open Automation and project scenarios';
@@ -240,7 +257,7 @@ function render() {
   badge.hidden=!m.demonstration;
   preview.textContent=m.demonstration?'Back to live':'Motion demo';
   const key=JSON.stringify([m.demonstration,m.bots.map((b) =>
-    [b.id,b.name,b.avatar,b.status,b.machine,b.harness,b.harnesses,b.branch,b.task,b.counters])]);
+    [b.id,b.name,b.avatar,b.status,b.machine,b.harness,b.harnesses,b.branch,b.task,b.counters,b.personality]),m.tools]);
   if (pictureKey!==key) {
     pictureKey=key;
     renderPicture(m);
