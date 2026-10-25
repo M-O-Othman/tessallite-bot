@@ -45,7 +45,7 @@ tool = "fixer"
 pushed = "review"
 failed = "$blocked"
 [scenarios.pm.steps.fix.required_evidence]
-pushed = ["pushed_sha", "self_review.passed", "tests.full_passed"]
+pushed = ["pushed_sha", "self_review.passed=true", "tests.full_passed=true"]
 
 [scenarios.pm.steps.merge]
 task = "Apply the reviewed branch to the configured destination"
@@ -183,6 +183,13 @@ class TestScenarioLedger(TaskCase):
             "evidence": {"pushed_sha": "b" * 40},
         })
         self.assertEqual(blocked_gate.status_code, 409, blocked_gate.text)
+        wrong_type = self.client.post(f"/api/scenarios/runs/{run['id']}/complete", json={
+            "claim_token": fixer["claim_token"], "outcome": "pushed",
+            "evidence": {"pushed_sha": "b" * 40,
+                         "tests": {"full_passed": "true"},
+                         "self_review": {"passed": "yes"}},
+        })
+        self.assertEqual(wrong_type.status_code, 409, wrong_type.text)
         self.assertEqual(scenario_runs.list_runs(self.coordinator)[0]["state"], "RUNNING")
         self._complete(fixer, "pushed", {
             "pushed_sha": "b" * 40, "tests": {"full_passed": True},

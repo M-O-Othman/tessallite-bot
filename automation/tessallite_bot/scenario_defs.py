@@ -111,7 +111,7 @@ def parse_scenarios(raw: dict[str, Any]) -> dict[str, ScenarioDefinition]:
                     raise ConfigError(f"[{ref}].required_evidence names undeclared outcome {outcome!r}")
                 if not isinstance(paths, list) or len(paths) > 32 or any(
                     not isinstance(x, str) or not re.fullmatch(
-                        r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*", x
+                        r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*(?:=(?:true|false))?", x
                     ) for x in paths
                 ):
                     raise ConfigError(f"[{ref}].required_evidence.{outcome} must list valid evidence paths")

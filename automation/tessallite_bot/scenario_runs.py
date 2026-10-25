@@ -274,13 +274,18 @@ def complete(
             raise ConfigError("tool results require bounded, nonempty evidence")
         # Generic quality gates are configuration, not code for a specific tool.
         # Missing or false evidence can never advance a protected outcome.
-        for path in (step.get("required_evidence") or {}).get(outcome, []):
+        for rule in (step.get("required_evidence") or {}).get(outcome, []):
+            path, equals, expected = rule.partition("=")
             value = evidence
             for field in path.split("."):
                 value = value.get(field) if isinstance(value, dict) else None
-            if value is None or value is False or value == "" or value == []:
+            if equals:
+                valid = (value is (expected == "true"))
+            else:
+                valid = value is not None and value is not False and value != "" and value != []
+            if not valid:
                 raise ConfigError(
-                    f"cannot accept outcome {outcome!r}: evidence {path!r} is absent or failing"
+                    f"cannot accept outcome {outcome!r}: evidence {rule!r} is absent or failing"
                 )
         merged_context = json.loads(run["context_json"])
         merged_context.update(context_patch or {})
