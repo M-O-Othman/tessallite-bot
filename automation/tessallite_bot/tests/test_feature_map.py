@@ -104,9 +104,12 @@ class TestFeatureMap(unittest.TestCase):
             self.assertIn(feature["former"], spec, name)
 
     def test_the_former_rest_api_is_kept(self):
-        routes = {(m, r.path) for r in self.app.routes for m in getattr(r, "methods", set()) or set()}
+        # Check the public OpenAPI contract rather than router implementation details:
+        # app.routes can omit method metadata for mounted/extended endpoints.
+        published = self.app.openapi()["paths"]
         for method, path in FORMER_API:
-            self.assertIn((method, path), routes)
+            self.assertIn(path, published, path)
+            self.assertIn(method.lower(), published[path], f"{method} {path}")
 
 
 if __name__ == "__main__":  # pragma: no cover
