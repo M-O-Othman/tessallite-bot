@@ -228,6 +228,8 @@ code, pre, .mono { font-family: var(--font-mono); font-size: 12.5px; }
 }
 .welcome h1 { font-size: 32px; font-weight: 700; margin: 0 0 8px; letter-spacing: -0.01em; }
 .welcome p { color: var(--text-2); margin: 0; }
+.welcome .welcome-setup { margin-top: 10px; font-size: 14px; }
+.welcome .welcome-setup a { color: var(--primary); font-weight: 600; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 18px; }
 .chip {
   border: 1px solid var(--border);

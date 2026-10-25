@@ -204,10 +204,24 @@ def _snippets(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
                   {"type": "snippets", "snippets": workflow_templates(c.config)})
 
 
+def _setup(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
+    links = [
+        {"label": "Setup Wizard", "href": "/setup"},
+        {"label": "Projects", "href": "/setup#project"},
+        {"label": "Machines", "href": "/setup#machines"},
+        {"label": "Operators", "href": "/setup#operators"},
+        {"label": "Tools and safety", "href": "/setup#tools"},
+    ]
+    return _reply("setup", "The Setup Wizard walks through projects, machines, Operators and tools, and checks "
+                  "everything before saving. It changes nothing until you save.", {"type": "links", "links": links})
+
+
 def _settings(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     from .routes_settings import pages
 
-    links = [{"label": p["title"], "href": f"/settings#{p['id']}"} for p in pages()]
+    links = [{"label": "Setup Wizard", "href": "/setup"}] + [
+        {"label": p["title"], "href": f"/settings#{p['id']}"} for p in pages()
+    ]
     return _reply("settings", "The configuration pages read and write the configuration file.",
                   {"type": "links", "links": links})
 
@@ -457,6 +471,7 @@ HANDLERS: dict[str, Callable[[Coordinator, dict[str, str]], dict[str, Any]]] = {
     "help": _help,
     "author_plan": _author,
     "snippets": _snippets,
+    "setup": _setup,
     "settings": _settings,
     "clear": _clear,
     "approve": _approve,

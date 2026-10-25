@@ -8,6 +8,8 @@ import { renderHelper } from './helper.js';
 const nav = document.getElementById('settingsNav');
 const main = document.getElementById('settingsMain');
 let state = null;
+// the wizard step that edits what a page shows
+const SETUP_STEP = { repositories: 'project', machines: 'machines', operators: 'operators', agents: 'operators', general: 'tools' };
 
 async function load() {
   try {
@@ -269,7 +271,9 @@ async function show() {
   const { page: pageId, name } = route();
   const page = state.pages.find(p => p.id === pageId) || state.pages[0];
   renderNav(page.id);
-  main.innerHTML = `<h1 style="font-size:22px;margin:0 0 6px">${esc(page.title)}</h1><p class="page-intro">${esc(page.intro)}</p>
+  main.innerHTML = `<div class="entry-head"><h1 style="font-size:22px;margin:0 0 6px">${esc(page.title)}</h1>
+    <a class="btn btn-primary" href="/setup${SETUP_STEP[page.id] ? '#' + SETUP_STEP[page.id] : ''}">Run the Setup Wizard</a></div>
+    <p class="page-intro">${esc(page.intro)}</p>
     <p class="card-sub mono">${esc(state.source)}</p>`;
   pageActions(page, main);
   if (page.raw) { await renderAdvanced(main); return; }

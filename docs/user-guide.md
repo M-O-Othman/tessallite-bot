@@ -46,7 +46,8 @@ for example `ssh -L 8123:127.0.0.1:8123 <host>`). Five steps:
 5. **Review and save**: the configuration is checked by the coordinator's own loader before
    anything is written. The server then restarts in normal mode.
 
-Later, **Setup** in the top bar opens the same wizard filled in from the current
+Later, **Setup** in the top bar (or **Run the Setup Wizard** on any Settings page, or typing
+`setup` in the chat) opens the same wizard filled in from the current
 configuration. It adds and updates; it never deletes anything, and running work is unaffected.
 
 ## 1b. Projects, Operators and Live Operations

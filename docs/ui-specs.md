@@ -278,7 +278,10 @@ is a label from the planner, separate from its permission mode, and never proof 
 job_started, job_finished, job_blocked, job_failed, job_stopped, approval_required,
 review_artifact_saved, git_sha_observed, machine_unreachable, machine_reachable.
 
-**Setup Wizard** (`/setup`, **Setup** in the top bar), five steps: Projects, Machines (with a
+**Setup Wizard** (`/setup`), reachable from: **Setup** in the top bar of every page (never
+folded into the Menu), the link under the chat's welcome text, the **Run the Setup Wizard**
+button on every configuration page (opening the matching step), and the chat ("setup",
+"setup wizard", "add a machine", also first in the `settings` links). Five steps: Projects, Machines (with a
 light **Test connection**: reachability, Python, checkout remotes, harness commands; nothing
 is changed), Operators and harnesses, Tools and safety (planner harness, review bridge
 command, scheduler, who can open the pages), Review and save (the loader's verdict, a plain

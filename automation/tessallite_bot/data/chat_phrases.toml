@@ -10,7 +10,7 @@
 # probes, by a diagnostic command); they never create a plan or a job.
 
 order = [
-  "help", "author_plan", "snippets", "settings", "clear",
+  "help", "author_plan", "snippets", "setup", "settings", "clear",
   "approve", "stop", "resume", "amend", "run_saved", "reset_saved", "tick", "preview",
   "show_job", "logs", "show_plan", "list_plans",
   "machine_status", "probe_all", "probe_machine", "machines", "agents",
@@ -32,6 +32,10 @@ patterns = [
 [intents.snippets]
 read_only = true
 patterns = ['snippets', '(show )?examples', 'example plans']
+
+[intents.setup]
+read_only = true
+patterns = ['setup', 'set ?up', '(open |run |start )?(the )?setup( wizard)?', '(add|configure) (a |an )?(project|machine|operator)s?', 'first run']
 
 [intents.settings]
 read_only = true
@@ -160,6 +164,7 @@ examples = [
   "stop {plan}",
   "approve {plan}:J2",
   "amend {plan}: also run the tests on {other_machine}",
+  "setup wizard",
   "settings",
 ]
 intro = "Ask about the fleet, or write what should happen. Questions are answered from the coordinator's records and never start work. Anything else is an instruction for the planner."

@@ -604,6 +604,19 @@ class TestOperatorExperienceMarkup(unittest.TestCase):
             self.assertIn(needle, html)
         self.assertEqual(self.client.get("/setup").status_code, 200)
 
+    def test_the_setup_wizard_is_reachable_from_every_surface(self):
+        for page in ("/", "/settings", "/setup"):
+            html = self.client.get(page).text
+            self.assertIn('class="ghost setup-link" href="/setup"', html, page)
+        self.assertIn("Open the Setup Wizard", self.client.get("/").text)
+        self.assertIn("Run the Setup Wizard", self.client.get("/static/settings.js").text)
+        for message in ("setup", "setup wizard", "add a machine", "configure operators"):
+            reply = self.client.post("/api/chat", json={"message": message}).json()
+            self.assertEqual(reply["intent"], "setup", message)
+            self.assertEqual(reply["cards"][0]["links"][0]["href"], "/setup")
+        links = self.client.post("/api/chat", json={"message": "settings"}).json()["cards"][0]["links"]
+        self.assertEqual(links[0]["href"], "/setup")
+
     def test_motion_is_event_driven_and_respects_reduced_motion(self):
         css = self.client.get("/static/app.css").text
         self.assertIn("prefers-reduced-motion: reduce", css)
