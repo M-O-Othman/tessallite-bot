@@ -363,3 +363,63 @@ agents running on the host.
 | `tessallite_bot.tests.test_orchestrator` | 25 | PASS |
 | `tessallite_bot.tests.test_web` | 32 | PASS |
 | **Total** | **65** | **PASS** |
+
+---
+
+## 12. Chat interface, saved plans, branch rules and fleet (25 October 2026)
+
+### Automated suite
+
+```bash
+cd automation
+python3 -m unittest discover -s tessallite_bot/tests
+```
+
+| Suite | Tests | Covers |
+|---|---|---|
+| `test_orchestrator` | 30 | the original failure paths (unchanged intent; the code-name guard now also scans `web/`, `data/` and the pages) |
+| `test_web` | 35 | API, authentication, and the console markup tests rewritten for the chat and configuration pages with the same intent |
+| `test_branches` | 14 | protected branches refused before the agent runs, after it runs (moved, deleted, other protected branches), patterns, fail-closed `main`, repository permission plus mode; dynamic names; worker-created branch in a worktree; planner and dispatch refusal |
+| `test_fleet` | 12 | `any` placement, capabilities, job limits, one job per checkout, IP addresses refused, legacy and named repositories, one writer per branch across machines and plans, plan ids across processes, SSH dispatch through an `ssh` shim (delivery, detached start, collection, stale result) |
+| `test_saved_plans` | 10 | templates and guidance from data, plain-word validation (missing, ambiguous, invalid), schedule timing, no overlapping runs, convergence on the stop word with notifications, run limit, approval points |
+| `test_chat` | 8 | questions never create a plan or a job and never call the planner; machine status; plan card shows machines; preview then dispatch with one planner call; typed stop and approve need the button |
+| `test_settings_api` | 11 | one-table saves keep comments and unknown keys, rejected saves change nothing, saved-plan validation on save, schedules, multi-line text, dependent deletes refused, token never returned, `token_env` |
+| `test_feature_map` | 6 | every former console feature is mapped; each chat example reaches its intent; each page, table and page element exists; the spec lists every feature; the former REST API is kept |
+| **Total** | **126** | **PASS** |
+
+The SSH dispatch test was repeated eight times after the result-collection race was fixed
+(ISSUE-013); all passed.
+
+### Browser check
+
+The chat and configuration pages were driven in headless Chrome (Playwright with the
+installed Chrome) against a scratch server: welcome state, status, an instruction previewed
+and dispatched, plan card, machine and machines cards, logs card, the authoring helper, dark
+mode, the Machines, Plans and Advanced pages, and a 390 px wide phone layout. No console
+errors.
+
+### Live runs
+
+All runs used a copy of the real configuration with its own state folder and plan prefix
+`L`, so the web server already running on this host (old code, same default state folder)
+could not touch them. The configured planner (Codex) was out of provider credit until
+30 October 2026, so the copy used `claude` as the planner (ISSUE-015). Claude in `code` mode
+was given `--permission-mode acceptEdits` with git allowed, in the copy only.
+
+| # | Path | Plan | Outcome |
+|---|---|---|---|
+| 1 | SSH dispatch to a second machine | `L-20261025-002`: "On cleo use claude in read mode to list the five largest tracked files…" | DONE on `cleo` over SSH (BatchMode, host name). The worker ran in a throwaway worktree of a throwaway clone of the sample project (`~/tessallite-bot-sandbox` on cleo). Start and end commit `32d9692`; no policy violation; the report listed the five files with sizes. |
+| 2 | Code-writing job | `L-20261025-004`: "On sample … on a new branch: create the file sandbox/bot-write-check.txt … commit only that file … Do not push." | DONE. The coordinator named the dynamic branch `bot/L-20261025-004-on-a-new-branch-create-the-file-sandbox`; the worker created it in a dedicated worktree from `lite-version`; the agent committed `2909342` "Add bot write check" (one file, one line). Protected `lite-version` stayed at `32d9692`; nothing pushed; the main checkout untouched; policy: created = the dynamic branch only, violations none. |
+| 3 | Review through the GPT review bridge | `L-20261025-007`: "On sample ask gpt in read mode to review this change … commit 2909342 …" | **Not completed by the bridge.** The planner chose the `gpt` agent on `sample` in read mode; the worker launched `GPT --out …/agent-message.txt "<the exact review text>"`, which opened a ChatGPT conversation ("Review commit findings") and ChatGPT answered (read from the bridge's browser page: no findings, CRITICAL/HIGH/MEDIUM/LOW none). The `GPT` script never detected the answer as complete and never returned, so no output file was written. After about 10 minutes the job was stopped through the bot (`tessallite-bot stop L-20261025-007`, state STOPPED) and the bridge processes it had started were ended. The bot's side worked: dispatch, the exact review wording (`prompt_content = "task"`), and an absent output is never taken as an approval. The defect is in the external `GPT` tool (ISSUE-017). |
+| 4 | Issue Hub read | `L-20261025-006`: "On sample use claude in read mode to run exactly this read-only command … issue … find calendar …" | DONE. The worker ran the Issue Hub CLI `find` with credentials from the protected file `~/.config/tessallite-issue-hub/config.json`; 647 matches, first five reported with ids, states and titles. Nothing created or changed; no credential in the captured log. |
+
+The first attempts of runs 2 and 4 ran in parallel and exposed two defects, both fixed at the
+root before the reruns above: the same plan id taken by two processes (ISSUE-012; the first
+attempt's agent received the other plan's text and correctly refused to write) and two jobs
+running in one checkout blaming each other's branch changes (ISSUE-016). Run 1's first
+attempt failed at planning because of the Codex credit limit.
+
+Throwaway material left in place as evidence: branches `bot/L-20261025-003-…` (empty) and
+`bot/L-20261025-004-…` (commit `2909342`) in the sample project with their worktrees under
+`~/.local/share/tessallite-bot/worktrees`, and `~/tessallite-bot-sandbox` on cleo. None of it
+is in the Tessallite workspace or on any Tessallite branch.

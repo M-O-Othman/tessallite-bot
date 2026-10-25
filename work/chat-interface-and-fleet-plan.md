@@ -1,6 +1,6 @@
 # Chat interface, saved plans, branch rules and fleet — plan
 
-Status: IN_PROGRESS (L9 review run and L11 close remaining). Repository: `tessallite-bot` (branch `main`, no remote).
+Status: DONE. One path not completed by an external tool: the GPT review bridge (ISSUE-017). Repository: `tessallite-bot` (branch `main`, no remote).
 
 ## Authority (owner decisions, verbatim intent)
 
@@ -65,9 +65,9 @@ token auth; no new dependencies; no hard-coded config/prompts/static data in sou
 | L6 Chat backend | DONE | Intents from data; read-only answers start no job and call no planner; confirm cards; preview then dispatch | `test_chat` |
 | L7 Frontend | DONE | Chat page and configuration pages replace the console; light/dark; inline cards; logs card with search, job filter, live stream, copy, ANSI | `test_web` (rewritten markup tests) |
 | L8 Spec and feature map | DONE | `docs/ui-specs.md` rewritten; feature-to-surface table; spec rule on workflows updated; `web/feature_map.toml`; every former console feature reachable | `test_feature_map` |
-| L9 Live exercises | IN_PROGRESS | SSH dispatch to cleo, a code-writing job on a throwaway branch of the sample repo, a review, an Issue Hub read — or an exact reason | `docs/VERIFICATION_LOG.md` section 12 |
+| L9 Live exercises | DONE | SSH dispatch to cleo, a code-writing job on a throwaway branch of the sample repo, a review, an Issue Hub read — or an exact reason | `docs/VERIFICATION_LOG.md` section 12 |
 | L10 Housekeeping | DONE | `docs`+`Docs` merged, links fixed, top-level README rewritten, user guide updated, known issues logged, remote absence noted | link check |
-| L11 Close | TODO | Full suite green, lane self-review, commits on `main` | `python3 -m unittest discover -s tessallite_bot/tests` |
+| L11 Close | DONE | Full suite green, lane self-review, commits on `main` | `python3 -m unittest discover -s tessallite_bot/tests` |
 
 ## Old UI tests that change with the approved replacement
 
@@ -98,7 +98,8 @@ Nothing deferred. Items at risk are recorded in `docs/questions/questions_chat-i
 * Live runs (isolated copy of the configuration, plan prefix `L`): SSH dispatch to cleo
   (`L-20261025-002`, DONE), code-writing job on a dynamic branch (`L-20261025-004`, commit
   `2909342` on `bot/L-20261025-004-on-a-new-branch-create-the-file-sandbox`), Issue Hub read
-  (`L-20261025-006`, DONE). Details in `docs/VERIFICATION_LOG.md` section 12.
+  (`L-20261025-006`, DONE); GPT review (`L-20261025-007`): ChatGPT answered "no findings" but
+  the external bridge never returned, job stopped (ISSUE-017). Details in `docs/VERIFICATION_LOG.md` section 12.
 * Defects found and fixed at the root: ISSUE-003 to ISSUE-013 and ISSUE-016 in
   `docs/known_issues.md` (plan-id collision across processes, result-collection race,
   per-checkout concurrency, scheduler lock, queued-writer deadlock, stale results, attached
@@ -106,3 +107,5 @@ Nothing deferred. Items at risk are recorded in `docs/questions/questions_chat-i
 * Environment: the Codex planner is out of provider credit until 30 October 2026 (ISSUE-015);
   live runs used `claude` as the planner in the isolated copy.
 * Owner correction during the build: Tessallite identity design language and colour theme.
+* The web server on this host was restarted on the owner's request with the same command,
+  configuration and binding, so the new chat and configuration pages are live on port 8123.

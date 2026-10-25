@@ -14,6 +14,11 @@ Paths are relative to the repository root.
 - **Description**: Codex answers "You've hit your usage limit" until 30 October 2026, so every plan fails at interpretation. The live verification runs used `claude` as the planner in an isolated copy of the configuration.
 - **Status**: environment; change `[planner].agent` on the Agents page if Codex stays unavailable.
 
+### ISSUE-017: The GPT review bridge does not return after ChatGPT answers
+- **File**: external tool `~/.local/bin/GPT` (`/home/oz/gpt/chatgpt-cli/scripts/chatgpt.py`), used by `[agents.gpt]`
+- **Description**: in live run `L-20261025-007` ChatGPT produced the full review, but the bridge kept waiting and never wrote `--out` or exited. A review job therefore runs until the agent timeout (3,600 s) and ends FAILED. tessallite-bot behaves correctly (no output is never an approval); the completion detection of the external tool is at fault.
+- **Status**: open, outside this repository. Until it is fixed, review with another agent (for example `claude` in read mode) or lower `[agents.gpt].timeout_seconds`.
+
 ## Resolved (chat interface and fleet work, 25 October 2026)
 
 ### ISSUE-003: The scheduler lock was taken but not honoured
