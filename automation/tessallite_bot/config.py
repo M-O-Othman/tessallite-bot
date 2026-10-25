@@ -39,6 +39,7 @@ from .config_sections import (
     parse_schedules,
 )
 from .models import AgentConfig, ConfigError
+from .scenario_defs import ScenarioDefinition, parse_scenarios
 
 __all__ = [
     "ConfigError",
@@ -210,6 +211,7 @@ class Config:
     notifications: dict[str, NotificationConfig] = field(default_factory=dict)
     chat: ChatConfig = field(default_factory=ChatConfig)
     operators: dict[str, OperatorConfig] = field(default_factory=dict)
+    scenarios: dict[str, ScenarioDefinition] = field(default_factory=dict)
 
     # -- lookups ----------------------------------------------------------
     def agent(self, name: str) -> AgentConfig:
@@ -651,6 +653,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         notifications=parse_notifications(raw.get("notifications") or {}),
         chat=parse_chat(raw.get("chat") or {}),
         operators=parse_operators(raw.get("operators") or {}),
+        scenarios=parse_scenarios(raw.get("scenarios") or {}),
     )
 
     _cross_validate(config)
@@ -717,6 +720,10 @@ def _cross_validate(config: Config) -> None:
         if target not in config.machines:
             raise ConfigError(f"[aliases].{alias} points at unconfigured machine {target!r}")
     _cross_validate_fleet(config)
+    for scenario in config.scenarios.values():
+        for project in scenario.projects:
+            if project not in config.repositories:
+                raise ConfigError(f"[scenarios.{scenario.name}] names unconfigured project {project!r}")
 
 
 def _cross_validate_fleet(config: Config) -> None:
