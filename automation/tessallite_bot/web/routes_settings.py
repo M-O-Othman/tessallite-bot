@@ -226,4 +226,9 @@ def delete_entry(table: str, name: str, request: Request) -> dict[str, Any]:
     text, data = _raw(coordinator)
     if name not in (data.get(table) or {}):
         raise HTTPException(status_code=404, detail=f"[{table}.{name}] is not in the configuration")
-    return _save(request, config_store.replace_table(text, (table, name), None), f"delete-{table}-{name}")
+    result = _save(request, config_store.replace_table(text, (table, name), None), f"delete-{table}-{name}")
+    # Delete an uploaded PNG when its Bot profile is deleted. Keep images outside TOML.
+    if table == "operators" and NAME.fullmatch(name):
+        avatar = coordinator.config.source.parent / "bot-avatars" / f"{name}.png"
+        avatar.unlink(missing_ok=True)
+    return result

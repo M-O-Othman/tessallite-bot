@@ -68,6 +68,16 @@ instructions = "Review carefully"
         self.assertEqual(self.client.delete(url, headers=self.auth).status_code, 200)
         self.assertFalse(stored.exists())
 
+    def test_deleting_bot_removes_its_uploaded_png(self):
+        url = "/api/bots/atlas/avatar"
+        uploaded = self.client.put(url, headers={**self.auth, "Content-Type":"image/png"}, content=valid_sample_png())
+        self.assertEqual(uploaded.status_code, 200, uploaded.text)
+        file = self.coordinator.config.source.parent / "bot-avatars" / "atlas.png"
+        self.assertTrue(file.exists())
+        deletion = self.client.delete("/api/settings/operators/atlas", headers=self.auth)
+        self.assertEqual(deletion.status_code, 200, deletion.text)
+        self.assertFalse(file.exists())
+
     def test_rejects_invalid_png_types_crc_and_dimensions(self):
         url = "/api/bots/atlas/avatar"
         good = valid_sample_png()
