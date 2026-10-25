@@ -3,7 +3,9 @@ import { api, esc, initTheme } from './common.js';
 
 const get = id => document.getElementById(id);
 const html = text => { const t = document.createElement('template'); t.innerHTML = text.trim(); return t.content.firstElementChild; };
-let state = {definitions:[],projects:[],runs:[]};
+let state = {definitions:[],projects:[],runs:[],tools:[]};
+let toolExamples = {};
+let editingTool = null;
 let links = [];
 let editing = null;
 
@@ -41,6 +43,22 @@ function readOutcome(text) {
   }
   return results;
 }
+function toolOptions(selected) {
+  const ids = new Set();
+  const options = [];
+  function add(id,label) {
+    if(!id || ids.has(id)) return;
+    ids.add(id);
+    options.push('<option value="'+esc(id)+'"'+(id===selected?' selected':'')+'>'+esc(label)+'</option>');
+  }
+  add('', 'Select Tool');
+  for(const tool of state.tools || []) {
+    add(tool.id, tool.label + (tool.enabled?'':' · disabled'));
+  }
+  // Preserve legacy/older scenario steps until their Tool is registered.
+  if(selected && !ids.has(selected))add(selected, selected+' · not registered');
+  return options.join('');
+}
 function renderLinks() {
   const host=get('scenarioLinks');
   host.replaceChildren();
@@ -48,7 +66,7 @@ function renderLinks() {
     const row=html('<div class="scenario-link" data-index="'+i+'">'+
       '<label>Event<input data-field="event" value="'+esc(link.event)+'" placeholder="event_name"></label>'+
       '<label>Task<textarea data-field="task" rows="2" placeholder="What must happen?">'+esc(link.task)+'</textarea></label>'+
-      '<label>Tool<input data-field="tool" list="scenarioTools" value="'+esc(link.tool)+'" placeholder="tool_id"></label>'+
+      '<label>Tool<select data-field="tool" aria-label="Tool for '+esc(link.event)+'">'+toolOptions(link.tool)+'</select></label>'+
       '<label>Outcome<input data-field="outcomes" value="'+esc(Object.entries(link.outcomes).map(([a,b])=>a+'='+b).join(', '))+'" placeholder="success=next_event"></label>'+
       '<button type="button" class="scenario-remove" title="Remove link" aria-label="Remove link">×</button></div>');
     row.querySelector('.scenario-remove').addEventListener('click',()=>{collect();links.splice(i,1);renderLinks();});
@@ -126,9 +144,85 @@ async function refresh(){
   try{
     state=await api('/api/scenarios');
     renderSelectors();
+    renderToolList();
     showRuns();
   }catch(err){notice(err.message,true);}
 }
+
+function renderToolList(){
+  const host=get('toolCatalogList');host.replaceChildren();
+  get('toolCatalogPanel').querySelector('summary .tool-muted').textContent =
+    (state.tools||[]).length+' registered · create once, reuse anywhere';
+  if(!state.tools?.length){host.textContent='No tools registered yet. Start with GPT review or ZIP.';return;}
+  for(const tool of state.tools){
+    const row=html('<div class="tool-library-row">'+
+      '<div><strong>'+esc(tool.label)+'</strong><p>'+esc(tool.description)+'</p>'+
+      '<small>'+esc(Object.keys(tool.parameters||{}).join(' · ')||'No inputs')+'</small></div>'+
+      '<div class="tool-library-row-actions"><span>'+esc(tool.enabled?'Enabled':'Disabled')+'</span>'+
+      '<button type="button" class="btn" data-edit-tool="'+esc(tool.id)+'">Edit</button></div></div>');
+    row.querySelector('button').addEventListener('click',()=>showTool(tool));
+    host.appendChild(row);
+  }
+}
+function showTool(tool=null){
+  editingTool=tool?.id||null;
+  const form=get('toolEditor');
+  form.hidden=false;
+  get('toolCatalogPanel').open=true;
+  get('toolEditorTitle').textContent=tool?'Edit '+tool.label:'New Tool';
+  get('toolId').value=tool?.id||'';
+  get('toolId').readOnly=Boolean(tool);
+  get('toolLabel').value=tool?.label||'';
+  get('toolDescription').value=tool?.description||'';
+  get('toolAdapter').value=tool?.adapter||'manual';
+  get('toolProjects').value=(tool?.projects||[]).join(', ');
+  get('toolParameters').value=JSON.stringify(tool?.parameters||{},null,2);
+  get('toolEnabled').checked=Boolean(tool?.enabled);
+  get('toolDelete').hidden=!tool;
+  get('toolId').focus();
+}
+function hideTool(){get('toolEditor').hidden=true;editingTool=null;}
+get('toolCancel').addEventListener('click',hideTool);
+get('toolNew').addEventListener('click',()=>showTool());
+function example(name){
+  const prototype=toolExamples[name];
+  if(!prototype){notice('Tool example unavailable. Try refreshing.',true);return;}
+  showTool({id:name,...prototype});
+  // An example cannot accidentally enable an executor on first save.
+  editingTool=null;get('toolId').readOnly=false;get('toolEnabled').checked=false;
+}
+get('toolExampleGpt').addEventListener('click',()=>example('gpt_review'));
+get('toolExampleZip').addEventListener('click',()=>example('zip'));
+get('toolEditor').addEventListener('submit',async event=>{
+  event.preventDefault();
+  try {
+    const id=get('toolId').value.trim();
+    const parameters=JSON.parse(get('toolParameters').value.trim()||'{}');
+    if(!parameters || typeof parameters!=='object' || Array.isArray(parameters))
+      throw Error('Input schema must be a JSON object.');
+    const payload={label:get('toolLabel').value.trim(),description:get('toolDescription').value.trim(),
+      adapter:get('toolAdapter').value.trim(),enabled:get('toolEnabled').checked,
+      projects:get('toolProjects').value.split(',').map(v=>v.trim()).filter(Boolean),parameters};
+    await api('/api/tools/'+encodeURIComponent(id),{method:'PUT',body:payload});
+    notice('Tool saved. It is available in scenario Tool selectors; no work has started.');
+    hideTool();
+    collect();
+    await refresh();
+    renderLinks();
+  } catch(err){notice(err.message,true);}
+});
+get('toolDelete').addEventListener('click',async()=>{
+  if(!editingTool)return;
+  if(!confirm('Delete this Tool? Scenarios that use it must be changed first.'))return;
+  try{
+    await api('/api/tools/'+encodeURIComponent(editingTool),{method:'DELETE'});
+    notice('Tool deleted.');hideTool();await refresh();renderLinks();
+  }catch(err){notice(err.message,true);}
+});
+async function loadToolExamples(){
+  try{toolExamples=(await api('/api/tools')).examples||{};}catch(err){/* optional examples; existing tools still work */}
+}
+
 get('scenarioSelect').addEventListener('change',()=>{
   const selected=state.definitions.find(s=>s.id===get('scenarioSelect').value);
   display(selected);
@@ -183,7 +277,7 @@ get('scenarioEnroll').addEventListener('submit',async e=>{
   }catch(err){notice(err.message,true);}
 });
 initTheme(null);
-refresh().then(()=>{if(state.definitions.length){display(state.definitions[0]);get('scenarioSelect').value=editing;}else display();});
+Promise.all([refresh(),loadToolExamples()]).then(()=>{if(state.definitions.length){display(state.definitions[0]);get('scenarioSelect').value=editing;}else display();});
 setInterval(async()=>{
   if(document.hidden)return;
   try{const updated=await api('/api/scenarios');state.runs=updated.runs;showRuns();}catch(e){/* last confirmed state stays visible */}

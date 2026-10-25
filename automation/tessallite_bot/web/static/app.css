@@ -705,3 +705,35 @@ a.net-detail-link { text-decoration: underline; }
  .scenario-link label {font-size:12px;}
  .scenario-remove {top:1px;}
 }
+
+
+/* Tools: the only extra UI is a closed-by-default section in Automation. */
+.tool-library {margin-top:20px;border-top:1px solid var(--border);padding-top:13px;}
+.tool-library > summary {display:flex;align-items:center;gap:12px;cursor:pointer;font-weight:650;font-size:13px;list-style:none;}
+.tool-library > summary::-webkit-details-marker {display:none;}
+.tool-library > summary::before {content:"▸";color:var(--primary);font-size:11px;}
+.tool-library[open] > summary::before {content:"▾";}
+.tool-muted {font-weight:400;color:var(--muted);font-size:11px;}
+.tool-library-list {margin:14px 0 10px;color:var(--muted);font-size:12.5px;}
+.tool-library-row {display:flex;justify-content:space-between;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid var(--border);}
+.tool-library-row strong {color:var(--text);font-size:13px;}
+.tool-library-row p {font-size:12px;margin:3px 0;color:var(--text-2);}
+.tool-library-row small {color:var(--muted);font-size:11px;}
+.tool-library-row-actions {display:flex;align-items:center;gap:9px;color:var(--muted);font-size:11px;white-space:nowrap;}
+.tool-library-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;}
+.tool-editor {padding:15px;margin-top:16px;border:1px solid var(--border);background:var(--surface);border-radius:12px;}
+.tool-editor[hidden] {display:none;}
+.tool-edit-header,.tool-edit-footer {display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;}
+.tool-edit-header strong {font-size:14px;}
+.tool-edit-fields {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;}
+.tool-edit-fields label,.tool-advanced > label {display:grid;gap:5px;font-size:12px;color:var(--text-2);font-weight:550;}
+.tool-description {grid-column:1/-1;}
+.tool-edit-fields textarea {resize:vertical;}
+.tool-hint {font-size:12px;color:var(--muted);line-height:1.5;margin:10px 0;}
+.tool-advanced {margin:10px 0 14px;border-top:1px solid var(--border);padding-top:10px;}
+.tool-advanced > summary {cursor:pointer;font-size:12px;color:var(--text-2);margin-bottom:10px;}
+.tool-json {width:100%;min-height:100px;font-family:var(--font-mono);font-size:12px;}
+.tool-enabled {display:flex;align-items:center;gap:7px;color:var(--text-2);font-size:12px;}
+.tool-edit-footer {justify-content:flex-start;margin-bottom:0;}
+.tool-edit-footer .btn-danger {margin-left:auto;}
+@media(max-width:600px){.tool-edit-fields {grid-template-columns:1fr;}.tool-library-row{align-items:start;}}

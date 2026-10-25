@@ -50,18 +50,41 @@
         <span>Event</span><span>Task</span><span>Tool</span><span>Outcome → next event</span>
       </div>
       <div id="scenarioLinks" class="scenario-links"></div>
-      <datalist id="scenarioTools">
-        <option value="gpt_review"></option>
-        <option value="chief_of_staff"></option>
-        <option value="fixer_bot"></option>
-        <option value="git_merge"></option>
-        <option value="local_test"></option>
-        <option value="manual"></option>
-      </datalist>
       <div class="scenario-actions">
         <button id="scenarioAdd" type="button" class="btn">+ Add link</button>
         <button id="scenarioSave" type="button" class="btn btn-primary">Save scenario</button>
       </div>
+      <details id="toolCatalogPanel" class="tool-library">
+        <summary><span>Tools</span><span class="tool-muted">Create once, reuse in any scenario</span></summary>
+        <div id="toolCatalogList" class="tool-library-list"></div>
+        <div class="tool-library-actions">
+          <button id="toolExampleGpt" class="btn" type="button">+ GPT review</button>
+          <button id="toolExampleZip" class="btn" type="button">+ ZIP</button>
+          <button id="toolNew" class="btn" type="button">+ Custom tool</button>
+        </div>
+        <form id="toolEditor" class="tool-editor" hidden>
+          <div class="tool-edit-header"><strong id="toolEditorTitle">New Tool</strong><button type="button" id="toolCancel" class="btn">Cancel</button></div>
+          <div class="tool-edit-fields">
+            <label>Tool ID<input id="toolId" required placeholder="e.g. zip"></label>
+            <label>Display name<input id="toolLabel" required placeholder="ZIP compression"></label>
+            <label class="tool-description">What does it do?<textarea id="toolDescription" rows="2" required placeholder="Explain when the Chief of Staff should use it."></textarea></label>
+          </div>
+          <p class="tool-hint">The Chief of Staff chooses parameter values from the task. It can only use the inputs this Tool declares.</p>
+          <details class="tool-advanced">
+            <summary>Advanced · Adapter and input schema</summary>
+            <div class="tool-edit-fields">
+              <label>Execution adapter<input id="toolAdapter" required placeholder="e.g. archive_zip"></label>
+              <label>Project scope<input id="toolProjects" placeholder="All projects (or comma-separated project IDs)"></label>
+            </div>
+            <label>Input schema (JSON)<textarea id="toolParameters" class="tool-json" rows="7" spellcheck="false"></textarea></label>
+          </details>
+          <div class="tool-edit-footer">
+            <label class="tool-enabled"><input id="toolEnabled" type="checkbox"> Enabled</label>
+            <button class="btn btn-primary" type="submit">Save Tool</button>
+            <button id="toolDelete" class="btn btn-danger" type="button" hidden>Delete</button>
+          </div>
+        </form>
+      </details>
     </section>
     <section class="scenario-queue" aria-labelledby="scenarioQueueTitle">
       <div class="scenario-queue-header"><div>
