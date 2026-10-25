@@ -121,6 +121,12 @@ class TestTaskLifecycle(TaskCase):
         })
         late = self.client.patch("/api/tasks/" + t["id"], json={"state": "RUNNING"})
         self.assertEqual(late.status_code, 409)
+        rewrite = self.client.patch("/api/tasks/" + t["id"], json={
+            "state": "COMPLETED", "outcome": "rewritten",
+            "completion": "Changed retroactively",
+            "evidence": {"claim": "changed"},
+        })
+        self.assertEqual(rewrite.status_code, 409)
         child = self.client.post("/api/tasks/" + t["id"] + "/follow-up", json={
             "title": "Publish findings", "owner": "Chief of Staff",
         })

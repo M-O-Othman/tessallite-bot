@@ -228,6 +228,8 @@ def change(db: sqlite3.Connection, task_id: str, *, state: str | None = None,
                if v != (json.dumps(current["evidence"], sort_keys=True) if k == "evidence_json" else current.get(k))}
     if not changed:
         return current
+    if strict and prior in FINAL:
+        raise ConfigError("completed or cancelled tasks are immutable; create a follow-up instead")
     changed["updated_utc"] = _utc()
     db.execute(
         "UPDATE work_tasks SET " + ", ".join(f"{key}=?" for key in changed) + " WHERE id=?",
