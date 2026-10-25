@@ -120,13 +120,16 @@ def execute_tool(tool_id: str, payload: ExecuteInput, request: Request) -> dict[
         raise HTTPException(status_code=409, detail="This tool's execution adapter is not connected")
     coordinator = request.app.state.coordinator
     try:
+        # File compression is I/O-heavy: do not hold the coordinator state lock
+        # while reading or writing an archive.
+        config = coordinator.config
+        verified = check_parameters(tool, payload.parameters)
+        result = run_zip(config, tool, payload.project, verified)
         with coordinator._lock:
-            verified = check_parameters(tool, payload.parameters)
-            result = run_zip(coordinator.config, tool, payload.project, verified)
-            events.record(coordinator.db, "tool_executed", repository=payload.project, 
+            events.record(coordinator.db, "tool_executed", repository=payload.project,
                           tool=tool_id, adapter=tool.adapter, state=result["state"],
                           files=result["files"], archive=result["archive_path"])
             coordinator.db.commit()
-            return result
+        return result
     except (ConfigError, OSError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
