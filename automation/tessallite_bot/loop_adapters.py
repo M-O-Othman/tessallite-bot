@@ -119,6 +119,18 @@ def _start_plan(coordinator: "Coordinator", project: str, text: str, job: dict[s
     return plan.id
 
 
+HOSTED = re.compile(r"github\.com[/:]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
+
+
+def hosted_name(remote_url: str | None) -> str:
+    """'owner/name' of a GitHub remote; the reviewer opens the code there."""
+    match = HOSTED.search(remote_url or "")
+    if not match:
+        raise ConfigError("reviewing by repository needs a GitHub remote_url for the project; "
+                          "set review_by = \"diff\" in loop_prompts.toml otherwise")
+    return match.group(1)
+
+
 def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     cfg = settings()
     repo = loop_git.local_checkout(coordinator.config, task["project"])
@@ -127,11 +139,18 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
     if head is None:
         raise ConfigError(f"branch {task['branch']} does not exist on origin")
     repository = coordinator.config.repository(task["project"])
-    base, diff = loop_git.review_diff(repo, repository.base_branch, head, int(cfg["max_diff_chars"]))
     policy = coordinator.config.scenarios[task["scenario"]].policy
-    severities = (policy.blocking_severities + policy.minor_severities) if policy else ALL_SEVERITIES
-    text = _render("review", repository=task["project"], branch=task["branch"], head_sha=head,
-                   base_sha=base, task=task["task"], severities=", ".join(severities) or "LOW", diff=diff)
+    severities = ", ".join((policy.blocking_severities + policy.minor_severities) if policy else ALL_SEVERITIES) or "LOW"
+    if cfg.get("review_by", "diff") == "repository":
+        # the reviewer reads the exact commit in the hosted repository: no size limit
+        base = loop_git.review_base(repo, repository.base_branch, head)
+        text = _render("review_repository", hosted=hosted_name(repository.remote_url), branch=task["branch"],
+                       base_branch=repository.base_branch, head_sha=head, base_sha=base,
+                       task=task["task"], severities=severities)
+    else:
+        base, diff = loop_git.review_diff(repo, repository.base_branch, head, int(cfg["max_diff_chars"]))
+        text = _render("review", repository=task["project"], branch=task["branch"], head_sha=head,
+                       base_sha=base, task=task["task"], severities=severities, diff=diff)
     job = {"id": "J1", "machine": "any", "agent": cfg["review_agent"], "mode": cfg["review_mode"],
            "repository": task["project"], "instructions": text, "purpose": "review"}
     return _start_plan(coordinator, task["project"], text, job), {"head_sha": head, "base_sha": base}

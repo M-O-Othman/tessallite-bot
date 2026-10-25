@@ -47,12 +47,20 @@ def remote_sha(repo: str, branch: str) -> str | None:
     return out if code == 0 and len(out) == 40 else None
 
 
-def review_diff(repo: str, base_branch: str, head_sha: str, limit: int) -> tuple[str, str]:
-    """The change a branch brings relative to the project's base branch: (base_sha, diff)."""
+def review_base(repo: str, base_branch: str, head_sha: str) -> str:
+    """The commit a branch's change is measured from: its fork point from the base branch."""
     base_ref = remote_sha(repo, base_branch)
     if base_ref is None:
         raise ConfigError(f"base branch origin/{base_branch} does not exist")
     base_sha = _must(repo, "merge-base", base_ref, head_sha)
+    if base_sha == head_sha:
+        raise ConfigError(f"commit {head_sha[:12]} adds nothing relative to {base_branch}")
+    return base_sha
+
+
+def review_diff(repo: str, base_branch: str, head_sha: str, limit: int) -> tuple[str, str]:
+    """The change a branch brings relative to the project's base branch: (base_sha, diff)."""
+    base_sha = review_base(repo, base_branch, head_sha)
     diff = _must(repo, "diff", "--no-color", f"{base_sha}..{head_sha}")
     if not diff.strip():
         raise ConfigError(f"commit {head_sha[:12]} adds nothing relative to {base_branch}")

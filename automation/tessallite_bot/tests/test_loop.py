@@ -143,6 +143,16 @@ class TestPolicyAndFindings(unittest.TestCase):
                          {"CRITICAL": 1, "HIGH": 1, "MEDIUM": 1, "LOW": 1})
         self.assertEqual(sum(loop_adapters.severity_counts("NO FINDINGS").values()), 0)
 
+    def test_a_hosted_review_names_the_github_repository(self):
+        self.assertEqual(loop_adapters.hosted_name("https://github.com/M-O-Othman/File-Commander.git"),
+                         "M-O-Othman/File-Commander")
+        self.assertEqual(loop_adapters.hosted_name("git@github.com:o/n.git"), "o/n")
+        with self.assertRaises(ConfigError):
+            loop_adapters.hosted_name("https://git.example.invalid/o/n.git")
+        prompt = loop_adapters._render("review_repository", hosted="o/n", branch="b", base_branch="main",
+                                       head_sha="h" * 40, base_sha="a" * 40, task="t", severities="HIGH")
+        self.assertIn("REVIEW_SHA: " + "h" * 40, prompt)
+
     def test_a_report_counts_only_with_its_stated_totals_and_the_reviewed_commit(self):
         sha = "abc1234def5678"
         good = "- [HIGH] F1: a.py:3 - bug\nREVIEW_SEVERITIES: CRITICAL=0 HIGH=1 MEDIUM=0 LOW=0\nREVIEW_SHA: abc1234\n"
