@@ -142,6 +142,32 @@ function renderBadge(status) {
   return `<span class="badge badge-${s}">${status || 'UNKNOWN'}</span>`;
 }
 
+// Deep links: #tab-<id> selects the tab, ?plan=<id> selects a plan.
+// Operators can share a link to a specific view; the console keeps the tab in
+// the address bar so a reload returns to the same place.
+function setActiveTab(targetId) {
+  state.activeTab = targetId;
+  if (window.history && window.history.replaceState) {
+    window.history.replaceState(null, '', `#${targetId}`);
+  }
+}
+
+function applyDeepLink() {
+  const params = new URLSearchParams(window.location.search);
+  const planId = params.get('plan');
+  const hash = window.location.hash.replace('#', '');
+  const targetTab = hash.startsWith('tab-') ? hash : null;
+
+  if (targetTab) {
+    const button = document.querySelector(`[data-tab="${targetTab}"]`);
+    if (button) button.click();
+  }
+  if (planId) {
+    state.selectedPlanId = planId;
+    openPlanDetails(planId);
+  }
+}
+
 // Navigation & Global Controls
 function initNavigation() {
   document.querySelectorAll('.nav-tab-btn').forEach(btn => {
@@ -156,6 +182,7 @@ function initNavigation() {
       const targetId = btn.getAttribute('data-tab');
       document.getElementById(targetId).classList.add('active');
       state.activeTab = targetId;
+      setActiveTab(targetId);
 
       if (targetId === 'tab-dashboard') loadDashboard();
       if (targetId === 'tab-plan-detail') loadExecutionTab();
@@ -1037,5 +1064,5 @@ window.addEventListener('DOMContentLoaded', () => {
   initConfigControls();
   initMachinesControls();
   initCommandPalette();
-  loadDashboard();
+  loadDashboard().then(applyDeepLink);
 });

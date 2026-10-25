@@ -352,6 +352,27 @@ Two console behaviours are worth knowing:
   configured machines and agents — the console never hard-codes a host name.
 * The status-bar dot turns red and reads `OFFLINE` when the API stops answering.
 
+### Deep links
+
+| URL | Opens |
+|---|---|
+| `http://host:8123/#tab-plan-detail` | the Execution & Telemetry tab |
+| `http://host:8123/?plan=P-20261024-003#tab-plan-detail` | that tab with that plan loaded |
+| `http://host:8123/#tab-config` | the Configuration Authority tab |
+
+The active tab stays in the address bar, so a reload — or a shared link — returns to the
+same view.
+
+### Running the console in the background
+
+```bash
+setsid tessctl web --host 0.0.0.0 --port 8123 > /tmp/tessctl-web.log 2>&1 < /dev/null &
+```
+
+Bind to `0.0.0.0` for access from other machines on the LAN, and set `web.token` in the
+configuration if the network is not trusted — the console then demands that bearer token
+on every API call.
+
 ---
 
 ## 9. Where things are

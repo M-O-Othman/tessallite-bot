@@ -53,6 +53,10 @@ agent = "codex"
 # follow-up pass once a dependency has produced real results).
 max_passes = 2
 
+# Only plan a follow-up pass when the plan really had a dependency.  Without
+# this, every finished single-job plan would cost one extra planner call.
+follow_up_requires_dependency = true
+
 timeout_seconds = 900
 
 # The instruction given to the planner.  It must state that the JSON job list

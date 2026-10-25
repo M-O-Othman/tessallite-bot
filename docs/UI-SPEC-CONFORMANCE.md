@@ -237,6 +237,14 @@ implements what the specification's own §21 table lists as missing:
 **Client state model (§23.6):** the documented global state object is implemented as
 specified, with `templates` added for the server-built snippets.
 
+### Additions beyond the specification
+
+| Addition | Reason |
+|---|---|
+| Deep links (`#tab-<id>`, `?plan=<id>`) | an operator can share a link to a view; the console also keeps the tab in the address bar across reloads |
+| The plan state follows its jobs | a finished plan must not be reported as active; the "Active Dispatches" metric depends on it |
+| Deep links and the plan-state rule were both verified in real headless Chrome (see [`VERIFICATION_LOG.md`](VERIFICATION_LOG.md) §11) | |
+
 ---
 
 ## 3. Changes outside the strict letter of the specification

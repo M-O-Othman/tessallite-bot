@@ -457,6 +457,43 @@ class TestCoordinatorLocks(ConfigDrivenTestCase):
         self.assertEqual(owner, f"{plan.id}:J1")
         self.assertEqual(jobs[0].branch, "feature-x")
 
+    def test_finished_plan_stops_being_reported_as_active(self):
+        coordinator = self.coordinator
+        plan, _ = coordinator.create_plan("On alpha use the fake agent to read.")
+        # the job is done: the plan must no longer claim to be RUNNING
+        coordinator.db.execute(
+            "UPDATE jobs SET state = 'DONE' WHERE id = ?", (f"{plan.id}:J1",)
+        )
+        coordinator.db.commit()
+        coordinator.tick()
+        self.assertEqual(coordinator.plan(plan.id).state, "DONE")
+
+    def test_plan_state_follows_the_worst_job_outcome(self):
+        coordinator = self.coordinator
+        for job_state, expected in [
+            ("FAILED", "FAILED"),
+            ("BLOCKED", "BLOCKED"),
+            ("STOPPED", "STOPPED"),
+            ("DONE", "DONE"),
+        ]:
+            plan, _ = coordinator.create_plan("On alpha use the fake agent to read.")
+            coordinator.db.execute(
+                "UPDATE jobs SET state = ? WHERE id = ?", (job_state, f"{plan.id}:J1")
+            )
+            coordinator.db.commit()
+            coordinator.tick()
+            self.assertEqual(coordinator.plan(plan.id).state, expected)
+
+    def test_plan_with_running_jobs_stays_running(self):
+        coordinator = self.coordinator
+        plan, _ = coordinator.create_plan("On alpha use the fake agent to read.")
+        coordinator.db.execute(
+            "UPDATE jobs SET state = 'RUNNING' WHERE id = ?", (f"{plan.id}:J1",)
+        )
+        coordinator.db.commit()
+        coordinator.tick()
+        self.assertEqual(coordinator.plan(plan.id).state, "RUNNING")
+
     def test_plan_and_jobs_are_recorded(self):
         plan, interpretation = self.coordinator.create_plan("On alpha use the fake agent.")
         self.assertEqual(plan.state, "RUNNING")

@@ -96,6 +96,7 @@ class PlannerConfig:
     max_passes: int
     timeout_seconds: int
     extra_instructions: str
+    follow_up_requires_dependency: bool = True
 
 
 @dataclass(frozen=True)
@@ -431,6 +432,9 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         max_passes=_int(planner_raw, "max_passes", "planner", 1) or 1,
         timeout_seconds=_int(planner_raw, "timeout_seconds", "planner", 900) or 900,
         extra_instructions=str(planner_raw.get("extra_instructions", "")),
+        follow_up_requires_dependency=_bool(
+            planner_raw, "follow_up_requires_dependency", "planner", True
+        ),
     )
 
     gpt = GptConfig(

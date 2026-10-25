@@ -274,6 +274,47 @@ list, `/` served the single-page application, the static assets were served, and
   local machine).
 * The console driving a **writing** job end to end (commit/push) — only read-only plans
   have been dispatched from the UI.
-* Browser-level testing: the checks above are API- and markup-level; no headless browser
-  session was run, so the visual rendering of the DAG, the terminal and the command
-  palette has not been verified in a browser.
+
+---
+
+## 11. Browser-driven verification (25 October 2026)
+
+The console was driven in **real headless Chrome over the DevTools protocol**
+(`--remote-debugging-port` + WebSocket), not just through the API: every tab was
+activated, its data awaited, and the rendered DOM and computed styles read back.
+
+### What was observed
+
+| View | Result |
+|---|---|
+| Dashboard & Plans | 9 plan rows, 9 state badges, metrics `9 / 2 / 4 / codex`, status bar showing the DB path, host and a live UTC clock |
+| Compose & Simulate | The four server-built workflow snippets, the default preview message, split view resolving to `768px 768px` |
+| Execution & Telemetry | DAG with 1 node (`J1: codex`, `@sample [read]`, `Status: DONE`, green stroke `#10b981`), the metadata row, the collapsible original workplan, and **1482 lines** of the real agent log in the terminal |
+| Configuration Authority | The real parsed configuration (repository, remote, dispatch limits, planner, validation policies) and the 10 680-character TOML editor |
+| Machine Infrastructure | 4 hosts with their enabled/disabled badges and one probe button each |
+| Command palette | Opens on `Ctrl+K`, all 7 commands listed, typing `machine` filters to 2, the first match becomes active, `Escape` closes |
+| Accessibility | 5 tab roles, 1 `aria-selected="true"`, 5 tabpanels, `aria-live="polite"` on the alert, `role="log"` on the terminal, labelled token field, **0 external font requests** |
+| Computed styles | Brand fonts applied (`JetBrains Mono` for metrics/badges, `Inter` for the body), metric value `22px/700`, badge `10px` uppercase, active tab underline `rgb(29, 78, 216)`, body background `rgb(8, 12, 20)` — every value matches the specification's token table |
+
+### Defects the browser run found (and the fixes)
+
+| ID | Symptom | Fix |
+|---|---|---|
+| **D16** | Clicking a tab switched the pane but **loaded nothing** — the Configuration, Machines and Execution views stayed empty. The click handler referenced a helper that was never defined, so the handler threw before the load calls. | The helper was defined; every tab now loads its data on activation. (Introduced and caught within the same session — the committed version was never affected.) |
+| **D17** | A plan whose only job was `DONE` still reported the plan state as `RUNNING`, so the dashboard's "Active Dispatches" metric counted finished plans as active. | The coordinator now derives the plan state from its jobs (`DONE` / `FAILED` / `BLOCKED` / `STOPPED`), and the metric dropped from 8 to 2 on the test data. |
+| **D18** | The scheduler could stall: the follow-up planning pass ran synchronously inside `tick()`, and a failing planner call would abort the whole cycle. | The plan state is synced *before* the follow-up pass, a failing follow-up is caught and recorded in `followup-error.txt`, and a follow-up is only planned when the plan really had a dependency (`planner.follow_up_requires_dependency`). |
+| **D19** | The coordinator's SQLite connection was shared between the request handlers and the background scheduler thread. | The connection is opened with `check_same_thread=False` and every state-changing operation is serialised by a re-entrant lock. |
+
+### Added while testing
+
+* **Deep links**: `#tab-<id>` selects a tab and `?plan=<id>` selects a plan, so an
+  operator can share a link to a specific view (and the console keeps the tab in the
+  address bar across reloads).
+
+### Test count
+
+| Suite | Tests | Result |
+|---|---|---|
+| `tessctl.tests.test_orchestrator` | 25 | PASS |
+| `tessctl.tests.test_web` | 26 | PASS |
+| **Total** | **51** | **PASS** |

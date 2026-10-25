@@ -16,6 +16,7 @@ import os
 import shlex
 import sqlite3
 import subprocess
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -132,6 +133,9 @@ class Coordinator:
         self.config.paths.state_root.mkdir(parents=True, exist_ok=True)
         self.config.paths.plans_dir.mkdir(parents=True, exist_ok=True)
         self.config.paths.local_work_dir.mkdir(parents=True, exist_ok=True)
+        # the web console serves requests while its background scheduler ticks:
+        # the same coordinator is therefore used from several threads
+        self._lock = threading.RLock()
         self.db = sqlite3.connect(self.config.paths.database, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
@@ -154,6 +158,10 @@ class Coordinator:
 
     def create_plan(self, plan_text: str) -> tuple[PlanView, PlanInterpretation]:
         """Store the plan verbatim, interpret it once and record the jobs."""
+        with self._lock:
+            return self._create_plan(plan_text)
+
+    def _create_plan(self, plan_text: str) -> tuple[PlanView, PlanInterpretation]:
         plan_id = self._new_plan_id()
         plan_dir = self.plan_dir(plan_id)
         (plan_dir / "amendments").mkdir(parents=True, exist_ok=True)
@@ -187,6 +195,10 @@ class Coordinator:
 
     def amend(self, plan_id: str, amendment_text: str) -> tuple[PlanView, PlanInterpretation | None]:
         """Attach an amendment to an existing plan and plan only the new text."""
+        with self._lock:
+            return self._amend(plan_id, amendment_text)
+
+    def _amend(self, plan_id: str, amendment_text: str) -> tuple[PlanView, PlanInterpretation | None]:
         plan = self.plan(plan_id)
         if plan is None:
             raise ConfigError(f"unknown plan {plan_id!r}")
@@ -542,14 +554,52 @@ class Coordinator:
         the same job twice.
         """
         with self._scheduler_lock():
-            changed = 0
-            for plan in self.plans():
-                if plan.state != "RUNNING":
-                    continue
-                changed += self._collect_results(plan)
-                changed += self._dispatch_ready(plan)
-                changed += self._maybe_follow_up(plan)
-            return changed
+            with self._lock:
+                changed = 0
+                for plan in self.plans():
+                    if plan.state != "RUNNING":
+                        continue
+                    changed += self._collect_results(plan)
+                    changed += self._dispatch_ready(plan)
+                    # reflect reality first, so a slow follow-up pass cannot leave a
+                    # finished plan looking active
+                    changed += self._sync_plan_state(plan)
+                    changed += self._maybe_follow_up(plan)
+                    if self._sync_plan_state(plan):
+                        changed += 1
+                return changed
+
+    def _sync_plan_state(self, plan: PlanView) -> int:
+        """Reflect the jobs' state in the plan state.
+
+        A plan whose jobs have all finished is no longer active: it becomes
+        DONE, FAILED, BLOCKED or STOPPED, so the console (and the "Active
+        Dispatches" metric) never reports a finished plan as running.
+        """
+        rows = self.db.execute(
+            "SELECT state FROM jobs WHERE plan_id = ?", (plan.id,)
+        ).fetchall()
+        if not rows:
+            return 0
+        states = {row["state"] for row in rows}
+        if states & {"QUEUED", "RUNNING"}:
+            return 0
+        if "FAILED" in states:
+            terminal = "FAILED"
+        elif "BLOCKED" in states:
+            terminal = "BLOCKED"
+        elif "STOPPED" in states:
+            terminal = "STOPPED"
+        else:
+            terminal = "DONE"
+        current = self.db.execute(
+            "SELECT state FROM plans WHERE id = ?", (plan.id,)
+        ).fetchone()
+        if current is None or current["state"] == terminal:
+            return 0
+        self.db.execute("UPDATE plans SET state = ? WHERE id = ?", (terminal, plan.id))
+        self.db.commit()
+        return 1
 
     def _scheduler_lock(self):
         """Exclusive, non-blocking scheduler lock (never blocks the caller)."""
@@ -722,19 +772,36 @@ class Coordinator:
                 }
         if not results:
             return 0
+        # a follow-up pass is only meaningful when the plan actually had a
+        # dependency: otherwise every finished single-job plan would cost a
+        # planner call
+        if self.config.planner.follow_up_requires_dependency:
+            has_dependency = any(job.depends_on for job in plan.jobs)
+            if not has_dependency:
+                return 0
         plan_text = Path(plan.raw_plan_path).read_text(encoding="utf-8")
         previous = self._interpreted(plan)
-        interpretation = interpret_plan(
-            self.config,
-            plan_text,
-            self.plan_dir(plan.id) / f"planner-followup-{passes + 1}",
-            previous=previous,
-            results=results,
-        )
+        try:
+            interpretation = interpret_plan(
+                self.config,
+                plan_text,
+                self.plan_dir(plan.id) / f"planner-followup-{passes + 1}",
+                previous=previous,
+                results=results,
+            )
+        except Exception as exc:
+            # a failing follow-up must never break the scheduler
+            (self.plan_dir(plan.id) / "followup-error.txt").write_text(
+                f"{type(exc).__name__}: {exc}", encoding="utf-8"
+            )
+            self._store_pass_count(plan, passes + 1)
+            return 0
         self._store_pass_count(plan, passes + 1)
         new_jobs = [job for job in interpretation.jobs if job.id not in {j.short_id for j in plan.jobs}]
         if new_jobs:
             self._insert_jobs(plan.id, new_jobs, avoid_existing=True)
+            # the plan is active again
+            self.db.execute("UPDATE plans SET state = 'RUNNING' WHERE id = ?", (plan.id,))
             self.db.commit()
             return len(new_jobs)
         return 0
@@ -765,6 +832,10 @@ class Coordinator:
     # -- user commands ----------------------------------------------------
     def stop(self, plan_id: str, job_id: str | None = None) -> list[str]:
         """Stop a plan or one job; remote workers are terminated if possible."""
+        with self._lock:
+            return self._stop(plan_id, job_id)
+
+    def _stop(self, plan_id: str, job_id: str | None = None) -> list[str]:
         affected: list[str] = []
         rows = self.db.execute(
             "SELECT * FROM jobs WHERE plan_id = ? AND state IN ('QUEUED','RUNNING')",
@@ -784,6 +855,10 @@ class Coordinator:
 
     def resume(self, plan_id: str) -> list[str]:
         """Re-open a stopped plan, inspecting running workers before relaunching."""
+        with self._lock:
+            return self._resume(plan_id)
+
+    def _resume(self, plan_id: str) -> list[str]:
         plan = self.plan(plan_id)
         if plan is None:
             raise ConfigError(f"unknown plan {plan_id!r}")
