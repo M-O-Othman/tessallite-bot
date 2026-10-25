@@ -44,3 +44,31 @@ def run_web_server(
         log_level="info",
         access_log=True,
     )
+
+
+def run_setup_server(config_path, reason: str, host: str | None, port: int | None, argv: list[str]) -> None:
+    """Setup-only mode: the wizard on the loopback interface; restarts into normal mode after saving."""
+    import os
+    import sys
+
+    from ..setup import bootstrap_host
+    from .setup_app import create_setup_app
+
+    chosen_host = bootstrap_host(host)
+    chosen_port = port or 8123
+
+    def restart() -> None:
+        # replace this process with the same command, now that a configuration exists
+        os.execv(sys.executable, [sys.executable, "-m", "tessallite_bot", *argv])
+
+    print("=" * 64)
+    print("  tessallite-bot — setup mode")
+    print("=" * 64)
+    print(f"  No usable configuration: {reason}")
+    print(f"  Configuration file : {config_path}")
+    print(f"  Open the Setup Wizard: http://{chosen_host}:{chosen_port}/setup")
+    if host and host != chosen_host:
+        print(f"  (setup mode listens on {chosen_host} only, not {host}; use an SSH tunnel from another machine)")
+    print("  No coordinator or scheduler runs until setup is saved.")
+    print("=" * 64)
+    uvicorn.run(create_setup_app(config_path, reason, restart), host=chosen_host, port=chosen_port, log_level="info")

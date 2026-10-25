@@ -3,21 +3,24 @@
 // instructions go to the planner.  Replies carry compact cards; Stop, Resume and
 // Approve are buttons on those cards.
 
-import { api, badge, decodeAnsi, el, esc, initTheme, initToken, openLogStream, shortTime } from './common.js';
+import { api, badge, decodeAnsi, el, esc, initMenu, initTheme, initToken, openLogStream, shortTime } from './common.js';
 import { renderHelper } from './helper.js';
+import { currentProject, initProjectSelector } from './project-selector.js';
 
 const HISTORY_KEY = 'tessallite_bot_chat';
 const log = document.getElementById('chatLog');
 const input = document.getElementById('chatInput');
 const sendButton = document.getElementById('btnSend');
 const welcome = document.getElementById('welcome');
-const dock = document.getElementById('composerDock');
+const pane = document.getElementById('chatPane');
+const scroller = document.getElementById('chatScroll');
 const sent = [];
 let recall = -1;
 const timers = new Set();
 
 // ---------------------------------------------------------------- conversation
 function save(entry) {
+  entry.project = currentProject();
   try {
     const items = JSON.parse(sessionStorage.getItem(HISTORY_KEY) || '[]');
     items.push(entry);
@@ -27,7 +30,7 @@ function save(entry) {
 
 function started() {
   welcome.hidden = true;
-  dock.classList.remove('centered');
+  pane.classList.remove('empty');
 }
 
 function addUser(text, remember = true) {
@@ -55,7 +58,7 @@ function addError(message) {
 }
 
 function scrollDown() {
-  window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+  scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
 }
 
 function clearConversation() {
@@ -64,7 +67,24 @@ function clearConversation() {
   log.innerHTML = '';
   try { sessionStorage.removeItem(HISTORY_KEY); } catch (e) { /* ignore */ }
   welcome.hidden = false;
-  dock.classList.add('centered');
+  pane.classList.add('empty');
+}
+
+// The conversation shown is the selected project's; entries from before projects
+// existed (no project recorded) are shown under All projects only.
+function showConversation() {
+  timers.forEach(t => clearInterval(t));
+  timers.clear();
+  log.innerHTML = '';
+  welcome.hidden = false;
+  pane.classList.add('empty');
+  const project = currentProject();
+  try {
+    for (const item of JSON.parse(sessionStorage.getItem(HISTORY_KEY) || '[]')) {
+      if (project && item.project !== project) continue;
+      if (item.who === 'user') addUser(item.text, false); else addReply(item.reply, false);
+    }
+  } catch (e) { /* no stored conversation */ }
 }
 
 async function send(text) {
@@ -77,11 +97,12 @@ async function send(text) {
   addUser(message);
   const waiting = addReply({ intent: 'wait', text: 'Working...', cards: [] }, false);
   try {
-    const reply = await api('/api/chat', { method: 'POST', body: { message } });
+    const reply = await api('/api/chat', { method: 'POST', body: { message, project: currentProject() || null } });
     waiting.remove();
     if (reply.intent === 'clear') { clearConversation(); return; }
     if (reply.intent === 'settings') { addReply(reply); return; }
     addReply(reply);
+    if (!reply.read_only) window.dispatchEvent(new CustomEvent('ops:refresh'));
   } catch (err) {
     waiting.remove();
     addError(err.status === 401 ? 'The server needs the access token: set it with Token at the top right.' : err.message);
@@ -92,6 +113,7 @@ async function act(body, button) {
   if (button) button.disabled = true;
   try {
     addReply(await api('/api/chat/action', { method: 'POST', body }));
+    window.dispatchEvent(new CustomEvent('ops:refresh'));
   } catch (err) {
     addError(err.message);
   } finally {
@@ -401,15 +423,17 @@ const CARDS = {
   preview: (d) => {
     const p = d.preview;
     const jobs = p.jobs.map(j => `<div class="job"><div class="job-line"><span class="job-id">${esc(j.id)}</span>${j.problems.length ? badge('blocked') : badge('queued')}
-      <span class="job-where">${esc(j.agent)} on <strong>${esc(j.machine)}</strong> · ${esc(j.mode)}${j.branch ? ' · ' + esc(j.branch) : (j.branch_rule === 'dynamic' ? ' · new branch' : '')}${j.repository ? ' · ' + esc(j.repository) : ''}</span>
+      <span class="job-where">${j.operator ? '<strong>' + esc(j.operator) + '</strong> · ' : ''}${esc(j.agent)} on <strong>${esc(j.machine)}</strong> · ${esc(j.mode)}${j.purpose ? ' · ' + esc(j.purpose) : ''}${j.branch ? ' · ' + esc(j.branch) : (j.branch_rule === 'dynamic' ? ' · new branch' : '')}${j.repository ? ' · ' + esc(j.repository) : ''}</span>
       ${j.depends_on.length ? `<span class="card-sub">after ${esc(j.depends_on.join(', '))}</span>` : ''}${j.needs_approval ? ' <span class="badge badge-waiting">APPROVAL</span>' : ''}</div>
-      <div class="job-note">${esc(j.instructions)}</div>${j.problems.map(x => `<div class="job-error">${esc(x)}</div>`).join('')}</div>`).join('');
+      <div class="job-note">${esc(j.instructions)}</div>${j.problems.map(x => `<div class="job-error">${esc(x)}</div>`).join('')}
+      ${j.outside_project ? `<div class="job-error">This job works on project ${esc(j.repository)}, not the selected project ${esc(p.project)}.</div>` : ''}</div>`).join('');
+    const outside = p.jobs.some(j => j.outside_project);
     const n = card('Planner interpretation', 'Nothing has been recorded or started', `
       ${p.interpretation_error ? `<div class="job-error">${esc(p.interpretation_error)}</div>` : ''}${jobs || '<div class="card-sub">No job.</div>'}`,
-      `<button class="btn btn-primary" data-go ${p.jobs.length ? '' : 'disabled'}>Dispatch</button><button class="btn" data-edit>Edit</button><button class="btn" data-drop>Discard</button>`);
+      `<button class="btn btn-primary" data-go ${p.jobs.length ? '' : 'disabled'}>${outside ? 'Dispatch anyway' : 'Dispatch'}</button><button class="btn" data-edit>Edit</button><button class="btn" data-drop>Discard</button>`);
     n.querySelector('[data-go]').addEventListener('click', async (e) => {
       e.target.disabled = true;
-      try { addReply(await api('/api/chat/dispatch', { method: 'POST', body: { plan_text: d.plan_text, preview_id: p.preview_id } })); n.querySelector('.actions').innerHTML = '<span class="card-sub">Dispatched.</span>'; }
+      try { addReply(await api('/api/chat/dispatch', { method: 'POST', body: { plan_text: d.plan_text, preview_id: p.preview_id, project: p.project || null } })); window.dispatchEvent(new CustomEvent('ops:refresh')); n.querySelector('.actions').innerHTML = '<span class="card-sub">Dispatched.</span>'; }
       catch (err) { addError(err.message); e.target.disabled = false; }
     });
     n.querySelector('[data-edit]').addEventListener('click', () => { input.value = d.plan_text; autoGrow(); input.focus(); });
@@ -461,7 +485,33 @@ sendButton.addEventListener('click', () => send(input.value));
 window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); input.focus(); }
 });
-document.querySelectorAll('#welcome .chip').forEach(c => c.addEventListener('click', () => send(c.textContent)));
+// requests from the operations panel (show a job, logs, probe a machine)
+window.addEventListener('chat:send', (e) => send(e.detail.text));
+
+// Ready-made prompts under the box: the supported questions, with this estate's names.
+// Questions are sent at once; instructions and actions are put in the box to edit first.
+const EDIT_FIRST = /^(preview|amend|stop|approve|run|help me)\b/i;
+async function loadPromptChips() {
+  const box = document.getElementById('promptChips');
+  try {
+    const help = await api('/api/chat', { method: 'POST', body: { message: 'help' } });
+    const examples = (help.cards[0] || {}).examples || [];
+    // the first eight are questions; the rest (instructions and actions) behind More
+    box.innerHTML = examples.map((x, i) => `<button class="chip" type="button" ${i >= 8 ? 'data-more hidden' : ''}>${esc(x)}</button>`).join('')
+      + (examples.length > 8 ? '<button class="chip" type="button" data-toggle aria-expanded="false">More</button>' : '');
+    const toggleMore = box.querySelector('[data-toggle]');
+    if (toggleMore) toggleMore.addEventListener('click', () => {
+      const open = toggleMore.getAttribute('aria-expanded') !== 'true';
+      box.querySelectorAll('[data-more]').forEach(c => { c.hidden = !open; });
+      toggleMore.setAttribute('aria-expanded', String(open));
+      toggleMore.textContent = open ? 'Fewer' : 'More';
+    });
+    box.querySelectorAll('.chip:not([data-toggle])').forEach(c => c.addEventListener('click', () => {
+      if (EDIT_FIRST.test(c.textContent)) { input.value = c.textContent; autoGrow(); input.focus(); }
+      else send(c.textContent);
+    }));
+  } catch (e) { box.innerHTML = ''; }
+}
 
 // ---------------------------------------------------------------- status line
 async function refreshStatus() {
@@ -479,12 +529,13 @@ async function refreshStatus() {
 
 // ---------------------------------------------------------------- start
 initTheme(document.getElementById('btnTheme'));
-initToken(document.getElementById('btnToken'), document.getElementById('tokenPop'), document.getElementById('tokenInput'), refreshStatus);
-try {
-  for (const item of JSON.parse(sessionStorage.getItem(HISTORY_KEY) || '[]')) {
-    if (item.who === 'user') addUser(item.text, false); else addReply(item.reply, false);
-  }
-} catch (e) { /* no stored conversation */ }
+initMenu();
+initToken(document.getElementById('btnToken'), document.getElementById('tokenPop'), document.getElementById('tokenInput'), () => {
+  refreshStatus(); loadPromptChips(); window.dispatchEvent(new CustomEvent('ops:refresh'));
+});
+window.addEventListener('projectchange', showConversation);
+initProjectSelector(document.getElementById('projectSelect'));
+loadPromptChips();
 refreshStatus();
 setInterval(refreshStatus, 30000);
 autoGrow();

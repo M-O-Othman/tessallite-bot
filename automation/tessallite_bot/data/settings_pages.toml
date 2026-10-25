@@ -44,6 +44,24 @@ intro = "Worker hosts. Each machine is reached by its host name over SSH (or run
   help = "Words you use for machines in plans, for example machine 1 = build-host."
 
 [[pages]]
+id = "operators"
+title = "Operators"
+intro = "Named workers. An Operator is a recognisable identity over one real machine and the harnesses it may use there; it runs nothing itself, and the machine and harness are always shown beside it. Plans may say \"Ask Atlas to use Pi\"."
+
+  [[pages.sections]]
+  table = "operators"
+  kind = "collection"
+  title = "Operators"
+  fields = [
+    { key = "display_name", type = "text", label = "Name" },
+    { key = "avatar", type = "select", label = "Avatar", options_from = "avatars" },
+    { key = "machine", type = "select", label = "Machine", options_from = "machines" },
+    { key = "allowed_harnesses", type = "list", label = "Harnesses it may use", help = "Agent names installed on that machine. Empty means all of the machine's agents." },
+    { key = "preferred_harness", type = "select", label = "Preferred harness", options_from = "agents" },
+    { key = "description", type = "text", label = "Short description", help = "For example: careful reviewer, fast implementer." },
+  ]
+
+[[pages]]
 id = "agents"
 title = "Agents"
 intro = "Coding-agent command lines. An agent is only a configuration entry: the binary, its argument template and how the prompt is delivered."
@@ -93,7 +111,7 @@ intro = "Coding-agent command lines. An agent is only a configuration entry: the
 
 [[pages]]
 id = "repositories"
-title = "Repositories and branches"
+title = "Projects and branches"
 intro = "Repositories the fleet works on, their protected branches and the naming pattern for dynamic branches. main is always protected. No job writes a protected branch unless the repository allows it here and the job's mode allows it."
 
   [[pages.sections]]
@@ -101,6 +119,7 @@ intro = "Repositories the fleet works on, their protected branches and the namin
   kind = "collection"
   title = "Repositories"
   fields = [
+    { key = "display_name", type = "text", label = "Project name", help = "How the project selector shows this repository." },
     { key = "description", type = "text", label = "Description" },
     { key = "default", type = "bool", label = "Default repository" },
     { key = "remote_url", type = "text", label = "Remote URL" },
@@ -108,6 +127,8 @@ intro = "Repositories the fleet works on, their protected branches and the namin
     { key = "protected_branches", type = "list", label = "Protected branches", help = "Names or patterns such as issue-group-*. main is always protected." },
     { key = "allow_protected_writes", type = "list", label = "Protected branches that may be written", help = "Leave empty to keep every protected branch read-only." },
     { key = "base_branch", type = "text", label = "Base for new branches" },
+    { key = "ci_command", type = "text", label = "CI command", help = "The project's own test command; plans may ask for it by name." },
+    { key = "deploy_command", type = "text", label = "Local deployment command" },
     { key = "branch_pattern", type = "text", label = "Dynamic branch pattern", help = "Placeholders: {plan_id} {job_id} {task} {repository} {date}" },
     { key = "fetch_before_run", type = "bool", label = "Fetch before each job" },
   ]

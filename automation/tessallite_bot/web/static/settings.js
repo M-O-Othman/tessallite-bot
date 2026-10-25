@@ -2,7 +2,7 @@
 // Each page edits tables of the configuration file; the server validates every save
 // with the real loader, keeps a backup and changes nothing when a save is rejected.
 
-import { api, badge, el, esc, initTheme, initToken, shortTime } from './common.js';
+import { api, badge, el, esc, initMenu, initTheme, initToken, shortTime } from './common.js';
 import { renderHelper } from './helper.js';
 
 const nav = document.getElementById('settingsNav');
@@ -280,6 +280,7 @@ async function show() {
 }
 
 initTheme(document.getElementById('btnTheme'));
+initMenu();
 initToken(document.getElementById('btnToken'), document.getElementById('tokenPop'), document.getElementById('tokenInput'),
   () => load().then(ok => ok && show()));
 window.addEventListener('hashchange', show);

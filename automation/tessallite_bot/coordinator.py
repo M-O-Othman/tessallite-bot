@@ -24,7 +24,7 @@ from typing import Any, Iterable
 
 import fcntl
 
-from . import fleet, notify, saved_plans, schedules
+from . import events, fleet, notify, saved_plans, schedules
 from .branches import protected_set, protected_write_allowed, render_branch_name
 from .config import Config, ConfigError, MachineConfig
 from .planner import PlanInterpretation, PlannedJob, interpret_plan, validate_jobs
@@ -64,6 +64,8 @@ MIGRATIONS = {
         "branch_rule": "TEXT",
         "approval": "TEXT",
         "requires_json": "TEXT",
+        "operator": "TEXT",
+        "purpose": "TEXT",
     },
 }
 
@@ -129,6 +131,8 @@ class JobView:
     branch_rule: str | None = None
     approval: str | None = None
     requires: list[str] | None = None
+    operator: str | None = None
+    purpose: str | None = None
 
     @property
     def short_id(self) -> str:
@@ -163,6 +167,7 @@ class Coordinator:
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         self.db.executescript(schedules.SERIES_SCHEMA)
+        self.db.executescript(events.EVENTS_SCHEMA)
         for table, columns in MIGRATIONS.items():
             present = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
             for column, kind in columns.items():
@@ -224,6 +229,7 @@ class Coordinator:
         plan_text: str,
         preview: dict[str, Any] | None = None,
         constraints: dict[str, Any] | None = None,
+        default_repository: str | None = None,
     ) -> tuple[PlanView, PlanInterpretation]:
         """Store the plan verbatim, interpret it once and record the jobs.
 
@@ -233,7 +239,7 @@ class Coordinator:
         plan's fields (see :mod:`tessallite_bot.saved_plans`).
         """
         with self._lock:
-            return self._create_plan(plan_text, preview, constraints)
+            return self._create_plan(plan_text, preview, constraints, default_repository)
 
     def _interpret(
         self,
@@ -241,9 +247,11 @@ class Coordinator:
         work_dir: Path,
         preview: dict[str, Any] | None,
         constraints: dict[str, Any] | None,
+        default_repository: str | None = None,
         **kwargs: Any,
     ) -> PlanInterpretation:
-        default_repo = (constraints or {}).get("repository")
+        # a saved plan's repository wins; otherwise the project the owner selected
+        default_repo = (constraints or {}).get("repository") or default_repository
         if preview is not None:
             jobs, problems = validate_jobs(
                 self.config,
@@ -265,6 +273,7 @@ class Coordinator:
         plan_text: str,
         preview: dict[str, Any] | None = None,
         constraints: dict[str, Any] | None = None,
+        default_repository: str | None = None,
     ) -> tuple[PlanView, PlanInterpretation]:
         saved = (constraints or {}).get("saved_plan")
         plan_id = self._reserve_plan_id(saved)
@@ -278,7 +287,9 @@ class Coordinator:
             )
 
         try:
-            interpretation = self._interpret(plan_text, plan_dir / "planner", preview, constraints)
+            interpretation = self._interpret(
+                plan_text, plan_dir / "planner", preview, constraints, default_repository
+            )
         except Exception as exc:
             # the reserved row must not stay PLANNING forever
             (plan_dir / "interpretation-error.txt").write_text(f"{type(exc).__name__}: {exc}", encoding="utf-8")
@@ -383,11 +394,12 @@ class Coordinator:
                 result_path = self._write_result(
                     plan_id, job.id, job.machine, job.agent, "BLOCKED", "; ".join(job.problems)
                 )
+                self._event("job_blocked", job, plan_id, error="; ".join(job.problems))
             self.db.execute(
                 "INSERT OR REPLACE INTO jobs "
                 "(id, plan_id, machine, agent, branch, mode, depends_on_json, state, "
-                " result_path, remote_pid, repository, branch_rule, approval, requires_json) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " result_path, remote_pid, repository, branch_rule, approval, requires_json, "
+                " operator, purpose) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     job_id,
                     plan_id,
@@ -403,9 +415,12 @@ class Coordinator:
                     job.branch_rule,
                     approval,
                     json.dumps(job.requires or []),
+                    job.operator,
+                    job.purpose,
                 ),
             )
             if approval:
+                self._event("approval_required", job, plan_id, mode=job.mode)
                 self.emit(
                     "approval",
                     plan_id,
@@ -570,6 +585,8 @@ class Coordinator:
             branch_rule=row["branch_rule"],
             approval=row["approval"],
             requires=json.loads(row["requires_json"] or "[]"),
+            operator=row["operator"],
+            purpose=row["purpose"],
         )
 
     def job_result(self, job: JobView) -> dict[str, Any] | None:
@@ -842,6 +859,7 @@ class Coordinator:
             "UPDATE jobs SET state = 'RUNNING', remote_pid = ?, result_path = ? WHERE id = ?",
             (remote_pid, str(job_dir / "result.json"), job.id),
         )
+        self._event("job_started", job, plan.id, harness=job.agent, purpose=job.purpose)
         self.db.commit()
         return None
 
@@ -933,6 +951,7 @@ class Coordinator:
             if not job.remote_pid:
                 continue
             worker = self._worker_state(job)
+            self._note_machine_answer(job.machine, worker != "unknown")
             if worker == "alive":
                 self._fetch_live_log(plan, job)
                 continue
@@ -948,12 +967,30 @@ class Coordinator:
                 plan.id, job.short_id, job.machine, job.agent, "FAILED",
                 "the worker process is gone and produced no result file",
             )
+            self._event("job_failed", job, plan.id, error="the worker process is gone and produced no result file")
             self.db.execute(
                 "UPDATE jobs SET state = 'FAILED', result_path = ? WHERE id = ?", (path, job.id)
             )
             changed += 1
         self.db.commit()
         return changed
+
+    def _event(self, kind: str, job: JobView | PlannedJob | None = None, plan_id: str | None = None, **detail: Any) -> None:
+        """Record one observed fact about a job (see events.py)."""
+        if job is not None:
+            job_id = job.id if ":" in str(job.id) else f"{plan_id}:{job.id}"
+            repository = getattr(job, "repository", None)
+            try:
+                repository = self.config.repository(repository).name
+            except ConfigError:
+                pass
+            events.record(
+                self.db, kind,
+                plan_id=plan_id or job_id.split(":", 1)[0], job_id=job_id, machine=job.machine,
+                repository=repository, branch=job.branch, operator=getattr(job, "operator", None), **detail,
+            )
+        else:
+            events.record(self.db, kind, plan_id=plan_id, **detail)
 
     def _worker_state(self, job: JobView) -> str:
         """'alive', 'dead', or 'unknown' when the machine cannot be asked.
@@ -994,6 +1031,14 @@ class Coordinator:
             local_dir = self.plan_dir(plan.id) / job.short_id
             local_dir.mkdir(parents=True, exist_ok=True)
             (local_dir / "agent.log").write_text(text, encoding="utf-8", errors="replace")
+
+    def _note_machine_answer(self, machine: str, answered: bool) -> None:
+        """One event when a machine stops answering, one when it answers again."""
+        last = events.last_for_machine(self.db, machine)
+        if not answered and last != "machine_unreachable":
+            events.record(self.db, "machine_unreachable", machine=machine)
+        elif answered and last == "machine_unreachable":
+            events.record(self.db, "machine_reachable", machine=machine)
 
     def _note_unreachable(self, plan: PlanView, job: JobView) -> None:
         local_dir = self.plan_dir(plan.id) / job.short_id
@@ -1058,7 +1103,23 @@ class Coordinator:
             "UPDATE jobs SET state = ?, result_path = ? WHERE id = ?",
             (state, str(local_dir / "result.json"), job.id),
         )
+        self._record_outcome(plan, job, state, result)
         return True
+
+    def _record_outcome(self, plan: PlanView, job: JobView, state: str, result: dict[str, Any]) -> None:
+        kind = {"DONE": "job_finished", "BLOCKED": "job_blocked", "FAILED": "job_failed",
+                "STOPPED": "job_stopped"}.get(state)
+        if kind is None:
+            return
+        self._event(kind, job, plan.id, error=result.get("error"), purpose=job.purpose)
+        start, end = result.get("start_sha"), result.get("end_sha")
+        if end and end != start:
+            self._event("git_sha_observed", job, plan.id, start_sha=start, end_sha=end)
+        artifact = result.get("output_artifact")
+        if state == "DONE" and artifact:
+            saved = self.plan_dir(plan.id) / "reviews" / job.short_id / Path(artifact).name
+            if saved.is_file() and saved.stat().st_size > 0:
+                self._event("review_artifact_saved", job, plan.id, artifact=str(saved), bytes=saved.stat().st_size)
 
     def _dispatch_ready(self, plan: PlanView) -> int:
         changed = 0
@@ -1087,6 +1148,7 @@ class Coordinator:
                 self.db.execute(
                     "UPDATE jobs SET state = 'BLOCKED', result_path = ? WHERE id = ?", (path, job.id)
                 )
+                self._event("job_blocked", job, plan.id, error=error)
                 self.db.commit()
             changed += 1
         return changed
@@ -1112,13 +1174,12 @@ class Coordinator:
                 ]
                 if not failed:
                     continue
-                path = self._write_result(
-                    plan.id, job.short_id, job.machine, job.agent, "BLOCKED",
-                    "a job this one depends on did not finish: " + ", ".join(failed),
-                )
+                reason = "a job this one depends on did not finish: " + ", ".join(failed)
+                path = self._write_result(plan.id, job.short_id, job.machine, job.agent, "BLOCKED", reason)
                 self.db.execute(
                     "UPDATE jobs SET state = 'BLOCKED', result_path = ? WHERE id = ?", (path, job.id)
                 )
+                self._event("job_blocked", job, plan.id, error=reason)
                 changed += 1
                 progress = True
         if changed:
@@ -1235,6 +1296,7 @@ class Coordinator:
                     machine, f"kill -TERM -{pid} 2>/dev/null || kill -TERM {pid} 2>/dev/null || true"
                 )
             self.db.execute("UPDATE jobs SET state = 'STOPPED' WHERE id = ?", (row["id"],))
+            self._event("job_stopped", self._job_view(row), plan_id)
             affected.append(row["id"])
         if job_id is None:
             self.db.execute("UPDATE plans SET state = 'STOPPED' WHERE id = ?", (plan_id,))

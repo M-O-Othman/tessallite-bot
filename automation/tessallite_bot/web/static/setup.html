@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>tessallite-bot setup</title>
+  <link rel="icon" type="image/svg+xml" href="/static/brand/favicon.svg">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="tessallite-bot chat">
+      <img class="logo-light" src="/static/brand/tessallite-logo-horizontal.svg" alt="Tessallite">
+      <img class="logo-dark" src="/static/brand/tessallite-logo-horizontal-white.svg" alt="Tessallite">
+      <span class="brand-name">bot</span>
+    </a>
+    <nav class="topbar-actions" aria-label="Pages">
+      <a class="ghost" href="/" data-configured-only>Chat</a>
+      <button id="btnMenu" class="ghost nav-menu-button" type="button" aria-controls="navMore" aria-expanded="false">Menu</button>
+      <div id="navMore" class="nav-more">
+        <a class="ghost" href="/settings" data-configured-only>Settings</a>
+        <a class="ghost" href="/setup" aria-current="page">Setup</a>
+        <button id="btnToken" class="ghost" type="button" data-configured-only>Token</button>
+        <button id="btnTheme" class="ghost" type="button">Dark</button>
+      </div>
+    </nav>
+    <div id="tokenPop" class="token-pop">
+      <div class="field">
+        <label for="tokenInput">Access token</label>
+        <input type="password" id="tokenInput" aria-label="API bearer token" autocomplete="off" placeholder="Needed when the server sets one">
+        <div class="help">Kept in this browser only. Press Enter to save.</div>
+      </div>
+    </div>
+  </header>
+
+  <div class="settings">
+    <nav id="setupSteps" aria-label="Setup steps"></nav>
+    <main id="setupMain" aria-live="polite">Loading the setup...</main>
+  </div>
+
+  <script type="module" src="/static/setup-wizard.js"></script>
+</body>
+</html>

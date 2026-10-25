@@ -108,6 +108,11 @@ Optional job fields (leave them out when they do not apply):
 - "machine": "any" when the workplan lets the coordinator choose the machine.
 - "requires": a list of machine capabilities the job needs.
 - "needs_approval": true when the workplan says a step must wait for the owner's approval.
+- "operator": the name of a configured operator when the workplan addresses one ("Ask Atlas
+  to ..."); the coordinator then uses that operator's machine and, unless the workplan names
+  a harness, its preferred harness. Leave "machine" and "agent" out in that case.
+- "purpose": what the job is for, one of: inspect, implement, fix, test, review, deploy,
+  merge, other. A label only; it never widens what the job may do.
 """
 
 extra_instructions = ""

@@ -20,6 +20,7 @@ from pydantic import BaseModel
 
 from .. import config_store, saved_plans
 from ..config import ConfigError
+from ..config_sections import AVATARS
 from ..coordinator import Coordinator
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -50,6 +51,8 @@ def _options(coordinator: Coordinator) -> dict[str, list[str]]:
         "saved_plans": sorted(cfg.saved_plans),
         "notifications": sorted(cfg.notifications),
         "modes": sorted(cfg.modes),
+        "operators": sorted(cfg.operators),
+        "avatars": list(AVATARS),
     }
 
 

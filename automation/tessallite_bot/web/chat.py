@@ -22,6 +22,7 @@ from typing import Any, Callable
 
 from ..config import ConfigError
 from ..coordinator import Coordinator, PlanView
+from ..operations import project_of_plan
 from .routes_plans import _serialize_job, _serialize_plan, run_preview
 from .routes_saved import saved_plan_rows, schedule_rows
 from .routes_system import _probe_machine, agent_registry, workflow_templates
@@ -117,9 +118,15 @@ def _plan_summary(coordinator: Coordinator, plan: PlanView) -> dict[str, Any]:
     return _serialize_plan(plan, coordinator, include_detail=False)
 
 
-def _find_plan(coordinator: Coordinator, plan_id: str | None) -> PlanView | None:
+def _in_project(coordinator: Coordinator, plans: list[PlanView], project: str | None) -> list[PlanView]:
+    if not project:
+        return plans
+    return [p for p in plans if project in project_of_plan(coordinator, p)]
+
+
+def _find_plan(coordinator: Coordinator, plan_id: str | None, project: str | None = None) -> PlanView | None:
     if not plan_id:
-        plans = coordinator.plans()
+        plans = _in_project(coordinator, coordinator.plans(), project)
         return plans[-1] if plans else None
     plan = coordinator.plan(plan_id)
     if plan is not None:
@@ -272,7 +279,7 @@ def _tick(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
 
 def _preview(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     text = g["text"].strip()
-    preview = run_preview(c, text)
+    preview = run_preview(c, text, g.get("_project"))
     return _reply("preview", "The planner's interpretation. Nothing has been recorded or started.",
                   {"type": "preview", "plan_text": text, "preview": preview})
 
@@ -300,14 +307,14 @@ def _logs(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
 
 
 def _show_plan(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
-    plan = _find_plan(c, g.get("plan"))
+    plan = _find_plan(c, g.get("plan"), g.get("_project"))
     if plan is None:
         return _reply("show_plan", "There are no plans yet." if not g.get("plan") else f"There is no plan {g['plan']}.")
     return _reply("show_plan", f"Plan {plan.id} is {plan.state}.", plan_card(c, plan))
 
 
 def _list_plans(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
-    plans = list(reversed(c.plans()))
+    plans = list(reversed(_in_project(c, c.plans(), g.get("_project"))))
     needle = (g.get("filter") or "").strip().lower()
     if needle:
         state = STATE_WORDS.get(needle, needle.upper())
@@ -407,7 +414,7 @@ def _overview(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     import socket
 
     cfg = c.config
-    plans = c.plans()
+    plans = _in_project(c, c.plans(), g.get("_project"))
     running_jobs = c.db.execute("SELECT COUNT(*) AS n FROM jobs WHERE state = 'RUNNING'").fetchone()["n"]
     waiting = c.db.execute("SELECT COUNT(*) AS n FROM jobs WHERE approval = 'required' AND state = 'QUEUED'").fetchone()["n"]
     card = {
@@ -437,11 +444,11 @@ def _overview(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
 def _instruction(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     text = g["text"]
     if c.config.chat.confirm_before_dispatch:
-        preview = run_preview(c, text)
+        preview = run_preview(c, text, g.get("_project"))
         reply = _reply(INSTRUCTION, "This is how the planner reads the instruction. Nothing has started; "
                        "dispatch it or discard it.", {"type": "preview", "plan_text": text, "preview": preview})
         return reply
-    plan, interpretation = c.create_plan(text)
+    plan, interpretation = c.create_plan(text, default_repository=g.get("_project"))
     note = f" Planner: {interpretation.error}" if interpretation.error else ""
     return _reply(INSTRUCTION, f"Plan {plan.id} created.{note}", plan_card(c, plan))
 
@@ -477,8 +484,14 @@ HANDLERS: dict[str, Callable[[Coordinator, dict[str, str]], dict[str, Any]]] = {
 }
 
 
-def answer(coordinator: Coordinator, message: str) -> dict[str, Any]:
+def answer(coordinator: Coordinator, message: str, project: str | None = None) -> dict[str, Any]:
+    """``project`` is the project selected in the browser (None = all projects)."""
     if not message.strip():
         return _reply("help", "Write a question or an instruction.")
+    if project:
+        coordinator.config.repository(project)
     intent, groups = classify(coordinator, message)
-    return HANDLERS[intent](coordinator, groups)
+    groups["_project"] = project
+    reply = HANDLERS[intent](coordinator, groups)
+    reply["project"] = project
+    return reply

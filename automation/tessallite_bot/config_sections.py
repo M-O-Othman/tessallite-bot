@@ -24,6 +24,10 @@ __all__ = [
     "ScheduleConfig",
     "NotificationConfig",
     "ChatConfig",
+    "OperatorConfig",
+    "AVATARS",
+    "JOB_PURPOSES",
+    "parse_operators",
     "BRANCH_RULES",
     "NOTIFICATION_KINDS",
     "NOTIFICATION_EVENTS",
@@ -37,12 +41,36 @@ __all__ = [
 
 BRANCH_RULES = ("fixed", "dynamic", "none")
 NOTIFICATION_KINDS = ("file", "command", "webhook")
+# Abstract glyphs the pages can draw for an Operator (no uploads, no faces).
+AVATARS = ("compass", "prism", "orbit", "spark", "wave", "grid", "keystone", "delta")
+
+# What a job is for, as the planner labels it; separate from its permission mode.
+# A label, not proof of an outcome.
+JOB_PURPOSES = ("inspect", "implement", "fix", "test", "review", "deploy", "merge", "other")
+
 NOTIFICATION_EVENTS = ("started", "finished", "failed", "blocked", "stopped", "approval", "converged")
 
 
 @dataclass(frozen=True)
+class OperatorConfig:
+    """A named worker identity over an existing machine and its harnesses.
+
+    A display and assignment profile only: it runs nothing itself, and the
+    machine and harness it stands for are always shown beside it.
+    """
+
+    name: str
+    display_name: str
+    avatar: str
+    machine: str
+    allowed_harnesses: tuple[str, ...]
+    preferred_harness: str | None
+    description: str
+
+
+@dataclass(frozen=True)
 class RepositoryConfig:
-    """One repository the fleet may work on."""
+    """One repository the fleet may work on (a Project in the pages)."""
 
     name: str
     description: str
@@ -54,6 +82,14 @@ class RepositoryConfig:
     base_branch: str | None
     default: bool
     fetch_before_run: bool
+    display_name: str = ""
+    # the project's own local deployment and CI commands, for plans to refer to
+    ci_command: str = ""
+    deploy_command: str = ""
+
+    @property
+    def label(self) -> str:
+        return self.display_name or self.name
 
 
 @dataclass(frozen=True)
@@ -185,8 +221,34 @@ def parse_repositories(raw: dict[str, Any]) -> dict[str, RepositoryConfig]:
             base_branch=_opt_str(body, "base_branch", where),
             default=_flag(body, "default", where, False),
             fetch_before_run=_flag(body, "fetch_before_run", where, False),
+            display_name=str(body.get("display_name", "")),
+            ci_command=str(body.get("ci_command", "")),
+            deploy_command=str(body.get("deploy_command", "")),
         )
     return repositories
+
+
+def parse_operators(raw: dict[str, Any]) -> dict[str, OperatorConfig]:
+    operators: dict[str, OperatorConfig] = {}
+    for name, body in raw.items():
+        where = f"operators.{name}"
+        body = _table(body, where)
+        avatar = _opt_str(body, "avatar", where) or AVATARS[len(operators) % len(AVATARS)]
+        if avatar not in AVATARS:
+            raise ConfigError(f"[{where}].avatar must be one of {', '.join(AVATARS)}, got {avatar!r}")
+        machine = _opt_str(body, "machine", where)
+        if not machine:
+            raise ConfigError(f"[{where}] must name the machine it works on")
+        operators[name] = OperatorConfig(
+            name=name,
+            display_name=str(body.get("display_name") or name),
+            avatar=avatar,
+            machine=machine,
+            allowed_harnesses=_strs(body, "allowed_harnesses", where),
+            preferred_harness=_opt_str(body, "preferred_harness", where),
+            description=str(body.get("description", "")),
+        )
+    return operators
 
 
 def parse_saved_plans(raw: dict[str, Any]) -> dict[str, SavedPlanConfig]:

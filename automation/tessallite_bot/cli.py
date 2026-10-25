@@ -154,12 +154,21 @@ def _print_status(plan: PlanView, plans_dir=None) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
     args = build_parser().parse_args(argv)
     try:
         # secrets (web token, webhook URLs) live in a gitignored env file
         load_env_file()
         config = load_config(args.config)
     except ConfigError as exc:
+        if args.command == "web":
+            # no usable configuration yet: serve only the Setup Wizard, locally
+            from .config import _default_config_path, _expand
+            from .web import run_setup_server
+
+            path = _expand(args.config) if args.config else _default_config_path()
+            run_setup_server(path, str(exc).splitlines()[0], args.host, args.port, raw_argv)
+            return 0
         print(f"tessallite-bot: configuration error: {exc}", file=sys.stderr)
         return 2
 

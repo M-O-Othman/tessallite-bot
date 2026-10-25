@@ -28,6 +28,43 @@ scheduled saved plans start by themselves.
 If the server has a token, select **Token** at the top right and paste it; it is kept in your
 browser only.
 
+## 1a. First run and the Setup Wizard
+
+With no configuration yet, `tessallite-bot web` opens the **Setup Wizard** at
+`http://127.0.0.1:8123/setup` (on this machine only; from another machine use an SSH tunnel,
+for example `ssh -L 8123:127.0.0.1:8123 <host>`). Five steps:
+
+1. **Projects**: id, name, Git URL, base branch, protected branches, optional CI and
+   deployment commands.
+2. **Machines**: host name (never an IP address), user, checkouts, worktree folder, and
+   **Test connection**, which only checks reachability, Python, the checkouts' remotes and which
+   harnesses exist.
+3. **Operators and harnesses**: name, avatar, machine, harnesses, preferred harness.
+4. **Tools and safety**: the planner harness, the review bridge command, the scheduler, and
+   who may open the pages. Choosing the network creates a token in
+   `~/.config/tessallite-bot/.env`; enter it under **Token**.
+5. **Review and save**: the configuration is checked by the coordinator's own loader before
+   anything is written. The server then restarts in normal mode.
+
+Later, **Setup** in the top bar opens the same wizard filled in from the current
+configuration. It adds and updates; it never deletes anything, and running work is unaffected.
+
+## 1b. Projects, Operators and Live Operations
+
+* **Project** (top bar): the repository you are working on. It filters the conversation,
+  answers and the panel, and new plans use it by default. **All projects** is an overview.
+  The choice is kept in the address, so a link opens the same project.
+* **Operators** are named workers, for example *Atlas on cleo with Codex*. Say "Ask Atlas to
+  inspect issue 12" and the plan uses Atlas's machine and preferred harness. Edit them on
+  **Operators**. The real machine and harness are always shown beside the name.
+* **Live Operations** (right side, **Operations** to hide or show): what is running, waiting
+  or blocked, a small picture of the active work, a card per Operator, what needs your
+  attention, and a timeline. A dot moves only while a job really runs. Counters count recorded
+  evidence only: a *fix job* is a finished fix with a new commit; a *review* is a saved review
+  file, not an approval.
+* The ready-made prompts under the box are the questions the chat understands; select one to
+  ask it.
+
 ## 2. The chat
 
 Type in the box and press Enter (Shift+Enter for a new line, Up arrow to recall, Ctrl+K to

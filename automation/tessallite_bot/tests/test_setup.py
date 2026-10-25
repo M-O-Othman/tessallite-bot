@@ -1,0 +1,147 @@
+"""The Setup Wizard: setup-only first run, and on-demand edits that preserve everything else."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+
+from starlette.testclient import TestClient
+
+from tessallite_bot import setup
+from tessallite_bot.config import load_config
+from tessallite_bot.coordinator import Coordinator
+from tessallite_bot.tests.test_web import build_test_config
+from tessallite_bot.web.app import create_app
+from tessallite_bot.web.setup_app import create_setup_app
+
+
+class SetupCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="tessallite-bot-setup-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.env_file = self.tmp / "secrets" / ".env"
+        old = os.environ.get("TESSALLITE_BOT_ENV_FILE")
+        os.environ["TESSALLITE_BOT_ENV_FILE"] = str(self.env_file)
+        self.addCleanup(lambda: os.environ.__setitem__("TESSALLITE_BOT_ENV_FILE", old) if old else os.environ.pop("TESSALLITE_BOT_ENV_FILE", None))
+        self.addCleanup(lambda: os.environ.pop(setup.TOKEN_ENV, None))
+        self.checkout = self.tmp / "checkout"
+        subprocess.run(["git", "init", "-q", "-b", "main", str(self.checkout)], check=True)
+
+    def draft(self, host: str = "127.0.0.1") -> dict:
+        return {
+            "projects": [{"id": "demo", "display_name": "Demo", "remote_url": "https://example.invalid/demo.git",
+                          "base_branch": "main", "protected_branches": ["main", "release-*"], "default": True}],
+            "machines": [{"id": "workstation", "local": True, "python": "python3", "agents": ["claude", "pi"],
+                          "checkouts": {"demo": str(self.checkout)}, "create_worktree": True,
+                          "worktree_root": str(self.tmp / "worktrees")}],
+            "operators": [{"id": "atlas", "display_name": "Atlas", "avatar": "compass", "machine": "workstation",
+                           "allowed_harnesses": ["claude", "pi"], "preferred_harness": "pi"}],
+            "tools": {"planner_agent": "pi", "web_host": host, "web_port": 8123, "background_tick": True},
+        }
+
+
+class TestBootstrap(SetupCase):
+    def setUp(self):
+        super().setUp()
+        self.config_path = self.tmp / "conf" / "config.toml"
+        self.restarts = []
+        self.client = TestClient(create_setup_app(self.config_path, "configuration file not found",
+                                                  lambda: self.restarts.append(True)))
+
+    def test_setup_mode_serves_only_the_wizard(self):
+        first = self.client.get("/", follow_redirects=False)
+        self.assertIn(first.status_code, (302, 307))
+        self.assertEqual(first.headers["location"], "/setup")
+        self.assertEqual(self.client.get("/setup").status_code, 200)
+        self.assertEqual(self.client.get("/api/plans").status_code, 503)
+        self.assertEqual(self.client.post("/api/coordinator/tick").status_code, 503)
+        state = self.client.get("/api/setup/state").json()
+        self.assertEqual(state["mode"], "bootstrap")
+        self.assertIn("pi", state["harnesses"])
+
+    def test_setup_mode_listens_on_this_machine_only(self):
+        self.assertEqual(setup.bootstrap_host("0.0.0.0"), "127.0.0.1")
+        self.assertEqual(setup.bootstrap_host("linuxOX"), "127.0.0.1")
+        self.assertEqual(setup.bootstrap_host("127.0.0.1"), "127.0.0.1")
+
+    def test_saving_writes_a_valid_first_configuration_and_a_protected_token(self):
+        check = self.client.post("/api/setup/check", json={"draft": self.draft("0.0.0.0")}).json()
+        self.assertTrue(check["ok"], check)
+        self.assertIn("1 project(s)", check["summary"])
+        resp = self.client.post("/api/setup/save", json={"draft": self.draft("0.0.0.0")})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertTrue(resp.json()["token_created"])
+        self.assertTrue(resp.json()["restarting"])
+        # the file
+        self.assertEqual(stat.S_IMODE(self.config_path.stat().st_mode), 0o600)
+        data = tomllib.loads(self.config_path.read_text(encoding="utf-8"))
+        self.assertEqual(sorted(data["machines"]), ["workstation"], "the example's machines are not copied")
+        self.assertEqual(sorted(data["agents"]), ["claude", "pi"])
+        self.assertNotIn("token", data["web"])
+        self.assertEqual(data["web"]["token_env"], setup.TOKEN_ENV)
+        # the token lives in the protected env file, outside the configuration
+        self.assertEqual(stat.S_IMODE(self.env_file.stat().st_mode), 0o600)
+        self.assertIn(setup.TOKEN_ENV + "=", self.env_file.read_text(encoding="utf-8"))
+        config = load_config(self.config_path)
+        self.assertEqual(config.operators["atlas"].preferred_harness, "pi")
+        self.assertEqual(config.planner.agent, "pi")
+
+    def test_an_incomplete_draft_is_refused_and_nothing_is_written(self):
+        draft = self.draft()
+        draft["operators"][0]["allowed_harnesses"] = ["codex"]
+        resp = self.client.post("/api/setup/save", json={"draft": draft})
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("does not have", resp.json()["detail"])
+        self.assertFalse(self.config_path.exists())
+
+
+class TestOnDemand(SetupCase):
+    def setUp(self):
+        super().setUp()
+        config = build_test_config(self.tmp)
+        config.source.write_text("# owner's note\n" + config.source.read_text(encoding="utf-8"), encoding="utf-8")
+        self.coordinator = Coordinator(load_config(config.source))
+        self.addCleanup(self.coordinator.close)
+        self.client = TestClient(create_app(self.coordinator.config, self.coordinator))
+
+    def test_the_wizard_starts_from_the_current_configuration(self):
+        state = self.client.get("/api/setup/state").json()
+        self.assertEqual(state["mode"], "configured")
+        self.assertEqual([m["id"] for m in state["draft"]["machines"]], ["localtest"])
+        self.assertEqual(state["draft"]["tools"]["planner_agent"], "fakeplanner")
+
+    def test_saving_adds_and_never_removes_and_keeps_plans(self):
+        plan, _ = self.coordinator.create_plan("list issues")
+        draft = {
+            "projects": [{"id": "demo", "display_name": "Demo", "remote_url": "https://example.invalid/test.git",
+                          "protected_branches": ["main"], "default": True}],
+            "machines": [],
+            "operators": [{"id": "mira", "display_name": "Mira", "avatar": "prism", "machine": "localtest"}],
+            "tools": {"web_host": "127.0.0.1"},
+        }
+        resp = self.client.post("/api/setup/save", json={"draft": draft})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertFalse(resp.json()["restarting"])
+        text = self.coordinator.config.source.read_text(encoding="utf-8")
+        self.assertIn("# owner's note", text)
+        self.assertIn("[machines.localtest]", text, "a machine the draft does not mention is kept")
+        self.assertIn("mira", self.coordinator.config.operators)
+        self.assertEqual(self.coordinator.config.repositories["demo"].label, "Demo")
+        self.assertIsNotNone(self.coordinator.plan(plan.id), "plans are untouched")
+
+    def test_the_machine_test_is_light_and_reports_harnesses(self):
+        result = setup.test_machine({"local": True, "python": "python3", "checkouts": {"demo": str(self.checkout)}},
+                                    {"shell": "sh", "missing": "definitely-not-installed-xyz"})
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["harnesses"], {"shell": True, "missing": False})
+        self.assertIn("python: Python 3", result["output"])
+
+
+if __name__ == "__main__":  # pragma: no cover
+    unittest.main()

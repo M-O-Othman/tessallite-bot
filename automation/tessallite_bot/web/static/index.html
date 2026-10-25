@@ -9,16 +9,28 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="tessallite-bot chat">
-      <img class="logo-light" src="/static/brand/tessallite-logo-horizontal.svg" alt="Tessallite">
-      <img class="logo-dark" src="/static/brand/tessallite-logo-horizontal-white.svg" alt="Tessallite">
-      <span class="brand-name">bot</span>
-    </a>
+    <div class="brand-group">
+      <a class="brand" href="/" aria-label="tessallite-bot chat">
+        <img class="logo-light" src="/static/brand/tessallite-logo-horizontal.svg" alt="Tessallite">
+        <img class="logo-dark" src="/static/brand/tessallite-logo-horizontal-white.svg" alt="Tessallite">
+        <span class="brand-name">bot</span>
+      </a>
+      <div class="project-select">
+        <label for="projectSelect">Project</label>
+        <select id="projectSelect" aria-label="Project"></select>
+      </div>
+    </div>
     <nav class="topbar-actions" aria-label="Pages">
       <a class="ghost" href="/" aria-current="page">Chat</a>
-      <a class="ghost" href="/settings">Settings</a>
-      <button id="btnToken" class="ghost" type="button">Token</button>
-      <button id="btnTheme" class="ghost" type="button">Dark</button>
+      <button id="btnMenu" class="ghost nav-menu-button" type="button" aria-controls="navMore" aria-expanded="false">Menu</button>
+      <div id="navMore" class="nav-more">
+        <a class="ghost" href="/settings#operators">Operators</a>
+        <a class="ghost" href="/settings">Settings</a>
+        <a class="ghost" href="/setup">Setup</a>
+        <button id="btnToken" class="ghost" type="button">Token</button>
+        <button id="btnTheme" class="ghost" type="button">Dark</button>
+      </div>
+      <button id="btnOps" class="ghost" type="button" aria-controls="opsPanel" aria-expanded="true"><span class="ops-label">Operations</span><span class="ops-short">Ops</span><span id="opsAttention" class="count-pill" hidden></span></button>
     </nav>
     <div id="tokenPop" class="token-pop">
       <div class="field">
@@ -29,30 +41,31 @@
     </div>
   </header>
 
-  <main class="chat" aria-label="Conversation">
-    <section id="welcome" class="welcome">
-      <h1>What should happen?</h1>
-      <p>Ask about the fleet, or describe the work. Questions never start work.</p>
-      <div class="chips">
-        <button class="chip" type="button">status</button>
-        <button class="chip" type="button">machines</button>
-        <button class="chip" type="button">which groups converged?</button>
-        <button class="chip" type="button">show the plan</button>
-        <button class="chip" type="button">help me write a plan</button>
-        <button class="chip" type="button">help</button>
+  <div id="workspace" class="workspace">
+    <section id="chatPane" class="chat-pane empty" aria-label="Chat">
+      <div id="chatScroll" class="chat-scroll">
+        <main class="chat" aria-label="Conversation">
+          <section id="welcome" class="welcome">
+            <h1>What should happen?</h1>
+            <p>Talk to your team. Questions never start work.</p>
+          </section>
+          <div id="chatLog" role="log" aria-live="polite" aria-label="Conversation"></div>
+        </main>
+      </div>
+      <div id="composerDock" class="composer-dock">
+        <div class="composer">
+          <textarea id="chatInput" rows="1" aria-label="Message" placeholder="Ask a question or describe the work"></textarea>
+          <button id="btnSend" class="send" type="button" disabled>Send</button>
+        </div>
+        <div id="promptChips" class="prompt-chips" aria-label="Ready-made questions"></div>
+        <div class="statusline" role="status" aria-live="polite"><span id="statusDot" class="dot"></span><span id="statusText">Connecting</span></div>
       </div>
     </section>
-    <div id="chatLog" role="log" aria-live="polite" aria-label="Conversation"></div>
-  </main>
 
-  <div id="composerDock" class="composer-dock centered">
-    <div class="composer">
-      <textarea id="chatInput" rows="1" aria-label="Message" placeholder="Ask a question or write an instruction"></textarea>
-      <button id="btnSend" class="send" type="button" disabled>Send</button>
-    </div>
-    <div class="statusline" role="status" aria-live="polite"><span id="statusDot" class="dot"></span><span id="statusText">Connecting</span></div>
+    <aside id="opsPanel" class="ops" aria-label="Live operations"></aside>
   </div>
 
   <script type="module" src="/static/chat.js"></script>
+  <script type="module" src="/static/operations-panel.js"></script>
 </body>
 </html>

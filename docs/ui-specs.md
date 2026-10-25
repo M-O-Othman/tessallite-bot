@@ -1,6 +1,6 @@
 # tessallite-bot — Interface Specification
 
-**Version:** 3.0
+**Version:** 3.1 (adds section 8a, the Operator experience)
 **Product:** tessallite-bot (Tessallite Runtime Workplan Orchestrator)
 **Supersedes:** version 2.0, the five-tab operations console. Every console feature is
 mapped to its new place in section 9; none was dropped.
@@ -228,6 +228,71 @@ the channels hear `stopped` or `converged`. "Let it run again" clears the series
   owns its branch; another writer for that branch waits.
 * The chat shows the machine of every job (plan card, machine card, machines card).
 
+## 8a. Operator experience (Projects, Operators, Live Operations, Setup Wizard)
+
+Authority: `docs/enhancements/Tessallite_Bot_Experience_Redesign_Spec.md`.
+
+**Layout.** The chat keeps about 64% of the width; the **Live Operations** panel takes about
+36% (at least 350 px) on the right. The **Operations** button collapses it (remembered in the
+browser). Below 1100 px it becomes a slide-over; on a phone it covers the chat when opened.
+Ready-made prompts (the supported questions, with this estate's names) sit under the input;
+the first eight are shown, the rest behind **More**. Instructions and actions among them are
+put in the box to edit; questions are sent at once.
+
+**Project selector.** In the top bar: every configured repository by its display name, **All
+projects** (a read-only overview) and **Add or manage projects** (the wizard). The selection
+is this browser's view only: it is kept in the address (`?project=`) and in the browser, sent
+with every chat, preview and dispatch request, and never stored on the server. It filters the
+conversation, the plan lists and answers, and the panel, and it is the default repository for
+new plans. A preview whose job works on another project says so, and the button reads
+**Dispatch anyway**.
+
+**Operators.** `[operators.<id>]`: name, avatar (one of eight abstract glyphs: compass,
+prism, orbit, spark, wave, grid, keystone, delta), machine, harnesses it may use, preferred
+harness, description. An Operator is a display and assignment profile over an existing
+machine and its harnesses; it runs nothing and adds no capacity. "Ask Atlas to ..." resolves
+to Atlas's machine and preferred harness before the usual checks; a contradicting machine or
+harness blocks the job with the reason. Jobs without an Operator are shown by machine and
+harness. Edited on **Settings > Operators** (one form) or in the wizard.
+
+**Live Operations panel**, top to bottom:
+
+| Region | Content |
+|---|---|
+| Summary | Running, Waiting (approval), Attention (blocked, failed, machine not answering), active Branches; each filters the Operator cards. Today's finished jobs, saved reviews, branches touched, approvals requested. |
+| Active work | SVG topology of running and waiting work only: Plan, Operator (machine · harness), Branch (repository), and a Review or Test node only when a job with that purpose exists. At most 7 nodes, the rest as "+N active". A soft dot travels along a path only while its job is RUNNING; waiting paths are amber and dashed; no flashing. Every node opens its detail. Hidden tab: animation paused. `prefers-reduced-motion`: no dots, no lift. |
+| Operator cards | Avatar, name, status (Working, Waiting, Queued, Blocked, Completed, Unknown, Idle), real machine and harness, branch, elapsed time, task, last event, counters. A card opens a drawer with the job, commit, events and the existing Approve, Stop job, Show and Logs actions. |
+| Attention | Approvals (Approve), blocked or failed jobs with their reason (Show), machines not answering (Probe). |
+| Timeline / Branches | The newest recorded events, or branch cards keyed by (repository, branch). |
+
+Status comes from the coordinator: RUNNING is Working; QUEUED with an approval is Waiting; a
+RUNNING job on a machine that does not answer is Unknown, never Idle.
+
+**Counters** (strict): *fix jobs* are DONE jobs whose purpose is fix or implement and that
+changed the commit; *reviews* are DONE jobs with a saved, nonempty review artefact (completed,
+not approved); *tests* are test-purpose jobs that ended DONE or FAILED; *errors* are FAILED or
+BLOCKED jobs. A job's **purpose** (inspect, implement, fix, test, review, deploy, merge, other)
+is a label from the planner, separate from its permission mode, and never proof of an outcome.
+
+**Events.** An append-only `events` table records what the coordinator observes:
+job_started, job_finished, job_blocked, job_failed, job_stopped, approval_required,
+review_artifact_saved, git_sha_observed, machine_unreachable, machine_reachable.
+
+**Setup Wizard** (`/setup`, **Setup** in the top bar), five steps: Projects, Machines (with a
+light **Test connection**: reachability, Python, checkout remotes, harness commands; nothing
+is changed), Operators and harnesses, Tools and safety (planner harness, review bridge
+command, scheduler, who can open the pages), Review and save (the loader's verdict, a plain
+summary and warnings). The draft is kept in the browser until saved. On demand the wizard
+starts from the current configuration and only adds or updates entries; it never deletes,
+and plans, logs, saved plans, secrets and running jobs are untouched.
+
+**First run.** When the configuration is missing or invalid, `tessallite-bot web` starts in
+setup-only mode: loopback only (a requested network address is refused), no coordinator, no
+scheduler, every other API answering 503. Saving writes the first configuration (the
+example's sections for what the wizard does not ask), creates the web token in
+`~/.config/tessallite-bot/.env` when the pages are to be reachable from the network, and
+restarts the server in normal mode.
+
 ## 9. Feature mapping: former console to the two surfaces
 
 Generated from `automation/tessallite_bot/web/feature_map.toml`; the test
@@ -311,6 +376,8 @@ example, page and page element exists.
 | `/api/config`, `/api/config/backups`, `/api/config/backups/restore` | GET, PUT, GET, POST | whole-file editing and backups |
 | `/api/machines/test-all`, `/api/machines/{name}/test` | POST | probes |
 | `/api/coordinator/tick` | POST | one scheduler pass |
+| `/api/operations?project=` | GET | the Live Operations summary (counts, operators, active work, branches, attention, events) |
+| `/api/setup/state`, `/check`, `/test-machine`, `/save` | GET, POST | the Setup Wizard (also in setup-only mode) |
 
 Authentication is unchanged: when `[web].token` (or `token_env`) is set, every `/api/` call
 needs it as `Authorization: Bearer`, `X-API-Token` or `?token=` (the last for the log stream).
@@ -322,7 +389,10 @@ needs it as `Authorization: Bearer`, `X-API-Token` or `?token=` (the last for th
 | `web/static/index.html`, `chat.js` | chat page |
 | `web/static/settings.html`, `settings.js` | configuration pages |
 | `web/static/helper.js` | plan-authoring helper (both pages) |
-| `web/static/common.js` | API, theme, token, ANSI decoding, log stream |
+| `web/static/common.js` | API, theme, token, menu, ANSI decoding, log stream |
+| `web/static/project-selector.js`, `operations-panel.js`, `avatars.js` | Project selector, Live Operations panel, Operator glyphs |
+| `web/static/setup.html`, `setup-wizard.js` | Setup Wizard |
+| `operations.py`, `events.py`, `setup.py`, `web/routes_operations.py`, `web/routes_setup.py`, `web/setup_app.py` | operations summary, event record, wizard and setup-only mode |
 | `web/static/app.css` | styles |
 | `web/chat.py`, `routes_chat.py` | recognition and replies |
 | `web/routes_settings.py`, `routes_saved.py` | configuration pages, saved plans, schedules |

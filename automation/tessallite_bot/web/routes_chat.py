@@ -18,6 +18,7 @@ router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 class ChatMessage(BaseModel):
     message: str
+    project: str | None = None
 
 
 class ChatAction(BaseModel):
@@ -30,13 +31,14 @@ class ChatAction(BaseModel):
 class ChatDispatch(BaseModel):
     plan_text: str
     preview_id: str | None = None
+    project: str | None = None
 
 
 @router.post("")
 def post_message(payload: ChatMessage, request: Request) -> dict[str, Any]:
     coordinator: Coordinator = request.app.state.coordinator
     try:
-        return chat.answer(coordinator, payload.message)
+        return chat.answer(coordinator, payload.message, payload.project or None)
     except ConfigError as exc:
         return {"intent": "error", "read_only": True, "text": str(exc), "cards": []}
 
@@ -92,7 +94,9 @@ def post_dispatch(payload: ChatDispatch, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Plan text cannot be empty")
     preview = _stored_preview(coordinator, payload.preview_id, text)
     try:
-        plan, interpretation = coordinator.create_plan(text, preview=preview)
+        plan, interpretation = coordinator.create_plan(
+            text, preview=preview, default_repository=payload.project or None
+        )
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     coordinator.tick()

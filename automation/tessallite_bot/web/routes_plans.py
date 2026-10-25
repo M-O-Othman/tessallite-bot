@@ -13,12 +13,16 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from ..coordinator import Coordinator, JobView, PlanView
+from ..operations import project_of_plan
 
 router = APIRouter(prefix="/api/plans", tags=["plans"])
 
 
 class CreatePlanRequest(BaseModel):
     plan_text: str
+    # the project (repository) selected in the browser: the default repository
+    # for jobs that name none; never stored on the server
+    project: str | None = None
     # the id of an earlier dry run of the same text: its interpretation is
     # reused, so dispatching after a preview costs no second planner call
     preview_id: str | None = None
@@ -53,6 +57,8 @@ def _serialize_job(job: JobView, coordinator: Coordinator, include_result: bool 
         "branch_rule": job.branch_rule,
         "approval": job.approval,
         "requires": job.requires or [],
+        "operator": job.operator,
+        "purpose": job.purpose,
     }
     if include_result:
         result = coordinator.job_result(job)
@@ -103,9 +109,11 @@ def _serialize_plan(plan: PlanView, coordinator: Coordinator, include_detail: bo
 
 
 @router.get("")
-def list_plans(request: Request) -> list[dict[str, Any]]:
+def list_plans(request: Request, project: str | None = Query(default=None)) -> list[dict[str, Any]]:
     coordinator: Coordinator = request.app.state.coordinator
     plans = coordinator.plans()
+    if project:
+        plans = [p for p in plans if project in project_of_plan(coordinator, p)]
     return [_serialize_plan(p, coordinator, include_detail=False) for p in reversed(plans)]
 
 
@@ -118,15 +126,17 @@ def get_plan(plan_id: str, request: Request) -> dict[str, Any]:
     return _serialize_plan(plan, coordinator, include_detail=True)
 
 
-def run_preview(coordinator: Coordinator, text: str) -> dict[str, Any]:
+def run_preview(coordinator: Coordinator, text: str, project: str | None = None) -> dict[str, Any]:
     """Interpret ``text`` with the planner without recording a plan or a job."""
+    if project:
+        coordinator.config.repository(project)  # an unknown project is an error, not a guess
     from ..planner import interpret_plan
 
     # each preview gets its own directory: concurrent previews never collide
     preview_id = datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S%f')
     preview_dir = _preview_root(coordinator) / preview_id
     preview_dir.mkdir(parents=True, exist_ok=True)
-    interpretation = interpret_plan(coordinator.config, text, preview_dir)
+    interpretation = interpret_plan(coordinator.config, text, preview_dir, default_repository=project)
 
     jobs_summary = []
     problems = []
@@ -140,6 +150,10 @@ def run_preview(coordinator: Coordinator, text: str) -> dict[str, Any]:
             "branch_rule": j.branch_rule,
             "repository": j.repository,
             "needs_approval": j.needs_approval,
+            "operator": j.operator,
+            "purpose": j.purpose,
+            # the text named another project: dispatch must be a conscious choice
+            "outside_project": bool(project and j.repository and j.repository != project),
             "depends_on": j.depends_on,
             "instructions": j.instructions,
             "problems": j.problems,
@@ -147,10 +161,11 @@ def run_preview(coordinator: Coordinator, text: str) -> dict[str, Any]:
         problems.extend(j.problems)
 
     (preview_dir / "preview.json").write_text(
-        json.dumps({"plan_text": text, "raw": interpretation.raw}), encoding="utf-8"
+        json.dumps({"plan_text": text, "raw": interpretation.raw, "project": project}), encoding="utf-8"
     )
     return {
         "preview_id": preview_id,
+        "project": project,
         "success": bool(interpretation.jobs and not interpretation.error),
         "jobs": jobs_summary,
         "problems": problems,
@@ -164,7 +179,7 @@ def preview_plan(payload: CreatePlanRequest, request: Request) -> dict[str, Any]
     if not text:
         raise HTTPException(status_code=400, detail="Plan text cannot be empty")
     try:
-        return run_preview(request.app.state.coordinator, text)
+        return run_preview(request.app.state.coordinator, text, payload.project)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
 
@@ -199,7 +214,9 @@ def create_plan(payload: CreatePlanRequest, request: Request) -> dict[str, Any]:
     coordinator: Coordinator = request.app.state.coordinator
     try:
         preview = _stored_preview(coordinator, payload.preview_id, text)
-        plan, interpretation = coordinator.create_plan(text, preview=preview)
+        plan, interpretation = coordinator.create_plan(
+            text, preview=preview, default_repository=payload.project or None
+        )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
 

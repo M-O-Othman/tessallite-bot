@@ -16,9 +16,11 @@ from fastapi.staticfiles import StaticFiles
 from ..config import Config
 from ..coordinator import Coordinator
 from .routes_chat import router as chat_router
+from .routes_operations import router as operations_router
 from .routes_plans import router as plans_router
 from .routes_saved import router as saved_router
 from .routes_settings import router as settings_router
+from .routes_setup import router as setup_router
 from .routes_system import router as system_router
 
 __all__ = ["create_app", "start_background_scheduler"]
@@ -109,6 +111,8 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
     app.include_router(settings_router)
     app.include_router(saved_router)
     app.include_router(chat_router)
+    app.include_router(operations_router)
+    app.include_router(setup_router)
 
     # Static assets mount
     static_dir = Path(__file__).parent / "static"
@@ -122,5 +126,9 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
         @app.get("/settings")
         async def settings_page() -> FileResponse:
             return FileResponse(str(static_dir / "settings.html"))
+
+        @app.get("/setup")
+        async def setup_page() -> FileResponse:
+            return FileResponse(str(static_dir / "setup.html"))
 
     return app

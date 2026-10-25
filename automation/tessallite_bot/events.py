@@ -1,0 +1,103 @@
+"""Append-only activity events: what the coordinator actually observed.
+
+Each event is written where the fact is observed (a dispatch, a collected
+result, a saved review artefact, a commit id, a machine that does not answer).
+Nothing here infers progress: there is no "testing" or "reviewing" stage unless
+a job with that purpose exists, and no event is ever edited or deleted.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timezone
+from typing import Any
+
+__all__ = ["EVENTS_SCHEMA", "EVENT_KINDS", "record", "recent", "last_for_machine"]
+
+EVENTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  utc TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  plan_id TEXT,
+  job_id TEXT,
+  machine TEXT,
+  repository TEXT,
+  branch TEXT,
+  operator TEXT,
+  detail_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS events_repository ON events (repository, id);
+"""
+
+EVENT_KINDS = (
+    "job_started",
+    "job_finished",
+    "job_blocked",
+    "job_failed",
+    "job_stopped",
+    "approval_required",
+    "review_artifact_saved",
+    "git_sha_observed",
+    "machine_unreachable",
+    "machine_reachable",
+)
+
+
+def record(
+    db: sqlite3.Connection,
+    kind: str,
+    *,
+    plan_id: str | None = None,
+    job_id: str | None = None,
+    machine: str | None = None,
+    repository: str | None = None,
+    branch: str | None = None,
+    operator: str | None = None,
+    **detail: Any,
+) -> None:
+    if kind not in EVENT_KINDS:
+        raise ValueError(f"unknown event kind {kind!r}")
+    db.execute(
+        "INSERT INTO events (utc, kind, plan_id, job_id, machine, repository, branch, operator, detail_json) "
+        "VALUES (?,?,?,?,?,?,?,?,?)",
+        (
+            datetime.now(timezone.utc).isoformat(),
+            kind,
+            plan_id,
+            job_id,
+            machine,
+            repository,
+            branch,
+            operator,
+            json.dumps(detail, sort_keys=True, default=str),
+        ),
+    )
+
+
+def recent(db: sqlite3.Connection, repository: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    """The newest events, optionally for one repository (machine events always included)."""
+    limit = max(1, min(int(limit), 500))
+    if repository:
+        rows = db.execute(
+            "SELECT * FROM events WHERE repository = ? OR repository IS NULL ORDER BY id DESC LIMIT ?",
+            (repository, limit),
+        ).fetchall()
+    else:
+        rows = db.execute("SELECT * FROM events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    out = []
+    for row in rows:
+        item = dict(row)
+        item["detail"] = json.loads(item.pop("detail_json") or "{}")
+        out.append(item)
+    return out
+
+
+def last_for_machine(db: sqlite3.Connection, machine: str) -> str | None:
+    row = db.execute(
+        "SELECT kind FROM events WHERE machine = ? AND kind IN ('machine_unreachable','machine_reachable') "
+        "ORDER BY id DESC LIMIT 1",
+        (machine,),
+    ).fetchone()
+    return row["kind"] if row else None

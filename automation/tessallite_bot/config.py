@@ -26,12 +26,14 @@ from typing import Any
 from .config_sections import (
     ChatConfig,
     NotificationConfig,
+    OperatorConfig,
     RepositoryConfig,
     SavedPlanConfig,
     ScheduleConfig,
     is_ip_literal,
     parse_chat,
     parse_notifications,
+    parse_operators,
     parse_repositories,
     parse_saved_plans,
     parse_schedules,
@@ -207,6 +209,7 @@ class Config:
     schedules: dict[str, ScheduleConfig] = field(default_factory=dict)
     notifications: dict[str, NotificationConfig] = field(default_factory=dict)
     chat: ChatConfig = field(default_factory=ChatConfig)
+    operators: dict[str, OperatorConfig] = field(default_factory=dict)
 
     # -- lookups ----------------------------------------------------------
     def agent(self, name: str) -> AgentConfig:
@@ -288,6 +291,20 @@ class Config:
         default = self.default_repository()
         if machine.repo and default is not None and default.name == repo.name:
             return machine.repo
+        return None
+
+    def operator_harnesses(self, operator: OperatorConfig) -> tuple[str, ...]:
+        machine = self.machines.get(operator.machine)
+        return operator.allowed_harnesses or (machine.agents if machine else ())
+
+    def find_operator(self, name: str | None) -> OperatorConfig | None:
+        """An operator by id or display name (case-insensitive)."""
+        if not name:
+            return None
+        key = name.strip().lower()
+        for operator in self.operators.values():
+            if key in (operator.name.lower(), operator.display_name.lower()):
+                return operator
         return None
 
     def machine_capacity(self, machine: MachineConfig) -> int:
@@ -633,6 +650,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         schedules=parse_schedules(raw.get("schedules") or {}),
         notifications=parse_notifications(raw.get("notifications") or {}),
         chat=parse_chat(raw.get("chat") or {}),
+        operators=parse_operators(raw.get("operators") or {}),
     )
 
     _cross_validate(config)
@@ -722,6 +740,24 @@ def _cross_validate_fleet(config: Config) -> None:
                     f"[machines.{machine.name}].checkouts names unconfigured repository "
                     f"{repo_name!r}"
                 )
+    for operator in config.operators.values():
+        where = f"[operators.{operator.name}]"
+        machine = config.machines.get(operator.machine)
+        if machine is None:
+            raise ConfigError(f"{where}.machine names unconfigured machine {operator.machine!r}")
+        harnesses = operator.allowed_harnesses or machine.agents
+        missing = [h for h in harnesses if h not in machine.agents]
+        if missing:
+            raise ConfigError(
+                f"{where}.allowed_harnesses lists {', '.join(missing)}, which machine "
+                f"{machine.name!r} does not have (it has: {', '.join(machine.agents) or 'none'})"
+            )
+        if operator.preferred_harness and operator.preferred_harness not in harnesses:
+            raise ConfigError(
+                f"{where}.preferred_harness {operator.preferred_harness!r} is not one of its harnesses"
+            )
+        if operator.name in config.machines and operator.machine != operator.name:
+            raise ConfigError(f"{where} has the name of another machine; choose a distinct name")
     for schedule in config.schedules.values():
         if schedule.plan not in config.saved_plans:
             raise ConfigError(

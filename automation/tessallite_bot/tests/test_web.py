@@ -584,6 +584,40 @@ class TestUIConformance(unittest.TestCase):
             html = self.client.get(page).text
             self.assertNotIn("https://", html, page)
 
+class TestOperatorExperienceMarkup(unittest.TestCase):
+    """The chat page carries the project selector, prompts, Live Operations and the wizard link."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="tessallite-bot-web-ux-"))
+        self.config = build_test_config(self.tmp)
+        self.coordinator = Coordinator(self.config)
+        self.client = TestClient(create_app(self.config, self.coordinator))
+
+    def tearDown(self):
+        self.coordinator.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_chat_page_has_the_project_selector_prompts_and_live_operations(self):
+        html = self.client.get("/").text
+        for needle in ('id="projectSelect"', 'id="promptChips"', 'id="opsPanel"', 'aria-label="Live operations"',
+                       'href="/setup"', 'href="/settings#operators"', "operations-panel.js"):
+            self.assertIn(needle, html)
+        self.assertEqual(self.client.get("/setup").status_code, 200)
+
+    def test_motion_is_event_driven_and_respects_reduced_motion(self):
+        css = self.client.get("/static/app.css").text
+        self.assertIn("prefers-reduced-motion: reduce", css)
+        js = self.client.get("/static/operations-panel.js").text
+        self.assertIn("pauseAnimations", js)
+        self.assertIn("e.tone === 'active'", js, "dots only on paths whose job is RUNNING")
+        self.assertIn("MAX_NODES = 7", js)
+
+    def test_avatars_are_abstract_glyphs(self):
+        js = self.client.get("/static/avatars.js").text
+        for glyph in ("compass", "prism", "orbit", "spark", "wave", "grid", "keystone", "delta"):
+            self.assertIn(glyph + ":", js)
+
+
 class TestWebAuthentication(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="tessallite-bot-web-auth-"))

@@ -17,6 +17,7 @@ from typing import Any
 from .agents import AgentContext, run_agent
 from .branches import protected_set, protected_write_allowed
 from .config import Config, ConfigError
+from .config_sections import JOB_PURPOSES
 
 __all__ = [
     "ANY_MACHINE",
@@ -46,6 +47,8 @@ class PlannedJob:
     branch_rule: str | None = None  # None/"fixed" = the named branch; "dynamic" = derived
     needs_approval: bool = False
     requires: list[str] = field(default_factory=list)
+    operator: str | None = None
+    purpose: str | None = None
 
 
 @dataclass
@@ -74,6 +77,17 @@ def _capability_summary(config: Config) -> str:
             f"repositories: {', '.join(checkouts) or 'none'}"
         )
     lines.append(f"- machine {ANY_MACHINE!r}: let the coordinator choose a suitable machine")
+    if config.operators:
+        lines.append("")
+        lines.append("Operators (named workers; each works on one machine with the harnesses listed):")
+        for op in sorted(config.operators.values(), key=lambda o: o.name):
+            lines.append(
+                f"- operator {op.name!r} ({op.display_name}): machine {op.machine!r}; harnesses: "
+                f"{', '.join(config.operator_harnesses(op)) or 'none'}; preferred: "
+                f"{op.preferred_harness or 'none'}"
+            )
+    lines.append("")
+    lines.append("Job purposes: " + ", ".join(JOB_PURPOSES))
     lines.append("")
     lines.append("Repositories:")
     for repo in sorted(config.repositories.values(), key=lambda r: r.name):
@@ -81,6 +95,8 @@ def _capability_summary(config: Config) -> str:
             f"- {repo.name!r}{' (default)' if repo.default or len(config.repositories) == 1 else ''}: "
             f"protected branches: {', '.join(protected_set(repo.protected_branches))}; "
             f"dynamic branch pattern: {repo.branch_pattern or 'none'}"
+            + (f"; CI command: {repo.ci_command}" if repo.ci_command else "")
+            + (f"; local deployment command: {repo.deploy_command}" if repo.deploy_command else "")
         )
     lines.append("")
     lines.append("Task modes and what they permit:")
@@ -219,6 +235,10 @@ def validate_jobs(
         branch_rule = str(branch_rule) if branch_rule not in (None, "", "null") else None
         needs_approval = bool(raw_job.get("needs_approval", False))
         requires = [str(r) for r in (raw_job.get("requires") or [])]
+        purpose = raw_job.get("purpose")
+        purpose = str(purpose).lower() if purpose not in (None, "", "null") else None
+        operator_name = raw_job.get("operator")
+        operator_name = str(operator_name) if operator_name not in (None, "", "null") else None
         agent_name = str(raw_job.get("agent") or "")
         mode_name = str(raw_job.get("mode") or "")
         branch = raw_job.get("branch")
@@ -227,6 +247,41 @@ def validate_jobs(
         instructions = str(raw_job.get("instructions") or "").strip()
 
         job_problems: list[str] = []
+
+        if purpose is not None and purpose not in JOB_PURPOSES:
+            purpose = "other"
+
+        # An operator stands for a machine and its harnesses: resolve it first,
+        # so the usual machine and agent checks below apply unchanged.
+        operator = None
+        if operator_name:
+            operator = config.find_operator(operator_name)
+            if operator is None:
+                job_problems.append(
+                    f"operator {operator_name!r} is not configured "
+                    f"(configured: {', '.join(sorted(config.operators)) or 'none'})"
+                )
+            else:
+                harnesses = config.operator_harnesses(operator)
+                if machine_name.strip().lower() in {ANY_MACHINE, ""}:
+                    machine_name = operator.machine
+                else:
+                    try:
+                        named = config.resolve_machine(machine_name).name
+                    except ConfigError:
+                        named = machine_name
+                    if named != operator.machine:
+                        job_problems.append(
+                            f"operator {operator.display_name!r} works on machine "
+                            f"{operator.machine!r}, not {machine_name!r}"
+                        )
+                if not agent_name:
+                    agent_name = operator.preferred_harness or (harnesses[0] if harnesses else "")
+                elif agent_name not in harnesses:
+                    job_problems.append(
+                        f"operator {operator.display_name!r} may use {', '.join(harnesses) or 'no harness'}, "
+                        f"not {agent_name!r}"
+                    )
 
         repository = None
         try:
@@ -282,6 +337,12 @@ def validate_jobs(
                     _mentions(plan_text, alias)
                     for alias, target in config.aliases.items()
                     if target == machine.name
+                )
+                # or by an operator that works on it
+                and not any(
+                    _mentions(plan_text, op.name) or _mentions(plan_text, op.display_name)
+                    for op in config.operators.values()
+                    if op.machine == machine.name
                 )
             ):
                 job_problems.append(
@@ -375,6 +436,8 @@ def validate_jobs(
                 branch_rule=branch_rule,
                 needs_approval=needs_approval,
                 requires=requires,
+                operator=operator.name if operator is not None else None,
+                purpose=purpose,
             )
         )
 

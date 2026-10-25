@@ -160,3 +160,21 @@ export function openLogStream(planId, jobId, onData) {
   source.onerror = () => source.close();
   return source;
 }
+
+// The top bar's Menu button on narrow screens.
+export function initMenu() {
+  const button = document.getElementById('btnMenu');
+  const menu = document.getElementById('navMore');
+  if (!button || !menu) return;
+  button.addEventListener('click', () => {
+    const open = !menu.classList.contains('open');
+    menu.classList.toggle('open', open);
+    button.setAttribute('aria-expanded', String(open));
+  });
+  document.addEventListener('click', (e) => {
+    if (!menu.contains(e.target) && e.target !== button) {
+      menu.classList.remove('open');
+      button.setAttribute('aria-expanded', 'false');
+    }
+  });
+}

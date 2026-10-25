@@ -298,6 +298,10 @@ Browser ──HTTP/JSON──► FastAPI (web/) ──► Coordinator ──► 
 | Dependencies | coordinator | a queued job whose dependency ended without DONE is blocked, so a plan always ends |
 | Read-only evidence | worker | tree snapshot of the working tree before and after; any change blocks a read-only job |
 | Live logs | `agents.py`, coordinator | agent output is written as it arrives; running jobs' logs are copied on every pass |
+| Operators | `config_sections.py`, `planner.py` | `[operators.*]` profiles over machines and harnesses; resolved before planner validation; stored on each job with its purpose |
+| Events | `events.py`, coordinator | append-only record of observed facts (dispatch, outcome, commit, review artefact, approval, machine reachability) |
+| Operations summary | `operations.py`, `web/routes_operations.py` | per project: counts, Operators, active work, branches, attention, events; counters from records only |
+| Setup | `setup.py`, `web/routes_setup.py`, `web/setup_app.py` | wizard draft to configuration text; setup-only mode on loopback with no coordinator when the configuration is missing or invalid |
 
 ---
 

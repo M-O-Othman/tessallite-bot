@@ -1,0 +1,289 @@
+"""The Live Operations summary: who is working, where, on what, and what needs attention.
+
+Everything here is read from the coordinator's own records: job rows, result
+files and the append-only events.  Counters keep strict meanings:
+
+* fixes   - DONE jobs whose purpose is fix or implement and that changed the
+            commit (a ``git_sha_observed`` event exists); not "bugs fixed";
+* reviews - DONE jobs with a saved, nonempty review artefact; "completed",
+            never "approved";
+* tests   - jobs whose purpose is test and that ended DONE or FAILED;
+* errors  - jobs that ended FAILED or BLOCKED.
+
+A project is one configured repository.  ``project=None`` is the read-only
+overview of every project.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+from typing import TYPE_CHECKING, Any
+
+from . import events
+from .config import ConfigError
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .coordinator import Coordinator
+
+__all__ = ["summary", "project_of_plan", "job_project", "projects"]
+
+ATTENTION_WINDOW = timedelta(hours=24)
+RECENT_DONE = timedelta(minutes=30)
+FIX_PURPOSES = {"fix", "implement"}
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _parse(utc: str | None) -> datetime | None:
+    try:
+        return datetime.fromisoformat(utc) if utc else None
+    except ValueError:
+        return None
+
+
+def projects(coordinator: "Coordinator") -> list[dict[str, Any]]:
+    cfg = coordinator.config
+    default = cfg.default_repository()
+    return [
+        {
+            "id": repo.name,
+            "label": repo.label,
+            "remote": repo.remote_url,
+            "default": default is not None and default.name == repo.name,
+        }
+        for repo in sorted(cfg.repositories.values(), key=lambda r: r.label.lower())
+    ]
+
+
+def job_project(coordinator: "Coordinator", repository: str | None) -> str | None:
+    try:
+        return coordinator.config.repository(repository).name
+    except ConfigError:
+        return repository
+
+
+def project_of_plan(coordinator: "Coordinator", plan) -> set[str]:
+    return {p for p in (job_project(coordinator, j.repository) for j in plan.jobs) if p}
+
+
+def _job_rows(coordinator: "Coordinator", project: str | None) -> list[dict[str, Any]]:
+    rows = []
+    for row in coordinator.db.execute("SELECT * FROM jobs ORDER BY id"):
+        job = coordinator._job_view(row)
+        repo = job_project(coordinator, job.repository)
+        if project and repo != project:
+            continue
+        rows.append({"view": job, "repository": repo})
+    return rows
+
+
+def _event_index(coordinator: "Coordinator") -> dict[str, dict[str, Any]]:
+    """Per job: start time, last event, observed commit, saved review."""
+    index: dict[str, dict[str, Any]] = {}
+    for row in coordinator.db.execute("SELECT * FROM events WHERE job_id IS NOT NULL ORDER BY id"):
+        item = index.setdefault(row["job_id"], {})
+        item["last_event"] = {"kind": row["kind"], "utc": row["utc"]}
+        if row["kind"] == "job_started":
+            item["started_utc"] = row["utc"]
+        elif row["kind"] == "git_sha_observed":
+            item["sha"] = json.loads(row["detail_json"] or "{}").get("end_sha")
+        elif row["kind"] == "review_artifact_saved":
+            item["review"] = True
+        elif row["kind"] in {"job_finished", "job_failed", "job_blocked", "job_stopped"}:
+            item["ended_utc"] = row["utc"]
+            error = json.loads(row["detail_json"] or "{}").get("error")
+            if error:
+                item["error"] = error
+    return index
+
+
+def _counters(rows: list[dict[str, Any]], index: dict[str, dict[str, Any]]) -> dict[str, int]:
+    out = {"fixes": 0, "reviews": 0, "tests_passed": 0, "tests_failed": 0, "errors": 0, "active": 0, "completed": 0}
+    for row in rows:
+        job = row["view"]
+        facts = index.get(job.id, {})
+        if job.state in {"RUNNING", "QUEUED"}:
+            out["active"] += 1
+        if job.state == "DONE":
+            out["completed"] += 1
+            if job.purpose in FIX_PURPOSES and facts.get("sha"):
+                out["fixes"] += 1
+            if facts.get("review"):
+                out["reviews"] += 1
+        if job.purpose == "test" and job.state in {"DONE", "FAILED"}:
+            out["tests_passed" if job.state == "DONE" else "tests_failed"] += 1
+        if job.state in {"FAILED", "BLOCKED"}:
+            out["errors"] += 1
+    return out
+
+
+def _unreachable(coordinator: "Coordinator") -> set[str]:
+    return {
+        name for name in coordinator.config.machines
+        if events.last_for_machine(coordinator.db, name) == "machine_unreachable"
+    }
+
+
+def _job_card(coordinator: "Coordinator", row: dict[str, Any], facts: dict[str, Any]) -> dict[str, Any]:
+    job = row["view"]
+    instructions = coordinator.plan_dir(job.plan_id) / job.short_id / "instructions.txt"
+    task = instructions.read_text(encoding="utf-8").strip() if instructions.is_file() else ""
+    return {
+        "id": job.id,
+        "plan_id": job.plan_id,
+        "short_id": job.short_id,
+        "state": job.state,
+        "waiting_approval": job.state == "QUEUED" and job.approval == "required",
+        "machine": job.machine,
+        "harness": job.agent,
+        "operator": job.operator,
+        "repository": row["repository"],
+        "branch": job.branch,
+        "mode": job.mode,
+        "purpose": job.purpose,
+        "task": task[:240],
+        "started_utc": facts.get("started_utc"),
+        "latest_sha": facts.get("sha"),
+        "last_event": facts.get("last_event"),
+        "error": facts.get("error"),
+    }
+
+
+def _operator_status(jobs: list[dict[str, Any]], unreachable: bool) -> str:
+    states = [j["state"] for j in jobs]
+    if unreachable and "RUNNING" in states:
+        return "Unknown"
+    if "RUNNING" in states:
+        return "Working"
+    if any(j["waiting_approval"] for j in jobs):
+        return "Waiting"
+    if "QUEUED" in states:
+        return "Queued"
+    if jobs and jobs[-1]["state"] in {"BLOCKED", "FAILED"}:
+        return "Blocked"
+    if jobs and jobs[-1]["state"] == "DONE":
+        ended = _parse((jobs[-1].get("last_event") or {}).get("utc"))
+        if ended and _now() - ended < RECENT_DONE:
+            return "Completed"
+    return "Unknown" if unreachable else "Idle"
+
+
+def _operators(coordinator, rows, index, unreachable) -> list[dict[str, Any]]:
+    cfg = coordinator.config
+    groups: dict[str, dict[str, Any]] = {}
+    for op in cfg.operators.values():
+        groups[op.name] = {
+            "id": op.name, "name": op.display_name, "avatar": op.avatar, "configured": True,
+            "description": op.description, "machine": op.machine,
+            "harnesses": list(cfg.operator_harnesses(op)), "preferred_harness": op.preferred_harness,
+            "rows": [],
+        }
+    for row in rows:
+        job = row["view"]
+        key = job.operator if job.operator in groups else None
+        if key is None:
+            # no configured operator: shown under its real machine and harness, nothing invented
+            key = f"{job.machine}/{job.agent}"
+            groups.setdefault(key, {
+                "id": key, "name": f"{job.machine} · {job.agent}", "avatar": None, "configured": False,
+                "description": "", "machine": job.machine, "harnesses": [job.agent],
+                "preferred_harness": job.agent, "rows": [],
+            })
+        groups[key]["rows"].append(row)
+    out = []
+    for group in groups.values():
+        rows_ = group.pop("rows")
+        cards = [_job_card(coordinator, r, index.get(r["view"].id, {})) for r in rows_]
+        current = next((c for c in reversed(cards) if c["state"] == "RUNNING"), None) or next(
+            (c for c in reversed(cards) if c["state"] == "QUEUED"), None)
+        is_unreachable = group["machine"] in unreachable
+        group.update(
+            status=_operator_status(cards, is_unreachable),
+            machine_reachable=not is_unreachable,
+            active_harness=current["harness"] if current else group["preferred_harness"],
+            current=current,
+            last_event=max((c["last_event"] for c in cards if c["last_event"]), key=lambda e: e["utc"], default=None),
+            latest_sha=next((c["latest_sha"] for c in reversed(cards) if c["latest_sha"]), None),
+            counters=_counters(rows_, index),
+        )
+        if group["configured"] or cards:
+            out.append(group)
+    order = {"Working": 0, "Unknown": 1, "Waiting": 2, "Queued": 3, "Blocked": 4, "Completed": 5, "Idle": 6}
+    out.sort(key=lambda g: (order.get(g["status"], 9), g["name"].lower()))
+    return out
+
+
+def _branches(coordinator, rows, index) -> list[dict[str, Any]]:
+    keyed: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for row in rows:
+        if row["view"].branch:
+            keyed.setdefault((row["repository"], row["view"].branch), []).append(row)
+    out = []
+    for (repo, branch), rows_ in keyed.items():
+        cards = [_job_card(coordinator, r, index.get(r["view"].id, {})) for r in rows_]
+        last = max((c["last_event"]["utc"] for c in cards if c["last_event"]), default=None)
+        out.append({
+            "repository": repo,
+            "branch": branch,
+            "operators": sorted({c["operator"] or f"{c['machine']} · {c['harness']}" for c in cards}),
+            "counters": _counters(rows_, index),
+            "latest_sha": next((c["latest_sha"] for c in reversed(cards) if c["latest_sha"]), None),
+            "last_activity_utc": last,
+        })
+    out.sort(key=lambda b: b["last_activity_utc"] or "", reverse=True)
+    out.sort(key=lambda b: -b["counters"]["active"])  # stable: active first, newest first within
+    return out
+
+
+def summary(coordinator: "Coordinator", project: str | None = None, event_limit: int = 40) -> dict[str, Any]:
+    """Everything the Live Operations panel shows, for one project or all."""
+    if project:
+        coordinator.config.repository(project)  # unknown project: ConfigError
+    rows = _job_rows(coordinator, project)
+    index = _event_index(coordinator)
+    unreachable = _unreachable(coordinator)
+    cards = [_job_card(coordinator, r, index.get(r["view"].id, {})) for r in rows]
+    active = [c for c in cards if c["state"] in {"RUNNING", "QUEUED"}]
+    since = _now() - ATTENTION_WINDOW
+    attention = []
+    for c in cards:
+        ended = _parse((c["last_event"] or {}).get("utc"))
+        if c["waiting_approval"]:
+            attention.append({"kind": "approval", "job": c, "text": f"{c['id']} waits for approval"})
+        elif c["state"] in {"BLOCKED", "FAILED"} and (ended is None or ended >= since):
+            result = coordinator.job_result(next(r["view"] for r in rows if r["view"].id == c["id"])) or {}
+            reason = result.get("error") or c["error"] or "no reason recorded"
+            attention.append({"kind": c["state"].lower(), "job": c,
+                              "text": f"{c['id']} {c['state'].lower()}: {str(reason)[:200]}"})
+    for machine in sorted(unreachable):
+        attention.append({"kind": "unreachable", "machine": machine, "text": f"machine {machine} does not answer"})
+    branches = _branches(coordinator, rows, index)
+    today = _now().date().isoformat()
+    day_events = [e for e in events.recent(coordinator.db, project, 500) if e["utc"].startswith(today)]
+    return {
+        "project": project,
+        "projects": projects(coordinator),
+        "counts": {
+            "running": sum(1 for c in active if c["state"] == "RUNNING"),
+            "queued": sum(1 for c in active if c["state"] == "QUEUED" and not c["waiting_approval"]),
+            "waiting": sum(1 for c in active if c["waiting_approval"]),
+            "blocked": sum(1 for a in attention if a["kind"] in {"blocked", "failed"}),
+            "unreachable": len(unreachable),
+            "active_branches": sum(1 for b in branches if b["counters"]["active"]),
+        },
+        "today": {
+            "completed": sum(1 for e in day_events if e["kind"] == "job_finished"),
+            "reviews": sum(1 for e in day_events if e["kind"] == "review_artifact_saved"),
+            "branches_touched": len({(e["repository"], e["branch"]) for e in day_events if e["branch"]}),
+            "approvals_requested": sum(1 for e in day_events if e["kind"] == "approval_required"),
+        },
+        "operators": _operators(coordinator, rows, index, unreachable),
+        "active": active,
+        "branches": branches,
+        "attention": attention,
+        "events": events.recent(coordinator.db, project, event_limit),
+        "last_updated_utc": _now().isoformat(),
+    }
