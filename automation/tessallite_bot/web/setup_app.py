@@ -15,6 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from .revalidate import require_revalidation
 from .routes_setup import router as setup_router
 
 __all__ = ["create_setup_app"]
@@ -24,6 +25,8 @@ def create_setup_app(config_path: Path, reason: str, restart: Callable[[], None]
     app = FastAPI(title="tessallite-bot setup", version="2.0.0")
     app.state.setup = {"config_path": str(config_path), "reason": reason, "restart": restart}
     static_dir = Path(__file__).parent / "static"
+
+    require_revalidation(app)
 
     @app.middleware("http")
     async def setup_only(request: Request, call_next):

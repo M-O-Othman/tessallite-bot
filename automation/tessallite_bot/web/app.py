@@ -25,6 +25,7 @@ from .routes_settings import router as settings_router
 from .routes_setup import router as setup_router
 from .routes_system import router as system_router
 from .routes_tools import router as tools_router
+from .revalidate import require_revalidation
 
 __all__ = ["create_app", "start_background_scheduler"]
 
@@ -84,6 +85,8 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    require_revalidation(app)
 
     # Authentication middleware
     @app.middleware("http")

@@ -555,6 +555,11 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn("function renderAgents", js)
         self.assertIn("function renderMachines", js)
         self.assertIn("TEAM LEAD", js)  # the planner carries the Team Lead badge
+    def test_pages_and_modules_are_revalidated_after_a_deploy(self):
+        # stale cached modules mixed with new ones break the page silently
+        for path in ("/", "/static/network.js", "/static/common.js"):
+            self.assertEqual(self.client.get(path).headers.get("cache-control"), "no-cache", path)
+
     def test_console_offers_the_brand_and_spec_themes(self):
         self.assertIn("btnTheme", self.client.get("/static/settings.js").text)
         self.assertIn("initTheme(null)", self.client.get("/static/chat.js").text, "the chosen theme applies to the chat")
