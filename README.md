@@ -11,6 +11,8 @@ the coordinator records actual exit codes, commits and output.
   and a compact live work/queue panel. Plans are named by their real instructions and explained
   in words; opaque ids and precise timestamps are hidden behind Details. No individual Bot chats.
   Click **Automation** to configure scenarios and reusable tools. Status questions never start work.
+  Unrecognised questions are answered by the Chief of Staff using a bounded, read-only
+  coordinator snapshot. Requests to change code still use the existing preview/confirmation.
 * **My Bots** (`/settings#operators`): manage each Bot, choose its machine and available
   harnesses, and upload/replace/remove a private PNG avatar (2 MB maximum). Other settings
   cover machines, projects, saved plans, schedules and notifications in the existing TOML file.

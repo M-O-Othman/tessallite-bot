@@ -105,7 +105,12 @@ default) before it is tried again.
 ## 2. The chat
 
 Type in the box and press Enter (Shift+Enter for a new line, Up arrow to recall, Ctrl+K to
-jump to the box).
+jump to the box). There is one Chief-of-Staff conversation, not a separate chat per Bot.
+Common status questions are answered directly from records. Other questions can use the
+configured Chief-of-Staff model with a bounded read-only snapshot; missing evidence is
+reported as unknown. Code-changing instructions still follow the proposed workplan and
+explicit Start work confirmation. Internal plan references and precise timestamps appear
+only under technical details.
 
 ### Questions (never start work)
 
