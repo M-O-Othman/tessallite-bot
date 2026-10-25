@@ -500,8 +500,8 @@ const CARDS = {
     '<dt>Chief of Staff harness</dt><dd>'+esc(d.planner_agent)+'</dd>'+
     '<dt>Machines</dt><dd>'+esc(d.enabled_machines)+' of '+esc(d.machines)+'</dd>'+
     '<dt>Database</dt><dd>'+esc(d.database)+'</dd>'+
-    '<dt>Configuration</dt><dd>'+esc(d.config_source)+'</dd></dl></details></div>',
-    '<button class="btn" data-tick>Run the scheduler now</button>'),
+    '<dt>Configuration</dt><dd>'+esc(d.config_source)+'</dd></dl>'+
+    '<button class="btn" data-tick>Run the scheduler now</button></details></div>'),
   plans: renderPlans,
   plan: renderPlanCompact,
   job: (d) => { const n = card(`Task update ${badge(d.job.state)}`, '', ''); n.appendChild(jobRow(d.plan_id, d.job)); n.querySelector('[data-job-detail]').innerHTML = renderJobDetail(d.job); return n; },

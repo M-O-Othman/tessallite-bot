@@ -527,7 +527,9 @@ def _instruction(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
         return reply
     plan, interpretation = c.create_plan(text, default_repository=g.get("_project"))
     note = f" Team Lead: {interpretation.error}" if interpretation.error else ""
-    return _reply(INSTRUCTION, f"Plan {plan.id} created.{note}", plan_card(c, plan))
+    work = _plan_summary(c, plan)
+    return _reply(INSTRUCTION, f"I've prepared work on {work['title']}. {work['update']}{note}",
+                  plan_card(c, plan))
 
 
 HANDLERS: dict[str, Callable[[Coordinator, dict[str, str]], dict[str, Any]]] = {
