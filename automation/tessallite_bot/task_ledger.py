@@ -205,7 +205,7 @@ def change(db: sqlite3.Connection, task_id: str, *, state: str | None = None,
             raise ConfigError("completed tasks need recorded evidence")
     if desired == "FAILED" and not (fields.get("blocker") or current["blocker"]):
         raise ConfigError("failed tasks need a recorded reason")
-    if desired != "BLOCKED" and prior == "BLOCKED" and blocker is None:
+    if desired not in {"BLOCKED", "FAILED"} and prior in {"BLOCKED", "FAILED"} and blocker is None:
         fields["blocker"] = None
     if evidence is not None:
         fields["evidence_json"] = _json(evidence, 64000)
@@ -434,6 +434,13 @@ def brief(db: sqlite3.Connection, project: str | None = None) -> dict[str, Any]:
             any(int(counts_found.get(level, 0) or 0) for level in ("CRITICAL", "HIGH")) else
             "no blocking findings reported"
         )
+    today = datetime.now(timezone.utc).date().isoformat()
+    date_where = (("project=? AND " if project else "") +
+                  "NOT (source_type='job' AND parent_id IS NOT NULL) "
+                  "AND SUBSTR(completed_utc,1,10)=?")
+    date_args = (project, today) if project else (today,)
+    finished_today = db.execute("SELECT COUNT(*) AS n FROM work_tasks WHERE " + date_where
+                                + " AND state='COMPLETED'", date_args).fetchone()["n"]
     trust_query = "SELECT scenario,project,branch,trusted,sha,reason FROM integration_trust"
     params: tuple[Any, ...] = ()
     if project:
@@ -442,7 +449,8 @@ def brief(db: sqlite3.Connection, project: str | None = None) -> dict[str, Any]:
     trust = [{**dict(row), "trusted": bool(row["trusted"])}
              for row in db.execute(trust_query, params)]
     return {
-        "counts": counts, "running": running[:20], "blocked": blocked[:20],
+        "counts": counts, "today": {"completed": finished_today},
+        "running": running[:20], "blocked": blocked[:20],
         "next": next_tasks[:20], "branches": list(branches.values()),
         "integration_trust": trust,
     }

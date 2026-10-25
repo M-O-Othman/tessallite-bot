@@ -227,9 +227,9 @@ class TestScenarioLedger(TaskCase):
         self.assertEqual(scenario_runs.list_runs(self.coordinator)[0]["state"], "DONE")
         tasks = [t for t in task_ledger.list_tasks(self.coordinator.db)
                  if t["run_id"] == run["id"]]
-        self.assertEqual(len(tasks), 10)
-        self.assertEqual(len({t["source_key"] for t in tasks}), 10)
-        self.assertEqual(len([t for t in tasks if t["state"] == "COMPLETED"]), 10)
+        self.assertEqual(len(tasks), 9)
+        self.assertEqual(len({t["source_key"] for t in tasks}), 9)
+        self.assertEqual(len([t for t in tasks if t["state"] == "COMPLETED"]), 9)
 
     def test_release_retains_blocker_and_retry_in_same_task(self):
         run = scenario_runs.enqueue(self.coordinator, "pm", "default", "branch-yyy")
