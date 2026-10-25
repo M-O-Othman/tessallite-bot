@@ -23,6 +23,7 @@
         <input type="password" id="authToken" class="token-input" placeholder="Bearer Token" aria-label="API bearer token" autocomplete="off">
       </div>
       <button id="btnTick" class="btn btn-sm">Tick Scheduler</button>
+      <button id="btnTheme" class="btn btn-sm" title="Switch between the brand dark and light themes">Theme: Dark</button>
       <button id="btnRefresh" class="btn btn-sm">Refresh</button>
     </div>
   </header>
@@ -58,6 +59,19 @@
         <div class="metric-card metric-card-premium">
           <div class="metric-label">Planner Authority</div>
           <div id="metricPlannerAgent" class="metric-value">-</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Agent Fleet</div>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <span class="badge badge-premium" id="agentPlannerBadge">PLANNER</span>
+            <button id="btnOpenAgentFleet" class="btn btn-sm">Open Agent Panels</button>
+          </div>
+        </div>
+        <div id="agentStrip" class="agent-strip">
+          <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">Loading agent registry...</div>
         </div>
       </div>
 
@@ -272,6 +286,18 @@
     <section id="tab-machines" class="tab-pane" role="tabpanel" aria-labelledby="tabbtn-machines">
       <div class="card">
         <div class="card-header">
+          <div class="card-title">Agent Fleet — Installed Coding Agents</div>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <span class="badge badge-premium" id="agentPlannerBadge">PLANNER</span>
+            <button id="btnVerifyAgents" class="btn btn-sm">Verify Binaries</button>
+          </div>
+        </div>
+        <div id="agentGrid" class="agent-grid">
+          <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">Loading agent registry...</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header">
           <div class="card-title">Distributed Worker Fleet</div>
           <div>
             <button id="btnTestAllMachines" class="btn btn-primary btn-sm">Test All Machines</button>
@@ -303,18 +329,6 @@
       </div>
 
       <!-- Agent (bot) fleet: one panel per installed coding agent -->
-      <div class="card">
-        <div class="card-header">
-          <div class="card-title">Agent Fleet — Installed Coding Agents</div>
-          <div style="display: flex; gap: 8px; align-items: center;">
-            <span class="badge badge-premium" id="agentPlannerBadge">PLANNER</span>
-            <button id="btnVerifyAgents" class="btn btn-sm">Verify Binaries</button>
-          </div>
-        </div>
-        <div id="agentGrid" class="agent-grid">
-          <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">Loading agent registry...</div>
-        </div>
-      </div>
     </section>
   </main>
 

@@ -23,7 +23,33 @@ Status legend: **✅ conformant** · **🔧 changed in this pass** · **➕ adde
 | Command palette | list only; the input did nothing | filter + ↑/↓/Enter navigation |
 | Accessibility | no ARIA at all | tablist/tab/tabpanel, live regions, labelled controls, focus rings |
 | Fonts | external Google Fonts request on every page load | local `@font-face`, no external request |
-| Tests | 15 web tests | 26 web tests (48 across the project) |
+| Brand identity | referenced in §3.1 but never applied — generic blue accents | Corporate Green anchors, Premium Gold accents, brand wordmark and hairline |
+| Agents (bots) domain | no surface at all — agents were text in one table | dashboard agent strip + one panel per agent with a verify action |
+| Theme | dark only (the specification's palette) | the brand's **light** mode added as a switch; dark stays the default |
+| Tests | 15 web tests | 28 web tests (55 across the project) |
+
+---
+
+## 1a. Measured conformance audit
+
+A browser-driven audit measures the **rendered** console (computed styles, geometry,
+rendered text) against every value the specification states, rather than reading the
+source. Result: **0 gaps** — all measured values match §2–§19.
+
+Two measurements in the first audit run were themselves faulty (they read the secondary
+text colour off a card title, and read `margin: 0 auto` as an uncentred element while the
+viewport was narrower than the 1680px maximum); both were corrected in the audit script.
+
+The two observations that prompted the audit are explained by the specification itself:
+
+* **"still has black background"** — §3.2 defines the app background as `#080c14`
+  ("Root body background. Deepest layer.") and §1.1 requires a "dark, neutral workspace".
+  The console matches. The brand's *other* mode — §3.1's Soft Mint `#F2F7F4`, White
+  `#FFFFFF` and Charcoal `#333333` — had never been offered, so it is now available as a
+  **light theme** switch in the header (dark remains the default, exactly as specified).
+* **"no panels"** — the agent panels existed but sat *below* the fleet table on the fifth
+  tab. They now sit **above** it, and the dashboard carries a compact **Agent Fleet**
+  strip so the Agents domain is visible at all times.
 
 ---
 

@@ -168,6 +168,25 @@ function applyDeepLink() {
   }
 }
 
+// Brand theme: the dark theme is the specification's default; the light theme
+// uses the brand's light-mode palette (spec §3.1).  The choice is remembered.
+function initTheme() {
+  const button = document.getElementById('btnTheme');
+  const apply = (theme) => {
+    document.documentElement.setAttribute('data-theme', theme);
+    if (button) button.textContent = `Theme: ${theme === 'light' ? 'Light' : 'Dark'}`;
+  };
+  const stored = localStorage.getItem('tessctl_theme');
+  apply(stored === 'light' ? 'light' : 'dark');
+  if (!button) return;
+  button.addEventListener('click', () => {
+    const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+    apply(next);
+    localStorage.setItem('tessctl_theme', next);
+    showAlert(`Brand theme switched to ${next}.`, 'info');
+  });
+}
+
 // Navigation & Global Controls
 function initNavigation() {
   document.querySelectorAll('.nav-tab-btn').forEach(btn => {
@@ -249,6 +268,7 @@ async function loadDashboard() {
     document.getElementById('metricMachines').textContent = Object.keys(system.machines).length;
     document.getElementById('metricPlannerAgent').textContent = system.planner_agent;
 
+    renderAgentStrip(system.agents || []);
     renderPlansTable(plans);
   } catch (err) {
     showAlert(`Failed loading dashboard: ${err.message}`, 'danger');
@@ -307,10 +327,33 @@ function renderPlansTable(plans) {
   });
 }
 
+// Compact agent ("bot") strip on the dashboard — the Agents domain in view at
+// all times, with the full panels one click away.
+function renderAgentStrip(agentNames) {
+  const strip = document.getElementById('agentStrip');
+  if (!strip) return;
+  const planner = (state.system && state.system.planner_agent) || '';
+  if (!agentNames.length) {
+    strip.innerHTML = '<div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">No agents declared.</div>';
+    return;
+  }
+  strip.innerHTML = agentNames.map(name => `
+    <span class="agent-chip ${name === planner ? 'is-planner' : ''}">
+      <span class="agent-chip-name">${escapeHtml(name)}</span>
+      ${name === planner ? '<span class="badge badge-premium">PLANNER</span>' : ''}
+    </span>`).join('');
+}
+
 function initDashboardControls() {
   document.getElementById('planSearchInput').addEventListener('input', () => {
     renderPlansTable(state.plans);
   });
+  const openFleet = document.getElementById('btnOpenAgentFleet');
+  if (openFleet) {
+    openFleet.addEventListener('click', () => {
+      document.querySelector('[data-tab="tab-machines"]').click();
+    });
+  }
 }
 
 // The workflow snippets come from the server, built from the configured
@@ -1125,6 +1168,7 @@ function initCommandPalette() {
 
 // Global App Initialization
 window.addEventListener('DOMContentLoaded', () => {
+  initTheme();
   initNavigation();
   initDashboardControls();
   initNewPlan();

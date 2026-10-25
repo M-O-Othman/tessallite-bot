@@ -56,6 +56,70 @@
   --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
 }
 
+/* ---------------------------------------------------------------------------
+   Brand light theme — the Tessallite palette's light mode (spec §3.1):
+   Soft Mint canvas, White surfaces, Charcoal text, Corporate Green anchors and
+   Premium Gold accents.  The dark theme above remains the default, exactly as
+   §3.2 specifies; this is the brand's second mode, switched from the header.
+   --------------------------------------------------------------------------- */
+[data-theme="light"] {
+  --bg-app: #f2f7f4;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #e9f0eb;
+  --bg-surface-subtle: #ffffff;
+  --bg-input: #f7faf8;
+  --border-subtle: #dde6e0;
+  --border-medium: #c3cfc7;
+  --border-strong: #8a94a6;
+  --text-primary: #333333;
+  --text-secondary: #4c5a54;
+  --text-muted: #6f7d76;
+  --accent-primary: #006c35;
+  --accent-primary-hover: #0a7a41;
+  --accent-ring: #006c35;
+  --accent-glow: rgba(0, 108, 53, 0.12);
+  --brand-green: #006c35;
+  --brand-green-hover: #0a7a41;
+  --brand-green-bright: #006c35;
+  --brand-green-glow: rgba(0, 108, 53, 0.12);
+  --brand-gold: #9a7b16;
+  --brand-gold-dim: rgba(154, 123, 22, 0.12);
+  --state-queued: #64748b;
+  --state-running: #0369a1;
+  --state-done: #047857;
+  --state-blocked: #b45309;
+  --state-failed: #b91c1c;
+  --state-stopped: #6b7280;
+}
+
+[data-theme="light"] .status-bar {
+  background-color: #f7faf8;
+  border-top-color: var(--border-subtle);
+}
+
+[data-theme="light"] .nav-tabs {
+  background-color: #ffffff;
+}
+
+[data-theme="light"] .app-header {
+  background-color: #ffffff;
+}
+
+[data-theme="light"] .agent-panel {
+  background-color: #f7faf8;
+}
+
+[data-theme="light"] .badge-queued { background-color: rgba(100, 116, 139, 0.12); }
+[data-theme="light"] .badge-running { background-color: rgba(3, 105, 161, 0.12); }
+[data-theme="light"] .badge-done { background-color: rgba(4, 120, 87, 0.12); }
+[data-theme="light"] .badge-blocked { background-color: rgba(180, 83, 9, 0.12); }
+[data-theme="light"] .badge-failed { background-color: rgba(185, 28, 28, 0.12); }
+[data-theme="light"] .badge-stopped { background-color: rgba(107, 114, 128, 0.12); }
+
+[data-theme="light"] .alert-info { background-color: rgba(0, 108, 53, 0.08); border-color: #006c35; color: #064e2a; }
+[data-theme="light"] .alert-success { background-color: rgba(4, 120, 87, 0.08); border-color: #047857; color: #064e3b; }
+[data-theme="light"] .alert-danger { background-color: rgba(185, 28, 28, 0.08); border-color: #b91c1c; color: #7f1d1d; }
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -85,6 +149,12 @@ body {
   position: sticky;
   top: 0;
   z-index: 100;
+}
+
+/* Brand light theme is applied through the same tokens, so every component
+   follows automatically; the terminal stays dark in both themes. */
+[data-theme="light"] .terminal-wrapper {
+  border-color: var(--border-strong);
 }
 
 /* Brand anchor: a thin corporate-green → premium-gold rule under the header */
@@ -651,6 +721,35 @@ textarea:focus-visible {
   background: linear-gradient(to right, var(--brand-green-bright), var(--brand-gold));
   border: none;
   margin: 0 0 14px 0;
+}
+
+/* Agent fleet strip on the dashboard */
+.agent-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.agent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-medium);
+  border-left: 3px solid var(--brand-green-bright);
+  border-radius: 3px;
+  background-color: var(--bg-input);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-primary);
+}
+
+.agent-chip.is-planner {
+  border-left-color: var(--brand-gold);
+}
+
+.agent-chip-name {
+  font-weight: 700;
 }
 
 /* Agent ("bot") fleet panels — one panel per installed coding agent */

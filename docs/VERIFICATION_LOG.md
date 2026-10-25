@@ -317,16 +317,24 @@ activated, its data awaited, and the rendered DOM and computed styles read back.
   `rgb(53,192,122)`, primary button `rgb(0,108,53)`, active tab underline
   `rgb(53,192,122)`.
 * **Agent ("bot") panels** (§1.2): the Agents domain had no surface in the console. The
-  Machine Infrastructure tab now carries an **Agent Fleet** card with one panel per
-  configured agent — binary, prompt delivery, timeout, output artefact, sandbox per mode,
-  the machines it runs on, a gold `PLANNER` badge, and a per-machine **Verify** action.
-  Backed by a new `GET /api/agents` endpoint. Verified in the browser: 5 panels
-  (claude, codex, gpt, opencode, pi), the planner marked, 4 verify buttons.
+  Machine Infrastructure tab now carries an **Agent Fleet** card — placed **above** the
+  fleet table — with one panel per configured agent: binary, prompt delivery, timeout,
+  output artefact, sandbox per mode, the machines it runs on, a gold `PLANNER` badge, and
+  a per-machine **Verify** action. The dashboard carries a compact **Agent Fleet** strip
+  (5 chips, planner marked) so the domain is always in view. Backed by a new
+  `GET /api/agents` endpoint. Verified in the browser: 5 panels (claude, codex, gpt,
+  opencode, pi), the planner marked, 4 verify buttons, panels above the table.
+* **Brand light theme**: the header's `Theme:` switch toggles between the specification's
+  dark palette and the brand's light mode from §3.1 (Soft Mint `#F2F7F4` canvas, White
+  surfaces, Charcoal `#333333` text, Corporate Green anchors, a darker gold for legible
+  accents on white). The choice is remembered in `localStorage` (`tessctl_theme`); the
+  terminal stays dark in both themes. Verified in the browser: light body `rgb(242,247,244)`,
+  card `rgb(255,255,255)`, text `rgb(51,51,51)`, primary button `rgb(0,108,53)`.
 
 ### Test count
 
 | Suite | Tests | Result |
 |---|---|---|
 | `tessctl.tests.test_orchestrator` | 25 | PASS |
-| `tessctl.tests.test_web` | 28 | PASS |
-| **Total** | **53** | **PASS** |
+| `tessctl.tests.test_web` | 30 | PASS |
+| **Total** | **55** | **PASS** |

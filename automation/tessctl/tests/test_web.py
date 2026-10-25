@@ -466,6 +466,7 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn("brand-kicker", html)
         self.assertIn("brand-mark", html)
         self.assertIn("agentGrid", html)
+        self.assertIn("agentStrip", html)
         self.assertIn("Agent Fleet", html)
 
         css = self.client.get("/static/app.css").text
@@ -473,6 +474,25 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn("--brand-gold: #d4af37", css)
         self.assertIn(".agent-panel", css)
         self.assertIn(".badge-premium", css)
+
+    def test_console_offers_the_brand_light_theme(self):
+        html = self.client.get("/").text
+        self.assertIn("btnTheme", html)
+        js = self.client.get("/static/app.js").text
+        self.assertIn("tessctl_theme", js)
+        self.assertIn("data-theme", js)
+
+        css = self.client.get("/static/app.css").text
+        self.assertIn('[data-theme="light"]', css)
+        # the brand light-mode palette from spec §3.1
+        self.assertIn("--bg-app: #f2f7f4", css)
+        self.assertIn("--bg-surface: #ffffff", css)
+        self.assertIn("--text-primary: #333333", css)
+
+    def test_agent_panels_precede_the_fleet_table(self):
+        html = self.client.get("/").text
+        machines_tab = html[html.index('id="tab-machines"'):]
+        self.assertLess(machines_tab.index("agentGrid"), machines_tab.index("machinesTableBody"))
 
     def test_console_stylesheet_uses_local_brand_fonts(self):
         css = self.client.get("/static/app.css").text
