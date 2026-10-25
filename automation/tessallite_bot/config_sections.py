@@ -53,10 +53,11 @@ NOTIFICATION_EVENTS = ("started", "finished", "failed", "blocked", "stopped", "a
 
 @dataclass(frozen=True)
 class OperatorConfig:
-    """A named worker identity over an existing machine and its harnesses.
+    """Persistent Bot identity and execution profile (legacy config name).
 
-    A display and assignment profile only: it runs nothing itself, and the
-    machine and harness it stands for are always shown beside it.
+    A Bot owns a name, avatar, machine, allowed coding harnesses and working
+    guidance. Workers use its stable id to namespace dedicated job worktrees.
+    The existing machine/agent runner remains the trusted execution engine.
     """
 
     name: str

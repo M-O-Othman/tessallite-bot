@@ -586,6 +586,11 @@ textarea.code { font-family: var(--font-mono); font-size: 12.5px; min-height: 60
   padding: 0; cursor: pointer;
 }
 a.net-detail-link { text-decoration: underline; }
+.chat-bot-portrait { display:inline-flex; align-items:center; flex:0 0 29px; vertical-align:middle; }
+.chat-bot-portrait .bot-avatar,
+.chat-bot-portrait .bot-avatar > .avatar { width:28px; height:28px; border-radius:8px; }
+.chat-bot-portrait .bot-avatar > .avatar svg { width:18px; height:18px; }
+.chat-bot-portrait .bot-avatar-image { border-radius:8px; }
 .bot-profile .entry-head { gap: 16px; }
 .bot-profile .bot-avatar { width: 52px; height: 52px; }
 .bot-profile .bot-avatar > .avatar { width: 52px; height: 52px; }

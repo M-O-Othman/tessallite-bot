@@ -5,6 +5,7 @@
 
 import { api, badge, decodeAnsi, el, esc, initTheme, openLogStream, shortTime } from './common.js';
 import { renderHelper } from './helper.js';
+import { botAvatarMarkup, hydrateBotAvatars } from './avatars.js';
 import { currentProject, initProjectSelector } from './project-selector.js';
 
 const HISTORY_KEY = 'tessallite_bot_chat';
@@ -48,6 +49,7 @@ function addReply(reply, remember = true) {
   const cards = node.querySelector('.cards');
   for (const card of reply.cards || []) cards.appendChild(renderCard(card));
   log.appendChild(node);
+  hydrateBotAvatars(node);
   if (remember) save({ who: 'bot', reply });
   scrollDown();
   return node;
@@ -166,7 +168,7 @@ function jobRow(planId, job) {
     + (job.repository ? ` · ${esc(job.repository)}` : '');
   const waiting = job.approval === 'required' && job.state === 'QUEUED';
   const node = el(`<div class="job" style="padding-left:${Math.min(job.level || 0, 6) * 18}px">
-    <div class="job-line"><span class="job-id">${esc(job.short_id)}</span>${waiting ? badge('waiting') : badge(job.state)}
+    <div class="job-line">${job.operator ? `<span class="chat-bot-portrait">${botAvatarMarkup(job.operator, 'compass', job.operator_name || job.operator)}</span>` : ''}<span class="job-id">${esc(job.short_id)}</span>${waiting ? badge('waiting') : badge(job.state)}
       <span class="job-where">${where}</span>
       ${(job.depends_on || []).length ? `<span class="card-sub">after ${esc(job.depends_on.join(', '))}</span>` : ''}</div>
     ${job.error ? `<div class="job-error">${esc(job.error)}</div>` : ''}
@@ -262,11 +264,11 @@ function renderPlanCompact(data) {
       <div class="card-sub">${finished} of ${jobs.length} job${jobs.length === 1 ? '' : 's'} finished</div></div>
       <div class="actions"><button class="btn" type="button" data-details>Show details</button></div></div>
     <div class="progress"><span style="width:${jobs.length ? Math.round(100 * finished / jobs.length) : 0}%"></span></div>
-    ${shown.map(j => `<div class="job-line plain">${badge(j.approval === 'required' && j.state === 'QUEUED' ? 'waiting' : j.state)} <span>${esc(jobSentence(j))}</span>
+    ${shown.map(j => `<div class="job-line plain">${j.operator ? `<span class="chat-bot-portrait">${botAvatarMarkup(j.operator, 'compass', j.operator_name || j.operator)}</span>` : ''}${badge(j.approval === 'required' && j.state === 'QUEUED' ? 'waiting' : j.state)} <span>${esc(jobSentence(j))}</span>
       ${j.approval === 'required' && j.state === 'QUEUED' ? `<button class="btn btn-primary" type="button" data-approve="${esc(j.short_id)}">Approve</button>` : ''}</div>`).join('')}
     ${jobs.length > 2 ? `<div class="card-sub">and ${jobs.length - 2} more</div>` : ''}
     ${plan.interpretation_error ? `<div class="job-error">${esc(plan.interpretation_error)}</div>` : ''}</div>`);
-  node.querySelector('[data-details]').addEventListener('click', () => node.replaceWith(renderPlan(data)));
+  node.querySelector('[data-details]').addEventListener('click', () => { node.replaceWith(renderPlan(data)); hydrateBotAvatars(log); });
   node.querySelectorAll('[data-approve]').forEach(b => b.addEventListener('click', () => act({ action: 'approve', plan_id: plan.id, job_id: b.dataset.approve }, b)));
   if (plan.state === 'RUNNING') {
     const timer = setInterval(async () => {
@@ -276,6 +278,7 @@ function renderPlanCompact(data) {
         if (fresh.plan.state !== plan.state || JSON.stringify(fresh.plan.jobs.map(j => j.state)) !== JSON.stringify(jobs.map(j => j.state))) {
           clearInterval(timer); timers.delete(timer);
           node.replaceWith(renderPlanCompact(fresh));
+          hydrateBotAvatars(log);
         }
       } catch (e) { /* keep the last view */ }
     }, 5000);
@@ -463,7 +466,7 @@ const CARDS = {
   },
   preview: (d) => {
     const p = d.preview;
-    const jobs = p.jobs.map(j => `<div class="job"><div class="job-line"><span class="job-id">${esc(j.id)}</span>${j.problems.length ? badge('blocked') : badge('queued')}
+    const jobs = p.jobs.map(j => `<div class="job"><div class="job-line">${j.operator ? `<span class="chat-bot-portrait">${botAvatarMarkup(j.operator, 'compass', j.operator)}</span>` : ''}<span class="job-id">${esc(j.id)}</span>${j.problems.length ? badge('blocked') : badge('queued')}
       <span class="job-where">${j.operator ? '<strong>' + esc(j.operator) + '</strong> · ' : ''}${esc(j.agent)} on <strong>${esc(j.machine)}</strong> · ${esc(j.mode)}${j.purpose ? ' · ' + esc(j.purpose) : ''}${j.branch ? ' · ' + esc(j.branch) : (j.branch_rule === 'dynamic' ? ' · new branch' : '')}${j.repository ? ' · ' + esc(j.repository) : ''}</span>
       ${j.depends_on.length ? `<span class="card-sub">after ${esc(j.depends_on.join(', '))}</span>` : ''}${j.needs_approval ? ' <span class="badge badge-waiting">APPROVAL</span>' : ''}</div>
       <div class="job-note">${esc(j.instructions)}</div>${j.problems.map(x => `<div class="job-error">${esc(x)}</div>`).join('')}
