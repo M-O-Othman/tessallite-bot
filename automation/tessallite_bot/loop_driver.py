@@ -123,7 +123,9 @@ class LoopDriver:
         for task in scenario_runs.claimed(self.coordinator):
             plan_id = task["context"].get("loop_plan")
             if plan_id and self.coordinator.plan(plan_id) is not None:
-                task.update(plan_id=plan_id, bot=task["context"].get("loop_bot"))
+                # only a fix occupies a Bot; a review keeps the Bot of an earlier fix in its context
+                fixing = self._adapter(task["tool"]) == "fixer_bot"
+                task.update(plan_id=plan_id, bot=task["context"].get("loop_bot") if fixing else None)
                 with self._mutex:
                     self._inflight[task["run_id"]] = task
             else:
@@ -330,7 +332,7 @@ class LoopDriver:
         try:
             if adapter == "gpt_bridge":
                 plan_id, facts = loop_adapters.start_review(self.coordinator, task)
-                self._track_plan(task, plan_id, facts)
+                self._track_plan(task, plan_id, {**facts, "loop_bot": None})   # no Bot works on a review
                 self._activity(task, f"review started as plan {plan_id}", plan_id=plan_id)
             elif adapter == "fixer_bot":
                 bot = self._free_bot(task["project"], task["scenario"])

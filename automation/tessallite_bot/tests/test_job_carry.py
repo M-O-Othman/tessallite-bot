@@ -97,3 +97,17 @@ class TestProviderErrorRetry(LoopCase):
         driver._retry_or_fail(task, "agent timed out", {"timed_out": True, "wip": saved})
         context = scenario_runs.list_runs(self.coordinator, "default")[0]["context"]
         self.assertEqual((context[f"attempts:{task['event']}"], context["resume_from"]), (1, saved))
+
+
+class TestRecoveryKeepsBotsFree(LoopCase):
+    def test_after_a_restart_a_review_does_not_hold_the_bot_of_an_earlier_fix(self):
+        from unittest import mock
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        task = scenario_runs.claim(self.coordinator, "review")
+        scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
+                             {"loop_plan": "P-9", "loop_bot": "ada"})   # left by an earlier fix
+        driver = LoopDriver(self.coordinator)
+        with mock.patch.object(self.coordinator, "plan", return_value=object()):
+            driver._recover()
+        self.assertIn(task["run_id"], driver._inflight)
+        self.assertEqual(driver.busy_bots(), set())

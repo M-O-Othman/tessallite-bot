@@ -163,3 +163,12 @@
   connection, shared by the web requests and the scheduler thread; `operations.summary`, the
   chat status answers (`web/chat.py`) and `saved_plan_rows` read it without the coordinator lock.
 - Fixed: each of them reads under `coordinator._lock` (re-entrant). Other routes already did.
+
+## FIXED (2026-10-26): after a restart a review held the Bot of an earlier fix
+
+- Found 2026-10-26 09:54 on linuxOX: Faza3 finished P-20261026-043, yet no queued fix started.
+  A run's context keeps `loop_bot` from its last fix; `loop_driver._recover` gave every claimed
+  step that Bot, so the running integration review (run 19, P-20261026-051) counted as Faza3's
+  work and both Bots looked busy until the review ended.
+- Fixed: on recovery only a fixer step takes its recorded Bot, and starting a review clears
+  `loop_bot`. Test: `test_after_a_restart_a_review_does_not_hold_the_bot_of_an_earlier_fix`.
