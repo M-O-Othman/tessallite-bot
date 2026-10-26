@@ -15,7 +15,7 @@
   `GPT-linuxox` pass them on. Verified: a review while another held the browser ended after 30
   seconds with "the ChatGPT browser is busy".
 
-## OPEN: WSL on ALEX shuts its distro down when idle, killing running jobs
+## FIXED: WSL on ALEX shut its distro down when idle, killing running jobs
 
 - Found 2026-10-26 22:17: the integration fix on ALEX (P-20261026-114) was stopped after 3 minutes.
   The worker ran as a systemd user unit (survives the SSH session), but at 22:17:53 WSL shut the
@@ -29,6 +29,10 @@
   `instanceIdleTimeout=-1` / `vmIdleTimeout=-1` in `%USERPROFILE%\.wslconfig` (applies after a WSL
   restart, which stops the demo stack briefly). Enabling lingering (`sudo loginctl enable-linger
   mothm`) needs ALEX's sudo password.
+- Fixed 2026-10-26 without changing ALEX: while a WSL machine has jobs the coordinator holds an
+  SSH session open to it (`machine_awake.KeepAwake`, `keep_awake`). Proved on ALEX with nothing
+  else running in its WSL: a systemd-user job stayed active for 20 minutes and the distro was not
+  restarted (init start 22:39:12 before and after). ALEX switched on again.
 
 ## FIXED: commands to ALEX failed intermittently: wsl.exe could not reach WSL
 
