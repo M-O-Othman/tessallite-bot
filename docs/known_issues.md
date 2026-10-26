@@ -1,3 +1,18 @@
+## OPEN: WSL on ALEX shuts its distro down when idle, killing running jobs
+
+- Found 2026-10-26 22:17: the integration fix on ALEX (P-20261026-114) was stopped after 3 minutes.
+  The worker ran as a systemd user unit (survives the SSH session), but at 22:17:53 WSL shut the
+  whole Ubuntu distro down (user manager to exit.target; init restarted 22:18:19). WSL counts a
+  distro idle when no Windows-side session is attached; services inside do not count. The earlier
+  hour-long job survived only because another session was open on ALEX. `loginctl` Linger is off.
+- Done: ALEX switched off again; the lost attempt given back; "the worker process is gone" is now a
+  machine error (`data/loop_prompts.toml` machine_errors), so it no longer uses a branch attempt.
+- Open (owner's machine, needs approval): keep the distro running, either with a Windows scheduled
+  task at log-on that runs `wsl.exe -d Ubuntu --exec sleep infinity` (no WSL restart), or
+  `instanceIdleTimeout=-1` / `vmIdleTimeout=-1` in `%USERPROFILE%\.wslconfig` (applies after a WSL
+  restart, which stops the demo stack briefly). Enabling lingering (`sudo loginctl enable-linger
+  mothm`) needs ALEX's sudo password.
+
 ## FIXED: commands to ALEX failed intermittently: wsl.exe could not reach WSL
 
 - Found 2026-10-26 20:18, the first fix sent to ALEX after the systemd-user launch fix

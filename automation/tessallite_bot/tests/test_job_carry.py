@@ -112,6 +112,7 @@ class TestProviderErrorRetry(LoopCase):
         pause = driver._cooldown[task["run_id"]] - time.monotonic()
         self.assertLessEqual(pause, float(loop_adapters.settings()["machine_retry_after_seconds"]))
         self.assertEqual(loop_adapters.machine_error("agent exited with code 1"), "")   # a real failure stays one
+        self.assertTrue(loop_adapters.machine_error("the worker process is gone and produced no result file"))
 
     def test_a_timed_out_fix_uses_an_attempt_but_hands_its_work_on(self):
         driver = LoopDriver(self.coordinator)

@@ -51,6 +51,7 @@ machine_errors = [
   "^cannot start worker ",
   "^cannot reach machine ",
   "^remote command timed out",
+  "^the worker process is gone",   # killed by its host (a machine or WSL restart) before writing a result
 ]
 machine_retry_after_seconds = 300
 # A fixer that stops before pushing (it finished, but left its fix unpushed, usually with a
