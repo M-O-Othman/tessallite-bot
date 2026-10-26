@@ -55,12 +55,12 @@ git_merge = 1
 # {plan} (the earlier plan), {files} (the files it changed) and {reason} (why the work
 # could not be applied).
 fix_resume_applied = """
-An earlier attempt at this fix (plan {plan}) stopped on a provider error before it committed.
+An earlier attempt at this fix (plan {plan}) stopped (a provider error or its time limit) before it committed.
 Its unfinished changes are applied, uncommitted, in your worktree: {files}.
 Review them first: keep what is correct, finish the fix, run the checks, then commit and push.
 """
 fix_resume_unapplied = """
-An earlier attempt at this fix (plan {plan}) stopped on a provider error before it committed.
+An earlier attempt at this fix (plan {plan}) stopped (a provider error or its time limit) before it committed.
 Its unfinished changes could not be applied here ({reason}); start the fix from the branch as it is.
 """
 review = """

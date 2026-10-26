@@ -88,3 +88,12 @@ class TestProviderErrorRetry(LoopCase):
         driver._cooldown.clear()
         driver._retry_or_fail(scenario_runs.claim(self.coordinator, "review"), "review timed out")
         self.assertIsNone(scenario_runs.list_runs(self.coordinator, "default")[0]["context"]["resume_from"])
+
+    def test_a_timed_out_fix_uses_an_attempt_but_hands_its_work_on(self):
+        driver = LoopDriver(self.coordinator)
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        task = scenario_runs.claim(self.coordinator, "review")
+        saved = {"plan_id": "P-2", "patch": str(self.tmp / "wip.patch"), "base_sha": "a" * 40, "files": ["y"]}
+        driver._retry_or_fail(task, "agent timed out", {"timed_out": True, "wip": saved})
+        context = scenario_runs.list_runs(self.coordinator, "default")[0]["context"]
+        self.assertEqual((context[f"attempts:{task['event']}"], context["resume_from"]), (1, saved))

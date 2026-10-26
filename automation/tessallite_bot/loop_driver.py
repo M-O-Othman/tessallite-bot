@@ -291,9 +291,10 @@ class LoopDriver:
                 self._release(task, final["error"])
             return
         try:
-            # work saved by a failure that was not a provider error is not handed on
+            # only a fix that ran out of time hands its saved work on; other failures do not
+            carried = (evidence or {}).get("wip") if (evidence or {}).get("timed_out") else None
             scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
-                                 {key: attempts, "resume_from": None})
+                                 {key: attempts, "resume_from": carried})
         except ConfigError:
             return   # no longer ours
         self._release(task, f"{reason}; trying again later (attempt {attempts} of {limit})")

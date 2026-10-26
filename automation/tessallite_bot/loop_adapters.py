@@ -248,6 +248,8 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
         provider_error = transient_error(result or {})
         if provider_error:
             evidence["transient"] = provider_error
+        if (result or {}).get("error") == "agent timed out":
+            evidence["timed_out"] = True   # a normal attempt, but its work is carried on
         wip = (result or {}).get("wip") or {}
         saved = coordinator.plan_dir(plan_id) / job.short_id / str(wip.get("patch") or "-") if job else None
         if saved and saved.is_file():

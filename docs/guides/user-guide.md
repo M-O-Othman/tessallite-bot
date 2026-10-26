@@ -146,7 +146,8 @@ did nothing wrong. Such a failure does not use one of the step's `max_attempts`:
 `transient_retry_after_seconds` (30 minutes by default) and is retried up to
 `max_transient_attempts` times. Its unfinished work is saved as `wip.patch` in the job folder,
 and the next attempt starts with those changes applied, uncommitted, on any machine, as long
-as the branch has not moved. The patterns that mark a provider error are
+as the branch has not moved. A fix that reaches its harness's `timeout_seconds` uses a normal
+attempt, but its saved work is handed on in the same way. The patterns that mark a provider error are
 `transient_agent_errors` in `data/loop_prompts.toml`.
 
 When an agent ends, the worker stops every process it started, including ones it detached
