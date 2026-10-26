@@ -50,7 +50,13 @@ FORMER_API = [
     ("GET", "/api/plans/{plan_id}/logs"), ("GET", "/api/plans/{plan_id}/logs/stream"),
     ("GET", "/api/config"), ("PUT", "/api/config"), ("GET", "/api/config/backups"),
     ("POST", "/api/config/backups/restore"), ("POST", "/api/machines/test-all"),
-    ("POST", "/api/machines/{machine_name}/test"), ("POST", "/api/coordinator/tick"),
+    ("POST", "/api/machines/{machine_name}/test"),
+]
+# Removed on purpose: the scheduler runs inside the service and routine steps are
+# claimed only by the loop driver, so no client may tick, claim or complete.
+REMOVED_API = [
+    ("POST", "/api/coordinator/tick"), ("POST", "/api/scenarios/claim"),
+    ("POST", "/api/scenarios/runs/{run_id}/complete"),
 ]
 
 
@@ -110,6 +116,8 @@ class TestFeatureMap(unittest.TestCase):
         for method, path in FORMER_API:
             self.assertIn(path, published, path)
             self.assertIn(method.lower(), published[path], f"{method} {path}")
+        for method, path in REMOVED_API:
+            self.assertNotIn(method.lower(), published.get(path, {}), f"{method} {path}")
 
 
 if __name__ == "__main__":  # pragma: no cover

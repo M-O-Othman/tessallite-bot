@@ -37,17 +37,6 @@ class Enrollment(BaseModel):
     context: dict[str, Any] = Field(default_factory=dict)
 
 
-class Claim(BaseModel):
-    tool: str
-    project: str | None = None
-
-
-class Outcome(BaseModel):
-    claim_token: str
-    outcome: str
-    evidence: dict[str, Any]
-
-
 @router.get("")
 def list_scenarios(request: Request, project: str | None = Query(default=None)) -> dict[str, Any]:
     coordinator = request.app.state.coordinator
@@ -117,27 +106,6 @@ def enroll_branch(payload: Enrollment, request: Request) -> dict[str, Any]:
         )
     except (ConfigError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
-
-
-@router.post("/claim")
-def claim_task(payload: Claim, request: Request) -> dict[str, Any] | None:
-    if not IDENTIFIER.fullmatch(payload.tool):
-        raise HTTPException(status_code=400, detail="Invalid tool id")
-    try:
-        return scenario_runs.claim(request.app.state.coordinator, payload.tool, project=payload.project)
-    except ConfigError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from None
-
-
-@router.post("/runs/{run_id}/complete")
-def complete_task(run_id: int, payload: Outcome, request: Request) -> dict[str, Any]:
-    try:
-        return scenario_runs.complete(
-            request.app.state.coordinator, run_id, payload.claim_token,
-            payload.outcome, payload.evidence,
-        )
-    except ConfigError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
 @router.get("/runs/{run_id}/history")

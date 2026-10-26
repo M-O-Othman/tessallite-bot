@@ -2,12 +2,27 @@
 
 from __future__ import annotations
 
+import logging
+import re
 import socket
 import uvicorn
 
 from ..config import Config
 from ..coordinator import Coordinator
 from .app import create_app
+
+
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
+class RedactToken(logging.Filter):
+    """Keep the access token out of the access log (the log stream carries it in its URL)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(re.sub(r"token=[^&\s]+", "token=[redacted]", a) if isinstance(a, str) else a
+                                for a in record.args)
+        return True
 
 
 def run_web_server(
@@ -20,6 +35,11 @@ def run_web_server(
     chosen_host = host or config.web.host or "127.0.0.1"
     chosen_port = port or config.web.port or 8123
 
+    if chosen_host not in LOOPBACK and not config.web.token:
+        raise SystemExit(
+            f"Refusing to serve on {chosen_host} without an access token: set [web].token_env in "
+            f"{config.source} and put the token in the .env next to it, or bind to 127.0.0.1."
+        )
     app = create_app(config, coordinator)
     hostname = socket.gethostname()
 
@@ -37,6 +57,7 @@ def run_web_server(
     print(f"  Authentication: {auth_status}")
     print("=" * 64)
 
+    logging.getLogger("uvicorn.access").addFilter(RedactToken())
     uvicorn.run(
         app,
         host=chosen_host,

@@ -312,7 +312,7 @@ job that would reuse an existing id is renamed rather than dropped.
 
 ```bash
 tessallite-bot web                                # [web] host and port (default 127.0.0.1:8123)
-tessallite-bot web --host 0.0.0.0 --port 8123     # allow LAN access (set a token)
+tessallite-bot web --host 0.0.0.0 --port 8123     # LAN access; refused without a token
 ```
 
 * `http://<host>:8123/` is the **chat**: ask (`status`, `what's running on cleo?`,
@@ -402,7 +402,8 @@ setsid tessallite-bot web --host 0.0.0.0 --port 8123 > /tmp/tessallite-bot-web.l
 
 On a network address, set a token: put `TESSALLITE_BOT_WEB_TOKEN=...` in
 `~/.config/tessallite-bot/.env` and `token_env = "TESSALLITE_BOT_WEB_TOKEN"` under `[web]`.
-Every API call then needs it; the pages ask for it under Token.
+Every API call then needs it; the pages ask for it under Token. Without a token the
+server refuses to start on any address other than 127.0.0.1, localhost or ::1.
 
 ---
 

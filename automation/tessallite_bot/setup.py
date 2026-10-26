@@ -310,7 +310,9 @@ def test_machine(machine: dict[str, Any], harness_commands: dict[str, str], time
             return {"ok": False, "output": "", "error": "give the machine's host name"}
         if machine.get("ssh_user"):
             target = f"{machine['ssh_user']}@{target}"
-        argv = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", target, script]
+        from .coordinator import remote_command_for
+        argv = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", target,
+                remote_command_for(str(machine.get("remote_shell") or "posix"), script)]
     try:
         completed = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:

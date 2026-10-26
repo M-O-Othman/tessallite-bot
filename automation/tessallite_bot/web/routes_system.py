@@ -393,9 +393,3 @@ def test_machine_connectivity(machine_name: str, request: Request) -> dict[str, 
     probe = _probe_machine(coordinator, machine)
     return {"machine": machine_name, **probe}
 
-
-@router.post("/coordinator/tick")
-def trigger_coordinator_tick(request: Request) -> dict[str, Any]:
-    coordinator: Coordinator = request.app.state.coordinator
-    dispatched = coordinator.tick()
-    return {"tick_success": True, "dispatched_or_updated": dispatched}

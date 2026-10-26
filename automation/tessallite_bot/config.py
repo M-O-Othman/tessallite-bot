@@ -18,6 +18,7 @@ Configuration precedence for the file location:
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -191,7 +192,7 @@ class WebConfig:
     port: int = 8123
     token: str | None = None
     token_env: str | None = None
-    cors_origins: tuple[str, ...] = ("*",)
+    cors_origins: tuple[str, ...] = ()
     background_tick: bool = True
     background_tick_interval_seconds: float = 5.0
 
@@ -432,6 +433,19 @@ def _parse_agents(raw: dict[str, Any]) -> dict[str, AgentConfig]:
     return agents
 
 
+SSH_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@:-]*$")
+
+
+def _ssh_name(body: dict[str, Any], key: str, where: str) -> str | None:
+    """A host or user name for SSH; a leading '-' would be read as an option."""
+    value = body.get(key)
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or not SSH_NAME.fullmatch(value):
+        raise ConfigError(f"[{where}].{key} must be a plain host or user name, got {value!r}")
+    return value
+
+
 def _remote_shell(body: dict[str, Any], where: str) -> str:
     value = str(body.get("remote_shell") or "posix")
     if value not in {"posix", "windows-wsl"}:
@@ -465,8 +479,8 @@ def _parse_machines(raw: dict[str, Any]) -> dict[str, MachineConfig]:
         machines[name] = MachineConfig(
             name=name,
             enabled=_bool(body, "enabled", where, True),
-            ssh=body.get("ssh"),
-            ssh_user=body.get("ssh_user"),
+            ssh=_ssh_name(body, "ssh", where),
+            ssh_user=_ssh_name(body, "ssh_user", where),
             ssh_options=_str_tuple(body.get("ssh_options"), f"{where}.ssh_options"),
             repo=body.get("repo"),
             worktree_root=body.get("worktree_root"),
@@ -650,7 +664,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         port=_int(web_raw, "port", "web", 8123) or 8123,
         token=token,
         token_env=token_env,
-        cors_origins=_str_tuple(web_raw.get("cors_origins", ["*"]), "web.cors_origins"),
+        cors_origins=_str_tuple(web_raw.get("cors_origins", []), "web.cors_origins"),
         background_tick=_bool(web_raw, "background_tick", "web", True),
         background_tick_interval_seconds=_float(
             web_raw, "background_tick_interval_seconds", "web", 5.0

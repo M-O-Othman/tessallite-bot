@@ -5,7 +5,11 @@ something, and then say so in one sentence.
 
 | Guardrail | Where |
 |---|---|
-| Every API call needs the web token when one is configured | `web/app.py` |
+| Every API call needs the web token when one is configured, in a header; only the log stream may carry it in its URL, and the access log hides it | `web/app.py`, `web/server.py` |
+| The service will not listen on a network address without a token | `web/server.py` |
+| Cross-origin calls only from listed origins, never with credentials | `web/app.py` |
+| Only the service schedules: no client can tick the scheduler or claim and complete a routine step | `scheduler.py`, `loop_driver.py` |
+| Machine and user names for SSH are plain names, never options; `--` ends the options | `config.py`, `coordinator._ssh_argv` |
 | Configuration is validated on load and on every save; a rejected save changes nothing; each save is backed up | `config.py`, `config_store.py` |
 | Unknown machines, harnesses, Bots, branches or tools are errors, never guesses | `config.py`, `planner.py` |
 | Allowed remotes per project; protected branches are never written; `main` is always protected | `branches.py`, `worker.py`, `loop_git.py` |

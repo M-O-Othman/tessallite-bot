@@ -257,10 +257,13 @@ class TestWebAPI(unittest.TestCase):
         self.assertEqual(len(data["amendments"]), 1)
         self.assertEqual(data["amendments"][0]["name"], "001.md")
 
-    def test_coordinator_tick(self):
-        resp = self.client.post("/api/coordinator/tick")
-        self.assertEqual(resp.status_code, 200)
-        self.assertTrue(resp.json()["tick_success"])
+    def test_no_client_can_drive_the_scheduler_or_routine_steps(self):
+        # the service schedules itself; a page or script cannot tick, claim or complete
+        self.assertIn(self.client.post("/api/coordinator/tick").status_code, (404, 405))
+        self.assertIn(self.client.post("/api/scenarios/claim", json={"tool": "x"}).status_code,
+                      (404, 405))
+        self.assertIn(self.client.post("/api/scenarios/runs/1/complete", json={}).status_code,
+                      (404, 405))
 
     def test_config_retrieval_and_update(self):
         resp = self.client.get("/api/config")
@@ -352,14 +355,6 @@ class TestUIConformance(unittest.TestCase):
         self.coordinator.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_tick_reports_the_number_of_changed_jobs(self):
-        resp = self.client.post("/api/coordinator/tick")
-        self.assertEqual(resp.status_code, 200)
-        data = resp.json()
-        self.assertTrue(data["tick_success"])
-        # the status bar renders "Dispatched/Updated: {N}" — it must be a number
-        self.assertIsInstance(data["dispatched_or_updated"], int)
-
     def test_system_exposes_configuration_built_workflow_templates(self):
         resp = self.client.get("/api/system")
         self.assertEqual(resp.status_code, 200)
@@ -380,7 +375,7 @@ class TestUIConformance(unittest.TestCase):
         deadline = time.time() + 20
         detail = {}
         while time.time() < deadline:
-            self.client.post("/api/coordinator/tick")
+            self.coordinator.tick()
             detail = self.client.get(f"/api/plans/{plan_id}").json()
             if detail["jobs"] and detail["jobs"][0].get("result"):
                 break
@@ -703,9 +698,21 @@ class TestWebAuthentication(unittest.TestCase):
         )
         self.assertEqual(resp.status_code, 200)
 
-    def test_authorized_with_query_param(self):
+    def test_query_token_is_accepted_only_on_the_log_stream(self):
+        # a token in a URL lands in histories and logs; only EventSource needs it
         resp = self.client.get("/api/system?token=secret-token-123")
-        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 401)
+        resp = self.client.get("/api/plans/T-none/logs/stream?token=secret-token-123")
+        self.assertEqual(resp.status_code, 404)   # past authentication: the plan is unknown
+
+    def test_wrong_token_is_refused(self):
+        resp = self.client.get("/api/system", headers={"Authorization": "Bearer secret-token-124"})
+        self.assertEqual(resp.status_code, 401)
+
+    def test_no_cross_origin_access_unless_configured(self):
+        resp = self.client.get("/api/system", headers={
+            "Authorization": "Bearer secret-token-123", "Origin": "https://elsewhere.example"})
+        self.assertNotIn("access-control-allow-origin", resp.headers)
 
 
 if __name__ == "__main__":

@@ -152,6 +152,18 @@ class PlanView:
     saved_plan: str | None = None
 
 
+def remote_command_for(remote_shell: str, command: str) -> str:
+    """The command as the host's SSH shell must receive it.
+
+    ``windows-wsl``: cmd.exe would mangle POSIX syntax, so the command is sent encoded and
+    run in WSL bash byte for byte; stdin and the exit code pass through unchanged.
+    """
+    if remote_shell == "windows-wsl":
+        encoded = base64.b64encode(command.encode("utf-8")).decode("ascii")
+        return f'bash -lc "source <(echo {encoded} | base64 -d)"'
+    return command
+
+
 class Coordinator:
     def __init__(self, config: Config) -> None:
         self.config = config
@@ -623,13 +635,9 @@ class Coordinator:
                 "BatchMode=yes",
             ]
         )
+        argv.append("--")   # the target is a host, never an option
         argv.append(target)
-        if machine.remote_shell == "windows-wsl":
-            # cmd.exe would mangle POSIX syntax: deliver the command encoded, run it in WSL
-            # bash byte for byte; stdin and the exit code pass through unchanged
-            encoded = base64.b64encode(remote_command.encode("utf-8")).decode("ascii")
-            remote_command = f'bash -lc "source <(echo {encoded} | base64 -d)"'
-        argv.append(remote_command)
+        argv.append(remote_command_for(machine.remote_shell, remote_command))
         return argv
 
     def _run_remote(
@@ -1377,9 +1385,3 @@ class Coordinator:
             else:
                 chunks.append("(no log captured yet)")
         return "\n".join(chunks)
-
-    def run_forever(self) -> None:  # pragma: no cover - interactive loop
-        interval = self.config.dispatch.poll_interval_seconds
-        while True:
-            self.tick()
-            time.sleep(interval)

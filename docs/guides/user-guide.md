@@ -25,6 +25,7 @@ cd tessallite-bot/automation
 The server also runs the scheduler (`[web].background_tick = true`), so dispatched plans and
 scheduled saved plans start by themselves.
 
+A network address (such as `0.0.0.0`) needs a token; without one the server does not start.
 If the server has a token, select **Token** at the top right and paste it; it is kept in your
 browser only.
 

@@ -186,18 +186,13 @@ class TestScenarioLedger(TaskCase):
         decision = self._claim("chief")
         self._complete(decision, "needs_fix", {"decision": "High findings remain"})
         fixer = self._claim("fixer")
-        blocked_gate = self.client.post(f"/api/scenarios/runs/{run['id']}/complete", json={
-            "claim_token": fixer["claim_token"], "outcome": "pushed",
-            "evidence": {"pushed_sha": "b" * 40},
-        })
-        self.assertEqual(blocked_gate.status_code, 409, blocked_gate.text)
-        wrong_type = self.client.post(f"/api/scenarios/runs/{run['id']}/complete", json={
-            "claim_token": fixer["claim_token"], "outcome": "pushed",
-            "evidence": {"pushed_sha": "b" * 40,
-                         "tests": {"full_passed": "true"},
-                         "self_review": {"passed": "yes"}},
-        })
-        self.assertEqual(wrong_type.status_code, 409, wrong_type.text)
+        with self.assertRaises(ConfigError):  # no test or self-review evidence
+            self._complete(fixer, "pushed", {"pushed_sha": "b" * 40})
+        with self.assertRaises(ConfigError):  # evidence must be real booleans
+            self._complete(fixer, "pushed", {
+                "pushed_sha": "b" * 40, "tests": {"full_passed": "true"},
+                "self_review": {"passed": "yes"},
+            })
         self.assertEqual(scenario_runs.list_runs(self.coordinator)[0]["state"], "RUNNING")
         self._complete(fixer, "pushed", {
             "pushed_sha": "b" * 40, "tests": {"full_passed": True},
@@ -225,11 +220,8 @@ class TestScenarioLedger(TaskCase):
         current = self._claim("chief")
         self._complete(current, "ready", {"decision": "Ready for integration"})
         merger = self._claim("merge_tool")
-        denied = self.client.post(f"/api/scenarios/runs/{run['id']}/complete", json={
-            "claim_token": merger["claim_token"], "outcome": "merged",
-            "evidence": {"merged_sha": "d" * 40},
-        })
-        self.assertEqual(denied.status_code, 409)
+        with self.assertRaises(ConfigError):  # the merge target is required evidence
+            self._complete(merger, "merged", {"merged_sha": "d" * 40})
         self._complete(merger, "merged", {
             "target": "integration-work", "merged_sha": "d" * 40,
         })

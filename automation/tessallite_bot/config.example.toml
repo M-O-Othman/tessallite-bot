@@ -375,8 +375,9 @@ port = 8123
 background_tick = true
 background_tick_interval_seconds = 5.0
 
-# Browser origins allowed to call the API (use a narrow list off localhost).
-cors_origins = ["*"]
+# Other browser origins allowed to call the API. The page itself needs none;
+# leave empty unless another site must call this service.
+cors_origins = []
 
 # --------------------------------------------------------------------------
 # [repositories.*] — the repositories the fleet works on

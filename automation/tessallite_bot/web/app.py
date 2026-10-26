@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import logging
+import hmac
 import contextlib
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 
 from ..config import Config
 from ..coordinator import Coordinator
-from .. import narrator
+from .. import scheduler
 from ..loop_driver import LoopDriver
 from .routes_bots import router as bots_router
 from .routes_chat import router as chat_router
@@ -46,20 +46,7 @@ async def start_background_scheduler(app: FastAPI) -> None:
     try:
         while True:
             await asyncio.sleep(interval)
-            try:
-                await asyncio.to_thread(coordinator.tick)
-            except Exception:  # pragma: no cover - the loop must never die
-                pass
-            # enabled scenarios advance here only, in the one web server process
-            try:
-                await asyncio.to_thread(app.state.loop.tick)
-            except Exception:  # pragma: no cover - the loop must never die, but must say why
-                logging.getLogger("tessallite_bot.loop").exception("scenario loop pass failed")
-            # recorded events become conversation chips without anyone polling
-            try:
-                await asyncio.to_thread(narrator.narrate, coordinator)
-            except Exception:  # pragma: no cover - narration must never stop the loop
-                logging.getLogger("tessallite_bot.loop").exception("narration pass failed")
+            await asyncio.to_thread(scheduler.run_pass, coordinator, app.state.loop)
     except asyncio.CancelledError:  # pragma: no cover - shutdown path
         raise
 
@@ -93,16 +80,6 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
     app.state.loop = LoopDriver(coordinator)
     app.state.chief_in_background = True  # tests answer inline
 
-    # CORS middleware
-    origins = list(config.web.cors_origins) if config.web.cors_origins else ["*"]
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=origins,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-
     require_revalidation(app)
 
     # Authentication middleware
@@ -117,16 +94,29 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
                 token = auth_header[7:].strip()
             elif "X-API-Token" in request.headers:
                 token = request.headers["X-API-Token"].strip()
-            elif "token" in request.query_params:
+            elif "token" in request.query_params and request.url.path.endswith("/logs/stream"):
+                # only the log stream may carry it in the URL (EventSource sends no headers)
                 token = request.query_params["token"].strip()
 
-            if token != expected_token:
+            if token is None or not hmac.compare_digest(token.encode(), expected_token.encode()):
                 return JSONResponse(
                     status_code=401,
                     content={"detail": "Invalid or missing authentication token"},
                 )
 
         return await call_next(request)
+
+    # Cross-origin calls only from origins the owner lists; the pages themselves are same-origin.
+    # The token travels in a header, never a cookie, so credentials are never allowed.
+    # Added last so it wraps authentication: a preflight carries no token.
+    if config.web.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(config.web.cors_origins),
+            allow_credentials=False,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
 
     # Register API routers
     app.include_router(system_router)
