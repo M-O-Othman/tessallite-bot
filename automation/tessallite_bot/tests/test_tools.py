@@ -71,6 +71,14 @@ class TestToolAPI(ToolApiCase):
         self.assertEqual((tool["id"], tool["outcomes"]), ("gpt_review", ["reported", "failed"]))
         self.assertEqual(self.client.get("/api/tools").json()["tools"][0]["adapter"], "gpt_bridge")
 
+    def test_saving_a_tool_keeps_the_harness_the_form_does_not_send(self):
+        payload = {**starter_tools()["gpt_review"], "enabled": True, "agent": "fakeagent"}
+        self.assertEqual(self.client.put("/api/tools/gpt_review", json=payload).status_code, 200)
+        payload.pop("agent")
+        payload["enabled"] = False   # the tool editor sends no agent
+        tool = self.client.put("/api/tools/gpt_review", json=payload).json()["tool"]
+        self.assertEqual((tool["agent"], tool["enabled"]), ("fakeagent", False))
+
     def test_disabled_tool_does_not_execute(self):
         self.register("zip", enabled=False)
         res = self.client.post("/api/tools/zip/execute", json={

@@ -146,9 +146,12 @@
   Work mode (owner). `~/.local/bin/GPT` asks for `--model latest --effort max` (it asked for
   `gpt-6`). Proved: a prompt answered with GPT-6 at Extra High in Chat mode.
 
-## OPEN: saving a tool through the tools API drops its harness
+## FIXED (2026-10-26): saving a tool through the tools API drops its harness
 
 - `web/routes_tools.py` `ToolInput` has no `agent` field, and `put_tool` replaces the whole
   `[tools.<id>]` table, so saving `tessallite_review` that way removes `agent = "gpt_linuxox"`
   and the review falls back to the loop default. Found 2026-10-26 while holding reviews; the
   file was edited directly instead.
+- Fixed: `put_tool` merges the saved values into the existing table, so keys the form does not
+  send are kept (as on the settings pages); `ToolInput.agent` is optional and, when given, sets
+  the harness. Test: `test_saving_a_tool_keeps_the_harness_the_form_does_not_send`.

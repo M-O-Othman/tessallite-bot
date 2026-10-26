@@ -22,6 +22,7 @@ class ToolInput(BaseModel):
     enabled: bool = False
     projects: list[str] = Field(default_factory=list)
     parameters: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    agent: str | None = None   # None: keep the harness the tool already has
 
 
 class ProposeInput(BaseModel):
@@ -63,10 +64,12 @@ def put_tool(tool_id: str, payload: ToolInput, request: Request) -> dict[str, An
     if not ID.fullmatch(tool_id):
         raise HTTPException(status_code=400, detail="Tool ID must use letters, digits, hyphens or underscores")
     coordinator = request.app.state.coordinator
-    values = payload.model_dump() if hasattr(payload, 'model_dump') else payload.dict()
+    values = payload.model_dump(exclude_none=True) if hasattr(payload, 'model_dump') else payload.dict(exclude_none=True)
     with coordinator._lock:
         source = coordinator.config.source.read_text(encoding="utf-8")
-        next_text = config_store.replace_table(source, ("tools", tool_id), values)
+        # keys the form does not send (the tool's harness, for example) are kept, as on the settings pages
+        merged = {**(config_store.read_table(source, ("tools", tool_id)) or {}), **values}
+        next_text = config_store.replace_table(source, ("tools", tool_id), merged)
         try:
             result = config_store.save_text(coordinator, next_text, f"tool-{tool_id}")
         except ConfigError as exc:
