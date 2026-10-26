@@ -60,3 +60,9 @@ Open owner decisions: (A) one privileged deploy container whose daemon serves ev
 (work folders under /shared, CI names made unique per machine); (B) one privileged deploy
 container where the tests run, with the fixers handing over; (C) Docker inside every fixer
 container (five privileged containers, about 1.75 GB of images each). Disk and memory budget.
+
+## Deploy container (owner: "A, approved"; "no actual CI testing needed, the containers for testing should be ephemeral")
+
+| Lane | Status | Evidence |
+|---|---|---|
+| D1 Deploy container | DONE (2026-10-26) | Boot volume 47 -> 100 GB (`/` 83 GB, 62 GB free). Deploy: privileged `docker:27.5.1-dind`, `tcp://deploy:2375` on the compose network only; team containers have the Docker CLI (context `deploy`) and work under `/shared/work/<Name>`; a container started from Faza3 ran in Deploy. Test containers are disposable (`deploy-start.sh`): after `docker compose restart deploy` a running and an exited test container were gone, images kept. `run-like-ci.sh` names its containers per machine (tessallite-workspace 2e1b867d7). No CI runs on VM 1 |
