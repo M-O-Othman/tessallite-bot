@@ -1,3 +1,39 @@
+# Action plan: a fixed Chief of Staff; deleting a Bot hands its work on; the settings API refuses what it cannot write
+
+Owner, 2026-10-26. Roles (a set of permitted actions an agent holds; an agent may hold several) are
+assessed in docs/roles-open-questions.md and wait for the owner's answers; nothing of them is built here.
+
+## 1. The Chief of Staff is fixed
+
+- Its role is always "Chief of Staff" (data/chief_prompts.toml `[profile] role`); `[chief].role` is
+  refused by the loader with a clear message, and the Role field leaves its page.
+- It is always on: the loader refuses a `chief_of_staff` tool with `enabled = false`.
+- It runs inside the service, on the deployment machine; no setting names another machine. The
+  editor says so (read-only line from `/api/chief`).
+- It cannot be deleted (already: no delete button, no operators entry).
+- Deploy: remove `role` from `[chief]` on linuxOX and VM1 before restarting.
+
+## 2. Deleting a Bot hands its work to a similar Bot
+
+New module `team_changes.py`, called by `DELETE /api/settings/operators/<id>`:
+- Similar Bot: another Bot whose machine is on and has the project's checkout; same harness first,
+  then same machine, then the least busy.
+- Queued jobs of the Bot (not started): moved to the similar Bot (operator, machine, harness).
+  A loop fix waiting on such a job follows it (`LoopDriver.reassign`).
+- A running job is not killed: it finishes under the leaving Bot, so no work is lost; the loop gives
+  the branch's next fix to another Bot by itself.
+- Open ledger tasks owned or carried by the Bot move to the similar Bot.
+- Saved plans and schedules that name the Bot are listed in the answer and in the conversation.
+- The removed Bot's name is kept (conversation state `retired_bots`), so old lines and charts still
+  show its name, marked "(removed)".
+- No similar Bot for queued work: the delete is refused with the list of that work.
+- The conversation tells the owner what moved where.
+
+## 3. Settings API
+
+- A save that carries a key its page does not list is refused (400) naming the key, instead of
+  succeeding without writing it. The repositories page lists `instructions` (project rules).
+
 # Action plan: keep every valid review; the Chief of Staff answers fixer questions; priority to branches already in the loop
 
 Owner, 2026-10-26: "the goal is not converging, it is finding issues and fixing them for a better

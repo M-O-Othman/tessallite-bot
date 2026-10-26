@@ -7,13 +7,17 @@ harness with its machine for a review step.
 """
 from __future__ import annotations
 
+import json
 import re
+import sqlite3
 from typing import TYPE_CHECKING, Any
+
+from .conversation import state_get
 
 if TYPE_CHECKING:
     from .config import Config
 
-__all__ = ["bot_name", "performer", "roster", "bot_token", "CHIEF_TOKEN", "render"]
+__all__ = ["bot_name", "performer", "roster", "bot_token", "CHIEF_TOKEN", "render", "retired", "RETIRED_KEY"]
 
 # Text the software stores (conversation lines) refers to team members by id, as tokens; the
 # name is filled in each time the text is read, so a rename shows everywhere at once.
@@ -25,16 +29,28 @@ def bot_token(bot_id: Any) -> str:
     return f"[[bot:{bot_id}]]"
 
 
-def render(config: "Config", text: str) -> str:
-    """Stored text with its team tokens replaced by the current names."""
+# Bots that left the team: id -> the name they had (conversation state, kept by team_changes)
+RETIRED_KEY = "retired_bots"
+
+
+def retired(db: sqlite3.Connection) -> dict[str, str]:
+    return json.loads(state_get(db, RETIRED_KEY) or "{}")
+
+
+def render(config: "Config", text: str, gone: dict[str, str] | None = None) -> str:
+    """Stored text with its team tokens replaced by the current names (``gone``: Bots that left)."""
     return TOKEN.sub(lambda m: config.chief.display_name if m.group(1) == "chief"
-                     else str(bot_name(config, m.group(2))), text or "")
+                     else str(bot_name(config, m.group(2), gone)), text or "")
 
 
-def bot_name(config: "Config", value: Any) -> Any:
-    """A Bot's display name for its id; anything else unchanged."""
+def bot_name(config: "Config", value: Any, gone: dict[str, str] | None = None) -> Any:
+    """A Bot's display name for its id (a Bot that left: its last name, marked); anything else unchanged."""
     bot = config.operators.get(str(value)) if value else None
-    return bot.display_name if bot else value
+    if bot:
+        return bot.display_name
+    if value and gone and str(value) in gone:
+        return f"{gone[str(value)]} (left the team)"
+    return value
 
 
 def _fixers(config: "Config", project: str | None) -> list[str]:

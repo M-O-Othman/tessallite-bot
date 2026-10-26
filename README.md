@@ -10,6 +10,10 @@ keeps you informed in the same conversation. Recurring work, such as reviewing a
 pushed branches until they can be merged, runs as a **routine** you switch on or off.
 Everything it tells you is backed by a recorded event.
 
+The Chief of Staff is fixed: always on, always in that role, and running inside the service on
+the machine it is deployed on. Bots come and go: deleting one hands its waiting work to a
+similar Bot, and the work it has started finishes first.
+
 ## What you see
 
 - **Left:** your team, each member with a picture, a role and one line about what they are doing.

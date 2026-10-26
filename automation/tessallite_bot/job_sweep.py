@@ -16,7 +16,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-__all__ = ["MARKER", "marked_processes", "stop_marked", "running_containers", "remove_job_containers"]
+__all__ = ["MARKER", "marked_processes", "stop_marked", "running_containers", "remove_job_containers",
+           "remove_orphaned_worktree"]
 
 MARKER = "TESSALLITE_BOT_JOB"
 
@@ -124,3 +125,27 @@ def remove_job_containers(before: set[str] | None, roots: list[str]) -> dict[str
     if errors:
         report["error"] = "; ".join(errors)
     return report
+
+
+def remove_orphaned_worktree(path: str, image: str) -> dict[str, Any]:
+    """Remove a worktree folder git has already let go of, files owned by root included.
+
+    Only an orphan is touched: its ``.git`` file points at worktree metadata that no longer
+    exists, so git holds nothing of it and it can carry no commit.  A worktree git still knows
+    (for example one kept for its uncommitted changes) is never removed here.
+    """
+    folder = Path(path)
+    if not folder.exists():
+        return {"removed": True}
+    marker = folder / ".git"
+    try:
+        gitdir = marker.read_text(encoding="utf-8").strip().removeprefix("gitdir:").strip() if marker.is_file() else ""
+    except OSError:
+        gitdir = ""
+    if not gitdir or Path(gitdir).exists():
+        return {"removed": False, "error": "git still knows this worktree; left as it is"}
+    if not image:
+        return {"removed": False, "error": "files owned by another user remain; set [worker] leftover_cleanup_image"}
+    code, out = _docker("run", "--rm", "--network", "none", "-v", f"{folder.parent}:/leftover",
+                        image, "rm", "-rf", f"/leftover/{folder.name}")
+    return {"removed": code == 0 and not folder.exists(), **({"error": out[-300:]} if code else {})}

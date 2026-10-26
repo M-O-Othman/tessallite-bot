@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from ..agents import run_agent
 from ..models import AgentContext
 from ..operations import summary as operations_summary
-from ..team_names import bot_name, performer, roster
+from ..team_names import bot_name, performer, retired, roster
 
 if TYPE_CHECKING:
     from ..coordinator import Coordinator
@@ -23,7 +23,9 @@ def _snapshot(coordinator: "Coordinator", project: str | None) -> dict:
     """
     raw = operations_summary(coordinator, project, event_limit=24)
     config = coordinator.config
-    who = lambda value: performer(config, value, project) if value in config.tools else bot_name(config, value)  # noqa: E731
+    with coordinator._lock:
+        gone = retired(coordinator.db)
+    who = lambda value: performer(config, value, project) if value in config.tools else bot_name(config, value, gone)  # noqa: E731
     bots = []
     for bot in (raw.get("bots") or [])[:20]:
         current = bot.get("current") or {}
@@ -41,7 +43,7 @@ def _snapshot(coordinator: "Coordinator", project: str | None) -> dict:
         detail = item.get("detail") or {}
         events.append({
             "kind": item.get("kind"), "branch": item.get("branch"),
-            "bot": bot_name(config, item.get("operator")), "machine": item.get("machine"),
+            "bot": bot_name(config, item.get("operator"), gone), "machine": item.get("machine"),
             "text": str(detail.get("text") or "")[:180],
             "done_by": who(detail.get("tool")) if detail.get("tool") else None, "outcome": detail.get("outcome"),
         })

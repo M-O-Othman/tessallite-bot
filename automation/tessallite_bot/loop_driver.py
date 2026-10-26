@@ -67,6 +67,15 @@ class LoopDriver:
         with self._mutex:
             return {t["bot"] for t in self._inflight.values() if t.get("bot")}
 
+    def reassign(self, leaving: str, plans: dict[str, str]) -> None:
+        """A Bot left the team: a fix whose waiting job moved (plan id -> new Bot) follows it."""
+        with self._mutex:
+            moved = [t for t in self._inflight.values() if t.get("bot") == leaving and t.get("plan_id") in plans]
+            for task in moved:
+                task["bot"] = plans[task["plan_id"]]
+        for task in moved:
+            scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], {"loop_bot": task["bot"]})
+
     # -- bookkeeping ---------------------------------------------------------
     def _adapter(self, tool: str) -> str | None:
         definition = self.coordinator.config.tools.get(tool)
@@ -314,8 +323,8 @@ class LoopDriver:
         """The fixer held its fix and asked: the Chief of Staff answers, or the owner is asked."""
         try:
             cfg = loop_adapters.settings()
-            operator = self.coordinator.config.operators.get(evidence.get("bot") or "")
-            bot_name = team_names.bot_token(operator.name) if operator else "The fixer"   # named when read
+            # named when read, also after the Bot has left the team
+            bot_name = team_names.bot_token(evidence["bot"]) if evidence.get("bot") else "The fixer"
             question = str(evidence["question"])
             key = f"questions:{task['event']}"
             asked = int((task.get("context") or {}).get(key, 0)) + 1

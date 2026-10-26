@@ -111,3 +111,29 @@ class TestRecoveryKeepsBotsFree(LoopCase):
             driver._recover()
         self.assertIn(task["run_id"], driver._inflight)
         self.assertEqual(driver.busy_bots(), set())
+
+
+class TestOrphanedWorktree(ConfigDrivenTestCase):
+    def test_only_a_worktree_git_has_dropped_is_removed_through_a_container(self):
+        import shutil
+        from unittest import mock
+        from tessallite_bot import job_sweep
+        root = self.tmp
+        known, orphan = root / "known", root / "orphan"
+        (root / "meta").mkdir(exist_ok=True)
+        for folder, gitdir in ((known, root / "meta"), (orphan, root / "gone")):
+            folder.mkdir()
+            (folder / ".git").write_text(f"gitdir: {gitdir}\n")
+        calls = []
+        def docker(*args):   # stands in for `docker run ... rm -rf`, which removes the root-owned files
+            calls.append(args)
+            shutil.rmtree(orphan)
+            return 0, ""
+        with mock.patch.object(job_sweep, "_docker", docker):
+            self.assertFalse(job_sweep.remove_orphaned_worktree(str(known), "alpine:3.20")["removed"])
+            self.assertIn("set [worker] leftover_cleanup_image",
+                          job_sweep.remove_orphaned_worktree(str(orphan), "")["error"])
+            self.assertTrue(job_sweep.remove_orphaned_worktree(str(orphan), "alpine:3.20")["removed"])
+        self.assertTrue(known.exists())
+        self.assertEqual(len(calls), 1)
+        self.assertIn("--network", calls[0])

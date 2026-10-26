@@ -112,7 +112,13 @@
   (`.ruff_cache`, `__pycache__`), so removing it needs `sudo`.
 - Fixed: a failed job's worktree is removed once its work is saved in `wip.patch` (or it had
   none); it is kept only when saving failed (`worker.execute_job`, `finally`).
-- OPEN: containers that write into a worktree as root leave files the worker cannot delete.
+- FIXED 2026-10-26 (needs `[worker] leftover_cleanup_image` on each machine with Docker): containers
+  that write into a worktree as root left files the worker could not delete. `git worktree
+  remove` had already dropped git's record, so the folder was orphaned for good; 8 such folders
+  (4.2 GB) filled `/media/oz/work` again on 2026-10-26 18:45. `job_sweep.remove_orphaned_worktree`
+  now removes an orphan (and only an orphan) through that image (`worker.execute_job`, `finally`).
+- OPEN: `/media/oz/work` stays near full: `my-code/tessallite-workspace/codex-worktrees` (25 GB)
+  and `gemini-worktrees` (9.6 GB) hold old manual worktrees outside the bot.
 
 ## OPEN: a plan-card test fails only inside the full suite
 
@@ -194,12 +200,15 @@
   other verdict posts a decision card and pauses the run until the owner chooses
   (`answer_fixer`).
 
-## OPEN: the settings API silently ignores keys its page does not list
+## FIXED: the settings API silently ignored keys its page does not list
 
 - `PUT /api/settings/repositories/<id>` with a changed `instructions` returned success and a backup
   but left the file unchanged: `instructions` is not a field of the repositories page in
   `data/settings_pages.toml`, and keys outside the page are kept as they were. A save should refuse
   a key it will not write, or the page should list it.
+- Fixed 2026-10-26: `web/routes_settings._merge` refuses (400) a key the page does not list,
+  naming it; the repositories page lists `instructions`, `review_repository` and `review_by`.
+  `web/routes_tools.ToolInput` refuses unknown fields too (pydantic dropped them silently).
 
 ## FIXED (2026-10-26 evening): complete reviews were discarded when the verdict was joined to the last finding
 

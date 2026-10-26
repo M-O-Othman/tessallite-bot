@@ -169,6 +169,11 @@ remove_job_containers = true
 # Its worktree is then removed like a finished job's.
 wip_patch_max_bytes = 5000000
 
+# A test container that wrote files as root into a worktree stops git from
+# removing it; git has then already dropped its record. With an image here the
+# worker removes such an orphaned folder through Docker. Empty: it stays.
+# leftover_cleanup_image = "alpine:3.20"
+
 # --------------------------------------------------------------------------
 # [dispatch] — scheduling behaviour
 # --------------------------------------------------------------------------
@@ -464,7 +469,6 @@ recent_plans = 10
 # --------------------------------------------------------------------------
 # [chief]
 # display_name = "Chief of Staff"
-# role = "Planning and coordination"
 #
 # [operators.atlas]
 # display_name = "Atlas"

@@ -721,6 +721,14 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         if payload.get("cleanup_worktree") and result.get("worktree") and removable:
             force = ["--force"] if result.get("state") == "FAILED" else []
             code, out = _git(repo, "worktree", "remove", *force, result["worktree"])
+            if code != 0:
+                # git drops its record first; files a container wrote as root can then stop the
+                # rest, leaving a folder nothing would ever remove
+                leftover = job_sweep.remove_orphaned_worktree(result["worktree"],
+                                                              str(worker_cfg.get("leftover_cleanup_image") or ""))
+                code = 0 if leftover["removed"] else code
+                if leftover.get("error"):
+                    out = f"{out}\n{leftover['error']}"
             result["worktree_removed"] = code == 0
             if code != 0:
                 result["worktree_kept"] = out[-500:]

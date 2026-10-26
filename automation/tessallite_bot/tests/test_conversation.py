@@ -433,13 +433,13 @@ class TestChiefProfile(ConversationCase):
     def test_the_profile_shapes_the_page_and_the_voice(self):
         text = self.coordinator.config.source.read_text()
         self.coordinator.config.source.write_text(
-            text + '\n[chief]\ndisplay_name = "Cleo"\nrole = "Head of Delivery"\npersonality = "Brief and direct"\n')
+            text + '\n[chief]\ndisplay_name = "Cleo"\npersonality = "Brief and direct"\n')
         coordinator = Coordinator(load_config(self.coordinator.config.source))
         self.addCleanup(coordinator.close)
         client = TestClient(create_app(coordinator.config, coordinator))
         self.assertEqual(client.get("/api/chief").json()["name"], "Cleo")
         prompt = chief_front._prompt(coordinator, "default", "hi")
-        self.assertIn("Your name is Cleo. Your role: Head of Delivery.", prompt)
+        self.assertIn("Your name is Cleo. Your role: Chief of Staff.", prompt)
         self.assertIn("Brief and direct", prompt)
 
     def test_the_profile_says_where_the_chief_runs_and_with_what(self):
@@ -449,6 +449,19 @@ class TestChiefProfile(ConversationCase):
         self.assertEqual(chief["harness"], config.planner.agent)
         self.assertEqual({t["label"] for t in chief["tools"]},
                          {t.label for t in config.tools.values() if t.enabled})
+
+    def test_the_chief_of_staff_keeps_its_role_and_stays_on(self):
+        source = self.coordinator.config.source
+        text = source.read_text()
+        source.write_text(text + '\n[chief]\nrole = "Head of Delivery"\n')
+        with self.assertRaises(ConfigError) as refused:
+            load_config(source)
+        self.assertIn("role is fixed", str(refused.exception))
+        source.write_text(text + '\n[tools.cos]\nlabel = "Chief"\ndescription = "Assesses"\n'
+                          'adapter = "chief_of_staff"\nenabled = false\n')
+        with self.assertRaises(ConfigError) as refused:
+            load_config(source)
+        self.assertIn("always on", str(refused.exception))
 
     def test_no_bot_may_take_the_chief_of_staffs_id(self):
         text = self.coordinator.config.source.read_text()

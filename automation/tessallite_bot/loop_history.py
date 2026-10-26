@@ -13,6 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from . import team_names
 from .loop_adapters import ALL_SEVERITIES
 
 if TYPE_CHECKING:
@@ -74,13 +75,13 @@ def branch_history(coordinator: "Coordinator", project: str, scenario: str, bran
             f"SELECT utc, kind, detail_json FROM events WHERE repository = ? AND branch = ? "
             f"AND kind IN ({','.join('?' * len(EVENT_KINDS))}) ORDER BY id",
             (project, branch, *EVENT_KINDS)).fetchall()
+        gone = team_names.retired(coordinator.db)
     entries: list[dict[str, Any]] = []
     for row in steps:
         evidence = json.loads(row["evidence_json"] or "{}")
         tool = tools.get(row["tool"])
-        bot = coordinator.config.operators.get(str(evidence.get("bot") or ""))
-        if bot:
-            evidence["bot"] = bot.display_name   # the Bot's name, not its id
+        if evidence.get("bot"):
+            evidence["bot"] = team_names.bot_name(coordinator.config, evidence["bot"], gone)   # its name, not its id
         entry = {"utc": row["utc"], "kind": "step", "run": row["run_id"], "step": row["event"],
                  "adapter": tool.adapter if tool else "", "outcome": row["outcome"], "next": row["next_event"],
                  "evidence": {k: evidence[k] for k in SHOWN if evidence.get(k) not in (None, "", [], {})}}

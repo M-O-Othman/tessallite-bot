@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 from .. import config_store, events
 from ..models import ConfigError
@@ -16,6 +16,8 @@ router = APIRouter(prefix="/api/tools", tags=["tools"])
 
 
 class ToolInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")   # an unknown field is refused, never dropped silently
+
     label: str
     description: str
     adapter: str = "manual"

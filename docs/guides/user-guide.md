@@ -68,6 +68,17 @@ configuration. It adds and updates; it never deletes anything, and running work 
   schedules that use the old name still find it. Everything shown (cards, history, the Chief of
   Staff's answers) uses the current name, because the records keep the Bot's fixed id (the
   editor does not change it). Two Bots can never share a name or an earlier name.
+* **Deleting a Bot** (pencil, **Delete Bot**): its waiting work moves to a similar Bot (one
+  whose machine is on and has the project, with the same harness first, then the same machine,
+  then the least busy). Work it has already started is not stopped: it finishes first, so no
+  work is lost, and the branch's next step goes to another Bot. The Chief of Staff says in the
+  conversation what moved where, and lists saved plans that still name the Bot. If no other
+  Bot can take its waiting work, the deletion is refused with that list. Earlier lines and
+  histories keep its name, marked "(left the team)".
+* **The Chief of Staff** is fixed: its role is always Chief of Staff, it is always on (its
+  loop tool cannot be switched off), and it runs inside this service on the machine the
+  service is deployed on, so it cannot be moved. It cannot be deleted. Its name, picture,
+  personality and standing instructions can be edited.
 * **Picture**: press the pencil on the Bot's card in the team panel, then **Upload picture**
   (PNG or JPEG, at most 2 MB and 2048 pixels per side). Pictures are stored privately outside
   the static web tree and served only through authenticated requests. Removing it restores
@@ -177,7 +188,10 @@ When an agent ends, the worker stops every process it started, including ones it
 with `setsid`, and removes the Docker containers that started during the job and mount the
 job's own folder (`[worker] stop_job_processes`, `remove_job_containers`). A failed job's
 worktree is removed once its work is saved in `wip.patch`; it is kept only when the work
-could not be saved (for example larger than `[worker] wip_patch_max_bytes`).
+could not be saved (for example larger than `[worker] wip_patch_max_bytes`). When a test
+container wrote files as root into the worktree, git removes its own record of the worktree
+but not those files; with `[worker] leftover_cleanup_image` set (for example `alpine:3.20`)
+the worker removes the rest through that image, and only for a folder git no longer knows.
 
 ## 2. The conversation with the Chief of Staff
 
@@ -270,7 +284,10 @@ channels hear `stopped` or `converged`); **Let it run again** restarts it.
 | Advanced | the whole configuration file; backups and Restore |
 
 Every save is checked by the same loader the coordinator uses. A rejected save changes nothing
-and shows the reason. The previous file is backed up first. Comments outside the table you
+and shows the reason. A save that sends a setting its page does not list is refused (naming
+the setting) rather than reported as saved; edit such settings on **Advanced**. The project
+page lists the project rules every fixer receives, the hosted copy reviewers read and how
+reviews reach the code. The previous file is backed up first. Comments outside the table you
 edit are kept.
 
 ## 7. Secrets

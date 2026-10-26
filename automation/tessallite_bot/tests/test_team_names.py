@@ -74,3 +74,36 @@ class TestConversationNames(LoopCase):
         client.put("/api/settings/operators/ada", json={"values": {**values, "display_name": "Adalyn"}})
         self.assertIn("Adalyn", shown())
         self.assertNotIn("[[", shown())
+
+
+class TestBotLeaves(LoopCase):
+    def _queued_fix(self, bot):
+        from tessallite_bot import loop_adapters
+        cfg = loop_adapters.settings()
+        job = {"id": "J1", "operator": bot, "mode": cfg["fix_mode"], "branch": "demo", "branch_rule": "fixed",
+               "repository": "default", "instructions": "Fix the findings.", "purpose": "fix"}
+        return loop_adapters._start_plan(self.coordinator, "default", "Fix the findings on branch demo.", job)
+
+    def test_a_deleted_bots_waiting_work_moves_to_a_similar_bot_and_its_name_stays_readable(self):
+        from starlette.testclient import TestClient
+        from tessallite_bot.web.app import create_app
+        client = TestClient(create_app(self.coordinator.config, self.coordinator))
+        plan_id = self._queued_fix("ada")
+        res = client.delete("/api/settings/operators/ada")
+        self.assertEqual(res.status_code, 200, res.text)
+        job = self.coordinator.db.execute("SELECT operator, state FROM jobs WHERE plan_id = ?", (plan_id,)).fetchone()
+        self.assertEqual((job["operator"], job["state"]), ("bo", "QUEUED"))
+        told = client.get("/api/conversation", params={"project": "default"}).json()["entries"][-1]["text"]
+        self.assertIn("Ada (left the team)", told)
+        self.assertIn(f"Plan {plan_id}", told)
+        self.assertIn("Bo", told)
+
+    def test_waiting_work_no_one_can_take_refuses_the_deletion(self):
+        from starlette.testclient import TestClient
+        from tessallite_bot.web.app import create_app
+        client = TestClient(create_app(self.coordinator.config, self.coordinator))
+        self._queued_fix("ada")
+        self.assertEqual(client.delete("/api/settings/operators/bo").status_code, 200)   # Bo held nothing
+        res = client.delete("/api/settings/operators/ada")
+        self.assertEqual(res.status_code, 409)
+        self.assertIn("ada", self.coordinator.config.operators)

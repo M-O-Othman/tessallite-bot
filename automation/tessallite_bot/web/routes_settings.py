@@ -3,7 +3,7 @@
 The pages and their fields are described in ``data/settings_pages.toml``.  The
 file stays the authority: values are read from the file text (so a page shows
 exactly what is written), a save merges the form into the existing table (keys
-the form does not know are kept), and every write is validated by the real
+the form does not list are kept as they are; a save that sends one is refused), and every write is validated by the real
 loader before it replaces the file (:func:`config_store.save_text`).
 """
 
@@ -18,7 +18,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import config_store, saved_plans
+from .. import config_store, saved_plans, team_changes
 from ..config import ConfigError
 from ..config_sections import AVATARS
 from ..content import load_toml
@@ -149,6 +149,12 @@ def _coerce(spec: dict[str, Any], value: Any) -> Any:
 
 
 def _merge(section: dict[str, Any], existing: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
+    known = {spec["key"] for spec in section.get("fields", [])}
+    unknown = sorted(set(incoming) - known)
+    if unknown:
+        # refused, not ignored: a save that cannot write a value must not report success
+        raise ConfigError(f"this page does not set {', '.join(unknown)}; edit the configuration file "
+                          "(Advanced) for that")
     merged = dict(existing)
     for spec in section.get("fields", []):
         key = spec["key"]
@@ -242,7 +248,18 @@ def delete_entry(table: str, name: str, request: Request) -> dict[str, Any]:
         text, data = _raw(coordinator)
         if name not in (data.get(table) or {}):
             raise HTTPException(status_code=404, detail=f"[{table}.{name}] is not in the configuration")
+        leaving = None
+        if table == "operators" and name in coordinator.config.operators:
+            # a Bot leaving hands its waiting work to a similar Bot; work no one can take refuses it
+            leaving = team_changes.departure(coordinator, name)
+            if leaving["stranded"]:
+                raise HTTPException(status_code=409, detail={
+                    "message": f"Not deleted: no other Bot can take this work from {leaving['name']}. "
+                               "Add or enable a Bot for its project first, or stop the work.",
+                    "work": leaving["stranded"]})
         result = _save(request, config_store.replace_table(text, (table, name), None), f"delete-{table}-{name}")
+        if leaving is not None:
+            result["handed_on"] = team_changes.hand_on(coordinator, leaving, getattr(request.app.state, "loop", None))
     # Delete an uploaded picture when its Bot profile is deleted. Keep images outside TOML.
     if table == "operators" and NAME.fullmatch(name):
         for avatar in avatar_files(coordinator.config.source, name).values():

@@ -92,7 +92,8 @@ def _routine_facts(coordinator: "Coordinator", project: str | None) -> dict[str,
 
 def _history(coordinator: "Coordinator", project: str | None) -> list[dict[str, str]]:
     items = conversation.entries(coordinator.db, project, limit=HISTORY)
-    return [{"who": e["kind"], "text": team_names.render(coordinator.config, e["text"])[:600]} for e in items]
+    gone = team_names.retired(coordinator.db)
+    return [{"who": e["kind"], "text": team_names.render(coordinator.config, e["text"], gone)[:600]} for e in items]
 
 
 def _prompt(coordinator: "Coordinator", project: str | None, message: str) -> str:

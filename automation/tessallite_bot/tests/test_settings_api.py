@@ -110,6 +110,18 @@ class TestPagesReadAndWriteTheFile(SettingsCase):
         self.assertEqual(resp.status_code, 400)
         self.assertIn("nightly", self.text())
 
+    def test_a_key_the_page_cannot_write_is_refused_not_ignored(self):
+        before = self.text()
+        resp = self.client.put("/api/settings/repositories/default", json={"values": {"no_such_key": "x"}})
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("no_such_key", resp.json()["detail"])
+        self.assertEqual(self.text(), before)
+        resp = self.client.put("/api/settings/repositories/default",
+                               json={"values": {"instructions": "Run the unit tests before pushing."}})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(self.coordinator.config.repository("default").instructions,
+                         "Run the unit tests before pushing.")
+
     def test_table_splitting_respects_multi_line_strings(self):
         text = '[a]\nx = """\n[not.a.table]\n"""\n[b]\ny = 1\n'
         self.assertEqual([b.path for b in split_blocks(text)], [None, ("a",), ("b",)])

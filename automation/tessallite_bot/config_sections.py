@@ -106,7 +106,8 @@ class ChiefConfig:
     """
 
     display_name: str = "Chief of Staff"
-    role: str = "Planning and coordination"
+    # fixed: the one Chief of Staff always holds this role; [chief].role is refused
+    role: str = "Chief of Staff"
     avatar: str = "keystone"
     personality: str = ""
     instructions: str = ""
@@ -335,12 +336,13 @@ def parse_operators(raw: dict[str, Any]) -> dict[str, OperatorConfig]:
 def parse_chief(raw: dict[str, Any]) -> ChiefConfig:
     body = _table(raw, "chief")
     default = ChiefConfig()
+    if "role" in body:
+        raise ConfigError("[chief].role: the Chief of Staff's role is fixed; remove this key")
     avatar = _opt_str(body, "avatar", "chief") or default.avatar
     if avatar not in AVATARS:
         raise ConfigError(f"[chief].avatar must be one of {', '.join(AVATARS)}, got {avatar!r}")
     return ChiefConfig(
         display_name=str(body.get("display_name") or default.display_name),
-        role=str(body.get("role") or default.role),
         avatar=avatar,
         personality=str(body.get("personality", "")),
         instructions=str(body.get("instructions", "")),

@@ -49,8 +49,9 @@ def get_conversation(request: Request, project: str | None = None, after: int = 
         items = conversation.entries(coordinator.db, project or None, after=max(0, after))
         answered = [e for e in (conversation.get(coordinator.db, i) for i in waiting)
                     if e and e["kind"] == "decision" and (e.get("decision") or {}).get("resolved")]
+        gone = team_names.retired(coordinator.db)
         for entry in items + answered:   # team members are stored by id; show their current names
-            entry["text"] = team_names.render(coordinator.config, entry["text"])
+            entry["text"] = team_names.render(coordinator.config, entry["text"], gone)
         return {"entries": items, "answered": answered,
                 "pending": chief_front.pending(coordinator, project or None)}
 

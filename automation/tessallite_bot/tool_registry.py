@@ -75,6 +75,8 @@ def parse_tools(raw: dict[str, Any]) -> dict[str, ToolDefinition]:
             raise _error(where, "adapter must be a registered executable identifier")
         if not isinstance(enabled, bool):
             raise _error(where, "enabled must be a boolean")
+        if adapter == "chief_of_staff" and not enabled:
+            raise _error(where, "the Chief of Staff is always on; it cannot be switched off")
         if not isinstance(projects, list) or not all(isinstance(x, str) and x for x in projects):
             raise _error(where, "projects must be a list of project ids")
         if len(set(projects)) != len(projects):

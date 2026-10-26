@@ -152,6 +152,10 @@ class WorkerConfig:
     remove_job_containers: bool = True
     job_process_grace_seconds: float = 10.0
     wip_patch_max_bytes: int = 5_000_000
+    # a container image (for example "alpine:3.20") that removes what is left of a job's worktree
+    # when git has already dropped it but files written as root by a test container remain;
+    # empty: such leftovers stay and are reported
+    leftover_cleanup_image: str = ""
 
 
 @dataclass(frozen=True)
@@ -507,6 +511,7 @@ def _parse_worker(raw: dict[str, Any]) -> WorkerConfig:
         remove_job_containers=_bool(raw, "remove_job_containers", where, True),
         job_process_grace_seconds=_float(raw, "job_process_grace_seconds", where, 10.0),
         wip_patch_max_bytes=_int(raw, "wip_patch_max_bytes", where, 5_000_000),
+        leftover_cleanup_image=_str(raw, "leftover_cleanup_image", where, ""),
     )
 
 

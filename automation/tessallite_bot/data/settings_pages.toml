@@ -56,7 +56,6 @@ intro = "The one Chief of Staff you talk to. It plans, assigns work to Bots and 
   title = "Profile"
   fields = [
     { key = "display_name", type = "text", label = "Name", help = "Shown in the team column and on every reply. Default: Chief of Staff." },
-    { key = "role", type = "text", label = "Role", help = "For example: Head of Delivery." },
     { key = "avatar", type = "select", label = "Fallback symbol", options_from = "avatars", help = "Upload a PNG or JPG picture on this page. This symbol is used until a picture is uploaded." },
     { key = "personality", type = "textarea", label = "Personality and attitude", help = "How it talks to you: direct, warm, sceptical, brief. Does not override facts or rules." },
     { key = "instructions", type = "textarea", label = "Standing instructions", help = "Permanent guidance, for example how to report or what to escalate." },
@@ -151,6 +150,9 @@ intro = "Repositories the fleet works on, their protected branches and the namin
     { key = "deploy_command", type = "text", label = "Local deployment command" },
     { key = "branch_pattern", type = "text", label = "Dynamic branch pattern", help = "Placeholders: {plan_id} {job_id} {task} {repository} {date}" },
     { key = "fetch_before_run", type = "bool", label = "Fetch before each job" },
+    { key = "instructions", type = "textarea", label = "Project rules for fixers", help = "Every fixer on this project receives these rules: tests to run, where to push, scratch space." },
+    { key = "review_repository", type = "text", label = "Hosted copy for reviews", help = "owner/name of the copy a reviewer reads when the remote itself is not reachable. Empty: taken from the remote URL." },
+    { key = "review_by", type = "text", label = "How reviews reach the code", help = "repository (the reviewer opens the hosted copy) or diff (the change is put in the prompt). Empty: the loop default." },
   ]
 
   [[pages.sections]]
