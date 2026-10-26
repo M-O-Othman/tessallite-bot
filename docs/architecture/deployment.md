@@ -2,7 +2,7 @@
 
 ## The service
 
-The web service runs on the controller (linuxOX) as a user service. The unit template is in
+On linuxOX the web service runs on the controller as a user service. The unit template is in
 [`deploy/systemd/tessallite-bot-web.service`](../../deploy/systemd/tessallite-bot-web.service).
 
 ```bash
@@ -20,6 +20,15 @@ Points that matter:
 - `TMPDIR` points at a work disk, not the system disk.
 - The configuration is read from `~/.config/tessallite-bot/config.toml` and the token from the
   `.env` next to it.
+
+## Oracle VM 1 (containers)
+
+A second installation runs in Docker containers on Oracle VM 1: the Elkabeer container runs
+the web service, Caddy (https://automation.tessallite.io) and the review bridge; five team
+containers are the fixers' machines, reached over SSH by name on the compose network. The
+containers have no systemd: Elkabeer's entry script keeps sshd, the bot and Caddy running.
+Everything (files, setup script, restart, roll back, token rotation, adding a container) is
+in [`deploy/oracle-vm1/README.md`](../../deploy/oracle-vm1/README.md).
 
 ## Adding a worker machine
 

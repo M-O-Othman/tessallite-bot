@@ -61,7 +61,7 @@ place() {   # place <source> <target> <mode>: copy when different, keep a backup
     echo "   updated $2"
 }
 for f in elkabeer-start.sh tessallite-bot-run.sh; do place "$SRC/$f" "$DEPLOY/$f" 755; done
-for f in Caddyfile ssh-team.conf GPT config.template.toml setup.sh README.md; do
+for f in Caddyfile ssh-team.conf GPT gpt-signin config.template.toml setup.sh README.md; do
     place "$SRC/$f" "$DEPLOY/$f" 644
 done
 place "$SRC/compose.override.yaml" "$AGENTS/compose.override.yaml" 644
@@ -83,9 +83,9 @@ in_c "$ELK" "set -e
   mkdir -p /root/tmp /root/.local/bin /root/.venvs
   boot /root/.venvs/tessallite-bot
   /root/.venvs/tessallite-bot/bin/pip install -q -e /root/tessallite-bot
+  git -C /shared/repos/chatgpt-cli pull -q --ff-only
   boot /shared/repos/chatgpt-cli/.venv
   /shared/repos/chatgpt-cli/.venv/bin/pip install -q -r /shared/repos/chatgpt-cli/requirements.txt
-  install -m 755 /root/tessallite-bot/deploy/oracle-vm1/GPT /root/.local/bin/GPT
   if ! /root/.local/bin/caddy version 2>/dev/null | grep -q '^v$CADDY_VERSION '; then
     cd /root/tmp
     base=https://github.com/caddyserver/caddy/releases/download/v$CADDY_VERSION
@@ -122,6 +122,12 @@ for c in "$ELK" "${TEAM[@]}"; do
         git -C /root/work/checkouts/File-Commander fetch -q --prune origin
       else git clone -q $SAMPLE_URL /root/work/checkouts/File-Commander; fi
       echo \"   $c: \$(git -C /root/work/checkouts/File-Commander rev-parse --short HEAD)\""
+done
+
+say "5a. the GPT command and its sign-in helper in every container"
+for c in "$ELK" "${TEAM[@]}"; do
+    docker exec -i "$c" bash -c 'mkdir -p /root/.local/bin && cat > /root/.local/bin/GPT && chmod 755 /root/.local/bin/GPT' < "$DEPLOY/GPT"
+    docker exec -i "$c" bash -c 'cat > /root/.local/bin/gpt-signin && chmod 755 /root/.local/bin/gpt-signin' < "$DEPLOY/gpt-signin"
 done
 
 say "5b. no agent attribution in commits"

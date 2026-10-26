@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# gpt-signin — sign this container in to ChatGPT for the GPT command (once per container).
+#
+# Starts Chromium (no display) with the profile the GPT command reads its cookies from
+# (/root/.config/google-chrome, basic password store) and makes its DevTools reachable on this
+# container's network address, port 9222. Sign in through Chrome's DevTools on your own
+# computer (the steps are printed below), then press Enter here.
+set -eu
+PROFILE=/root/.config/google-chrome
+IP=$(hostname -i | awk '{print $1}')
+UA='Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36'
+mkdir -p "$PROFILE" /root/.local/state/elkabeer
+chromium --password-store=basic --user-data-dir="$PROFILE" --remote-debugging-port=9223 \
+    --user-agent="$UA" https://chatgpt.com/auth/login >/root/.local/state/elkabeer/gpt-signin.log 2>&1 &
+BROWSER=$!
+# DevTools listens on the container's loopback only; forward the network address to it.
+python3 - "$IP" >/dev/null 2>&1 <<'PY' &
+import socket, sys, threading
+def pipe(a, b):
+    try:
+        while (data := a.recv(65536)):
+            b.sendall(data)
+    except OSError:
+        pass
+    finally:
+        a.close(); b.close()
+server = socket.create_server((sys.argv[1], 9222))
+while True:
+    client, _ = server.accept()
+    upstream = socket.create_connection(("127.0.0.1", 9223))
+    threading.Thread(target=pipe, args=(client, upstream), daemon=True).start()
+    threading.Thread(target=pipe, args=(upstream, client), daemon=True).start()
+PY
+FORWARD=$!
+trap 'kill $BROWSER $FORWARD 2>/dev/null' EXIT
+cat <<TXT
+
+ChatGPT sign-in for $(hostname). On your own computer:
+  1. ssh -i ~/.ssh/oracle_vm_1.key -N -L 9222:$IP:9222 opc@132.145.24.186
+  2. In Google Chrome open chrome://inspect/#devices, select "Configure...", add
+     localhost:9222, then select "inspect" under the chatgpt.com page.
+  3. Sign in to ChatGPT in that window (pass the "verify you are human" check if shown)
+     until the ChatGPT chat page shows.
+Then press Enter here to close the browser; the sign-in stays in $PROFILE.
+TXT
+read -r _

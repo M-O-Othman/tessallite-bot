@@ -20,14 +20,16 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$PROMPT" ] || usage
-# There is no display in the container: the browser runs headless.
+# There is no display in the container: the browser runs headless. Each container has its
+# own browser profile (--session-id) because the chatgpt-cli folder is shared by all of them.
+# Sign-in: gpt-signin (once per container).
 export HEADLESS="${HEADLESS:-true}"
 # One ChatGPT browser session at a time.
 mkdir -p /root/.local/state/elkabeer
 exec 9>/root/.local/state/elkabeer/gpt.lock
 flock 9
 STDOUT_LOG="$(mktemp)"; STDERR_LOG="$(mktemp)"
-python3 "$REPO/scripts/run.py" chatgpt.py "${EXTRA[@]}" --prompt "$PROMPT" \
+python3 "$REPO/scripts/run.py" chatgpt.py "${EXTRA[@]}" --session-id "$(hostname)" --prompt "$PROMPT" \
     --model latest --effort max --mode browser --timeout 0 --raw >"$STDOUT_LOG" 2>"$STDERR_LOG"
 RC=$?
 if [ $RC -ne 0 ]; then cat "$STDERR_LOG" >&2; rm -f "$STDOUT_LOG" "$STDERR_LOG"; exit 1; fi

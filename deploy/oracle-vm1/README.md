@@ -118,13 +118,25 @@ ssh -i ~/.ssh/oracle_vm_1.key -t opc@132.145.24.186 sudo docker exec -it Faza3 c
 ```
 
 Repeat for Hazal2om, Hagras, Jonny, Hadeya and Elkabeer (Elkabeer's codex runs the Chief of
-Staff). The ChatGPT page for GPT reviews: see **GPT review sign-in** below.
+Staff). For the ChatGPT page see **GPT review** below.
 
-## GPT review sign-in
+## GPT review
 
-`/root/.local/bin/GPT` in Elkabeer drives the ChatGPT page through
-`/shared/repos/chatgpt-cli`, headless. See the notes in the deployment plan
-(`work/oracle-vm1-deployment-plan.md`) for the current state of this step.
+`/root/.local/bin/GPT` in Elkabeer has the interface of the GPT command on linuxOX and drives
+the ChatGPT page through `/shared/repos/chatgpt-cli` (its Python environment is
+`/shared/repos/chatgpt-cli/.venv`, created by `setup.sh`). It is not usable from this VM
+today:
+
+- chatgpt.com answers this VM with Cloudflare's "Just a moment..." challenge, headless and
+  with a virtual display alike (checked 2026-10-26, before any sign-in), so no prompt reaches
+  ChatGPT.
+- chatgpt-cli also loads two modules from `~/.claude/skills/shared/` that are not in its
+  repository (`browser_engine.py`, `chrome_cookies.py`) and reads the cookies of a signed-in
+  Google Chrome profile.
+
+Until that changes, reviews run through Codex (`codex_review`, a GPT model through the
+Codex sign-in, diff in the prompt): set `agent = "codex_review"` in `[tools.gpt_review]`
+and restart the bot.
 
 ## Add a team container
 
