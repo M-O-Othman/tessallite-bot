@@ -105,7 +105,9 @@ class LoopDriver:
                 scenario_runs.enqueue(self.coordinator, scenario.name, task["project"], target,
                                       sha=str(evidence["merged_sha"]),
                                       start_event=policy.integration_start_event,
-                                      context={"enrolled_by": "loop driver after merge"})
+                                      context={"enrolled_by": "loop driver after merge",
+                                               # review only what this merge brought in
+                                               "review_base": evidence.get("start_sha")})
 
     # -- resume after a restart ---------------------------------------------
     def _recover(self) -> None:

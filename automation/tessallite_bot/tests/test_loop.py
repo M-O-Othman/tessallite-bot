@@ -137,11 +137,14 @@ POLICY = ScenarioPolicy(
 
 
 class TestPolicyAndFindings(unittest.TestCase):
-    def test_severity_labels_are_counted_in_common_report_forms(self):
-        report = "- [HIGH] F1: a.py:3 - x\n| F2 | medium | b |\nSeverity: **LOW**\n- [critical] F4"
+    def test_only_finding_lines_are_counted_never_a_summary_table_LOOP_2(self):
+        report = ("- [HIGH] F1: a.py:3 - x\n- [critical] F4: b.py:1 - y\n"
+                  "| Severity | Count |\n| HIGH | 0 |\n| MEDIUM | 0 |\nSeverity: **LOW** is not used\n"
+                  "REVIEW_SEVERITIES: CRITICAL=1 HIGH=1 MEDIUM=0 LOW=0\n")
         self.assertEqual(loop_adapters.severity_counts(report),
-                         {"CRITICAL": 1, "HIGH": 1, "MEDIUM": 1, "LOW": 1})
-        self.assertEqual(sum(loop_adapters.severity_counts("NO FINDINGS").values()), 0)
+                         {"CRITICAL": 1, "HIGH": 1, "MEDIUM": 0, "LOW": 0})
+        clean = "| Severity | Count |\n| CRITICAL | 0 |\n| HIGH | 0 |\nNO FINDINGS\n"
+        self.assertEqual(sum(loop_adapters.severity_counts(clean).values()), 0)
 
     def test_a_hosted_review_names_the_github_repository(self):
         self.assertEqual(loop_adapters.hosted_name("https://github.com/M-O-Othman/File-Commander.git"),
@@ -387,6 +390,32 @@ class TestSoftwareMerge(LoopCase):
             with self.assertRaises(ConfigError) as refused:
                 self.copy("task-one", target)
             self.assertIn(words, str(refused.exception))
+
+    def test_a_branch_is_reviewed_from_its_later_fork_point_LOOP_1(self):
+        # integration moves ahead of main; a group branch takes it in and adds one commit
+        _git("checkout", "-b", "integration", "main", cwd=self.repo)
+        for n in range(3):
+            (self.repo / f"i{n}.txt").write_text(f"integration {n}\n")
+            _git("add", ".", cwd=self.repo)
+            _git("commit", "-m", f"integration {n}", cwd=self.repo)
+        _git("push", "origin", "integration", cwd=self.repo)
+        integration_tip = _git("rev-parse", "HEAD", cwd=self.repo)
+        _git("checkout", "-b", "group", cwd=self.repo)
+        (self.repo / "g.txt").write_text("group work\n")
+        _git("add", ".", cwd=self.repo)
+        _git("commit", "-m", "group work", cwd=self.repo)
+        _git("push", "origin", "group", cwd=self.repo)
+        head = _git("rev-parse", "HEAD", cwd=self.repo)
+        _git("fetch", "origin", cwd=self.repo)
+        main = _git("rev-parse", "origin/main", cwd=self.repo)
+        self.assertEqual(loop_git.review_base(str(self.repo), "main", head), main)
+        self.assertEqual(loop_git.review_base(str(self.repo), "main", head, also="integration"), integration_tip)
+        base, diff = loop_git.review_diff(str(self.repo), "main", head, 10_000, also="integration")
+        self.assertIn("g.txt", diff)
+        self.assertNotIn("i0.txt", diff)          # integrated work is not this branch's change
+        # the integration branch is reviewed from its last reviewed point only
+        self.assertEqual(loop_git.review_base(str(self.repo), "main", head, since=integration_tip), integration_tip)
+        self.assertEqual(loop_git.review_base(str(self.repo), "main", integration_tip, since="0" * 40), main)
 
     def test_review_diff_is_the_branch_change_and_a_too_large_change_is_refused(self):
         _git("fetch", "origin", cwd=self.repo)

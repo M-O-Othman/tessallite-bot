@@ -47,20 +47,44 @@ def remote_sha(repo: str, branch: str) -> str | None:
     return out if code == 0 and len(out) == 40 else None
 
 
-def review_base(repo: str, base_branch: str, head_sha: str) -> str:
-    """The commit a branch's change is measured from: its fork point from the base branch."""
-    base_ref = remote_sha(repo, base_branch)
-    if base_ref is None:
-        raise ConfigError(f"base branch origin/{base_branch} does not exist")
-    base_sha = _must(repo, "merge-base", base_ref, head_sha)
+def _is_ancestor(repo: str, older: str, newer: str) -> bool:
+    return _git(repo, "merge-base", "--is-ancestor", older, newer)[0] == 0
+
+
+def review_base(repo: str, base_branch: str, head_sha: str, *, also: str | None = None,
+                since: str | None = None) -> str:
+    """The commit a branch's change is measured from.
+
+    ``since`` (a reviewed or trusted point of this same branch, used for the integration
+    branch) wins when it is an ancestor of the head.  Otherwise the base is the latest fork
+    point from the base branch and, when given, from ``also`` (the routine's integration
+    branch): a group branch that took the integration branch in is measured from there, so
+    its review covers its own work, not everything already integrated.
+    """
+    if since and since != head_sha and _is_ancestor(repo, since, head_sha):
+        return since
+    forks = []
+    for branch in filter(None, (base_branch, also)):
+        ref = remote_sha(repo, branch)
+        if ref is None:
+            if branch == base_branch:
+                raise ConfigError(f"base branch origin/{base_branch} does not exist")
+            continue
+        forks.append(_must(repo, "merge-base", ref, head_sha))
+    base_sha = forks[0]
+    for fork in forks[1:]:
+        if fork != base_sha and _is_ancestor(repo, base_sha, fork):
+            base_sha = fork   # the later fork point
     if base_sha == head_sha:
-        raise ConfigError(f"commit {head_sha[:12]} adds nothing relative to {base_branch}")
+        raise ConfigError(f"commit {head_sha[:12]} adds nothing relative to {base_branch}"
+                          + (f" or {also}" if also else ""))
     return base_sha
 
 
-def review_diff(repo: str, base_branch: str, head_sha: str, limit: int) -> tuple[str, str]:
-    """The change a branch brings relative to the project's base branch: (base_sha, diff)."""
-    base_sha = review_base(repo, base_branch, head_sha)
+def review_diff(repo: str, base_branch: str, head_sha: str, limit: int, *, also: str | None = None,
+                since: str | None = None) -> tuple[str, str]:
+    """The change a branch brings, measured from ``review_base``: (base_sha, diff)."""
+    base_sha = review_base(repo, base_branch, head_sha, also=also, since=since)
     diff = _must(repo, "diff", "--no-color", f"{base_sha}..{head_sha}")
     if not diff.strip():
         raise ConfigError(f"commit {head_sha[:12]} adds nothing relative to {base_branch}")

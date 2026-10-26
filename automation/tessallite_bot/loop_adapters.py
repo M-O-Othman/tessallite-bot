@@ -20,7 +20,7 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import loop_git
+from . import loop_git, scenario_runs
 from .agents import run_agent
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
@@ -43,13 +43,17 @@ def _render(name: str, **values: Any) -> str:
 
 # -- findings -----------------------------------------------------------------
 
+FINDING_LINE = re.compile(r"^\s*(?:[-*]\s*)?\[\s*(CRITICAL|HIGH|MEDIUM|LOW)\s*\]", re.IGNORECASE | re.MULTILINE)
+
+
 def severity_counts(report: str) -> dict[str, int]:
-    """Count findings by severity label: '[HIGH]', '| HIGH |' or 'Severity: HIGH'."""
-    pattern = re.compile(
-        r"(?:\[\s*|\|\s*|severity\s*[:=]\s*\**\s*)(CRITICAL|HIGH|MEDIUM|LOW)\b", re.IGNORECASE
-    )
+    """Count finding lines of the required form '- [SEVERITY] F<n>: ...'.
+
+    Severity words elsewhere (summary tables, prose, the REVIEW_SEVERITIES line) are not
+    findings and are never counted.
+    """
     counts = dict.fromkeys(ALL_SEVERITIES, 0)
-    for match in pattern.finditer(report):
+    for match in FINDING_LINE.finditer(report):
         counts[match.group(1).upper()] += 1
     return counts
 
@@ -141,15 +145,23 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
     repository = coordinator.config.repository(task["project"])
     policy = coordinator.config.scenarios[task["scenario"]].policy
     severities = ", ".join((policy.blocking_severities + policy.minor_severities) if policy else ALL_SEVERITIES) or "LOW"
+    integration = coordinator.config.scenarios[task["scenario"]].integration_branch
+    if integration and task["branch"] == integration:
+        # the integration branch: only what arrived since its last reviewed or trusted point
+        trust = scenario_runs.trust(coordinator, task["scenario"], task["project"], integration)
+        base_args = {"since": task["context"].get("review_base") or trust.get("sha")}
+    else:
+        base_args = {"also": integration}
     if cfg.get("review_by", "diff") == "repository":
         # the reviewer reads the exact commit in the hosted repository: no size limit
-        base = loop_git.review_base(repo, repository.base_branch, head)
+        base = loop_git.review_base(repo, repository.base_branch, head, **base_args)
         hosted = repository.review_repository or hosted_name(repository.remote_url)
         text = _render("review_repository", hosted=hosted, branch=task["branch"],
                        base_branch=repository.base_branch, head_sha=head, base_sha=base,
                        task=task["task"], severities=severities)
     else:
-        base, diff = loop_git.review_diff(repo, repository.base_branch, head, int(cfg["max_diff_chars"]))
+        base, diff = loop_git.review_diff(repo, repository.base_branch, head, int(cfg["max_diff_chars"]),
+                                          **base_args)
         text = _render("review", repository=task["project"], branch=task["branch"], head_sha=head,
                        base_sha=base, task=task["task"], severities=severities, diff=diff)
     tool = coordinator.config.tools.get(task["tool"])

@@ -81,7 +81,7 @@ Source: [`work/reviews/deep-review-2026-10-26.md`](reviews/deep-review-2026-10-2
 
 | Lane | Items | Status |
 |---|---|---|
-| L1 Review base and verdict | LOOP-1, LOOP-2 | TODO |
+| L1 Review base and verdict | LOOP-1, LOOP-2 | DONE (real branches: 390→9, 298→11, 303→7 commits reviewed) |
 | L2 Fixer workspace and acceptance | LOOP-4, LOOP-5, LOOP-6, LOOP-10 | TODO |
 | L3 Integration trust and recovery | LOOP-3, LOOP-7, LOOP-8, LOOP-9, LOOP-11, LOOP-12 | TODO |
 | L4 Front door safety | CHIEF-1..7, DEAD-2 | TODO |
