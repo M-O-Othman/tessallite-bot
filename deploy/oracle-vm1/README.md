@@ -183,8 +183,10 @@ as on linuxOX and starts switched off. Every container has
 Elkabeer and read the GitHub mirror (`review_by = "repository"`), so Elkabeer must be signed
 in to ChatGPT (`gpt-signin`) with the ChatGPT account that has the GitHub connection.
 
-The project's instructions ask fixers to run `bash scripts/run-like-ci.sh <job>`, which needs
-Docker; the team containers have no Docker, so a fixer cannot pass that rule here.
+No CI runs here: on VM 1 the project's fixer rules (`[repositories.tessallite].instructions`)
+replace `run-like-ci.sh` with the smallest test that proves the fix, run in disposable
+containers (`docker run --rm`) on Deploy, with a throwaway `postgres:15` only when the tests
+need one. linuxOX keeps its own rules.
 
 Move the loop here from linuxOX: switch `tessallite_loop` off on linuxOX's Routines panel,
 wait until nothing of it is running there, then switch it on here. Never run it on both:

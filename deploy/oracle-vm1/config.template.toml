@@ -167,7 +167,7 @@ model_position = 1
 
 [agents.claude.extra_args_by_mode]
 read = ["--allowedTools", "Read,Grep,Glob,Bash(git *)"]
-code = ["--permission-mode", "acceptEdits", "--allowedTools", "Read,Edit,Write,Grep,Glob,Bash(git *),Bash(ls *),Bash(cat *),Bash(tail *),Bash(grep *),Bash(python3 *)"]
+code = ["--permission-mode", "acceptEdits", "--allowedTools", "Read,Edit,Write,Grep,Glob,Bash(git *),Bash(ls *),Bash(cat *),Bash(tail *),Bash(grep *),Bash(python3 *),Bash(docker *)"]
 "main-write" = []
 
 # pi needs its provider key on the machine before a machine lists it in `agents`.
@@ -366,11 +366,10 @@ protected_branches = ["main", "investor-demo", "merged-work", "pending-verrifica
 allow_protected_writes = []
 base_branch = "main"
 branch_pattern = "bot/{plan_id}-{task}"
-ci_command = "bash scripts/run-like-ci.sh <job>"
 instructions = """
 Follow the repository's CLAUDE.md / AGENTS.md: the pinned fix rules, protected engines and issue rules apply to every change.
-Tests: run the affected jobs with `bash scripts/run-like-ci.sh <job>`, started detached with its output in a log file, and wait for it to finish; a command timeout is not a test result. Push only when the affected jobs pass, and say in your final message which jobs ran and how they ended.
-Scratch space: keep temporary files, pip/uv/npm caches and test work directories in a folder next to your worktree (../scratch), never in /tmp or your home directory.
+Tests: no CI runs on this machine; do not run scripts/run-like-ci.sh. Prove the fix with the smallest test that shows it: run only the affected tests in a disposable container on the Deploy daemon (the docker command already points there), for example `docker run --rm -v "$PWD:/workspace" -w /workspace python:3.12 bash -c '<install what the tests need> && python -m pytest <the affected test files>'`. When the tests need a database, start a throwaway `postgres:15` on a network of your own (`docker network create <yours>`, `docker run -d --rm --network <yours> ...`) and remove both when done. Always use --rm. Push only when that test passes, and say in your final message the exact command that ran and how it ended.
+Scratch space: keep temporary files and caches in a folder next to your worktree (../scratch), never in /tmp or your home directory.
 Do not use sleep or timeout to wait in commands.
 Push with `git push origin HEAD:<branch>` to git.tessallite.io; never force-push.
 """

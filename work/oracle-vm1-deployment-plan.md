@@ -35,7 +35,7 @@ rep". The owner said "vm2"; the prepared containers are on Oracle VM 1
 
 | Lane | Status | Evidence |
 |---|---|---|
-| T1 Tessallite loop on VM 1 | DONE, switched off | tessallite-agents given write on tessallite-workspace; checkouts in all six containers (objects from `/shared/repos/tessallite-workspace.git`); `[repositories.tessallite]`, `tessallite_review` (agent `gpt`), `tessallite_loop` copied from linuxOX; probe 6/6; Routines: `tessallite_loop` off. Blocked from running until (1) Elkabeer is signed in to ChatGPT, (2) the owner decides how fixers meet the run-like-ci rule without Docker in the containers, (3) the linuxOX loop is switched off |
+| T1 Tessallite loop on VM 1 | DONE, switched off | tessallite-agents given write on tessallite-workspace; checkouts in all six containers (objects from `/shared/repos/tessallite-workspace.git`); `[repositories.tessallite]`, `tessallite_review` (agent `gpt`), `tessallite_loop` copied from linuxOX; probe 6/6; Routines: `tessallite_loop` off. Runs after (1) Elkabeer is signed in to ChatGPT and (2) the linuxOX loop is switched off. Test rule replaced on VM 1 (owner: "replace"): smallest proving test in disposable containers on Deploy, no run-like-ci |
 
 
 ## Feasibility: a deploy container with Docker in Docker (owner, 2026-10-26)
