@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 
 __all__ = ["say", "apply", "carry_out"]
 
+MAX_ACTIONS = 20   # one message may queue a whole list of branches the owner named
+
 
 def say(coordinator: "Coordinator", project: str | None, kind: str, text: str, **extra: Any) -> None:
     with coordinator._lock:
@@ -206,7 +208,7 @@ def _routine_card(coordinator: "Coordinator", project: str | None, action: dict[
 
 def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[str, Any]],
            message: str) -> None:
-    for action in actions[:4]:
+    for action in actions[:MAX_ACTIONS]:
         kind = action.get("type")
         if kind == "enrol_branch":
             _enrol(coordinator, project, action, message)
