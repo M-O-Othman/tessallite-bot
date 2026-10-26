@@ -10,7 +10,7 @@
 
 # Known issues
 
-## OPEN: jobs on a Windows host (WSL) die when the SSH session ends
+## FIXED: jobs on a Windows host (WSL) died when the SSH session ended
 
 - Found 2026-10-26 on ALEX, the first job ever sent there (P-20261026-010, Hagras fixing
   `issue-group-20-DEMO-DEPLOY`): the worker started, left an empty `agent.log` and was gone
@@ -27,6 +27,12 @@
   worker so it outlives the SSH session, for example through systemd in WSL
   (`systemd-run --user`) or a WSL instance kept alive, then prove it with the same probe
   and switch the machine back on.
+- Fixed 2026-10-26: `[machines.<name>] worker_launch = "systemd-user"` starts the worker as a
+  transient systemd user unit (`coordinator._start_command`), which belongs to the user's
+  systemd, not to the SSH session. Proved on ALEX with the exact command the coordinator sends:
+  `nohup setsid sleep` was gone 15 s after the session closed; the systemd-user worker was
+  alive, wrote its log, reported the right pid, and Stop's process-group kill ended it. ALEX's
+  WSL runs systemd (`ps -p 1` is systemd).
 
 ## FIXED: Codex on Cleo could not start its sandbox
 

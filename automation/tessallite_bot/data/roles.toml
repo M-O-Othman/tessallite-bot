@@ -1,7 +1,8 @@
 # Roles: what kinds of work a team member takes on.  Edited as content, not code.
 #
-# A role names the actions it allows, the task modes its jobs may run in and the tools it
-# expects on the member's machine (CLI tools, skills, plugins, by name).  Actions guide by
+# A role names the actions it allows, the task modes its jobs may run in, the tools it
+# expects on the member's machine (CLI tools, skills, plugins, by name) and standing
+# instructions every member holding it receives.  Actions guide by
 # prompt: the member is told what its roles allow; nothing here is enforced in code.
 # Add an action by adding a line under [actions]; add a role with a [roles.<id>] table.
 # The configuration file may add or change roles ([roles.<id>]) and actions ([actions]).
@@ -62,6 +63,14 @@ actions = ["modify_code", "address_findings", "run_tests", "commit", "push_assig
            "request_deploy", "ask_chief"]
 modes = ["code"]
 tools = ["git"]
+instructions = """
+When testing needs a running stack and the task gives no details of an existing development
+environment, deploy a new stack of your own on your own machine. Never stop, change, reuse or
+connect to a stack that is already deployed there (other members' stacks, demos). Before
+starting, list what is running (docker ps, ss -ltn) and choose ports no running container or
+process uses, a unique project name (docker compose -p) and your own volumes and networks.
+When testing ends, pass or fail, remove your stack with its containers, volumes and networks,
+and say in your report what you deployed and that it was removed."""
 
 [roles.reviewer]
 label = "Reviewer"

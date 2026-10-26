@@ -358,6 +358,14 @@ python = "python3"
 remote_state_dir = "~/.local/share/tessallite-bot"
 local = false
 
+# A Windows host: SSH opens cmd.exe, so commands run in WSL bash; WSL stops a
+# session's processes when the session ends, so jobs run as systemd user units.
+# [machines.alex]
+# ssh = "Alex"
+# ssh_user = "mothm"
+# remote_shell = "windows-wsl"
+# worker_launch = "systemd-user"
+
 # --------------------------------------------------------------------------
 # [aliases] — the words the user uses for the machines above
 # --------------------------------------------------------------------------

@@ -113,6 +113,10 @@ class MachineConfig:
     # how remote commands reach the host's shell: "posix" (sent as they are) or
     # "windows-wsl" (a Windows host whose SSH opens cmd.exe; commands run in WSL bash)
     remote_shell: str = "posix"
+    # how a job's worker is started so it outlives the SSH session: "setsid" (nohup setsid), or
+    # "systemd-user" (a transient systemd --user unit), needed where the session's end stops its
+    # processes (WSL on Windows)
+    worker_launch: str = "setsid"
 
 
 @dataclass(frozen=True)
@@ -452,6 +456,16 @@ def _remote_shell(body: dict[str, Any], where: str) -> str:
     return value
 
 
+WORKER_LAUNCHES = ("setsid", "systemd-user")
+
+
+def _worker_launch(body: dict[str, Any], where: str) -> str:
+    value = str(body.get("worker_launch") or "setsid")
+    if value not in WORKER_LAUNCHES:
+        raise ConfigError(f"[{where}].worker_launch must be {' or '.join(WORKER_LAUNCHES)}, got {value!r}")
+    return value
+
+
 def _parse_modes(raw: dict[str, Any]) -> dict[str, ModeConfig]:
     modes: dict[str, ModeConfig] = {}
     for name, body in raw.items():
@@ -493,6 +507,7 @@ def _parse_machines(raw: dict[str, Any]) -> dict[str, MachineConfig]:
             max_jobs=_int(body, "max_jobs", where, None),
             checkouts={str(k): str(v) for k, v in (body.get("checkouts") or {}).items()},
             remote_shell=_remote_shell(body, where),
+            worker_launch=_worker_launch(body, where),
         )
     return machines
 

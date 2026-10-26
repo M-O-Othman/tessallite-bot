@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import shlex
 import sqlite3
 import subprocess
@@ -161,6 +162,28 @@ def remote_command_for(remote_shell: str, command: str) -> str:
         encoded = base64.b64encode(command.encode("utf-8")).decode("ascii")
         return f'bash -lc "source <(echo {encoded} | base64 -d)"'
     return command
+
+
+def _start_command(machine: MachineConfig, folder: str, unit: str) -> str:
+    """Start the worker in ``folder`` so it outlives the SSH session; prints the worker's pid.
+
+    The worker leads its own process group either way, so Stop can end the worker and the
+    agent it started together.
+    """
+    run = f"{shlex.quote(machine.python)} worker.py --payload payload.json < /dev/null > agent.log 2>&1"
+    if machine.worker_launch == "systemd-user":
+        # a transient user unit belongs to the user's systemd, not to the SSH session, so the
+        # session's end cannot stop it (WSL stops the session's own processes, setsid or not);
+        # PATH is passed on because the unit does not start from the login shell
+        unit = re.sub(r"[^A-Za-z0-9_.-]", "-", unit)
+        return (f"cd {shlex.quote(folder)} || exit 1; "
+                f"systemd-run --user --collect --quiet --unit={unit} --setenv=PATH "
+                f"-p WorkingDirectory={shlex.quote(folder)} /bin/sh -c {shlex.quote('exec ' + run)} "
+                f"&& systemctl --user show -p MainPID --value {unit}")
+    # "cd || exit;" and not "cd &&": with "&&" the "&" backgrounds the whole list in a subshell
+    # that holds the SSH channel open until the worker ends (the start then times out) and "$!"
+    # names that subshell instead of the worker.
+    return f"cd {shlex.quote(folder)} || exit 1; nohup setsid {run} & echo $!"
 
 
 class Coordinator:
@@ -885,16 +908,7 @@ class Coordinator:
             if code != 0:
                 return f"cannot deliver {module} to {machine.name}: {err.strip()[:400]}"
 
-        start_command = (
-            # "cd || exit;" and not "cd &&": with "&&" the "&" backgrounds the whole list
-            # in a subshell that holds the SSH channel open until the worker ends (the
-            # start then times out) and "$!" names that subshell instead of the worker.
-            f"cd {shlex.quote(remote_dir_str)} || exit 1; "
-            # setsid: the worker leads its own process group, so Stop can end the
-            # worker and the agent it started together
-            f"nohup setsid {shlex.quote(machine.python)} worker.py --payload payload.json "
-            f"< /dev/null > agent.log 2>&1 & echo $!"
-        )
+        start_command = _start_command(machine, remote_dir_str, f"tessallite-bot-{plan.id}-{job.short_id}")
         code, out, err = self._run_remote(machine, start_command)
         if code != 0:
             return f"cannot start worker on {machine.name}: {err.strip()[:400]}"

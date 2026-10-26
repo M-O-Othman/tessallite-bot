@@ -35,6 +35,8 @@ intro = "Worker hosts. Each machine is reached by its host name over SSH (or run
     { key = "create_worktree", type = "bool", label = "Give each job its own worktree" },
     { key = "cleanup_worktree", type = "bool", label = "Remove the worktree after the job" },
     { key = "python", type = "text", label = "Python command" },
+    { key = "remote_shell", type = "select", label = "Shell on the machine", options = ["posix", "windows-wsl"], help = "windows-wsl: a Windows host whose SSH opens cmd.exe; commands run in WSL bash." },
+    { key = "worker_launch", type = "select", label = "How jobs are started", options = ["setsid", "systemd-user"], help = "systemd-user: each job runs as a systemd user unit, so it survives the end of the SSH session. Needed on Windows (WSL), where the session's end stops its processes; WSL must run systemd." },
     { key = "remote_state_dir", type = "text", label = "State folder on the machine" },
   ]
 

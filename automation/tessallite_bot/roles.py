@@ -35,6 +35,7 @@ class RoleConfig:
     modes: tuple[str, ...]
     tools: tuple[str, ...]
     pinned: bool = False
+    instructions: str = ""   # standing instructions every member holding the role receives
 
 
 def _strings(body: dict[str, Any], key: str, where: str) -> tuple[str, ...]:
@@ -64,7 +65,8 @@ def parse_roles(raw_actions: Any, raw_roles: Any) -> tuple[dict[str, str], dict[
         role = RoleConfig(name=name, label=str(body.get("label") or name.replace("_", " ").capitalize()),
                           description=str(body.get("description", "")),
                           actions=_strings(body, "actions", where), modes=_strings(body, "modes", where),
-                          tools=_strings(body, "tools", where), pinned=bool(body.get("pinned", False)))
+                          tools=_strings(body, "tools", where), pinned=bool(body.get("pinned", False)),
+                          instructions=str(body.get("instructions", "")).strip())
         unknown = [a for a in role.actions if a not in actions]
         if unknown:
             raise ConfigError(f"[{where}].actions names {', '.join(unknown)}, which [actions] does not list")
@@ -81,7 +83,8 @@ def _describe(config: "Config", names: tuple[str, ...]) -> list[str]:
         allowed = "; ".join(config.actions[a] for a in role.actions)
         lines.append(f"- {role.label}: {role.description} Allowed: {allowed}."
                      + (f" Modes: {', '.join(role.modes)}." if role.modes else "")
-                     + (f" Tools: {', '.join(role.tools)}." if role.tools else ""))
+                     + (f" Tools: {', '.join(role.tools)}." if role.tools else "")
+                     + (f"\n  Standing instructions for every {role.label}: {role.instructions}" if role.instructions else ""))
     return lines
 
 

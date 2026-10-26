@@ -85,6 +85,11 @@ configuration. It adds and updates; it never deletes anything, and running work 
 * **Model and harness**: ask the Chief of Staff ("put Hazal20m on Claude with
   claude-opus-5-5"). The card names the harness and the model together; the model is never put
   on a harness you did not name. A harness the Bot's machine does not have is refused.
+* **Role instructions**: a role may carry standing instructions every member holding it
+  receives. The Fixer role's: when testing needs a running stack and the task gives no details
+  of an existing development environment, deploy a new stack of your own on your own machine;
+  never stop, change or reuse a stack already deployed there; choose free ports and a unique
+  project name; remove the stack, its volumes and networks after testing.
 * **The Chief of Staff** is fixed: its role is always Chief of Staff, it is always on (its
   loop tool cannot be switched off), and it runs inside this service on the machine the
   service is deployed on, so it cannot be moved. It cannot be deleted. Its name, picture,
@@ -252,6 +257,12 @@ records only; nothing is started, stopped or changed until it can answer properl
   that has the agent, a checkout of the repository and the required capabilities, below its
   limit, least loaded first.
 * Only one job writes a given branch at a time, across all plans and machines.
+
+A Windows machine reached through SSH runs commands in WSL (`remote_shell = "windows-wsl"`).
+WSL stops the processes an SSH session started once the session ends, so such a machine needs
+`worker_launch = "systemd-user"` (Settings, Machines: How jobs are started): each job then runs
+as a systemd user unit and outlives the session. WSL must run systemd (`[boot] systemd=true`
+in `/etc/wsl.conf`).
 
 ## 5. Saved plans (recurring workflows)
 
