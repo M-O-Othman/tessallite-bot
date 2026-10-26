@@ -61,8 +61,8 @@ are deliberately pulled into later phases only where their stories need them (sp
 
 | Lane | Status | Acceptance | Verification |
 |---|---|---|---|
-| B1 Configuration | DONE (ALEX pending owner) | Project `tessallite` on git.tessallite.io, reviews read the GitHub mirror `M-O-Othman/tessallite-workspace-mirror`; routine `tessallite_loop` (integration branch `integration-work`, no waivers, switched off); reviewer `gpt_linuxox` (OpenClaw's GPT-linuxox on Cleo) on machine `cleo_review`; fixers Hazal20m on linuxOX, Faza3 on Cleo, Hagras on ALEX, each with worktrees on its machine's work disk; loop branches writable, `main`, `investor-demo`, `merged-work`, `pending-verrification`, `migration/*`, `preserve/*` protected | config loads; bot probe passes on linuxOX, cleo, cleo_review |
-| B2 ALEX ready | BLOCKED (owner) | WSL on ALEX answers over SSH; Codex, Claude, pi and Git signed in inside WSL; clone at /home/mothm/tessallite-bot/checkouts/tessallite-workspace; machine `alex` enabled | bot probe passes on alex |
+| B1 Configuration | DONE | Project `tessallite` on git.tessallite.io, reviews read the GitHub mirror `M-O-Othman/tessallite-workspace-mirror`; routine `tessallite_loop` (integration branch `integration-work`, no waivers, switched off); reviewer `gpt_linuxox` (OpenClaw's GPT-linuxox on Cleo) on machine `cleo_review`; fixers Hazal20m on linuxOX, Faza3 on Cleo, Hagras on ALEX, each with worktrees on its machine's work disk; loop branches writable, `main`, `investor-demo`, `merged-work`, `pending-verrification`, `migration/*`, `preserve/*` protected | config loads; bot probe passes on linuxOX, cleo, cleo_review |
+| B2 ALEX ready | DONE | WSL on ALEX answers over SSH; Codex, Claude, pi and Git signed in inside WSL; clone at /home/mothm/tessallite-bot/checkouts/tessallite-workspace; machine `alex` enabled | bot probe passes on alex |
 | B3 Cutover | TODO (owner) | OpenClaw's Tessallite loop stopped; group branches enrolled through the Chief of Staff; routine switched on | first branch completes a cycle here |
 
 Known gaps carried into B3 (not blocking configuration):
