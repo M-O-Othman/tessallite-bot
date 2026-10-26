@@ -492,6 +492,38 @@ class TestSoftwareMerge(LoopCase):
         with self.assertRaises(ConfigError):
             loop_git.review_diff(str(self.repo), "main", self.sha, 10)
 
+    def test_each_project_chooses_how_its_review_reaches_the_code(self):
+        """A project's review_by overrides loop_prompts.toml: diff pastes the change, repository names it."""
+        sent = {}
+
+        def review(review_by: str) -> str:
+            repository = SimpleNamespace(base_branch="main", review_by=review_by, review_repository="",
+                                         remote_url="https://github.com/o/sample.git")
+            task = {"project": "default", "branch": "task-one", "scenario": "loop", "tool": "review",
+                    "task": "Review", "context": {}}
+            with mock.patch.object(type(self.config), "repository", lambda _self, name: repository), \
+                    mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)), \
+                    mock.patch.object(loop_adapters, "settings",
+                                      lambda: {**loop_adapters.load_toml(loop_adapters.PROMPTS_FILE),
+                                               "review_by": "repository"}), \
+                    mock.patch.object(loop_adapters, "_start_plan",
+                                      lambda coordinator, project, text, job: sent.update(text=text) or "P1"):
+                loop_adapters.start_review(self.coordinator, task)
+            return sent["text"]
+
+        by_diff = review("diff")
+        self.assertIn("+task", by_diff)              # the change itself is in the prompt
+        self.assertNotIn("o/sample", by_diff)
+        by_repository = review("")                   # unset: the global value (repository) applies
+        self.assertIn("GitHub repository o/sample", by_repository)
+        self.assertNotIn("+task", by_repository)
+
+    def test_a_project_review_mode_must_be_known(self):
+        from tessallite_bot.config_sections import parse_repositories
+        self.assertEqual(parse_repositories({"p": {"review_by": "diff"}})["p"].review_by, "diff")
+        with self.assertRaises(ConfigError):
+            parse_repositories({"p": {"review_by": "email"}})
+
 
 class TestRecovery(LoopCase):
     """L3: the loop recovers instead of freezing (LOOP-3, LOOP-7, LOOP-8)."""

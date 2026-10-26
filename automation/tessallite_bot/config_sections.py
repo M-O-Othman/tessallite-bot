@@ -127,6 +127,10 @@ class RepositoryConfig:
     # the hosted copy a reviewer reads ("owner/name" on GitHub) when the remote itself is
     # not reachable by the reviewer; empty = derived from remote_url
     review_repository: str = ""
+    # how this project's reviews reach the code: "repository" (the reviewer opens the hosted
+    # repository) or "diff" (the change is put in the prompt); empty = review_by in
+    # data/loop_prompts.toml
+    review_by: str = ""
     # rules every fixer on this project receives (tests to run, where to push, scratch space)
     instructions: str = ""
 
@@ -268,9 +272,20 @@ def parse_repositories(raw: dict[str, Any]) -> dict[str, RepositoryConfig]:
             ci_command=str(body.get("ci_command", "")),
             deploy_command=str(body.get("deploy_command", "")),
             review_repository=str(body.get("review_repository", "")).strip(),
+            review_by=_review_by(body, where),
             instructions=str(body.get("instructions", "")),
         )
     return repositories
+
+
+REVIEW_BY = ("repository", "diff")
+
+
+def _review_by(body: dict[str, Any], where: str) -> str:
+    value = str(body.get("review_by", "")).strip()
+    if value and value not in REVIEW_BY:
+        raise ConfigError(f"[{where}].review_by must be one of {', '.join(REVIEW_BY)}, got {value!r}")
+    return value
 
 
 def parse_operators(raw: dict[str, Any]) -> dict[str, OperatorConfig]:

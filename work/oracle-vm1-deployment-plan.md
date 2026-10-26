@@ -1,0 +1,32 @@
+# Tessallite Bot on Oracle VM 1 — plan
+
+Status: IN_PROGRESS. Parent objective from the owner (2026-10-26): "port everything into the
+oracle cloud infrastructure vm machine ... i already prepared a big container (Elkabeer) to
+run Alkabeer and host the gateway and 5 smaller containers for the team, no need to run the
+loop from there but every thing need to be ready, every thing need to be tested by the sample
+rep". The owner said "vm2"; the prepared containers are on Oracle VM 1
+(`instance-20260925-2233`, 132.145.24.186); VM 2 has no container engine.
+
+## Owner decisions (2026-10-26)
+
+- Gateway: "i want it to be accessable from anywhaere , automation.tessallite.io" — HTTPS on
+  VM 1, the bot's own token still required.
+- Sample repository: "Mirror to Forgejo" — File-Commander is imported into git.tessallite.io;
+  the containers push to that copy (Forgejo user `tessallite-agents`); GitHub stays untouched.
+- Team: "All five as fixers" — Faza3, Hazal2om, Hagras, Jonny, Hadeya; harness and model per
+  Bot set later through Elkabeer.
+- Each machine uses its own harness sign-in; the owner signs in. No credentials are copied
+  from linuxOX, Cleo or ALEX.
+- The Tessallite loop keeps running on linuxOX; VM 1 is not switched to it.
+
+## Lanes
+
+| Lane | Status | Acceptance |
+|---|---|---|
+| V1 Sample repository on Forgejo | DONE (2026-10-26): private `tessallite/File-Commander` created through the API as `tessallite`, all 3 GitHub branches pushed (`git ls-remote` of both identical: main 06668691, lite-version 32d96921, loop-lite-version a140c17c); `tessallite-agents` permission `write`; GitHub and the linuxOX checkout untouched | `tessallite/File-Commander` on git.tessallite.io with all branches; `tessallite-agents` has write; the linuxOX sample is untouched |
+| V2 Per-project review mode | DONE (2026-10-26): `[repositories.<id>].review_by` (`repository`/`diff`, validated) overrides the global value in `start_review`; tests `test_each_project_chooses_how_its_review_reaches_the_code`, `test_a_project_review_mode_must_be_known`; full suite 285 passed | a project can set `review_by = "diff"`; the Forgejo sample uses it; the GitHub-mirror projects keep `repository`; tests |
+| V3 Bot service in the Elkabeer container | TODO | tessallite-bot installed from git.tessallite.io, runs as a supervised service that restarts with the container, state on the container's volume, token in a `.env` outside the repo |
+| V4 Team machines | TODO | Elkabeer reaches the five containers over SSH by name; each has a checkout of the sample and a worktree folder; the machine probe passes for all five |
+| V5 Gateway | TODO | https://automation.tessallite.io serves the page with a valid certificate; API refused without the token; only 80/443 opened; container SSH stays on loopback |
+| V6 Sample test | TODO | on the Forgejo sample: a routine run goes review → Chief of Staff → fixer → merge into the sample's integration branch, or stops exactly at a missing owner sign-in with that step named |
+| V7 Runbook | TODO | `deploy/oracle-vm1/` (README, Caddyfile, service, config template without secrets, idempotent setup script); docs updated; committed and pushed |

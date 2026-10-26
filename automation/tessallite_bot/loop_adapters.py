@@ -132,7 +132,7 @@ def hosted_name(remote_url: str | None) -> str:
     match = HOSTED.search(remote_url or "")
     if not match:
         raise ConfigError("reviewing by repository needs a GitHub remote_url for the project; "
-                          "set review_by = \"diff\" in loop_prompts.toml otherwise")
+                          "set review_by = \"diff\" for the project otherwise")
     return match.group(1)
 
 
@@ -153,7 +153,7 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
         base_args = {"since": task["context"].get("review_base") or trust.get("sha")}
     else:
         base_args = {"also": integration}
-    if cfg.get("review_by", "diff") == "repository":
+    if (repository.review_by or cfg.get("review_by", "diff")) == "repository":
         # the reviewer reads the exact commit in the hosted repository: no size limit
         base = loop_git.review_base(repo, repository.base_branch, head, **base_args)
         hosted = repository.review_repository or hosted_name(repository.remote_url)

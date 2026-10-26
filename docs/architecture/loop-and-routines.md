@@ -49,6 +49,16 @@ integration_review ──review──► chief_assesses_integration ──truste
 | Trust is tied to the integration tip: a push outside the loop makes it untrusted and queues a review of what arrived; with no trusted starting point the owner is asked once (trust the current commit, or review it first) | `loop_driver._merge_allowed` |
 | A step that fails for a passing reason is retried after the pause, up to `max_attempts`; a branch that moved after its review goes back to review; adding a paused branch again resumes it, adding the integration branch starts at its review | `loop_driver._retry_or_fail`, `scenario_runs.restart`, `loop_enrol.enrol` |
 
+## How a review reaches the code
+
+Each project chooses with `review_by` in `[repositories.<id>]`; without it the global
+`review_by` in `data/loop_prompts.toml` applies (`loop_adapters.start_review`).
+
+| `review_by` | The review prompt |
+|---|---|
+| `repository` | names the hosted GitHub repository (`review_repository`, else `remote_url`), the branch, the exact commit and the fork point; the reviewer opens the code there, with no size limit |
+| `diff` | carries the change itself, up to `max_diff_chars`; a larger change blocks the step. Use it for a private remote the reviewer cannot open, such as the Forgejo sample |
+
 ## Policy per routine
 
 `[scenarios.<id>.policy]` holds the severities that block, the outcomes that approve or

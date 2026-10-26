@@ -40,7 +40,8 @@ applies. `Config.operator_harness` is the one rule for which harness a Bot uses.
 ## Reviews
 
 A review step runs the review tool's harness (`[tools.<id>].agent`, else
-`review_agent` in `data/loop_prompts.toml`) on any machine that has it. With
+`review_agent` in `data/loop_prompts.toml`) on any machine that has it. The project's own
+`review_by` decides, else the global one in `data/loop_prompts.toml`. With
 `review_by = "repository"` the prompt names the hosted repository (the project's
 `review_repository`, else its GitHub `remote_url`), the branch, the exact commit and the fork
 point; the reviewer reads the code there. With `review_by = "diff"` the change is pasted into
