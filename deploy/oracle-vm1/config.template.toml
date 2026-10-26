@@ -644,8 +644,8 @@ start_event = "branch_queued"
 [scenarios.tessallite_loop.policy]
 blocking_severities = ["CRITICAL", "HIGH"]
 minor_severities = ["MEDIUM", "LOW"]
-approving_outcomes = ["ready_to_merge"]
-clean_outcomes = ["trusted"]
+approving_outcomes = ["ready_to_merge", "trusted"]   # no CRITICAL or HIGH: the integration branch is trusted, so merges go on
+clean_outcomes = []
 waiver_outcomes = []
 trust_outcomes = ["trusted"]
 fallback_outcome = "needs_fix"
@@ -694,7 +694,7 @@ reported = "chief_assesses_integration"
 failed = "$blocked"
 
 [scenarios.tessallite_loop.steps.chief_assesses_integration]
-task = "Chief of Staff decides: no findings at all means trusted; any finding, including MEDIUM and LOW, needs fixing"
+task = "Chief of Staff decides: no CRITICAL or HIGH findings means trusted, so the next ready branch may merge; CRITICAL or HIGH needs fixing"
 tool = "chief_of_staff"
 
 [scenarios.tessallite_loop.steps.chief_assesses_integration.outcomes]

@@ -164,8 +164,10 @@ the reason; **Discard changes** goes back to the saved routine.
    pushes, and the branch is reviewed again until it converges; then software merges it into
    the scenario's integration branch.
 5. After a merge, the integration branch is untrusted: it is reviewed first, and nothing else
-   merges into it until the Chief of Staff marks it trusted (or waives minor findings with a
-   written reason).
+   merges into it until the Chief of Staff marks it trusted. Which findings stop trust is the
+   routine's policy: with `trusted` among `approving_outcomes` (the Tessallite loop), only
+   CRITICAL and HIGH findings stop it, and the next converged branch merges while MEDIUM and LOW
+   findings remain; with `trusted` among `clean_outcomes`, any finding stops it.
 
 The Chief of Staff and the review service remain tools, not fixer Bots. Their recorded
 activities appear in the live work panel; fixer Bots retain their personalities and avatars
