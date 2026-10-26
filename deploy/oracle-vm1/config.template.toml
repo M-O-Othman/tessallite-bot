@@ -5,9 +5,11 @@
 # from the Settings pages or through Elkabeer). The web token lives in the .env next to it
 # (TESSALLITE_BOT_WEB_TOKEN); Git and harness sign-ins stay in each container.
 #
-# Layout in every container:  /root/work/checkouts/File-Commander  the bot's clone
-#                             /root/work/worktrees                 one worktree per job
-#                             /root/.local/share/tessallite-bot    state
+# Layout: Elkabeer           /root/work/checkouts/<repository>      the bot's clones
+#                            /root/work/worktrees                   one worktree per job
+#         team container <N> /shared/work/<N>/checkouts/<repository>, /shared/work/<N>/worktrees
+#                            (under /shared so the Deploy container's Docker sees them)
+#         every container    /root/.local/share/tessallite-bot      state
 
 [paths]
 state_root     = "/root/.local/share/tessallite-bot"
@@ -246,14 +248,14 @@ local = false
 agents = ["codex", "claude", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
-worktree_root = "/root/work/worktrees"
+worktree_root = "/shared/work/Faza3/worktrees"
 create_worktree = true
 cleanup_worktree = true
 max_jobs = 1
 
 [machines.faza3.checkouts]
-sample = "/root/work/checkouts/File-Commander"
-tessallite = "/root/work/checkouts/tessallite-workspace"
+sample = "/shared/work/Faza3/checkouts/File-Commander"
+tessallite = "/shared/work/Faza3/checkouts/tessallite-workspace"
 
 [machines.hazal2om]
 enabled = true
@@ -264,14 +266,14 @@ local = false
 agents = ["codex", "claude", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
-worktree_root = "/root/work/worktrees"
+worktree_root = "/shared/work/Hazal2om/worktrees"
 create_worktree = true
 cleanup_worktree = true
 max_jobs = 1
 
 [machines.hazal2om.checkouts]
-sample = "/root/work/checkouts/File-Commander"
-tessallite = "/root/work/checkouts/tessallite-workspace"
+sample = "/shared/work/Hazal2om/checkouts/File-Commander"
+tessallite = "/shared/work/Hazal2om/checkouts/tessallite-workspace"
 
 [machines.hagras]
 enabled = true
@@ -282,14 +284,14 @@ local = false
 agents = ["codex", "claude", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
-worktree_root = "/root/work/worktrees"
+worktree_root = "/shared/work/Hagras/worktrees"
 create_worktree = true
 cleanup_worktree = true
 max_jobs = 1
 
 [machines.hagras.checkouts]
-sample = "/root/work/checkouts/File-Commander"
-tessallite = "/root/work/checkouts/tessallite-workspace"
+sample = "/shared/work/Hagras/checkouts/File-Commander"
+tessallite = "/shared/work/Hagras/checkouts/tessallite-workspace"
 
 [machines.jonny]
 enabled = true
@@ -300,14 +302,14 @@ local = false
 agents = ["codex", "claude", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
-worktree_root = "/root/work/worktrees"
+worktree_root = "/shared/work/Jonny/worktrees"
 create_worktree = true
 cleanup_worktree = true
 max_jobs = 1
 
 [machines.jonny.checkouts]
-sample = "/root/work/checkouts/File-Commander"
-tessallite = "/root/work/checkouts/tessallite-workspace"
+sample = "/shared/work/Jonny/checkouts/File-Commander"
+tessallite = "/shared/work/Jonny/checkouts/tessallite-workspace"
 
 [machines.hadeya]
 enabled = true
@@ -318,14 +320,14 @@ local = false
 agents = ["codex", "claude", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
-worktree_root = "/root/work/worktrees"
+worktree_root = "/shared/work/Hadeya/worktrees"
 create_worktree = true
 cleanup_worktree = true
 max_jobs = 1
 
 [machines.hadeya.checkouts]
-sample = "/root/work/checkouts/File-Commander"
-tessallite = "/root/work/checkouts/tessallite-workspace"
+sample = "/shared/work/Hadeya/checkouts/File-Commander"
+tessallite = "/shared/work/Hadeya/checkouts/tessallite-workspace"
 
 [aliases]
 elkabeer = "elkabeer"

@@ -1,6 +1,10 @@
 # Merged by `docker compose` with /opt/agents/compose.yaml (setup.sh copies it there).
 # Elkabeer also runs Tessallite Bot and Caddy; only Elkabeer publishes 80 and 443.
 # Every container's SSH port stays on the VM's loopback (compose.yaml).
+# Deploy is the team's Docker: a privileged Docker-in-Docker daemon on the compose network
+# (tcp://deploy:2375, no published port). Whoever reaches it controls the VM (owner's
+# choice, 2026-10-26). It sees /shared at the same path as the team, so test runs can
+# bind-mount the fixers' worktrees (/shared/work/<Name>/...).
 services:
   elkabeer:
     init: true                                   # tini as PID 1 reaps finished jobs
@@ -8,3 +12,18 @@ services:
     ports: ["80:80", "443:443"]
     volumes:
       - /opt/agents/elkabeer:/opt/elkabeer:ro
+  deploy:
+    image: docker:27.5.1-dind
+    container_name: Deploy
+    hostname: Deploy
+    privileged: true
+    restart: unless-stopped
+    mem_limit: 4096m
+    cpus: 2.0
+    environment:
+      DOCKER_TLS_CERTDIR: ""                     # plain TCP 2375, on the compose network only
+    volumes:
+      - /srv/agents-shared:/shared
+      - deploy-docker:/var/lib/docker
+volumes:
+  deploy-docker: {}

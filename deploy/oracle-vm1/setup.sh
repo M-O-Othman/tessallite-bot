@@ -10,7 +10,8 @@
 #      gitconfig to /opt/agents (backups of changed files: <file>.bak-<time>)
 #   3. Elkabeer: Python environment for the bot, Caddy, the GPT bridge environment
 #   4. Elkabeer: SSH key for the team containers (public half in /opt/agents/authorized_keys)
-#   5. every container: the sample checkout and the worktree folder
+#   5. every container: the sample and Tessallite checkouts and the worktree folder (team
+#      containers under /shared/work/<Name>); the team's Docker CLI points at Deploy
 #   6. Elkabeer: configuration from config.template.toml and the token .env, when missing
 #   7. the VM firewall opens 80 and 443; Elkabeer is recreated only when its compose
 #      definition changed
@@ -116,28 +117,40 @@ if ! grep -qxF "$PUB" "$AGENTS/authorized_keys"; then
     echo "   added Elkabeer's key to $AGENTS/authorized_keys"
 fi
 
-say "5. sample checkout and worktree folder in every container"
-for c in "$ELK" "${TEAM[@]}"; do
-    in_c "$c" "set -e
-      mkdir -p /root/work/checkouts /root/work/worktrees /root/.local/share/tessallite-bot
-      if [ -d /root/work/checkouts/File-Commander/.git ]; then
-        git -C /root/work/checkouts/File-Commander fetch -q --prune origin
-      else git clone -q $SAMPLE_URL /root/work/checkouts/File-Commander; fi
-      echo \"   $c: \$(git -C /root/work/checkouts/File-Commander rev-parse --short HEAD)\""
-done
-
-say "5. (continued) Tessallite workspace checkout in every container"
-# One shared object store in /shared (never prune or delete it: every checkout borrows
-# its objects); each container's clone only holds what it adds itself.
+say "5. checkouts and worktree folders in every container"
+# Elkabeer works in /root/work. A team container works in /shared/work/<Name>, so the
+# Deploy container's Docker sees its worktrees at the same path (test runs bind-mount them).
+# The Tessallite clones borrow objects from one bare store in /shared: never prune or delete it.
+work_of() { if [ "$1" = "$ELK" ]; then echo /root/work; else echo "/shared/work/$1"; fi; }
 in_c "$ELK" "set -e
   if [ -d $TESS_STORE ]; then git -C $TESS_STORE fetch -q --prune origin '+refs/heads/*:refs/heads/*'
   else git clone -q --bare $TESS_URL $TESS_STORE; git -C $TESS_STORE config gc.auto 0; fi"
 for c in "$ELK" "${TEAM[@]}"; do
+    w=$(work_of "$c")
     in_c "$c" "set -e
-      if [ -d /root/work/checkouts/tessallite-workspace/.git ]; then
-        git -C /root/work/checkouts/tessallite-workspace fetch -q --prune origin
-      else git clone -q --reference $TESS_STORE $TESS_URL /root/work/checkouts/tessallite-workspace; fi
-      echo \"   $c: tessallite-workspace \$(git -C /root/work/checkouts/tessallite-workspace rev-parse --short HEAD)\""
+      mkdir -p $w/checkouts $w/worktrees /root/.local/share/tessallite-bot
+      get() { if [ -d $w/checkouts/\$1/.git ]; then git -C $w/checkouts/\$1 fetch -q --prune origin
+              else git clone -q \$3 \$2 $w/checkouts/\$1; fi
+              echo \"   $c: \$1 \$(git -C $w/checkouts/\$1 rev-parse --short HEAD)\"; }
+      get File-Commander $SAMPLE_URL ''
+      get tessallite-workspace $TESS_URL '--reference $TESS_STORE'
+      # the clones made before the move to /shared (setup.sh's own, nothing else)
+      if [ $w != /root/work ] && [ -d /root/work/checkouts ]; then rm -rf /root/work; echo '   $c: removed /root/work'; fi"
+done
+
+say "5d. Docker for the team: the CLI, pointed at the Deploy container"
+DOCKER_CLI_VERSION=27.5.1
+(cd "$AGENTS" && docker compose up -d deploy)
+for _ in $(seq 1 30); do docker exec Deploy docker info >/dev/null 2>&1 && break; sleep 2; done
+for c in "${TEAM[@]}"; do
+    in_c "$c" "set -e
+      if ! /usr/local/bin/docker --version 2>/dev/null | grep -q ' $DOCKER_CLI_VERSION,'; then
+        curl -fsSL https://download.docker.com/linux/static/stable/aarch64/docker-$DOCKER_CLI_VERSION.tgz \
+          | tar -xz -C /usr/local/bin --strip-components=1 docker/docker
+      fi
+      docker context inspect deploy >/dev/null 2>&1 || docker context create -q deploy --docker host=tcp://deploy:2375 >/dev/null
+      docker context use deploy >/dev/null
+      echo \"   $c: \$(docker version --format 'client {{.Client.Version}}, daemon {{.Server.Version}}' 2>&1)\""
 done
 
 say "5a. the GPT command and its sign-in helper in every container"
@@ -188,7 +201,7 @@ if systemctl is-active -q firewalld; then
     [ $changed = 0 ] || firewall-cmd -q --reload
     echo "   firewalld: $(firewall-cmd --list-services)"
 fi
-(cd "$AGENTS" && docker compose up -d elkabeer)
+(cd "$AGENTS" && docker compose up -d elkabeer deploy)
 
 say "8. waiting for the bot"
 for _ in $(seq 1 60); do

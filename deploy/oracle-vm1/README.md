@@ -9,7 +9,8 @@ is `/opt/agents`.
 | Container | Runs | Reached as |
 |---|---|---|
 | Elkabeer (3 GB, 2 CPU) | `tessallite-bot web` on 127.0.0.1:8123, Caddy on 80/443, the GPT review bridge, the Chief of Staff harness (codex), the controller's sample checkout | https://automation.tessallite.io ; SSH on VM loopback 2200 |
-| Faza3, Hazal2om, Hagras, Jonny, Hadeya (1.5 GB, 1 CPU) | one fixer Bot each (codex, claude); the bot's sample checkout | from Elkabeer: `ssh faza3` (and so on) on the compose network; SSH on VM loopback 2201-2205 |
+| Faza3, Hazal2om, Hagras, Jonny, Hadeya (1.5 GB, 1 CPU) | one fixer Bot each (codex, claude); checkouts and worktrees in `/shared/work/<Name>`; the Docker CLI, pointed at Deploy | from Elkabeer: `ssh faza3` (and so on) on the compose network; SSH on VM loopback 2201-2205 |
+| Deploy (4 GB, 2 CPU, privileged) | the team's Docker daemon (Docker in Docker, `docker:27.5.1-dind`), images in the `deploy-docker` volume | `tcp://deploy:2375` on the compose network only; no published port |
 
 Inside Elkabeer:
 
@@ -24,8 +25,9 @@ Inside Elkabeer:
 | `/root/.local/state/elkabeer/*.log` | logs of sshd, the bot and Caddy |
 | `/root/.local/bin/caddy` | Caddy (`GPT` and `gpt-signin` are in `/usr/local/bin` in every container) |
 
-Every container: `/root/work/checkouts/File-Commander` (the bot's clone of the sample) and
-`/root/work/worktrees` (one worktree per job). `/root` is each container's named volume, so
+Elkabeer: `/root/work/checkouts/<repository>` and `/root/work/worktrees`. Team container
+`<Name>`: `/shared/work/<Name>/checkouts/<repository>` and `/shared/work/<Name>/worktrees`
+(one worktree per job). `/root` is each container's named volume, so
 all of this survives a container being recreated.
 
 On the VM: `/opt/agents/compose.override.yaml` (Elkabeer's command, ports 80/443, the
@@ -39,6 +41,23 @@ The containers run without systemd. Elkabeer's command is `elkabeer-start.sh` un
 again 5 seconds after it exits. The container's `restart: unless-stopped` brings everything
 back after a Docker or VM restart. Stopping the bot never stops a running job: workers run
 detached (`setsid`) in their own containers.
+
+## Docker for the team (Deploy)
+
+`run-like-ci.sh` and other Docker work from a fixer run on the Deploy container's daemon:
+each team container has the Docker CLI (`/usr/local/bin/docker`) with the context `deploy`
+(`tcp://deploy:2375`). Bind mounts are resolved by that daemon, so the fixers work under
+`/shared/work/<Name>`, which Deploy sees at the same path. `run-like-ci.sh` names its
+network and Postgres container by machine and process, so several fixers can test at once.
+
+Deploy runs privileged: anything that can reach `tcp://deploy:2375` (every container on the
+compose network) controls the VM. Its port is not published.
+
+```bash
+$VM sudo docker exec Faza3 docker ps                       # the team's view of Deploy
+$VM sudo docker exec Deploy docker system df               # images and space
+$VM sudo docker exec Deploy docker image prune -af         # free space (keeps nothing unused)
+```
 
 ## Network
 
