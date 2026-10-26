@@ -868,11 +868,14 @@ class Coordinator:
                 return f"cannot deliver {module} to {machine.name}: {err.strip()[:400]}"
 
         start_command = (
-            f"cd {shlex.quote(remote_dir_str)} && "
+            # "cd || exit;" and not "cd &&": with "&&" the "&" backgrounds the whole list
+            # in a subshell that holds the SSH channel open until the worker ends (the
+            # start then times out) and "$!" names that subshell instead of the worker.
+            f"cd {shlex.quote(remote_dir_str)} || exit 1; "
             # setsid: the worker leads its own process group, so Stop can end the
             # worker and the agent it started together
             f"nohup setsid {shlex.quote(machine.python)} worker.py --payload payload.json "
-            f"> agent.log 2>&1 & echo $!"
+            f"< /dev/null > agent.log 2>&1 & echo $!"
         )
         code, out, err = self._run_remote(machine, start_command)
         if code != 0:
