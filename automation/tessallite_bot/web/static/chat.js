@@ -568,6 +568,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
 initProjectSelector(document.getElementById('projectSelect'));
 loadPromptChips();
 loadChief().then(showConversation);
+// a Bot or Chief of Staff edit in the team panel: show the new name, picture and details
+window.addEventListener('chief:changed', () => loadChief());
 refreshStatus();
 setInterval(refreshStatus, 30000);
 autoGrow();

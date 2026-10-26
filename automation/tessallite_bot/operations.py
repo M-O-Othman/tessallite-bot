@@ -20,7 +20,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
-from . import events, narrator, scenario_runs, task_ledger
+from . import events, harness_defaults, narrator, scenario_runs, task_ledger
 from .agents import harness_model
 from .config import ConfigError
 
@@ -234,7 +234,9 @@ def _operators(coordinator, rows, index, unreachable, project: str | None = None
             machine_reachable=not is_unreachable,
             active_harness=current["harness"] if current else group["preferred_harness"],
         )
-        group.update(model=running_model(cfg, group["active_harness"], group.pop("bot_model", "")))
+        model, effort = running_model(coordinator, group["machine"], group["active_harness"],
+                                      group.pop("bot_model", ""), group.get("effort", ""))
+        group.update(model=model, effort=effort)
         group.update(
             current=current,
             last_event=max((c["last_event"] for c in cards if c["last_event"]), key=lambda e: e["utc"], default=None),
@@ -253,12 +255,15 @@ def _operators(coordinator, rows, index, unreachable, project: str | None = None
     return out
 
 
-def running_model(cfg, harness: str | None, chosen: str = "") -> str:
-    """The model a harness runs: the Bot's own choice, else the one its arguments name ('' = its default)."""
-    if chosen:
-        return chosen
-    agent = cfg.agents.get(harness or "")
-    return harness_model(agent) if agent else ""
+def running_model(coordinator, machine: str, harness: str | None, chosen: str = "",
+                  chosen_effort: str = "") -> tuple[str, str]:
+    """(model, effort) a harness runs on a machine: the Bot's own choice, else the model its
+    arguments name, else its own settings file there; '' when none of them says."""
+    agent = coordinator.config.agents.get(harness or "")
+    if agent is None:
+        return chosen, chosen_effort
+    file_model, file_effort = harness_defaults.defaults(coordinator, machine, agent.name)
+    return (chosen or harness_model(agent) or file_model), (chosen_effort or file_effort)
 
 
 def _branches(coordinator, rows, index) -> list[dict[str, Any]]:

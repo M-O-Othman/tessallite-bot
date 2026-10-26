@@ -26,20 +26,18 @@
       <div class="team-side-heading">
         <span class="eyebrow">Your team</span>
         <span id="teamCount" class="team-count"></span>
+        <button id="botAdd" class="icon-button" type="button" title="Add a Bot" aria-label="Add a Bot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></button>
       </div>
-      <a class="chief-profile" href="/settings#chief" title="Edit the Chief of Staff">
+      <div class="chief-profile">
         <span class="chief-portrait" data-chief-avatar></span>
         <div><strong data-chief-name>Chief of Staff</strong><span class="role-badge" data-chief-role>Planning and coordination</span>
           <span class="runtime-line" data-chief-runtime></span>
           <span class="chief-tools" data-chief-tools></span></div>
-        <span class="chief-edit">Edit</span>
-      </a>
+        <button id="chiefEdit" class="icon-button member-edit" type="button" title="Edit the Chief of Staff" aria-label="Edit the Chief of Staff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M13.5 6.5l4 4" stroke="currentColor" stroke-width="1.7"/></svg></button>
+      </div>
       <div class="team-divider"><span>CODING BOTS</span></div>
       <div id="teamRoster" class="team-roster">
         <div class="team-empty">Loading the team…</div>
-      </div>
-      <div id="teamFooter" class="team-footer">
-        <a href="/settings#operators">Manage Bots</a>
       </div>
     </aside>
 
@@ -80,10 +78,6 @@
         <a href="/automation" class="live-automation-link">Automation</a>
       </div>
       <div id="liveSummary" class="live-overview" aria-live="polite">Connecting to the coordinator…</div>
-      <section id="focusSection" class="live-section" hidden>
-        <h3>Selected team member</h3>
-        <div id="teamFocus"></div>
-      </section>
       <section class="live-section">
         <div class="live-section-head"><h3>Live network</h3>
           <button id="netEnlarge" class="link-button" type="button" aria-haspopup="dialog">Enlarge</button></div>

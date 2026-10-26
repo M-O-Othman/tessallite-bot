@@ -178,6 +178,9 @@ max_jobs_per_machine    = 1
 ssh_connect_timeout     = 15
 remote_command_timeout  = 120
 result_poll_seconds     = 5.0
+# How often a harness's own default model is read again from each machine (see
+# [agents.*] defaults_file); the pages use the last answer meanwhile.
+harness_defaults_refresh_seconds = 600.0
 
 # --------------------------------------------------------------------------
 # [validation] — what the coordinator enforces on the planner's output
@@ -238,6 +241,11 @@ timeout_seconds = 3600
 model_args = ["-m", "{model}"]
 effort_args = ["-c", "model_reasoning_effort={effort}"]
 model_position = 1
+# where Codex keeps its own default model on each machine: Bot cards without a model of
+# their own show what this file says
+defaults_file = "~/.codex/config.toml"
+default_model_key = "model"
+default_effort_key = "model_reasoning_effort"
 
 [agents.codex.sandbox_by_mode]
 read = "read-only"

@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from .. import conversation, narrator, routines
+from .. import conversation, harness_defaults, narrator, routines
 from ..operations import running_model
 from ..config import ConfigError
 from ..coordinator import Coordinator
@@ -95,9 +95,10 @@ def get_chief(request: Request) -> dict[str, Any]:
     chief = config.chief
     harness = config.planner.agent
     tools = [{"label": t.label, "description": t.description} for t in config.tools.values() if t.enabled]
+    model, effort = running_model(_coordinator(request), harness_defaults.LOCAL, harness)
     return {"id": "chief", "name": chief.display_name, "role": chief.role, "avatar": chief.avatar,
             "machine": socket.gethostname(), "harness": harness,
-            "model": running_model(config, harness), "tools": tools}
+            "model": model, "effort": effort, "tools": tools}
 
 
 @router.get("/routines")

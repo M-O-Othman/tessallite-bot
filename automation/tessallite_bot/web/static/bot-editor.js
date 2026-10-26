@@ -1,0 +1,77 @@
+// tessallite-bot — the editor dialog for a Bot or the Chief of Staff, opened from the team
+// panel.  Fields come from data/settings_pages.toml (tables "operators" and "chief") through
+// /api/settings; every save is validated by the server, which keeps a backup.
+// The Chief of Staff has no delete: there is always exactly one.
+
+import { api, esc } from './common.js';
+import { botAvatarMarkup, hydrateBotAvatars } from './avatars.js';
+import { avatarControls, collect, formHtml, notice } from './settings-form.js';
+
+function sectionFor(settings, table) {
+  for (const page of settings.pages) for (const s of page.sections || []) if (s.table === table) return s;
+  throw new Error(`the configuration pages define no table ${table}`);
+}
+
+// openEditor({chief: true}) | openEditor({id}) | openEditor({}) for a new Bot
+export async function openEditor({ id = null, chief = false, onSaved = () => {} } = {}) {
+  const settings = await api('/api/settings');
+  const table = chief ? 'chief' : 'operators';
+  const section = sectionFor(settings, table);
+  const values = chief ? (settings.values.chief || {}) : (id ? (settings.values.operators || {})[id] || {} : {});
+  const title = chief ? 'Chief of Staff' : (id ? values.display_name || id : 'New Bot');
+  const pictureId = chief ? 'chief' : id;
+
+  const dialog = document.createElement('dialog');
+  dialog.className = 'bot-editor';
+  dialog.setAttribute('aria-label', 'Edit ' + title);
+  dialog.innerHTML = `<form method="dialog" class="bot-editor-form">
+    <div class="bot-editor-head">
+      ${pictureId ? `<span>${botAvatarMarkup(pictureId, values.avatar, title)}</span>` : ''}
+      <h2>${esc(title)}</h2><div class="actions" data-picture></div></div>
+    ${!chief && !id ? `<div class="field"><label>Bot ID</label><input type="text" name="entry-name" required
+      pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,63}"><div class="help">Letters, digits, - and _. Upload its picture after the first save.</div></div>` : ''}
+    ${formHtml(section, values, settings.options)}
+    <div class="notice" data-msg hidden></div>
+    <div class="actions bot-editor-actions">
+      <button class="btn btn-primary" type="submit" data-save>Save</button>
+      <button class="btn" type="button" data-cancel>Cancel</button>
+      ${!chief && id ? '<button class="btn btn-danger" type="button" data-delete>Delete Bot</button>' : ''}
+    </div></form>`;
+  document.body.appendChild(dialog);
+  const form = dialog.querySelector('form');
+  const msg = dialog.querySelector('[data-msg]');
+  if (pictureId) {
+    avatarControls(dialog.querySelector('[data-picture]'), dialog, pictureId);
+    hydrateBotAvatars(dialog);
+  }
+  const close = () => { dialog.close(); dialog.remove(); };
+  dialog.addEventListener('cancel', () => dialog.remove());
+  dialog.querySelector('[data-cancel]').addEventListener('click', close);
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = chief ? null : (id || form.querySelector('[name="entry-name"]').value.trim());
+    const url = chief ? '/api/settings/chief' : '/api/settings/operators/' + encodeURIComponent(name);
+    try {
+      await api(url, { method: 'PUT', body: { values: collect(form, section) } });
+      close();
+      onSaved();
+    } catch (err) { notice(msg, false, err.message); }
+  });
+
+  const remove = dialog.querySelector('[data-delete]');
+  if (remove) remove.addEventListener('click', () => {
+    const bar = remove.parentElement;
+    bar.innerHTML = `<span class="card-sub">Delete ${esc(title)}? Its picture is deleted too.</span>
+      <button class="btn btn-danger" type="button" data-yes>Delete</button><button class="btn" type="button" data-no>Keep</button>`;
+    bar.querySelector('[data-no]').addEventListener('click', close);
+    bar.querySelector('[data-yes]').addEventListener('click', async () => {
+      try {
+        await api('/api/settings/operators/' + encodeURIComponent(id), { method: 'DELETE' });
+        close();
+        onSaved();
+      } catch (err) { notice(msg, false, err.message); }
+    });
+  });
+  dialog.showModal();
+}

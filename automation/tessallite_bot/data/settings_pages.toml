@@ -7,6 +7,8 @@
 #   json      a JSON object (for values that are lists inside a table)
 #   select    one of `options`; `options_from` fills them from the configuration
 #             (agents, machines, repositories, saved_plans, notifications, modes)
+# A page with `workspace = true` is not listed on the configuration pages: its tables are
+# edited in the workspace's editor dialog, which uses the same fields.
 # Keys present in the file but not listed here are kept unchanged when a form is saved.
 
 [[pages]]
@@ -44,6 +46,7 @@ intro = "Worker hosts. Each machine is reached by its host name over SSH (or run
 
 [[pages]]
 id = "chief"
+workspace = true   # edited in the workspace (the pencil on its card), not on these pages
 title = "Chief of Staff"
 intro = "The one Chief of Staff you talk to. It plans, assigns work to Bots and tools, and keeps you informed. Its profile shapes how it looks and speaks; project rules and safety checks still apply."
 
@@ -61,6 +64,7 @@ intro = "The one Chief of Staff you talk to. It plans, assigns work to Bots and 
 
 [[pages]]
 id = "operators"
+workspace = true   # edited in the workspace (the pencil on its card), not on these pages
 title = "Bots"
 intro = "Your independent coding Bots. Give each Bot a permanent identity, machine, harnesses and work instructions."
 
@@ -98,6 +102,9 @@ intro = "Coding harness commands installed on your machines and assigned to Bots
     { key = "model_args", type = "list", label = "How it takes a model", help = "Arguments with {model}, for example -m {model}. Empty: Bots on this harness keep its default model." },
     { key = "effort_args", type = "list", label = "How it takes an effort", help = "Arguments with {effort}, for example -c model_reasoning_effort={effort}." },
     { key = "model_position", type = "int", label = "Insert model arguments after", help = "How many of the arguments come first; 1 places them after a subcommand such as exec." },
+    { key = "defaults_file", type = "text", label = "Its own settings file", help = "The TOML file where the harness keeps its default model on each machine, for example ~/.codex/config.toml. Shown on Bot cards that have no model of their own." },
+    { key = "default_model_key", type = "text", label = "Default model key in that file", help = "For example model." },
+    { key = "default_effort_key", type = "text", label = "Default effort key in that file", help = "For example model_reasoning_effort." },
     { key = "message_file", type = "bool", label = "Writes its final message to {message_file}" },
     { key = "output_file", type = "text", label = "Output artefact name" },
     { key = "require_nonempty_output", type = "bool", label = "Empty output blocks the job" },

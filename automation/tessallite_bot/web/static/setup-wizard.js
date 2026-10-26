@@ -247,7 +247,7 @@ async function review() {
       try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ }
       out.className = 'notice notice-ok';
       out.innerHTML = `Saved: ${esc(r.summary)}.${r.token_created ? ' A web token was created in ~/.config/tessallite-bot/.env; enter it in Settings under This browser.' : ''}
-        ${r.restarting ? ' The server is restarting in normal mode...' : ' <a href="/settings#operators">Upload Bot PNGs</a> · <a href="/">Open the workspace</a>.'}`;
+        ${r.restarting ? ' The server is restarting in normal mode...' : ' <a href="/">Open the workspace</a> (upload Bot pictures with the pencil on each Bot).'}`;
       if (r.restarting) waitForRestart();
     } catch (e) { out.className = 'notice notice-error'; out.textContent = e.message; }
   });

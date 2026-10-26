@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -227,15 +228,28 @@ if __name__ == "__main__":  # pragma: no cover
 
 
 class TestRunningModel(unittest.TestCase):
-    def test_a_bot_card_names_the_model_its_harness_runs(self):
+    def test_a_bot_card_names_the_model_its_harness_really_runs(self):
         from types import SimpleNamespace
+        from tessallite_bot import harness_defaults
         from tessallite_bot.models import AgentConfig
         from tessallite_bot.operations import running_model
+        tmp = Path(tempfile.mkdtemp(prefix="harness-defaults-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "config.toml").write_text('model = "gpt-6.1-sol"\nmodel_reasoning_effort = "xhigh"\n')
         named = AgentConfig("pi", "pi", ("-p", "--model", "deepseek/v4"), "stdin", None, {}, {}, None, False,
                             model_args=("--model", "{model}"))
-        unnamed = AgentConfig("codex", "codex", ("exec",), "stdin", None, {}, {}, None, False,
-                              model_args=("-m", "{model}"))
-        cfg = SimpleNamespace(agents={"pi": named, "codex": unnamed})
-        self.assertEqual(running_model(cfg, "pi"), "deepseek/v4")
-        self.assertEqual(running_model(cfg, "codex"), "")            # the harness's own default
-        self.assertEqual(running_model(cfg, "codex", "gpt-6.1-sol"), "gpt-6.1-sol")   # the Bot's choice
+        from_file = AgentConfig("codex", "codex", ("exec",), "stdin", None, {}, {}, None, False,
+                                model_args=("-m", "{model}"), defaults_file=str(tmp / "config.toml"),
+                                default_model_key="model", default_effort_key="model_reasoning_effort")
+        coordinator = SimpleNamespace(config=SimpleNamespace(
+            agents={"pi": named, "codex": from_file}, machines={},
+            dispatch=SimpleNamespace(harness_defaults_refresh_seconds=600.0)))
+        local = harness_defaults.LOCAL
+        self.assertEqual(running_model(coordinator, local, "pi"), ("deepseek/v4", ""))
+        running_model(coordinator, local, "codex")          # the first call starts the read
+        for _ in range(50):
+            if running_model(coordinator, local, "codex")[0]:
+                break
+            time.sleep(0.05)
+        self.assertEqual(running_model(coordinator, local, "codex"), ("gpt-6.1-sol", "xhigh"))
+        self.assertEqual(running_model(coordinator, local, "codex", "gpt-x", "low"), ("gpt-x", "low"))   # the Bot's own

@@ -161,6 +161,7 @@ class DispatchConfig:
     ssh_connect_timeout: int
     remote_command_timeout: int
     result_poll_seconds: float
+    harness_defaults_refresh_seconds: float = 600.0
 
 
 @dataclass(frozen=True)
@@ -416,6 +417,9 @@ def _parse_agents(raw: dict[str, Any]) -> dict[str, AgentConfig]:
             model_args=_str_tuple(body.get("model_args"), f"{where}.model_args"),
             effort_args=_str_tuple(body.get("effort_args"), f"{where}.effort_args"),
             model_position=_int(body, "model_position", where) or 0,
+            defaults_file=_str(body, "defaults_file", where, ""),
+            default_model_key=_str(body, "default_model_key", where, ""),
+            default_effort_key=_str(body, "default_effort_key", where, ""),
         )
     return agents
 
@@ -621,6 +625,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         ssh_connect_timeout=_int(dispatch_raw, "ssh_connect_timeout", "dispatch", 15) or 15,
         remote_command_timeout=_int(dispatch_raw, "remote_command_timeout", "dispatch", 120) or 120,
         result_poll_seconds=_float(dispatch_raw, "result_poll_seconds", "dispatch", 5.0),
+        harness_defaults_refresh_seconds=_float(dispatch_raw, "harness_defaults_refresh_seconds", "dispatch", 600.0),
     )
 
     validation = ValidationConfig(

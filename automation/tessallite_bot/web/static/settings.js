@@ -4,14 +4,15 @@
 
 import { api, badge, el, esc, getToken, initTheme, setToken, shortTime } from './common.js';
 import { renderHelper } from './helper.js';
-import { headers } from './common.js';
-import { botAvatarMarkup, hydrateBotAvatars, invalidateBotAvatar } from './avatars.js';
+import { collect, formHtml as fieldsHtml, notice } from './settings-form.js';
 
 const nav = document.getElementById('settingsNav');
 const main = document.getElementById('settingsMain');
 let state = null;
 // the wizard step that edits what a page shows
-const SETUP_STEP = { repositories: 'project', machines: 'machines', operators: 'operators', agents: 'operators', general: 'tools' };
+const SETUP_STEP = { repositories: 'project', machines: 'machines', agents: 'operators', general: 'tools' };
+// Bots and the Chief of Staff are edited in the workspace (the pencil on their cards)
+const shownPages = () => state.pages.filter(p => !p.workspace);
 
 async function load() {
   if (!document.querySelector('#settingsMain .browser-settings')) main.replaceChildren(browserSettings());
@@ -28,11 +29,11 @@ async function load() {
 
 function route() {
   const [page, name] = decodeURIComponent(window.location.hash.replace(/^#/, '')).split('/');
-  return { page: page || 'operators', name: name || null };
+  return { page: page || '', name: name || null };
 }
 
 function renderNav(current) {
-  nav.innerHTML = '<a href="/setup"><strong>Setup Wizard</strong></a>' + state.pages.map(p =>
+  nav.innerHTML = '<a href="/setup"><strong>Setup Wizard</strong></a>' + shownPages().map(p =>
     `<a href="#${esc(p.id)}" ${p.id === current ? 'aria-current="page"' : ''}>${esc(p.title)}</a>`).join('');
 }
 
@@ -54,61 +55,7 @@ function browserSettings() {
 }
 
 // ---------------------------------------------------------------- fields
-function optionsFor(spec) {
-  if (spec.options) return spec.options;
-  return state.options[spec.options_from] || [];
-}
-
-function control(spec, value, values) {
-  const name = `f-${spec.key}`;
-  const v = value === undefined || value === null ? '' : value;
-  switch (spec.type) {
-    case 'bool':
-      return `<label class="check"><input type="checkbox" name="${name}" ${v === true ? 'checked' : ''}> ${esc(spec.label)}</label>`;
-    case 'int':
-    case 'float':
-      return `<input type="number" name="${name}" step="${spec.type === 'int' ? '1' : 'any'}" value="${esc(v)}">`;
-    case 'textarea':
-      return `<textarea class="input" name="${name}" rows="8">${esc(v)}</textarea>`;
-    case 'list':
-      return `<textarea class="input" name="${name}" rows="3">${esc(Array.isArray(v) ? v.join('\n') : v)}</textarea>`;
-    case 'map':
-      return `<textarea class="input mono" name="${name}" rows="3">${esc(typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k} = ${x}`).join('\n') : v)}</textarea>`;
-    case 'json':
-      return `<textarea class="input mono" name="${name}" rows="3">${esc(typeof v === 'object' && v !== '' ? JSON.stringify(v) : v)}</textarea>`;
-    case 'secret':
-      return `<input type="password" name="${name}" autocomplete="off" placeholder="${values[`${spec.key}__set`] ? 'A value is set; leave empty to keep it' : 'Not set'}">`;
-    case 'select': {
-      const opts = optionsFor(spec);
-      const all = v && !opts.includes(v) ? [v, ...opts] : opts;
-      return `<select name="${name}"><option value=""></option>${all.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
-    }
-    default:
-      return `<input type="text" name="${name}" value="${esc(v)}">`;
-  }
-}
-
-function formHtml(section, values) {
-  return section.fields.map(spec => `<div class="field">
-    ${spec.type === 'bool' ? '' : `<label>${esc(spec.label)}</label>`}${control(spec, values[spec.key], values)}
-    ${spec.help ? `<div class="help">${esc(spec.help)}</div>` : ''}</div>`).join('');
-}
-
-function collect(form, section) {
-  const out = {};
-  for (const spec of section.fields) {
-    const node = form.querySelector(`[name="f-${spec.key}"]`);
-    if (!node) continue;
-    out[spec.key] = spec.type === 'bool' ? node.checked : node.value;
-  }
-  return out;
-}
-
-function notice(box, ok, message) {
-  box.className = `notice ${ok ? 'notice-ok' : 'notice-error'}`;
-  box.hidden = false;
-  box.textContent = message;
-}
+const formHtml = (section, values) => fieldsHtml(section, values, state.options);
 
 async function saveAndReload(url, method, body, box, done) {
   try {
@@ -142,64 +89,6 @@ function extras(table, name) {
 }
 
 
-// Bots own visual identities. Uploads use the authenticated API, never public assets.
-function decorateBotEntry(entry, id, values) {
-  entry.classList.add('bot-profile');
-  const head=entry.querySelector('.entry-head');
-  const title=head && head.firstElementChild;
-  if (title) {
-    title.classList.add('bot-profile-head');
-    const picture=document.createElement('span');
-    picture.innerHTML=botAvatarMarkup(id, values.avatar, values.display_name || id);
-    title.insertBefore(picture.firstElementChild,title.firstChild);
-    const name=title.querySelector('.entry-name');
-    if (name) name.textContent=values.display_name || id;
-  }
-  avatarControls(head.querySelector('.actions'), entry, id);
-}
-
-// Upload and remove a PNG or JPG picture through the authenticated API (Bots and the Chief of Staff).
-function avatarControls(actions, scope, id) {
-  const label=document.createElement('label');
-  label.className='bot-avatar-upload';
-  label.textContent='Upload picture';
-  label.title='Upload a PNG or JPG picture (2 MB maximum)';
-  const input=document.createElement('input');
-  input.type='file'; input.accept='image/png,image/jpeg'; input.setAttribute('aria-label','Upload a picture for '+id);
-  label.appendChild(input);
-  actions.prepend(label);
-  const remove=document.createElement('button');
-  remove.type='button'; remove.className='btn'; remove.textContent='Remove picture';
-  actions.insertBefore(remove,label.nextSibling);
-  const msg=scope.querySelector('[data-msg]');
-  const refresh=()=>{
-    invalidateBotAvatar(id);
-    scope.querySelector('.bot-avatar-image')?.remove();
-    hydrateBotAvatars(scope);
-  };
-  input.addEventListener('change', async()=>{
-    const file=input.files && input.files[0];
-    if(!file)return;
-    if(!['image/png','image/jpeg'].includes(file.type)||file.size>2*1024*1024){notice(msg,false,'Choose a PNG or JPG file no larger than 2 MB.');input.value='';return;}
-    label.style.opacity='.6';
-    try{
-      const response=await fetch('/api/bots/'+encodeURIComponent(id)+'/avatar',{
-        method:'PUT',headers:headers({'Content-Type':file.type}),body:file
-      });
-      if(!response.ok){const payload=await response.json().catch(()=>({}));throw Error(payload.detail||'Upload failed');}
-      refresh(); notice(msg,true,'Picture updated.');
-    }catch(err){notice(msg,false,err.message);}
-    finally{label.style.opacity='';input.value='';}
-  });
-  remove.addEventListener('click',async()=>{
-    try {
-      const response=await fetch('/api/bots/'+encodeURIComponent(id)+'/avatar',{method:'DELETE',headers:headers()});
-      if(!response.ok)throw Error('Could not remove avatar');
-      refresh();notice(msg,true,'Picture removed. Fallback symbol restored.');
-    }catch(err){notice(msg,false,err.message);}
-  });
-}
-
 function renderCollection(section, container, openName) {
   const entries = state.values[section.table] || {};
   const node = el(`<div class="section"><div class="entry-head"><h2>${esc(section.title)}</h2>
@@ -212,7 +101,6 @@ function renderCollection(section, container, openName) {
       <div><span class="entry-name">${esc(name)}</span><div class="entry-facts">${esc(facts(section, values))}</div></div>
       <div class="actions">${extras(section.table, name)}<button class="btn" data-edit>Edit</button><button class="btn btn-danger" data-delete>Delete</button></div>
       </div><div data-form></div><div class="notice" data-msg hidden></div></div>`);
-    if (section.table === 'operators') decorateBotEntry(entry, name, values);
     const formBox = entry.querySelector('[data-form]');
     const msg = entry.querySelector('[data-msg]');
     const openForm = () => {
@@ -262,7 +150,6 @@ function renderCollection(section, container, openName) {
       catch (err) { notice(msg, false, err.message); }
     });
     list.appendChild(entry);
-    if (section.table === 'operators') hydrateBotAvatars(entry);
     if (openName === name) { openForm(); entry.scrollIntoView(); }
   }
   node.querySelector('[data-add]').addEventListener('click', () => {
@@ -272,8 +159,7 @@ function renderCollection(section, container, openName) {
       renderHelper(box, { onSaved: () => { load().then(show); }, onCancel: () => { box.innerHTML = ''; } });
       return;
     }
-    box.innerHTML = `<div class="entry"><form><div class="field"><label>${section.table === 'operators' ? 'Bot ID' : 'Name'}</label><input type="text" name="entry-name"></div>
-      ${section.table === 'operators' ? '<p class="help">Save the Bot, then upload its picture (PNG or JPG) on its profile card.</p>' : ''}
+    box.innerHTML = `<div class="entry"><form><div class="field"><label>Name</label><input type="text" name="entry-name"></div>
       ${formHtml(section, {})}<div class="actions"><button class="btn btn-primary" type="submit">Add</button>
       <button class="btn" type="button" data-cancel>Cancel</button></div></form><div class="notice" data-msg hidden></div></div>`;
     const form = box.querySelector('form');
@@ -302,13 +188,6 @@ function renderSingle(section, container) {
       .filter(l => l.includes('=')).map(l => [l.split('=')[0].trim(), l.split('=').slice(1).join('=').trim()])) } : { values: collect(form, section) };
     saveAndReload(`/api/settings/${section.table}`, 'PUT', body, node.querySelector('[data-msg]'), show);
   });
-  if (section.table === 'chief') {
-    // the Chief of Staff's picture: the same controls as a Bot's
-    const head = el(`<div class="entry-head bot-profile-head"><span>${botAvatarMarkup('chief', values.avatar, values.display_name || 'Chief of Staff')}</span><div class="actions"></div></div>`);
-    node.querySelector('h2').after(head);
-    avatarControls(head.querySelector('.actions'), node, 'chief');
-    hydrateBotAvatars(node);
-  }
   container.appendChild(node);
 }
 
@@ -358,7 +237,14 @@ function pageActions(page, container) {
 async function show() {
   if (!state) return;
   const { page: pageId, name } = route();
-  const page = state.pages.find(p => p.id === pageId) || state.pages[0];
+  if (state.pages.some(p => p.id === pageId && p.workspace)) {
+    // an old link to the Bots or Chief of Staff page
+    main.innerHTML = `<div class="notice">Bots and the Chief of Staff are edited in the <a href="/">workspace</a>:
+      use the pencil on a card in the team panel, or the plus to add a Bot.</div>`;
+    renderNav(pageId);
+    return;
+  }
+  const page = shownPages().find(p => p.id === pageId) || shownPages()[0];
   renderNav(page.id);
   const browser = main.querySelector('.browser-settings') ? main.querySelector('.browser-settings').closest('.section') : browserSettings();
   main.innerHTML = `<div class="entry-head"><h1 style="font-size:22px;margin:0 0 6px">${esc(page.title)}</h1>

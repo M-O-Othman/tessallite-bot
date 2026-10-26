@@ -2,12 +2,12 @@
 // This module never manufactures progress or dispatches work.
 import { api, esc } from './common.js';
 import { botAvatarMarkup, hydrateBotAvatars, runtimeLine } from './avatars.js';
+import { openEditor } from './bot-editor.js';
 import { currentProject } from './project-selector.js';
 import { renderMarkdown } from './markdown.js';
 import { renderNetwork } from './live-network.js';
 
 const $ = (id) => document.getElementById(id);
-let selectedBot = null;
 let latest = null;
 let handle = null;
 let chiefProfile = null;
@@ -40,6 +40,23 @@ function el(tag, cls, text) {
 }
 function empty(text) { return el('p','live-empty',text); }
 
+const PENCIL='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M13.5 6.5l4 4" stroke="currentColor" stroke-width="1.7"/></svg>';
+function editButton(label, open) {
+  const button=el('button','icon-button member-edit');
+  button.type='button';
+  button.title=label;
+  button.setAttribute('aria-label',label);
+  button.innerHTML=PENCIL;
+  button.addEventListener('click',open);
+  return button;
+}
+// after a save the team and the Chief of Staff are drawn again from the server
+function edited() {
+  chiefProfile=null;
+  shown.clear();
+  window.dispatchEvent(new CustomEvent('chief:changed'));
+  refresh();
+}
 function renderTeam(ops) {
   const roster=$('teamRoster');
   const configured=ops.filter(op=>op.configured);
@@ -48,17 +65,18 @@ function renderTeam(ops) {
   if(!configured.length) {
     const e=el('div','team-empty');
     e.textContent='No Bots configured yet.';
-    const link=el('a','', 'Create a Bot');
-    link.href='/setup#operators';e.appendChild(link);
+    const add=el('button','link-button','Create a Bot');
+    add.type='button';
+    add.addEventListener('click',()=>openEditor({onSaved:edited}));
+    e.appendChild(add);
     roster.appendChild(e);return;
   }
   for(const bot of configured) {
-    const button=el('button','member-row');
-    button.type='button';
-    button.dataset.botId=bot.id;
-    button.dataset.status=bot.status;
-    button.setAttribute('aria-pressed',String(bot.id===selectedBot));
-    button.setAttribute('aria-label',bot.name+', '+titleState(bot.status)+'. Show current work.');
+    // the status is the ring around the picture: no separate dot
+    const row=el('div','member-row');
+    row.dataset.botId=bot.id;
+    row.dataset.status=bot.status;
+    row.title=bot.name+': '+titleState(bot.status);
     const portrait=el('span','member-portrait');
     portrait.innerHTML=botAvatarMarkup(bot.id,bot.avatar,bot.name);
     const labels=el('span','member-labels');
@@ -68,49 +86,10 @@ function renderTeam(ops) {
     const detail=el('span','member-update');
     detail.innerHTML=renderMarkdown(bot.activity||titleState(bot.status)).replace(/^<p>|<\/p>$/g,'');
     labels.append(name,role,runtime,detail);
-    const dot=el('span','member-state-dot');
-    dot.setAttribute('aria-hidden','true');
-    button.append(portrait,labels,dot);
-    button.addEventListener('click',()=>{
-      selectedBot=selectedBot===bot.id?null:bot.id;
-      const all=latest?.bots||latest?.operators||[];
-      shown.set('team',JSON.stringify([all,selectedBot]));
-      shown.set('focus',JSON.stringify([all.find(b=>b.id===selectedBot)||null]));
-      renderFocus(all);
-      roster.querySelectorAll('.member-row').forEach(n=>n.setAttribute('aria-pressed',String(n.dataset.botId===selectedBot)));
-    });
-    roster.appendChild(button);
+    row.append(portrait,labels,editButton('Edit '+bot.name,()=>openEditor({id:bot.id,onSaved:edited})));
+    roster.appendChild(row);
   }
   hydrateBotAvatars(roster);
-}
-function appendFact(parent,label,value) {
-  const line=el('div','focus-fact');
-  const key=el('span','focus-key',label);
-  const content=el('span','',value||'Not specified');
-  line.append(key,content);parent.appendChild(line);
-}
-function renderFocus(bots) {
-  const section=$('focusSection'),slot=$('teamFocus');
-  const bot=bots.find(b=>b.id===selectedBot);
-  section.hidden=!bot;slot.replaceChildren();
-  if(!bot)return;
-  const top=el('div','focus-heading');
-  const avatar=el('span','member-portrait');
-  avatar.innerHTML=botAvatarMarkup(bot.id,bot.avatar,bot.name);
-  const labels=el('div','');
-  labels.append(el('strong','',bot.name),el('div','focus-subtitle',bot.description||titleState(bot.status)));
-  top.append(avatar,labels);
-  slot.appendChild(top);
-  appendFact(slot,'Status',titleState(bot.status));
-  appendFact(slot,'Machine',bot.machine||'Unassigned');
-  appendFact(slot,'Harness',bot.active_harness||bot.preferred_harness||'Unassigned');
-  appendFact(slot,'Model',bot.model?bot.model+(bot.effort?' ('+bot.effort+')':''):'Harness default');
-  if(bot.current?.branch)appendFact(slot,'Branch',bot.current.branch);
-  if(bot.personality)slot.appendChild(el('p','focus-personality',sentence(bot.personality,220)));
-  const link=el('a','focus-edit','Edit Bot');
-  link.href='/settings#operators/'+encodeURIComponent(bot.id);
-  slot.appendChild(link);
-  hydrateBotAvatars(slot);
 }
 function updateSummary(data) {
   const report=data.task_brief||{}, c=report.counts||{}, today=data.today||{};
@@ -238,8 +217,7 @@ async function refresh() {
     if(!chiefProfile) chiefProfile=await api('/api/chief').catch(()=>null);
     $('livePanel').classList.remove('is-offline');
     const bots=latest.bots||latest.operators||[];
-    if(changed('team',[bots,selectedBot])) renderTeam(bots);
-    if(changed('focus',[bots.find(b=>b.id===selectedBot)||null])) renderFocus(bots);
+    if(changed('team',bots)) renderTeam(bots);
     if(changed('summary',[latest.task_brief?.counts,latest.task_brief?.today,latest.today,latest.counts])) updateSummary(latest);
     if(changed('attention',[latest.loop,latest.counts?.waiting,latest.attention])) renderAttention(latest);
     if(changed('running',[latest.loop,bots])) renderRunning(latest);
@@ -258,7 +236,9 @@ async function refresh() {
   // a hidden tab asks nothing; it catches up when it is shown again
   handle=document.hidden?null:setTimeout(refresh,5000);
 }
-window.addEventListener('projectchange',()=>{selectedBot=null;shown.clear();refresh();});
+window.addEventListener('projectchange',()=>{shown.clear();refresh();});
+$('chiefEdit').addEventListener('click',()=>openEditor({chief:true,onSaved:edited}));
+$('botAdd').addEventListener('click',()=>openEditor({onSaved:edited}));
 // the live network, enlarged in a dialog; it follows the same refreshes while open
 $('netEnlarge').addEventListener('click',()=>{
   $('netDialog').showModal();

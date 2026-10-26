@@ -539,9 +539,11 @@ textarea.code { font-family: var(--font-mono); font-size: 12.5px; min-height: 60
 .bot-avatar > .avatar { width: 48px; height: 48px; border-radius: 13px; background: var(--surface-2); }
 .bot-avatar > .avatar svg { width: 29px; height: 29px; }
 .bot-avatar-image {
-  display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 12px;
+  display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 12px;
   position: absolute; inset: 0; background: var(--surface); border: 1px solid var(--border);
 }
+/* once the picture has loaded, the fallback symbol under it is not drawn */
+.bot-avatar:has(> .bot-avatar-image) > .avatar { visibility: hidden; }
 .bot-identity { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
 .bot-headline { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; line-height: 1.3; }
 .bot-headline strong { font-size: 15px; letter-spacing: -.01em; }
@@ -802,13 +804,10 @@ button.flow-box:hover {border-color:var(--primary);}
 .member-row {
   display:flex;align-items:center;gap:10px;width:100%;text-align:left;
   font:inherit;color:var(--text);border:1px solid transparent;border-radius:10px;
-  padding:10px 9px;background:transparent;cursor:pointer;min-height:84px;
+  padding:10px 9px;background:transparent;min-height:84px;
   transition:background .15s,border-color .15s;
 }
-.member-row:hover, .member-row[aria-pressed="true"] {
-  background:var(--bg);border-color:var(--border);
-}
-.member-row:focus-visible {outline:2px solid var(--focus);}
+.member-row:hover {background:var(--bg);border-color:var(--border);}
 .member-portrait {display:grid;place-items:center;flex:0 0 66px;width:66px;height:66px;position:relative;}
 .member-portrait .bot-avatar,.member-portrait .bot-avatar>.avatar {width:66px;height:66px;border-radius:50%;}
 .member-portrait .bot-avatar>.avatar svg {width:38px;height:38px;}
@@ -820,16 +819,31 @@ button.flow-box:hover {border-color:var(--primary);}
   color:var(--text-2);font-size:11.5px;line-height:1.35;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
-.member-state-dot {flex-shrink:0;width:7px;height:7px;border-radius:50%;background:var(--state-queued);}
-.member-row[data-status="Working"] .member-state-dot {background:var(--state-done);box-shadow:0 0 0 3px rgba(0,108,53,.10);}
-.member-row[data-status="Completed"] .member-state-dot {background:var(--state-done);}
-.member-row[data-status="Blocked"] .member-state-dot {background:var(--state-failed);}
-.member-row[data-status="Waiting"] .member-state-dot {background:var(--state-blocked);}
+/* the status is a 3px ring around the picture: grey available, green working or just
+   finished, amber waiting for approval, red needs attention or unreachable */
+.member-portrait .bot-avatar {box-shadow:0 0 0 3px var(--state-queued);border-radius:50%;}
+.member-row[data-status="Working"] .member-portrait .bot-avatar,
+.member-row[data-status="Completed"] .member-portrait .bot-avatar {box-shadow:0 0 0 3px var(--state-done);}
+.member-row[data-status="Waiting"] .member-portrait .bot-avatar,
+.member-row[data-status="Queued"] .member-portrait .bot-avatar {box-shadow:0 0 0 3px var(--state-blocked);}
+.member-row[data-status="Blocked"] .member-portrait .bot-avatar,
+.member-row[data-status="Unknown"] .member-portrait .bot-avatar {box-shadow:0 0 0 3px var(--state-failed);}
+.icon-button {display:grid;place-items:center;flex:none;width:28px;height:28px;padding:0;border:1px solid transparent;
+  border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;}
+.icon-button svg {width:16px;height:16px;}
+.icon-button:hover {color:var(--primary);border-color:var(--border);background:var(--surface);}
+.icon-button:focus-visible {outline:2px solid var(--focus);}
+.member-edit {align-self:flex-start;}
+.bot-editor {width:min(640px,94vw);max-height:90vh;padding:18px;border:1px solid var(--border);
+  border-radius:var(--radius-card);background:var(--bg);color:var(--text);}
+.bot-editor::backdrop {background:rgba(0,0,0,.45);}
+.bot-editor-head {display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap;}
+.bot-editor-head h2 {margin:0;font-size:18px;flex:1;}
+.bot-editor-head .bot-avatar, .bot-editor-head .avatar {width:66px;height:66px;border-radius:50%;}
+.bot-editor-head .bot-avatar-image {border-radius:50%;}
+.bot-editor-actions {position:sticky;bottom:-18px;background:var(--bg);padding:10px 0 2px;}
 .team-empty {font-size:12px;line-height:1.55;color:var(--text-2);padding:8px 11px;}
 .team-empty a {color:var(--primary);display:block;margin-top:5px;}
-.team-footer {margin-top:auto;padding:18px 11px 6px;font-size:12px;}
-.team-footer a {color:var(--primary);text-decoration:none;font-weight:650;}
-.team-footer a:hover {text-decoration:underline;}
 /* The conversation is the main work surface, not a narrow console column. */
 .team-workspace .chat-pane {
   display:flex;flex-direction:column;overflow:hidden;
@@ -898,13 +912,6 @@ button.flow-box:hover {border-color:var(--primary);}
 .event-row:last-child {border:0;}
 .event-row p {margin:0;font-size:11.7px;color:var(--text-2);line-height:1.5;overflow-wrap:anywhere;}
 .event-pin {flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:var(--border-strong);margin-top:6px;}
-.focus-heading {display:flex;gap:9px;align-items:center;margin:7px 0 12px;}
-.focus-heading strong {font-size:13px;}
-.focus-subtitle {font-size:11px;color:var(--muted);line-height:1.4;}
-.focus-fact {display:grid;grid-template-columns:70px minmax(0,1fr);gap:7px;font-size:11.5px;margin:6px 0;overflow-wrap:anywhere;}
-.focus-key {color:var(--muted);}
-.focus-personality {font-style:italic;color:var(--text-2);font-size:12px;line-height:1.6;margin:10px 0;}
-.focus-edit {display:inline-block;font-size:12px;color:var(--primary);font-weight:680;text-decoration:none;margin-top:6px;}
 /* Work objects: human-readable statements. IDs/timestamps only in technical details. */
 .work-progress {font-size:11.5px;color:var(--muted);}
 .technical-details {margin:10px 0;font-size:12px;color:var(--muted);}
@@ -926,7 +933,7 @@ button.flow-box:hover {border-color:var(--primary);}
 @media (max-width:720px) {
   .shell.team-workspace {display:flex;flex-direction:column;height:auto;min-height:0;}
   .team-pane {width:100%;display:block;overflow:visible;border-right:0;border-bottom:1px solid var(--border);padding:9px 13px;}
-  .team-side-heading,.team-divider,.team-footer {display:none;}
+  .team-side-heading,.team-divider {display:none;}
   .chief-profile {display:none;}
   .team-roster {display:flex;flex-direction:row;gap:8px;overflow-x:auto;}
   .member-row {min-width:148px;max-width:190px;padding:7px;min-height:60px;}
@@ -1009,16 +1016,15 @@ button.flow-box:hover {border-color:var(--primary);}
 .brand-title { font-weight: 650; font-size: 16px; letter-spacing: 0.01em; color: var(--text); white-space: nowrap; }
 .chief-profile { text-decoration: none; color: inherit; position: relative; }
 .chief-profile:hover { border-color: var(--border-strong); }
-.chief-portrait .bot-avatar, .chief-portrait .avatar { width: 60px; height: 60px; }
+.chief-portrait .bot-avatar, .chief-portrait .avatar { width: 66px; height: 66px; }
 .chief-portrait .avatar svg { width: 36px; height: 36px; }
-.conversation-identity .chief-portrait .bot-avatar, .conversation-identity .chief-portrait .avatar { width: 51px; height: 51px; }
-.conversation-identity .chief-portrait .avatar svg { width: 31px; height: 31px; }
-.chief-edit { margin-left: auto; font-size: 11px; color: var(--primary); }
-.message-byline .bot-avatar, .message-byline .avatar { width: 39px; height: 39px; }
-.message-byline .avatar svg { width: 24px; height: 24px; }
-/* the thinking indicator shows the Chief half again as large as in its messages */
-.msg-thinking .message-byline .bot-avatar, .msg-thinking .message-byline .avatar { width: 58px; height: 58px; }
-.msg-thinking .message-byline .avatar svg { width: 35px; height: 35px; }
+.conversation-identity .chief-portrait .bot-avatar, .conversation-identity .chief-portrait .avatar { width: 66px; height: 66px; border-radius: 50%; }
+.conversation-identity .chief-portrait .avatar svg { width: 38px; height: 38px; }
+.chief-portrait .bot-avatar, .chief-portrait .avatar, .chief-portrait .bot-avatar-image { border-radius: 50%; }
+/* in the conversation the speaker's picture is round and as large as in the team panel */
+.message-byline .bot-avatar, .message-byline .avatar { width: 66px; height: 66px; border-radius: 50%; }
+.message-byline .avatar svg { width: 38px; height: 38px; }
+.message-byline .bot-avatar-image { border-radius: 50%; }
 .runtime-line { font-size: 10.5px; color: var(--text-2); line-height: 1.3; overflow-wrap: anywhere; }
 .chief-tools { font-size: 10.5px; color: var(--muted); line-height: 1.35; }
 

@@ -43,6 +43,11 @@ class AgentConfig:
     model_args: tuple[str, ...] = ()
     effort_args: tuple[str, ...] = ()
     model_position: int = 0
+    # where the harness keeps its own default model and effort on each machine (a TOML file),
+    # so a Bot without its own model shows what it really runs; empty keys = not readable
+    defaults_file: str = ""
+    default_model_key: str = ""
+    default_effort_key: str = ""
 
     def args_for_mode(self, mode: str) -> tuple[str, ...]:
         return tuple(self.args) + tuple(self.extra_args_by_mode.get(mode, ()))

@@ -64,20 +64,26 @@ configuration. It adds and updates; it never deletes anything, and running work 
   preferred harness. Bot instructions are included in its work; per-job worktrees are placed
   under the Bot's own namespace when worktrees are enabled. The existing fleet lock and branch
   protection remain authoritative.
-* **Picture**: open **My Bots** in Settings and press **Upload picture** on the Bot's card
+* **Picture**: press the pencil on the Bot's card in the team panel, then **Upload picture**
   (PNG or JPEG, at most 2 MB and 2048 pixels per side). Pictures are stored privately outside
   the static web tree and served only through authenticated requests. Removing it restores
   the fallback symbol. A Bot keeps its avatar when tasks or harnesses change.
 * **One Chief-of-Staff conversation** (centre): tell the Chief of Staff what needs doing,
   review its proposed workplan, and receive real task results. There are no separate Bot chats.
   The workspace shows human task titles and progress sentences by default, never database ids.
-* **Team roster** (left): persistent uploaded Bot avatars, names and one-line statuses. Every
-  card names where the Bot runs, the harness it uses and its current model, for example
-  `linuxOX · codex · gpt-6.1-sol (xhigh)`; "harness default model" means the harness's arguments
-  name no model (add `model_args` to the harness so its model can be read). The Chief of Staff
-  card shows the same line (the host of this service, the planner's harness) and the tools it
-  has. Select a Bot to see its machine, harness, model, branch and working personality on the
-  right; doing so does not start a conversation or launch a task.
+* **Team roster** (left): the Chief of Staff and the Bots, each with its picture, name, role
+  and current activity. Every card names where it runs, the harness it uses and its current
+  model, for example `Faza3 · codex · gpt-6.1-sol (xhigh)`. A Bot without a model of its own
+  shows the model its harness is set to on that machine, read from the harness's own settings
+  file (`defaults_file`, `default_model_key`, `default_effort_key` in `[agents.<harness>]`,
+  read again every `[dispatch] harness_defaults_refresh_seconds`). The Chief of Staff card also
+  lists its tools.
+  The ring around a Bot's picture is its state: grey available, green working or just
+  finished, amber queued or waiting for approval, red needs attention or unreachable.
+  The pencil on a card opens its editor (name, picture, machine, harnesses, model, effort,
+  role, personality, instructions); the plus next to "Your team" adds a Bot. A Bot can be
+  deleted from its editor; the Chief of Staff cannot. Bots and the Chief of Staff are no longer
+  edited on the Settings pages.
 * **Live work** (right): tasks, queue, attention items and events reported from the coordinator.
   The Automation link opens the routines, drawn as flows, and the reusable Tools. The large animated network is not
   the default screen. Work statuses reflect actual jobs and evidence rather than sample data.
