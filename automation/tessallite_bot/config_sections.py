@@ -74,6 +74,8 @@ class OperatorConfig:
     description: str
     instructions: str = ""
     personality: str = ""
+    model: str = ""    # empty: the harness's own default model
+    effort: str = ""   # empty: the harness's own default effort
 
 
 @dataclass(frozen=True)
@@ -274,6 +276,8 @@ def parse_operators(raw: dict[str, Any]) -> dict[str, OperatorConfig]:
             description=str(body.get("description", "")),
             instructions=str(body.get("instructions", "")),
             personality=str(body.get("personality", "")),
+            model=str(body.get("model", "")).strip(),
+            effort=str(body.get("effort", "")).strip(),
         )
     return operators
 

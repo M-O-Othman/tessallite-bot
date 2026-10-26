@@ -38,6 +38,11 @@ class AgentConfig:
     output_file: str | None = None
     require_nonempty_output: bool = False
     prompt_content: str = "full"  # "full" (plan + excerpt) | "task" (excerpt only)
+    # how a Bot's own model and effort reach this harness: templates with {model} / {effort},
+    # inserted after ``model_position`` entries of ``args``; empty means it cannot take one
+    model_args: tuple[str, ...] = ()
+    effort_args: tuple[str, ...] = ()
+    model_position: int = 0
 
     def args_for_mode(self, mode: str) -> tuple[str, ...]:
         return tuple(self.args) + tuple(self.extra_args_by_mode.get(mode, ()))

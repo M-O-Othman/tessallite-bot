@@ -304,6 +304,11 @@ class Config:
         machine = self.machines.get(operator.machine)
         return operator.allowed_harnesses or (machine.agents if machine else ())
 
+    def operator_harness(self, operator: OperatorConfig) -> str:
+        """The harness a Bot works with: its preferred one, else its first allowed one."""
+        harnesses = self.operator_harnesses(operator)
+        return operator.preferred_harness or (harnesses[0] if harnesses else "")
+
     def find_operator(self, name: str | None) -> OperatorConfig | None:
         """An operator by id or display name (case-insensitive)."""
         if not name:
@@ -417,6 +422,9 @@ def _parse_agents(raw: dict[str, Any]) -> dict[str, AgentConfig]:
             output_file=body.get("output_file"),
             require_nonempty_output=_bool(body, "require_nonempty_output", where, False),
             prompt_content=_str(body, "prompt_content", where, "full"),
+            model_args=_str_tuple(body.get("model_args"), f"{where}.model_args"),
+            effort_args=_str_tuple(body.get("effort_args"), f"{where}.effort_args"),
+            model_position=_int(body, "model_position", where) or 0,
         )
     return agents
 
@@ -783,6 +791,12 @@ def _cross_validate_fleet(config: Config) -> None:
                 f"{where}.allowed_harnesses lists {', '.join(missing)}, which machine "
                 f"{machine.name!r} does not have (it has: {', '.join(machine.agents) or 'none'})"
             )
+        harness = config.agents.get(config.operator_harness(operator))
+        if operator.model and harness is not None and not harness.model_args:
+            raise ConfigError(f"{where}.model: harness {harness.name!r} has no model_args, "
+                              "so it cannot be given a model")
+        if operator.effort and harness is not None and not harness.effort_args:
+            raise ConfigError(f"{where}.effort: harness {harness.name!r} has no effort_args")
         if operator.preferred_harness and operator.preferred_harness not in harnesses:
             raise ConfigError(
                 f"{where}.preferred_harness {operator.preferred_harness!r} is not one of its harnesses"

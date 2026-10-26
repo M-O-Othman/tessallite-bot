@@ -25,6 +25,7 @@ from typing import Any, Iterable
 import fcntl
 
 from . import conversation, events, fleet, notify, routines, saved_plans, schedules, scenario_runs, task_ledger
+from .agents import args_with_model
 from .branches import protected_set, protected_write_allowed, render_branch_name
 from .config import Config, ConfigError, MachineConfig
 from .planner import PlanInterpretation, PlannedJob, interpret_plan, validate_jobs
@@ -713,6 +714,11 @@ class Coordinator:
         safe = "".join(c if c.isalnum() else "_" for c in checkout).strip("_")[-120:]
         return str(state_dir / "locks" / f"{safe}.lock")
 
+    def _bot_model(self, operator: str | None) -> tuple[str, str]:
+        """(model, effort) a Bot chose for itself; empty strings keep the harness defaults."""
+        bot = self.config.operators.get(operator or "")
+        return (bot.model, bot.effort) if bot else ("", "")
+
     def _payload(
         self, plan: PlanView, job: JobView, plan_text: str, prompt: str, machine: MachineConfig
     ) -> dict[str, Any]:
@@ -768,7 +774,7 @@ class Coordinator:
             "agent": {
                 "name": agent.name,
                 "command": agent.command,
-                "args": list(agent.args_for_mode(job.mode)),
+                "args": args_with_model(agent, job.mode, *self._bot_model(job.operator)),
                 "prompt_via": agent.prompt_via,
                 "sandbox": agent.sandbox_by_mode.get(job.mode, ""),
                 "timeout_seconds": agent.timeout_seconds,

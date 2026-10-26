@@ -7,6 +7,7 @@ conversation, a facts snapshot and the action catalogue, and returns
 * ``enrol_branch``   runs at once (the owner asked for it; the branch only queues)
 * ``switch_routine`` becomes a decision card; the owner's button switches it
 * ``prepare_branch`` becomes a decision card; the owner's button creates the copy and enrols it
+* ``set_bot_model``  becomes a decision card; the owner's button saves the Bot's model and effort
 * ``run_plan``       becomes a plan preview card; the owner's Dispatch button starts it
 
 If the model is unavailable or its answer cannot be read, the deterministic chat
@@ -23,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import conversation, loop_enrol, loop_git, routines
+from .. import config_store, conversation, loop_enrol, loop_git, routines
 from ..config import ConfigError
 from . import chat
 from .chief_chat import _snapshot, ask_model
@@ -60,6 +61,12 @@ def pending(coordinator: "Coordinator", project: str | None) -> bool:
 
 def _facts(coordinator: "Coordinator", project: str | None) -> dict[str, Any]:
     facts = _snapshot(coordinator, project)
+    cfg = coordinator.config
+    facts["bot_models"] = [{
+        "bot": bot.display_name, "harness": cfg.operator_harness(bot),
+        "model": bot.model or "the harness default", "effort": bot.effort or "the harness default",
+        "can_change_model": bool(getattr(cfg.agents.get(cfg.operator_harness(bot)), "model_args", ())),
+    } for bot in cfg.operators.values()]
     facts["routines"] = [
         {k: r[k] for k in ("id", "title", "state", "queued", "running", "blocked")}
         for r in routines.rows(coordinator, project)
@@ -182,6 +189,45 @@ def _prepare_card(coordinator: "Coordinator", project: str | None, action: dict[
     )
 
 
+def _model_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    db = coordinator.db
+    bot = coordinator.config.find_operator(str(action.get("bot") or ""))
+    model, effort = str(action.get("model") or "").strip(), str(action.get("effort") or "").strip()
+    if bot is None:
+        conversation.append(db, project, "chief", "I could not find that Bot. Tell me its name as shown in the team.")
+        return
+    harness_name = coordinator.config.operator_harness(bot)
+    harness = coordinator.config.agents.get(harness_name)
+    if (model and not (harness and harness.model_args)) or (effort and not (harness and harness.effort_args)):
+        conversation.append(db, project, "chief",
+                            f"**{bot.display_name}** works with {harness_name}, which does not take a "
+                            "model or effort from me. That has to be set in the harness itself.")
+        return
+    what = (model or "its harness's default model") + (f" at {effort} effort" if effort else "")
+    conversation.append(
+        db, project, "decision",
+        f"Switch **{bot.display_name}** to {what}? It applies from its next task; work in progress is not interrupted.",
+        decision={"options": [
+            {"id": "yes", "label": "Switch", "action": {"type": "set_bot_model", "bot": bot.name,
+                                                        "model": model, "effort": effort}},
+            {"id": "no", "label": "Keep as is", "action": {"type": "none"}},
+        ]},
+    )
+
+
+def _save_bot_model(coordinator: "Coordinator", bot_id: str, model: str, effort: str) -> None:
+    """Write the Bot's model and effort through the validated, backed-up configuration save."""
+    text = coordinator.config.source.read_text(encoding="utf-8")
+    table = dict(config_store.read_table(text, ("operators", bot_id)) or {})
+    for key, value in (("model", model), ("effort", effort)):
+        if value:
+            table[key] = value
+        else:
+            table.pop(key, None)
+    config_store.save_text(coordinator, config_store.replace_table(text, ("operators", bot_id), table),
+                           label="bot-model")
+
+
 def _run_plan(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
     text = str(action.get("text") or "").strip()
     if not text:
@@ -205,6 +251,8 @@ def _apply(coordinator: "Coordinator", project: str | None, actions: list[dict[s
             _run_plan(coordinator, project, action)
         elif kind == "prepare_branch":
             _prepare_card(coordinator, project, action)
+        elif kind == "set_bot_model":
+            _model_card(coordinator, project, action)
 
 
 # -- entry points --------------------------------------------------------------
@@ -272,6 +320,12 @@ def decide(coordinator: "Coordinator", entry_id: int, choice: str) -> None:
                                 f"Created **{created['branch']}** as a copy of **{created['source']}**; "
                                 f"adding it to the {action['routine'].replace('_', ' ')}.")
             _enrol(coordinator, project, {"branch": created["branch"], "routine": action["routine"]})
+        if action.get("type") == "set_bot_model":
+            _save_bot_model(coordinator, action["bot"], action.get("model", ""), action.get("effort", ""))
+            bot = coordinator.config.operators[action["bot"]]
+            conversation.append(coordinator.db, project, "chief",
+                                f"Done. **{bot.display_name}** uses {bot.model or 'its harness default model'}"
+                                f"{' at ' + bot.effort + ' effort' if bot.effort else ''} from its next task.")
         if action.get("type") == "switch_routine":
             name, on = action["routine"], bool(action.get("on"))
             routines.switch(coordinator, name, on)

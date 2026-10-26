@@ -232,6 +232,10 @@ args = [
 prompt_via = "stdin"
 message_file = true
 timeout_seconds = 3600
+# how a Bot's own model reaches this harness (none is set by default)
+model_args = ["-m", "{model}"]
+effort_args = ["-c", "model_reasoning_effort={effort}"]
+model_position = 1
 
 [agents.codex.sandbox_by_mode]
 read = "read-only"
@@ -244,6 +248,9 @@ args = ["-p"]
 prompt_via = "stdin"
 message_file = false
 timeout_seconds = 3600
+# how a Bot's own model reaches this harness (none is set by default)
+model_args = ["--model", "{model}"]
+model_position = 1
 
 [agents.claude.extra_args_by_mode]
 read = ["--allowedTools", "Read,Grep,Glob,Bash(git *)"]

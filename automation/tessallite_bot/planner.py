@@ -278,7 +278,7 @@ def validate_jobs(
                             f"{operator.machine!r}, not {machine_name!r}"
                         )
                 if not agent_name:
-                    agent_name = operator.preferred_harness or (harnesses[0] if harnesses else "")
+                    agent_name = config.operator_harness(operator)
                 elif agent_name not in harnesses:
                     job_problems.append(
                         f"operator {operator.display_name!r} may use {', '.join(harnesses) or 'no harness'}, "

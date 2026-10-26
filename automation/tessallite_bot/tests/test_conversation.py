@@ -213,5 +213,40 @@ class TestChiefProfile(ConversationCase):
         self.assertIn("reserved", str(refused.exception))
 
 
+class TestBotModels(ConversationCase):
+    def with_model_args(self):
+        source = self.coordinator.config.source
+        source.write_text(source.read_text().replace(
+            '[agents.fakeagent]\n',
+            '[agents.fakeagent]\nmodel_args = ["-m", "{model}"]\neffort_args = ["-e", "{effort}"]\n', 1))
+        self.coordinator.config = load_config(source)
+
+    def test_a_bots_model_is_inserted_only_when_set(self):
+        from tessallite_bot.agents import args_with_model
+        self.with_model_args()
+        agent = self.coordinator.config.agents["fakeagent"]
+        self.assertEqual(args_with_model(agent, "code"), [])
+        self.assertEqual(args_with_model(agent, "code", "m1", "max"), ["-m", "m1", "-e", "max"])
+
+    def test_the_chief_changes_a_bots_model_after_the_owner_agrees(self):
+        self.with_model_args()
+        action = {"type": "set_bot_model", "bot": "Ada", "model": "small-model", "effort": "max"}
+        with self.model_says("I can switch Ada.", action):
+            chief_front.submit(self.coordinator, "default", "put Ada on small-model", background=False)
+        card = self.entries()[-1]
+        self.assertEqual(card["kind"], "decision")
+        self.assertEqual(self.coordinator.config.operators["ada"].model, "")   # nothing before the button
+        chief_front.decide(self.coordinator, card["id"], "yes")
+        bot = self.coordinator.config.operators["ada"]
+        self.assertEqual((bot.model, bot.effort), ("small-model", "max"))
+        self.assertIn('model = "small-model"', self.coordinator.config.source.read_text())
+
+    def test_a_harness_without_model_args_cannot_be_given_a_model(self):
+        with self.model_says("Switching.", {"type": "set_bot_model", "bot": "Ada", "model": "x"}):
+            chief_front.submit(self.coordinator, "default", "put Ada on x", background=False)
+        self.assertEqual(self.entries()[-1]["kind"], "chief")
+        self.assertIn("does not take a model", self.entries()[-1]["text"])
+
+
 if __name__ == "__main__":
     unittest.main()

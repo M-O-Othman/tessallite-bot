@@ -32,7 +32,7 @@ try:  # package import
 except ImportError:  # standalone copy on a worker host
     from models import AgentConfig, AgentContext, ConfigError  # type: ignore
 
-__all__ = ["render", "build_argv", "run_agent", "AgentRun"]
+__all__ = ["render", "build_argv", "run_agent", "AgentRun", "args_with_model"]
 
 
 def render(template: str, context: Mapping[str, str]) -> str:
@@ -51,6 +51,18 @@ def render(template: str, context: Mapping[str, str]) -> str:
 class _StrictMapping(dict):
     def __missing__(self, key: str) -> str:  # pragma: no cover - exercised via render
         raise KeyError(key)
+
+
+def args_with_model(agent: AgentConfig, mode: str, model: str = "", effort: str = "") -> list[str]:
+    """The harness arguments for a mode, with a Bot's own model and effort inserted."""
+    args = list(agent.args_for_mode(mode))
+    extra: list[str] = []
+    if model:
+        extra += [t.replace("{model}", model) for t in agent.model_args]
+    if effort:
+        extra += [t.replace("{effort}", effort) for t in agent.effort_args]
+    at = max(0, min(agent.model_position, len(args)))
+    return args[:at] + extra + args[at:]
 
 
 def build_argv(agent: AgentConfig, context: AgentContext) -> list[str]:
