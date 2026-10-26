@@ -148,7 +148,7 @@ for c in "${TEAM[@]}"; do
         curl -fsSL https://download.docker.com/linux/static/stable/aarch64/docker-$DOCKER_CLI_VERSION.tgz \
           | tar -xz -C /usr/local/bin --strip-components=1 docker/docker
       fi
-      docker context inspect deploy >/dev/null 2>&1 || docker context create -q deploy --docker host=tcp://deploy:2375 >/dev/null
+      docker context inspect deploy >/dev/null 2>&1 || docker context create deploy --docker host=tcp://deploy:2375 >/dev/null
       docker context use deploy >/dev/null
       echo \"   $c: \$(docker version --format 'client {{.Client.Version}}, daemon {{.Server.Version}}' 2>&1)\""
 done
