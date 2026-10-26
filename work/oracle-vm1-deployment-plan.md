@@ -83,3 +83,10 @@ web page) runs only for the sign-in, at https://automation.tessallite.io/browser
 own password (Secret Manager `TESSALLITE_BOT_VM1_BROWSER_PASSWORD`); its profile in
 `/srv/agents-shared/chatgpt-browser` is what GPT reads in every container. Both review tools
 use `gpt`; Tessallite reviews read the GitHub mirror again.
+
+## Handover of the loop's progress (owner, 2026-10-26: "Export and import")
+
+| Lane | Status | Evidence |
+|---|---|---|
+| H1 Loop handover | DONE (2026-10-26) | `loop_handover.py` with `loop-export` / `loop-import`: waiting runs keep their step, context, review report and decision record; integration trust is carried; linuxOX Bot names are not. Refuses while the routine is on or a step is running (both seen on a copy of linuxOX's live state). Proof without touching live state: a copy of linuxOX's `tessallite_loop` (15 runs, 8 with reports) exported and imported into a scratch copy of Elkabeer's bot: all 15 queued at the same steps, reports on local files, routine still off; scratch copies removed. Test `test_a_waiting_branch_moves_to_another_bot_at_its_step_with_its_report`. Switch-over steps in `deploy/oracle-vm1/README.md` |
+| V6 Sample test with GPT | DONE (2026-10-26) | `vm1-gpt-test` (43e9c07, deliberate missing row-length guard): GPT review on Elkabeer -> Chief needs_fix -> Faza3 pushed a fix -> GPT review -> ready_to_merge -> merged into `sample-loop-integration` in 13 minutes; integration review by GPT followed |

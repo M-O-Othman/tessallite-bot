@@ -176,9 +176,22 @@ replace `run-like-ci.sh` with the smallest test that proves the fix, run in disp
 containers (`docker run --rm`) on Deploy, with a throwaway `postgres:15` only when the tests
 need one. linuxOX keeps its own rules.
 
-Move the loop here from linuxOX: switch `tessallite_loop` off on linuxOX's Routines panel,
-wait until nothing of it is running there, then switch it on here. Never run it on both:
-both would merge into `integration-work`.
+Move the loop here from linuxOX. Never run it on both: both would merge into `integration-work`.
+
+1. Switch `tessallite_loop` off on linuxOX's Routines panel.
+2. On linuxOX, export its progress (it refuses while the routine is on or a step is still
+   running; run it again once that step has finished):
+   `python -m tessallite_bot loop-export --scenario tessallite_loop --project tessallite --out ~/loop-handover.json`
+3. Copy the file into Elkabeer:
+   `scp -i ~/.ssh/oracle_vm_1.key ~/loop-handover.json opc@132.145.24.186:/tmp/` and
+   `ssh -i ~/.ssh/oracle_vm_1.key opc@132.145.24.186 'sudo docker cp /tmp/loop-handover.json Elkabeer:/root/ && rm /tmp/loop-handover.json'`
+4. Import it in Elkabeer (the routine must still be off here):
+   `ssh -i ~/.ssh/oracle_vm_1.key -t opc@132.145.24.186 sudo docker exec -it Elkabeer bash -lc 'set -a; . /root/.config/tessallite-bot/.env; set +a; /root/.venvs/tessallite-bot/bin/python -m tessallite_bot loop-import /root/loop-handover.json'`
+5. Switch `tessallite_loop` on at https://automation.tessallite.io.
+
+Every waiting branch continues at the step it had reached, with its review report, so nothing
+is reviewed again; the integration branch keeps its trust. Which linuxOX Bot worked on a
+branch is not carried: the next step goes to a free Bot here.
 
 ## Add a team container
 

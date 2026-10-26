@@ -89,6 +89,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--once", action="store_true", help="perform a single scheduler pass and exit"
     )
 
+    export = sub.add_parser("loop-export", help="write a routine's waiting runs and trust to a handover file")
+    export.add_argument("--scenario", required=True)
+    export.add_argument("--project", required=True)
+    export.add_argument("--out", required=True, help="handover file to write")
+    imp = sub.add_parser("loop-import", help="queue a handover file's runs here at the same steps")
+    imp.add_argument("file")
+
     web = sub.add_parser(
         "web",
         help="start the web dashboard and REST API server",
@@ -256,6 +263,28 @@ def main(argv: list[str] | None = None) -> int:
                                       config.dispatch.poll_interval_seconds)
             except KeyboardInterrupt:  # pragma: no cover
                 print("stopped")
+            return 0
+
+        if args.command == "loop-export":
+            import json
+
+            from .loop_handover import export_state
+
+            bundle = export_state(coordinator, args.scenario, args.project)
+            Path(args.out).expanduser().write_text(json.dumps(bundle, indent=1), encoding="utf-8")
+            print(f"exported {len(bundle['runs'])} runs and {len(bundle['trust'])} trust records to {args.out}")
+            return 0
+
+        if args.command == "loop-import":
+            import json
+
+            from .loop_handover import import_state
+
+            result = import_state(coordinator, json.loads(Path(args.file).expanduser().read_text(encoding="utf-8")))
+            for run in result["runs"]:
+                print(f"  {run['branch']}: {run['state']} at {run['event']}")
+            print(f"imported {len(result['runs'])} runs and {result['trust']} trust records; "
+                  f"switch routine {result['scenario']} on when ready")
             return 0
 
         if args.command == "web":

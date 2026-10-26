@@ -596,3 +596,38 @@ def conversation_entries(coordinator):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestHandover(LoopCase):
+    def test_a_waiting_branch_moves_to_another_bot_at_its_step_with_its_report(self):
+        from tessallite_bot import loop_handover, routines
+
+        source = self.coordinator
+        run = scenario_runs.enqueue(source, "loop", "default", "task-one", sha=SHA)
+        report = self.tmp / "report.md"
+        report.write_text("- [HIGH] F1: a.py:1 - bug\n", encoding="utf-8")
+        source.db.execute("UPDATE scenario_runs SET event = 'fix', context_json = ? WHERE id = ?",
+                          (f'{{"report_path": "{report}", "head_sha": "{SHA}", "loop_bot": "ada"}}', run["id"]))
+        source.db.commit()
+        scenario_runs.set_trust(source, "loop", "default", "loop-integration", trusted=True, sha="b" * 40,
+                                reason="clean review")
+        with self.assertRaises(ConfigError):   # the routine is still on here
+            loop_handover.export_state(source, "loop", "default")
+        routines.switch(source, "loop", False, actor="test")
+        source.db.commit()
+        bundle = loop_handover.export_state(source, "loop", "default")
+
+        other = self.tmp / "other"
+        other.mkdir()
+        config = build_test_config(other)
+        config.source.write_text(config.source.read_text() + LOOP_TOML, encoding="utf-8")
+        target = Coordinator(load_config(config.source))
+        self.addCleanup(target.close)
+        loop_handover.import_state(target, bundle)
+
+        moved = scenario_runs.list_runs(target, "default")[0]
+        self.assertEqual((moved["subject"], moved["state"], moved["event"]), ("task-one", "QUEUED", "fix"))
+        self.assertNotIn("loop_bot", moved["context"])
+        self.assertTrue(moved["context"]["report_path"].startswith(str(target.config.paths.state_root)))
+        self.assertEqual(Path(moved["context"]["report_path"]).read_text(), report.read_text())
+        self.assertEqual(scenario_runs.trust(target, "loop", "default", "loop-integration")["sha"], "b" * 40)
