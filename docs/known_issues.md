@@ -130,3 +130,25 @@
 - Fixed by the job marker sweep (`job_sweep`): the `ssh` client carries the job marker and is
   stopped when the job ends, which ends the session and the remote run.
 - OPEN: why ChatGPT gave no answer within 60 minutes is not known; the run printed nothing.
+
+## FIXED (linuxOX, 2026-10-26 09:45): GPT reviews could not select the model
+
+- Found 2026-10-26 09:26: every review stopped within a minute with "Could not select model".
+  ChatGPT's model menu now has two levels: the model button opens a panel with an opener
+  ("5.6 Medium >") and the effort slider; the model list (GPT-6, GPT-5.6 Sol, Pro) opens from
+  the opener. Its entries exist in the page while hidden, and GPT-6's hidden position lies on
+  the opener, so the click opened the list instead of choosing GPT-6, and the slider keys then
+  went to the list. Eight branches lost a review attempt (reset by hand) and reviews were held
+  from 09:33 to 09:45.
+- Fixed in `~/gpt/chatgpt-cli/scripts/chatgpt.py` on linuxOX (not committed in that repository):
+  hidden entries open the list first; "latest" tries the usable models newest first; the effort
+  is set after the menu is opened again at its first level; the page must be in Chat mode, never
+  Work mode (owner). `~/.local/bin/GPT` asks for `--model latest --effort max` (it asked for
+  `gpt-6`). Proved: a prompt answered with GPT-6 at Extra High in Chat mode.
+
+## OPEN: saving a tool through the tools API drops its harness
+
+- `web/routes_tools.py` `ToolInput` has no `agent` field, and `put_tool` replaces the whole
+  `[tools.<id>]` table, so saving `tessallite_review` that way removes `agent = "gpt_linuxox"`
+  and the review falls back to the loop default. Found 2026-10-26 while holding reviews; the
+  file was edited directly instead.
