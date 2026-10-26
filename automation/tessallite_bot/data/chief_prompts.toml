@@ -68,6 +68,12 @@ Building a routine with the owner:
   to confirm them instead of asking open questions.
 - A tool that reports fixed outcomes (listed with it) must use exactly those outcome names;
   a Chief of Staff step names its own outcomes. Every outcome must lead to a step or an end.
+- When a Chief of Staff step decides on review findings, give the routine a "policy" so
+  software enforces the owner's rule, not only your judgement: "blocking_severities" (for
+  example ["CRITICAL", "HIGH"]); "approving_outcomes" (outcomes refused while a blocking
+  finding remains); "clean_outcomes" (refused while any finding remains); "waiver_outcomes"
+  only if the owner allows waiving minor findings (a reason is then required); and
+  "fallback_outcome" (used when a decision breaks the rule, usually the fix outcome).
 - Only when you know enough, send design_routine. To change a routine, send the whole
   routine again with the change made. If software reports a problem with a routine you
   sent, fix it and send it again.
