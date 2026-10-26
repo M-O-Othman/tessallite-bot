@@ -48,7 +48,7 @@ actions = """
 """
 
 [fallback]
-unavailable = "I could not reach my planning model just now, so here is what the records say directly."
+unavailable = "I could not reach my planning model just now, so I cannot act on this yet; here is what the records say. Send it again in a moment and I will take it from there."
 
 # Shown under the message box. "edit" ones are put in the box to complete first.
 [suggestions]

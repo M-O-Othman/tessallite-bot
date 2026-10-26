@@ -180,7 +180,39 @@ class TestFrontDoor(ConversationCase):
             chief_front.submit(self.coordinator, "default", "status", background=False)
         reply = self.entries()[-1]
         self.assertEqual(reply["kind"], "chief")
-        self.assertIn("records say directly", reply["text"])
+        self.assertIn("cannot act on this yet", reply["text"])
+
+    def plans(self):
+        return self.db.execute("SELECT COUNT(*) AS n FROM plans").fetchone()["n"]
+
+    def test_proposed_work_waits_for_start_work(self):
+        with self.model_says("Here is the plan.", {"type": "run_plan", "text": "read issues on localtest"}):
+            chief_front.submit(self.coordinator, "default", "read the issues", background=False)
+        card = self.entries()[-1]["cards"][0]
+        self.assertEqual(card["type"], "preview")
+        self.assertEqual(card["plan_text"], "read issues on localtest")
+        self.assertEqual(self.plans(), 0, "nothing starts before the owner selects Start work")
+
+    def test_with_the_preview_switched_off_proposed_work_starts_at_once(self):
+        import dataclasses
+        cfg = self.coordinator.config
+        self.coordinator.config = dataclasses.replace(
+            cfg, chat=dataclasses.replace(cfg.chat, confirm_before_dispatch=False))
+        with self.model_says("Starting.", {"type": "run_plan", "text": "read issues on localtest"}):
+            chief_front.submit(self.coordinator, "default", "read the issues", background=False)
+        card = self.entries()[-1]["cards"][0]
+        self.assertEqual(card["type"], "plan")
+        self.assertEqual(self.plans(), 1)
+
+    def test_the_fallback_never_starts_work(self):
+        plans = lambda: self.coordinator.db.execute("SELECT COUNT(*) AS n FROM plans").fetchone()["n"]
+        for message in ("read issues on localtest", "run the scheduler now", "help me write a plan"):
+            with mock.patch.object(chief_front, "ask_model", return_value=None), \
+                    mock.patch.object(self.coordinator, "tick") as tick:
+                chief_front.submit(self.coordinator, "default", message, background=False)
+            tick.assert_not_called()
+            self.assertEqual(plans(), 0, message)
+            self.assertFalse(any(e["cards"] for e in self.entries()), message)
 
 
 class TestRoutes(ConversationCase):

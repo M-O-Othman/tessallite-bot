@@ -42,7 +42,7 @@ for example `ssh -L 8123:127.0.0.1:8123 <host>`). Five steps:
    harnesses exist.
 3. **Your Bots**: name, assigned machine, available harnesses, preferred harness and individual
    working instructions. After saving, upload a PNG directly on each Bot profile card.
-4. **Automation**: the Team Lead harness, review bridge command, scheduler, and
+4. **Automation**: the Chief of Staff harness, the review agent command, scheduler, and
    who may open the pages. Choosing the network creates a token in
    `~/.config/tessallite-bot/.env`; enter it under **Token**.
 5. **Review and save**: the configuration is checked by the coordinator's own loader before
@@ -58,7 +58,7 @@ configuration. It adds and updates; it never deletes anything, and running work 
   answers and the panel, and new plans use it by default. **All projects** is an overview.
   The choice is kept in the address, so a link opens the same project.
 * **Bots** are durable working identities, for example *Atlas on cleo using Codex or Pi*.
-  Say "Ask Atlas to inspect issue 12" and the Team Lead uses Atlas's assigned machine and
+  Say "Ask Atlas to inspect issue 12" and the Chief of Staff uses Atlas's assigned machine and
   preferred harness. Bot instructions are included in its work; per-job worktrees are placed
   under the Bot's own namespace when worktrees are enabled. The existing fleet lock and branch
   protection remain authoritative.
@@ -150,7 +150,7 @@ Anything that is not a question is an instruction, for example:
 > On cleo use codex in code mode on a new branch: add a unit test for the parser and run the
 > tests. Do not push.
 
-The Team Lead's workplan appears as a card: each job, its machine, mode, branch and any
+The Chief of Staff's workplan appears as a card: each job, its machine, mode, branch and any
 problem. Nothing has run yet. Select **Dispatch** to start it, **Edit** to change the text, or
 **Discard**. (`[chat].confirm_before_dispatch = false` dispatches at once.)
 
@@ -219,7 +219,7 @@ channels hear `stopped` or `converged`); **Let it run again** restarts it.
 |---|---|
 | Machines | machines, aliases; Probe, Probe all |
 | Bots | bot names, machines, harnesses, working instructions and private PNG avatars |
-| Coding harnesses | command lines, the Team Lead, the review bridge; Verify binaries |
+| Coding harnesses | command lines, the Chief of Staff, the review agent; Verify binaries |
 | Repositories and branches | repositories, protected branches, writable protected branches, base branch, dynamic branch pattern; task modes |
 | Plans | saved plans (through the helper); Run now |
 | Schedules | when saved plans run; next run |

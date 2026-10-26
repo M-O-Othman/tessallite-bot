@@ -17,7 +17,8 @@ something, and then say so in one sentence.
 | A review report without its stated totals and reviewed commit is unreadable, never clean | `loop_adapters.read_verdict` |
 | Merges are made by software, never forced | `loop_git.merge_into` |
 | Branch copies never overwrite a branch and never create protected names | `loop_git.copy_branch` |
-| The Chief of Staff's work-changing actions wait for the owner's button | `web/chief_front.py` |
+| The Chief of Staff's work-changing actions wait for the owner's button (proposed plans only when `[chat].confirm_before_dispatch` is on, the default) | `web/chief_front.py` |
+| When the Chief of Staff's model is unavailable, the reply only reads the records; nothing is started, stopped or changed | `web/chat.py`, `web/chief_front._fallback` |
 | Harness prompts are passed by stdin, argument or file, never through a shell string | `agents.py` |
 | Uploaded pictures are checked by content (PNG or JPEG structure, at most 2048 px, 2 MB), stored privately | `web/routes_bots.py` |
 | Model-written markdown is escaped before rendering | `web/static/markdown.js` |

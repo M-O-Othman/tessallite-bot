@@ -85,12 +85,6 @@ def build_test_config(tmp: Path, token: str | None = None) -> Config:
         timeout_seconds = 30
         system_prompt = "Interpret into JSON."
 
-        [gpt]
-        command = "fakegpt"
-        args = ["{{prompt}}"]
-        timeout_seconds = 30
-        prompt_via = "arg"
-
         [worker]
         governing_files = []
         extra_instructions = ""
@@ -448,7 +442,7 @@ class TestUIConformance(unittest.TestCase):
         settings = self.client.get("/settings").text
         self.assertIn('aria-label="Configuration pages"', settings)
         self.assertIn('aria-label="API bearer token"', self.client.get("/static/settings.js").text)
-        # the log card keeps its live, labelled log region
+        # the log card (Show log on a plan card) keeps its live, labelled log region
         js = self.client.get("/static/chat.js").text
         self.assertIn('role="log"', js)
         self.assertIn('aria-label="Execution log output"', js)
@@ -541,11 +535,12 @@ class TestUIConformance(unittest.TestCase):
         html = self.client.get("/").text
         self.assertIn('class="brand"', html)
         self.assertIn("Tessallite Bot", html)
-        js = self.client.get("/static/chat.js").text
-        # agents and machines are cards in the chat
-        self.assertIn("function renderAgents", js)
-        self.assertIn("function renderMachines", js)
-        self.assertIn("TEAM LEAD", js)  # the planner carries the Team Lead badge
+        # the coordinating role is the Chief of Staff everywhere the owner reads
+        for path in ("/", "/static/chat.js", "/static/setup-wizard.js", "/static/settings.js"):
+            self.assertNotIn("Team Lead", self.client.get(path).text, path)
+        pages = json.dumps(self.client.get("/api/settings").json())
+        self.assertNotIn("Team Lead", pages)
+        self.assertIn("Chief of Staff", pages)
     def test_pages_and_modules_are_revalidated_after_a_deploy(self):
         # stale cached modules mixed with new ones break the page silently
         for path in ("/", "/static/live-network.js", "/static/common.js"):
@@ -563,10 +558,10 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn("--bg: var(--tess-white)", css)
         self.assertIn("--bg: #0c1511", css)
     def test_agent_panels_precede_the_fleet_table(self):
-        # agents and machines are both reachable: chat answers and configuration pages
+        # agents and machines are both reachable: status answers and configuration pages
+        from tessallite_bot.web import chat
         for message, card in (("agents", "agents"), ("machines", "machines")):
-            reply = self.client.post("/api/chat", json={"message": message}).json()
-            self.assertTrue(reply["read_only"])
+            reply = chat.answer(self.coordinator, message)
             self.assertEqual(reply["cards"][0]["type"], card)
         ids = [p["id"] for p in self.client.get("/api/settings").json()["pages"]]
         self.assertLess(ids.index("machines"), ids.index("agents"))
@@ -622,17 +617,12 @@ class TestOperatorExperienceMarkup(unittest.TestCase):
         self.assertIn("grid-template-columns: minmax(200px, 20fr) minmax(440px, 54fr)", css)
         self.assertIn("@media (max-width:720px)", css)
 
-    def test_the_setup_wizard_is_reachable_from_settings_and_the_chat(self):
+    def test_the_setup_wizard_is_reachable_from_settings(self):
         self.assertIn('class="gear" href="/settings"', self.client.get("/").text)
         settings_js = self.client.get("/static/settings.js").text
         self.assertIn('<a href="/setup"><strong>Setup Wizard</strong></a>', settings_js)
         self.assertIn("Run the Setup Wizard", settings_js)
-        for message in ("setup", "setup wizard", "add a machine", "configure operators"):
-            reply = self.client.post("/api/chat", json={"message": message}).json()
-            self.assertEqual(reply["intent"], "setup", message)
-            self.assertEqual(reply["cards"][0]["links"][0]["href"], "/setup")
-        links = self.client.post("/api/chat", json={"message": "settings"}).json()["cards"][0]["links"]
-        self.assertEqual(links[0]["href"], "/setup")
+        self.assertEqual(self.client.get("/setup").status_code, 200)
 
     def test_live_activity_uses_observed_events_and_not_demo_data(self):
         # Activity is told in the conversation as event lines written by the narrator
@@ -647,13 +637,14 @@ class TestOperatorExperienceMarkup(unittest.TestCase):
         self.assertNotIn("Demonstration only", js + chat)
         self.assertIn("prefers-reduced-motion: reduce", self.client.get("/static/app.css").text)
 
-    def test_plan_list_is_narrated_instead_of_a_technical_table(self):
+    def test_plan_card_is_narrated_instead_of_a_technical_table(self):
         js = self.client.get("/static/chat.js").text
-        listing = js.split("function renderPlans(data) {", 1)[1].split("function renderLogs(data)", 1)[0]
-        self.assertIn("plan.title", listing)
-        self.assertIn("plan.update", listing)
-        self.assertIn("See work", listing)
-        self.assertNotIn("<table", listing)
+        compact = js.split("function renderPlanCompact(data) {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("plan.title", compact)
+        self.assertIn("plan.update", compact)
+        self.assertIn("jobSentence(j)", compact)
+        self.assertIn("Show details", compact)
+        self.assertNotIn("<table", compact)
         self.assertNotIn("Technical references", js)  # no internal identifiers in the chat
         self.assertIn("Chief of Staff", js)
 

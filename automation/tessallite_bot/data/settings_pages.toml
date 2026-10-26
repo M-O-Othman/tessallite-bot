@@ -32,7 +32,6 @@ intro = "Worker hosts. Each machine is reached by its host name over SSH (or run
     { key = "worktree_root", type = "text", label = "Worktree folder", help = "Needed for dynamic branches: each job gets its own worktree here." },
     { key = "create_worktree", type = "bool", label = "Give each job its own worktree" },
     { key = "cleanup_worktree", type = "bool", label = "Remove the worktree after the job" },
-    { key = "gpt", type = "bool", label = "Review bridge installed" },
     { key = "python", type = "text", label = "Python command" },
     { key = "remote_state_dir", type = "text", label = "State folder on the machine" },
   ]
@@ -112,25 +111,14 @@ intro = "Coding harness commands installed on your machines and assigned to Bots
   [[pages.sections]]
   table = "planner"
   kind = "single"
-  title = "Team Lead"
+  title = "Chief of Staff"
   fields = [
-    { key = "agent", type = "select", label = "Team Lead harness", options_from = "agents" },
+    { key = "agent", type = "select", label = "Chief of Staff harness", options_from = "agents" },
     { key = "max_passes", type = "int", label = "Planning passes" },
     { key = "timeout_seconds", type = "int", label = "Timeout (seconds)" },
     { key = "follow_up_requires_dependency", type = "bool", label = "Follow-up pass only for plans with dependencies" },
-    { key = "system_prompt", type = "textarea", label = "Team Lead instructions" },
-    { key = "extra_instructions", type = "textarea", label = "Additional Team Lead instructions" },
-  ]
-
-  [[pages.sections]]
-  table = "gpt"
-  kind = "single"
-  title = "Review bridge"
-  fields = [
-    { key = "command", type = "text", label = "Command" },
-    { key = "args", type = "list", label = "Arguments" },
-    { key = "prompt_via", type = "select", label = "Prompt delivered by", options = ["arg", "stdin", "file"] },
-    { key = "timeout_seconds", type = "int", label = "Timeout (seconds)" },
+    { key = "system_prompt", type = "textarea", label = "Chief of Staff instructions" },
+    { key = "extra_instructions", type = "textarea", label = "Additional Chief of Staff instructions" },
   ]
 
 [[pages]]
@@ -295,7 +283,7 @@ intro = "Scheduling, validation, worker safeguards, the chat page and the web se
   kind = "single"
   title = "Chat"
   fields = [
-    { key = "confirm_before_dispatch", type = "bool", label = "Review the Team Lead workplan before dispatching" },
+    { key = "confirm_before_dispatch", type = "bool", label = "Review the Chief of Staff workplan before dispatching" },
     { key = "recent_plans", type = "int", label = "Plans listed by default" },
   ]
 

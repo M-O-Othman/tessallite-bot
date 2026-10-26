@@ -180,19 +180,6 @@ max_jobs_per_plan = 32
 plan_id_prefix   = "P"
 
 # --------------------------------------------------------------------------
-# [gpt] — the optional review bridge
-# --------------------------------------------------------------------------
-[gpt]
-# The installed review entry point and its real interface.
-command = "GPT"
-args    = ["{prompt}", "--out", "{out}"]
-
-# "arg" | "stdin" | "file"
-prompt_via = "arg"
-
-timeout_seconds = 3600
-
-# --------------------------------------------------------------------------
 # [modes.*] — coarse task boundaries
 # --------------------------------------------------------------------------
 [modes.read]
@@ -271,7 +258,7 @@ prompt_via = "arg"
 message_file = false
 timeout_seconds = 3600
 
-# The review bridge is an ordinary agent entry, so a plan can name it directly
+# The review agent is an ordinary agent entry, so a plan can name it directly
 # ("ask GPT to review ...").  `prompt_content = "task"` passes the user's exact
 # review wording and nothing else; `require_nonempty_output` turns an empty
 # review into BLOCKED rather than an approval.
@@ -304,7 +291,6 @@ ssh_user = "oz"
 ssh_options = []
 repo = "/media/oz/work/my-code/tessallite-workspace/tessallite-workspace"
 agents = ["codex", "claude", "pi", "opencode", "gpt"]
-gpt = true
 python = "python3"
 remote_state_dir = "~/.local/share/tessallite-bot"
 local = false
@@ -328,7 +314,6 @@ max_jobs = 1
 # a dynamic branch (a new branch per task) needs a dedicated worktree per job
 worktree_root = "/work/my-code/tessallite-workspace/bot-worktrees"
 create_worktree = true
-gpt = false
 python = "python3"
 remote_state_dir = "~/.local/share/tessallite-bot"
 local = false
@@ -340,7 +325,6 @@ ssh_user = "oz"
 ssh_options = []
 repo = ""
 agents = []
-gpt = false
 python = "python3"
 remote_state_dir = "~/.local/share/tessallite-bot"
 local = false

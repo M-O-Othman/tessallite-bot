@@ -233,6 +233,12 @@ def _run_plan(coordinator: "Coordinator", project: str | None, action: dict[str,
     text = str(action.get("text") or "").strip()
     if not text:
         return
+    if not coordinator.config.chat.confirm_before_dispatch:
+        # the owner turned the preview off ([chat].confirm_before_dispatch = false)
+        plan, _ = coordinator.create_plan(text, default_repository=project)
+        conversation.append(coordinator.db, project, "chief", "I've started that.",
+                            cards=[chat.plan_card(coordinator, plan)])
+        return
     preview = run_preview(coordinator, text, project)
     conversation.append(coordinator.db, project, "chief",
                         "Here is how the team would do that. Nothing has started; start it when you are ready.",

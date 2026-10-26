@@ -87,7 +87,7 @@ Source: [`work/reviews/deep-review-2026-10-26.md`](reviews/deep-review-2026-10-2
 | L4 Front door safety | CHIEF-1..7, DEAD-2 | TODO |
 | L5 Web security and API surface | SEC-1..3, ARCH-1 (remove claim/complete/tick endpoints, recommended) | DONE (no network bind without a token; query token only on the log stream; constant-time compare; CORS off by default and outside auth; SSH names validated, `--` before the target; claim/complete/tick removed; `test_service_safety.py`, `test_web.py`, `test_feature_map.py`) |
 | L6 Scheduler in watch | DOC-2 | DONE (`scheduler.run_pass` shared by the web timer and `watch`; `test_service_safety.py`) |
-| L7 Legacy removal | DEAD-1, DEAD-3, DEAD-5, DEAD-6, TEST-1 | TODO |
+| L7 Legacy removal | DEAD-1, DEAD-3, DEAD-5, DEAD-6, TEST-1 | DONE (GPT bridge module and `[gpt]` settings removed; typed-command chat removed, the model-down fallback answers status only (also CHIEF-5/DEAD-2); `POST /api/chat` and saved-plan/enrol card actions removed; log card kept behind Show log; `[chat].confirm_before_dispatch` honoured by the Chief of Staff (decision Q1); Team Lead renamed; pyflakes clean; feature map rewritten: every former feature reachable, `tick` and `clear` retired, owner to confirm; `test_chat.py`, `test_feature_map.py`, `test_conversation.py`) |
 | L8 UI polish | UI-1..4 | TODO |
 | L9 Documentation and packaging | DOC-1, DOC-3..7, PKG-1..3, HYG-1..2 | TODO |
 | R1 Routine design in the conversation | spec 6a.1: interrogation, routine card with flow, save/change/discard | TODO |

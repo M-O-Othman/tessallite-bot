@@ -1,7 +1,6 @@
 """Reusable Tool registry APIs; no new UI route or automatic scenario execution."""
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request

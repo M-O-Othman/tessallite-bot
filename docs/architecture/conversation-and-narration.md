@@ -25,10 +25,18 @@ background thread:
 | `switch_routine` | decision card; the button switches |
 | `prepare_branch` | decision card; the button creates an exact copy of a branch and enrols it |
 | `set_bot_model` | decision card; the button saves the Bot's model and effort through a validated configuration save |
-| `run_plan` | a plan preview card; the owner's Start button dispatches it |
+| `run_plan` | a plan preview card; the owner's Start work button dispatches it (with `[chat].confirm_before_dispatch = false` the work starts at once and a plan card is shown) |
 
-4. If the model cannot be reached or answers unreadably, the earlier phrase-matched chat
-   answers from the records, as text only.
+4. If the model cannot be reached or answers unreadably, a status answer from the records
+   (`chat.answer`: patterns in `data/chat_phrases.toml`, every intent read-only) is given as
+   text, with a note that nothing was acted on.
+
+## Plan cards
+
+A plan card (`chat.plan_card`) shows the work in plain sentences; Show details adds the jobs
+by dependency level, each job's report, Amend and Show log (the log card, live while the plan
+runs). Its buttons call `/api/chat/action` (stop, resume, approve only), `/api/chat/dispatch`
+(Start work on a preview) and `/api/chat/plan/<id>` (a running card refreshes itself).
 
 ## Event lines
 

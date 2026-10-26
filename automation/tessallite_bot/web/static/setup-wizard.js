@@ -116,10 +116,10 @@ function toolsStep() {
   const t = draft.tools;
   const harnesses = [...new Set(draft.machines.flatMap((m) => m.agents || []))];
   const network = t.web_host && !['127.0.0.1', 'localhost', '::1'].includes(t.web_host);
-  return `<p class="page-intro">The Team Lead coordinates your Bots. Reviews, merges and deployment still follow your instructions, not a fixed workflow.</p>
+  return `<p class="page-intro">The Chief of Staff coordinates your Bots. Reviews, merges and deployment still follow your instructions, not a fixed workflow.</p>
     <div class="grid-2">
-      ${field('Team Lead harness', `<select data-tool="planner_agent">${harnesses.map((h) => `<option ${h === t.planner_agent ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>`, 'Reads each plan and turns it into jobs.')}
-      ${field('Review bridge command', `<input type="text" data-tool="gpt_command" value="${esc(t.gpt_command || '')}">`, 'Optional, for example GPT.')}
+      ${field('Chief of Staff harness', `<select data-tool="planner_agent">${harnesses.map((h) => `<option ${h === t.planner_agent ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>`, 'Reads each plan and turns it into jobs.')}
+      ${field('Review agent command', `<input type="text" data-tool="gpt_command" value="${esc(t.gpt_command || '')}">`, 'Optional, for example GPT.')}
       ${field('Port', `<input type="number" data-tool="web_port" value="${esc(t.web_port || 8123)}">`)}
       <div class="field"><label class="check"><input type="checkbox" data-tool="background_tick" ${t.background_tick !== false ? 'checked' : ''}> Run the scheduler inside the web server</label></div>
     </div>

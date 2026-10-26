@@ -17,7 +17,6 @@ import shlex
 import sqlite3
 import subprocess
 import threading
-import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path

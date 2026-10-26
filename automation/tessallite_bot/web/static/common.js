@@ -142,4 +142,3 @@ export function openLogStream(planId, jobId, onData) {
   source.onerror = () => source.close();
   return source;
 }
-

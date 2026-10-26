@@ -1,16 +1,21 @@
 # Every feature of the former five-tab console, and where it is now.
 #
-# Two surfaces only: the chat page and the configuration pages.  For each feature:
-#   former  where it was in the old console (the same words appear in docs/ui-specs.md)
-#   chat    a message that reaches it; `intent` is what the chat must recognise
-#   page    the configuration page id, and `table` the table it edits
-#   ui      [file, text] pairs that must be present in the served page code
+# The owner works through the Chief of Staff conversation, the side panel and the
+# configuration pages.  For each feature:
+#   former   where it was in the old console (the same words appear in docs/archive/ui-spec-v2.md)
+#   now      where it is now, in plain words
+#   ask      a question the status answers recognise when the Chief of Staff's model is
+#            unavailable; `intent` is the answer it must reach
+#   chief    the Chief of Staff action that does it (from data/chief_prompts.toml)
+#   page     the configuration page id, and `table` the table it edits
+#   ui       [file, text] pairs that must be present in the served page code
+#   retired  why the feature no longer exists; the owner approves each retirement
 # tests/test_feature_map.py checks every entry, so nothing can be dropped silently.
-# In chat examples, {plan} is a plan id and {machine} a configured machine.
+# In examples, {plan} is a plan id and {machine} a configured machine.
 
 [features.command_palette]
 former = "Header: command palette (Ctrl+K)"
-now = "The chat input is the command line; Ctrl+K focuses it and the up arrow recalls earlier messages."
+now = "The message box; Ctrl+K focuses it and the up arrow recalls earlier messages."
 ui = [["chat.js", "e.key.toLowerCase() === 'k'"], ["chat.js", "ArrowUp"]]
 
 [features.token]
@@ -20,9 +25,8 @@ ui = [["settings.js", "id=\"tokenInput\""], ["index.html", "class=\"gear\" href=
 
 [features.tick]
 former = "Header: Tick Scheduler"
-now = "Chat: run the scheduler now (also a button on the status card)."
-chat = "run the scheduler now"
-intent = "tick"
+now = "The service runs the scheduler itself every few seconds."
+retired = "No client may force a scheduler pass: the loop driver is the only claimant of routine steps (security review ARCH-1)."
 
 [features.theme]
 former = "Header: theme switch"
@@ -31,117 +35,111 @@ ui = [["common.js", "THEME_KEY"], ["settings.js", "btnTheme"]]
 
 [features.refresh]
 former = "Header: Refresh"
-now = "Ask again; running plan cards and the live network refresh themselves."
-ui = [["chat.js", "/api/chat/plan/"]]
+now = "Running plan cards, the conversation and the side panel refresh themselves."
+ui = [["chat.js", "/api/chat/plan/"], ["workspace.js", "api('/api/operations'"]]
 
 [features.metrics]
 former = "Dashboard: metrics (total, active, hosts, planner)"
-now = "Chat: status (overview card)."
-chat = "status"
+now = "Side panel: what needs you and what is running; or ask for a status."
+ask = "status"
 intent = "overview"
+ui = [["workspace.js", "renderAttention("], ["workspace.js", "renderRunning("]]
 
 [features.agent_strip]
 former = "Dashboard: agent fleet strip and Open Agent Panels"
-now = "Chat: agents (agents card); Agents configuration page."
-chat = "agents"
+now = "The team column; the Agents configuration page."
+ask = "agents"
 intent = "agents"
 page = "agents"
 table = "agents"
+ui = [["workspace.js", "renderTeam("]]
 
 [features.plans_table]
 former = "Dashboard: workplans table"
-now = "Chat: list plans (plans card)."
-chat = "list plans"
+now = "Ask the Chief of Staff about the work; the side panel shows what is running."
+ask = "list plans"
 intent = "list_plans"
 
 [features.plan_search]
 former = "Dashboard: plan search and filter"
-now = "Chat: list failed plans, or the filter box on the plans card."
-chat = "list failed plans"
+now = "Ask the Chief of Staff, for example for the failed work."
+ask = "list failed plans"
 intent = "list_plans"
-ui = [["chat.js", "Filter by id, state or machine"]]
 
 [features.inspect]
 former = "Dashboard: Inspect plan"
-now = "Chat: show plan <id>, or select the plan id on any plans card."
-chat = "show plan {plan}"
+now = "Ask the Chief of Staff, or open /?plan=<id>; the plan card opens in the conversation."
+ask = "show plan {plan}"
 intent = "show_plan"
+ui = [["chat.js", "chat:open-plan"]]
 
 [features.stop]
 former = "Dashboard and Execution: Stop plan"
-now = "Stop button on plan and plans cards; typed stop asks for confirmation."
-chat = "stop {plan}"
-intent = "stop"
+now = "Stop on the plan card."
 ui = [["chat.js", "action: 'stop'"]]
 
 [features.resume]
 former = "Dashboard and Execution: Resume plan"
-now = "Resume button on plan and plans cards; typed resume asks for confirmation."
-chat = "resume {plan}"
-intent = "resume"
+now = "Resume on the plan card."
 ui = [["chat.js", "action: 'resume'"]]
 
 [features.new_plan]
 former = "Dashboard: New Workplan"
-now = "Write the instruction in the chat input."
-chat = "On {machine} list the open issues in read mode and summarise them."
-intent = "instruction"
+now = "Tell the Chief of Staff what should happen; it proposes the work with a Start work button."
+chief = "run_plan"
+ui = [["chat.js", "Start work"]]
 
 [features.snippets]
 former = "Compose: workflow snippets"
-now = "Chat: examples (built from the configured machines and agents)."
-chat = "examples"
-intent = "snippets"
+now = "Ready-made questions and instructions under the message box."
+ui = [["chat.js", "/api/conversation/suggestions"], ["index.html", "id=\"promptChips\""]]
 
 [features.editor]
 former = "Compose: free-form workplan editor"
-now = "The chat input (Shift+Enter for new lines)."
+now = "The message box (Shift+Enter for new lines)."
 ui = [["index.html", "id=\"chatInput\""]]
 
 [features.dry_run]
 former = "Compose: Dry Run and Simulate"
-now = "Chat: preview: <instruction>; every instruction is previewed first by default."
-chat = "preview: On {machine} list the open issues."
-intent = "preview"
+now = "Every piece of work is proposed first as a card; nothing starts until Start work."
+chief = "run_plan"
+ui = [["chat.js", "Proposed approach"]]
 
 [features.dispatch]
 former = "Compose: Dispatch to Coordinator"
-now = "Dispatch button on the preview card (reuses the preview, no second planner call)."
+now = "Start work on the proposal card (reuses the proposal, no second planner call)."
 ui = [["chat.js", "/api/chat/dispatch"]]
 
 [features.clear]
 former = "Compose: Clear"
-now = "Chat: clear."
-chat = "clear"
-intent = "clear"
+now = "The conversation is kept per project."
+retired = "The conversation is the shared record of each project; it is not cleared."
 
 [features.plan_selector]
 former = "Execution: plan selector"
-now = "Chat: show plan <id> or show the plan (latest)."
-chat = "show the plan"
+now = "Ask the Chief of Staff for the latest work, or open a plan from a link."
+ask = "show the plan"
 intent = "show_plan"
 
 [features.metadata]
 former = "Execution: plan metadata (revision, created, text, amendments)"
-now = "Plan card: its Plan text section with amendments. Plan ids, revisions and timestamps are internal and not shown in the chat."
+now = "Plan card: its Plan text section with amendments. Plan ids, revisions and timestamps are internal and not shown."
 ui = [["chat.js", "Plan text"]]
 
 [features.amend]
 former = "Execution: Amend plan"
-now = "Chat: amend <id>: <text>, or Amend on the plan card."
-chat = "amend {plan}: also run the tests"
-intent = "amend"
+now = "Amend on the plan card."
+ui = [["chat.js", "data-act=\"amend\""], ["chat.js", "/amend`"]]
 
 [features.graph]
 former = "Execution: pipeline graph (dependencies and job states)"
-now = "Plan card: jobs ordered and indented by dependency level, each with after <job> and its state."
+now = "Plan card: jobs ordered and indented by dependency level, each with after <job> and its state; the live network in the side panel."
 ui = [["chat.js", "job.level"], ["chat.js", "after ${"]]
 
 [features.job_select]
 former = "Execution: select a job in the graph"
-now = "Chat: show job <id>:<job>, or Details on a job row."
-chat = "show job {plan}:J1"
-intent = "show_job"
+now = "Show details on the plan card; each job row has its Report."
+ui = [["chat.js", "<summary>Report</summary>"]]
 
 [features.job_stop]
 former = "Execution: stop one job"
@@ -150,51 +148,49 @@ ui = [["chat.js", "Stop job"]]
 
 [features.logs]
 former = "Execution: telemetry and execution logs"
-now = "Chat: logs <id> [job] (logs card)."
-chat = "logs {plan} J1"
-intent = "logs"
+now = "Show log on the plan card (Show details first)."
+ui = [["chat.js", "data-act=\"log\""], ["chat.js", "function renderLogs"]]
 
 [features.log_search]
 former = "Logs: search in log"
 ui = [["chat.js", "Search in the log"]]
-now = "Search box on the logs card."
+now = "Search box on the log card."
 
 [features.log_job_filter]
 former = "Logs: job filter"
 ui = [["chat.js", "All jobs"]]
-now = "Job selector on the logs card."
+now = "Job selector on the log card."
 
 [features.log_autoscroll]
 former = "Logs: auto-scroll"
 ui = [["chat.js", "data-scroll"]]
-now = "Follow on the logs card."
+now = "Follow on the log card."
 
 [features.log_stream]
 former = "Logs: live stream (SSE)"
 ui = [["common.js", "EventSource"], ["chat.js", "data-live"]]
-now = "Live on the logs card."
+now = "Live on the log card."
 
 [features.log_copy]
 former = "Logs: Copy Output"
 ui = [["chat.js", "data-copy"]]
-now = "Copy on the logs card."
+now = "Copy on the log card."
 
 [features.log_ansi]
 former = "Logs: ANSI colour decoding"
 ui = [["common.js", "export function decodeAnsi"]]
-now = "Logs card renders ANSI colours."
+now = "The log card renders ANSI colours."
 
 [features.log_lines]
 former = "Logs: line count"
 ui = [["chat.js", "lines`"]]
-now = "Line count on the logs card."
+now = "Line count on the log card."
 
 [features.policy_panel]
 former = "Execution: policy and pre-flight panel"
-now = "Guardrails act in the background; a stop is told as one plain sentence in the conversation (spec section 7). Branch protection is set in Settings."
-chat = "show job {plan}:J1"
-intent = "show_job"
-ui = []
+now = "Guardrails act in the background; a stop is told as one plain sentence in the conversation (spec section 7). Branch protection is set on the Repositories page."
+page = "repositories"
+table = "repositories"
 
 [features.config_overview]
 former = "Configuration: visual overview (git, dispatch, planner, validation, worker safeguards)"
@@ -226,59 +222,55 @@ now = "Backups list and Restore on the Advanced page."
 
 [features.agent_grid]
 former = "Machines: agent panels"
-now = "Agents page and the agents chat card."
-chat = "which agents are installed?"
+now = "Agents page; or ask which agents are installed."
+ask = "which agents are installed?"
 intent = "agents"
 page = "agents"
 table = "agents"
 
 [features.verify_binaries]
 former = "Machines: Verify Binaries"
-now = "Verify binaries on the agents card and the Agents page (probes every machine)."
-chat = "probe all machines"
-intent = "probe_all"
+now = "Verify binaries on every machine, on the Agents page."
 ui = [["settings.js", "Verify binaries on every machine"]]
 
 [features.fleet_table]
 former = "Machines: worker fleet table"
-now = "Chat: machines (with running jobs per machine); Machines page."
-chat = "machines"
+now = "Machines page; or ask for the machines (with running jobs per machine)."
+ask = "machines"
 intent = "machines"
 page = "machines"
 table = "machines"
 
 [features.test_all]
 former = "Machines: Test All Machines"
-chat = "probe all machines"
-intent = "probe_all"
-now = "Chat: probe all machines; Probe all on the Machines page."
+now = "Probe all machines on the Machines page."
+ui = [["settings.js", "Probe all machines"], ["settings.js", "/api/machines/test-all"]]
 
 [features.probe_one]
 former = "Machines: per-machine probe"
-chat = "probe {machine}"
-intent = "probe_machine"
-now = "Chat: probe <machine>; Probe on each machine entry."
+now = "Probe on each machine entry of the Machines page."
+ui = [["settings.js", "data-probe"]]
 
 [features.diagnostics_log]
 former = "Machines: diagnostics probe log"
-ui = [["chat.js", "Diagnostics probe"]]
-now = "Probe card shows each machine's output."
+now = "The probe output appears under the machine."
+ui = [["settings.js", "/api/machines/${encodeURIComponent(name)}/test"]]
 
 [features.status_coordinator]
 former = "Status bar: coordinator state"
 ui = [["chat.js", "Coordinator connected"]]
-now = "Status line under the input."
+now = "Status line under the message box."
 
 [features.status_db]
 former = "Status bar: database path"
-chat = "status"
-intent = "overview"
-now = "Overview card."
+now = "General page: the database file."
+page = "general"
+table = "paths"
 
 [features.status_host]
 former = "Status bar: host"
 ui = [["chat.js", "sys.hostname"]]
-now = "Status line and overview card."
+now = "Status line (hover)."
 
 [features.status_clock]
 former = "Status bar: UTC clock"
@@ -288,9 +280,9 @@ now = "Status line (UTC)."
 [features.alerts]
 former = "Global alert banner"
 ui = [["chat.js", "function addError"], ["settings.js", "notice-error"]]
-now = "Errors appear as replies in the chat and as notices on the pages."
+now = "Errors appear in the conversation and as notices on the pages."
 
 [features.deep_link]
 former = "Deep links to a plan"
 ui = [["chat.js", "get('plan')"]]
-now = "/?plan=<id> opens the plan in the chat."
+now = "/?plan=<id> opens the plan in the conversation."

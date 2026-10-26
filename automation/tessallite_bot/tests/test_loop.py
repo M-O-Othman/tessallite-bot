@@ -18,7 +18,6 @@ from tessallite_bot.tests.helpers import switch_on_routines
 from tessallite_bot.models import ConfigError
 from tessallite_bot.scenario_defs import ScenarioPolicy, parse_scenarios
 from tessallite_bot.tests.test_web import build_test_config
-from tessallite_bot.web import chat
 
 LOOP_TOML = """
 [operators.ada]
@@ -223,12 +222,6 @@ class TestConfiguration(LoopCase):
         with self.assertRaises(ConfigError) as caught:
             load_config(self.coordinator.config.source)
         self.assertIn("reported", str(caught.exception))
-
-    def test_chat_offers_to_queue_a_branch_in_the_enabled_scenario(self):
-        reply = chat.answer(self.coordinator, "add branch task/one to the loop", "default")
-        card = reply["cards"][0]
-        self.assertEqual((card["action"], card["name"], card["branch"], card["project"]),
-                         ("enroll", "loop", "task/one", "default"))
 
 
 class TestLiveNetworkFeed(LoopCase):

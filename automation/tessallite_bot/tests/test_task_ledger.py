@@ -247,6 +247,7 @@ class TestScenarioLedger(TaskCase):
         self.assertEqual(current["state"], "BLOCKED")
         self.assertIn("unavailable", current["blocker"])
         retried = self._claim("reviewer")
+        self.assertEqual(retried["run_id"], run["id"])   # the same run is retried
         refreshed = task_ledger.get(self.coordinator.db, current["id"])
         self.assertEqual(refreshed["state"], "RUNNING")
         self.assertIsNone(refreshed["blocker"])

@@ -207,7 +207,8 @@ class TestProjectScope(OperationsCase):
     def test_chat_questions_answer_for_the_selected_project(self):
         self.seed("fix", "RUNNING", repository="demo")
         other = self.seed("fix", "RUNNING", repository="other")
-        reply = self.client.post("/api/chat", json={"message": "show the plan", "project": "other"}).json()
+        from tessallite_bot.web import chat
+        reply = chat.answer(self.coordinator, "show the plan", "other")
         self.assertEqual(reply["cards"][0]["plan"]["id"], other.split(":")[0])
         self.assertEqual(reply["project"], "other")
 

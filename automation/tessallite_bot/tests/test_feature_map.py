@@ -1,8 +1,9 @@
-"""Every feature of the former console is reachable from the chat or a configuration page.
+"""Every feature of the former console is reachable, or retired with the owner's approval.
 
 FORMER_CONSOLE is the inventory of the five-tab console (index.html, app.js and the
 REST API as they were before the chat interface), fixed here so that the map cannot
-lose an entry without this test failing.
+lose an entry without this test failing.  RETIRED names the features that no longer
+exist by design; retiring another one means changing this list.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from tessallite_bot.coordinator import Coordinator
 from tessallite_bot.tests.test_web import build_test_config
 from tessallite_bot.web.app import create_app
 from tessallite_bot.web.chat import classify
+from tessallite_bot.web.chief_front import _prompts as chief_prompts
 
 PACKAGE = Path(__file__).resolve().parents[1]
 MAP_FILE = PACKAGE / "web" / "feature_map.toml"
@@ -42,6 +44,7 @@ FORMER_CONSOLE = {
     # status bar, alerts, links
     "status_coordinator", "status_db", "status_host", "status_clock", "alerts", "deep_link",
 }
+RETIRED = {"tick", "clear"}
 
 FORMER_API = [
     ("GET", "/api/system"), ("GET", "/api/agents"), ("GET", "/api/plans"), ("POST", "/api/plans"),
@@ -75,16 +78,25 @@ class TestFeatureMap(unittest.TestCase):
         self.assertEqual(set(self.features), FORMER_CONSOLE)
         for name, feature in self.features.items():
             self.assertTrue(feature.get("now"), name)
-            self.assertTrue(feature.get("chat") or feature.get("page") or feature.get("ui"), name)
+            reachable = feature.get("ask") or feature.get("chief") or feature.get("page") or feature.get("ui")
+            self.assertTrue(reachable or feature.get("retired"), name)
+            self.assertFalse(reachable and feature.get("retired"), name)
+        self.assertEqual({n for n, f in self.features.items() if f.get("retired")}, RETIRED)
 
-    def test_every_chat_example_reaches_its_intent(self):
+    def test_every_question_reaches_its_status_answer(self):
         plan = f"T-{datetime.now(timezone.utc):%Y%m%d}-001"
         for name, feature in self.features.items():
-            if not feature.get("chat"):
+            if not feature.get("ask"):
                 continue
-            message = feature["chat"].format(plan=plan, machine="localtest")
+            message = feature["ask"].format(plan=plan, machine="localtest")
             intent, _ = classify(self.coordinator, message)
             self.assertEqual(intent, feature["intent"], f"{name}: {message!r}")
+
+    def test_every_chief_action_is_in_the_chief_of_staffs_catalogue(self):
+        catalogue = chief_prompts()["respond"]["actions"]
+        for name, feature in self.features.items():
+            if feature.get("chief"):
+                self.assertIn(f'"type": "{feature["chief"]}"', catalogue, name)
 
     def test_every_page_and_table_exists(self):
         pages = {p["id"]: p for p in self.client.get("/api/settings").json()["pages"]}

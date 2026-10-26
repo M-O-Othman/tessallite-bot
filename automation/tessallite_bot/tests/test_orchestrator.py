@@ -24,7 +24,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tessallite_bot import planner as planner_module  # noqa: E402
 from tessallite_bot.coordinator import Coordinator  # noqa: E402
 from tessallite_bot.config import ConfigError, load_config  # noqa: E402
-from tessallite_bot.gpt_bridge import run_gpt_review  # noqa: E402
 from tessallite_bot.worker import execute_job  # noqa: E402
 
 FAKE_PLANNER = """\
@@ -113,12 +112,6 @@ def build_config(tmp: Path, **overrides) -> Path:
         allows_main = true
         requires_named_branch = true
 
-        [gpt]
-        command = "{tmp}/fake-gpt"
-        args = ["{{prompt}}", "--out", "{{out}}"]
-        prompt_via = "arg"
-        timeout_seconds = 30
-
         [agents.fakeplanner]
         command = "{tmp}/fake-planner"
         args = []
@@ -174,13 +167,6 @@ class ConfigDrivenTestCase(unittest.TestCase):
             FAKE_PLANNER.format(payload=json.dumps(self.planner_payload())),
         )
         write_executable(self.tmp / "fake-agent", FAKE_AGENT)
-        write_executable(
-            self.tmp / "fake-gpt",
-            "#!/usr/bin/env python3\n"
-            "import sys\n"
-            "out = sys.argv[sys.argv.index('--out') + 1]\n"
-            "open(out, 'w').write('')\n",
-        )
         self.config_path = build_config(self.tmp)
 
     def planner_payload(self) -> dict:
@@ -615,29 +601,6 @@ class TestRestartWithoutDoubleLaunch(ConfigDrivenTestCase):
         resumed = self.coordinator.resume(plan.id)
         self.assertTrue(any("re-adopted" in item for item in resumed))
         self.assertEqual(self.coordinator.plan(plan.id).jobs[0].state, "RUNNING")
-
-
-class TestGptBridge(ConfigDrivenTestCase):
-    def test_empty_review_output_is_blocked_not_approved(self):
-        config = self.load()
-        outcome = run_gpt_review(
-            config.gpt, "review this", self.tmp / "reviews" / "findings.md"
-        )
-        self.assertEqual(outcome.state, "BLOCKED")
-        self.assertIn("not an approval", outcome.error or "")
-
-    def test_real_output_is_recorded(self):
-        write_executable(
-            self.tmp / "fake-gpt",
-            "#!/usr/bin/env python3\n"
-            "import sys\n"
-            "out = sys.argv[sys.argv.index('--out') + 1]\n"
-            "open(out, 'w').write('Deep-review findings\\n')\n",
-        )
-        config = self.load()
-        outcome = run_gpt_review(config.gpt, "review this", self.tmp / "reviews" / "ok.md")
-        self.assertEqual(outcome.state, "DONE")
-        self.assertGreater(outcome.output_bytes, 0)
 
 
 if __name__ == "__main__":  # pragma: no cover

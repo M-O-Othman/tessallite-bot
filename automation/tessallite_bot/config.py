@@ -54,7 +54,6 @@ __all__ = [
     "ModeConfig",
     "PathsConfig",
     "PlannerConfig",
-    "GptConfig",
     "ValidationConfig",
     "WorkerConfig",
     "WebConfig",
@@ -104,7 +103,6 @@ class MachineConfig:
     create_worktree: bool
     cleanup_worktree: bool
     agents: tuple[str, ...]
-    gpt: bool
     python: str
     remote_state_dir: str
     local: bool
@@ -133,14 +131,6 @@ class PlannerConfig:
     timeout_seconds: int
     extra_instructions: str
     follow_up_requires_dependency: bool = True
-
-
-@dataclass(frozen=True)
-class GptConfig:
-    command: str
-    args: tuple[str, ...]
-    timeout_seconds: int
-    prompt_via: str  # "arg" | "stdin" | "file"
 
 
 @dataclass(frozen=True)
@@ -202,7 +192,6 @@ class Config:
     source: Path
     git: GitConfig
     planner: PlannerConfig
-    gpt: GptConfig
     dispatch: DispatchConfig
     validation: ValidationConfig
     paths: PathsConfig
@@ -330,12 +319,6 @@ class Config:
 # --------------------------------------------------------------------------
 # helpers
 # --------------------------------------------------------------------------
-
-
-def _require(mapping: dict[str, Any], key: str, where: str) -> Any:
-    if key not in mapping:
-        raise ConfigError(f"configuration section [{where}] is missing required key {key!r}")
-    return mapping[key]
 
 
 def _str(mapping: dict[str, Any], key: str, where: str, default: Any = None) -> str:
@@ -487,7 +470,6 @@ def _parse_machines(raw: dict[str, Any]) -> dict[str, MachineConfig]:
             create_worktree=_bool(body, "create_worktree", where, False),
             cleanup_worktree=_bool(body, "cleanup_worktree", where, False),
             agents=agents,
-            gpt=_bool(body, "gpt", where, False),
             python=_str(body, "python", where, "python3"),
             remote_state_dir=_str(body, "remote_state_dir", where, "~/.local/share/tessallite-bot"),
             local=_bool(body, "local", where, False),
@@ -602,7 +584,6 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
 
     git_raw = raw.get("git") or {}
     planner_raw = raw.get("planner") or {}
-    gpt_raw = raw.get("gpt") or {}
     dispatch_raw = raw.get("dispatch") or {}
     validation_raw = raw.get("validation") or {}
     paths_raw = raw.get("paths") or {}
@@ -624,13 +605,6 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         follow_up_requires_dependency=_bool(
             planner_raw, "follow_up_requires_dependency", "planner", True
         ),
-    )
-
-    gpt = GptConfig(
-        command=_str(gpt_raw, "command", "gpt"),
-        args=_str_tuple(gpt_raw.get("args"), "gpt.args"),
-        timeout_seconds=_int(gpt_raw, "timeout_seconds", "gpt", 3600) or 3600,
-        prompt_via=_str(gpt_raw, "prompt_via", "gpt", "arg"),
     )
 
     dispatch = DispatchConfig(
@@ -675,7 +649,6 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         source=config_path,
         git=git,
         planner=planner,
-        gpt=gpt,
         dispatch=dispatch,
         validation=validation,
         paths=paths,
@@ -754,8 +727,6 @@ def _cross_validate(config: Config) -> None:
                     f"[machines.{machine.name}].agents references unconfigured agent "
                     f"{agent_name!r}"
                 )
-        if machine.gpt and not config.gpt.command:
-            raise ConfigError(f"[machines.{machine.name}] declares gpt = true but [gpt] has no command")
     for alias, target in config.aliases.items():
         if target not in config.machines:
             raise ConfigError(f"[aliases].{alias} points at unconfigured machine {target!r}")

@@ -1,10 +1,8 @@
 // tessallite-bot — the chat page.
-// One conversation column.  Questions are answered from the coordinator's records;
-// instructions go to the planner.  Replies carry compact cards; Stop, Resume and
-// Approve are buttons on those cards.
+// One conversation column with the Chief of Staff.  Its proposals arrive as cards:
+// a plan preview (Start work) and the plan card (Stop, Resume, Approve).
 
 import { api, badge, decodeAnsi, el, esc, initTheme, openLogStream, shortTime } from './common.js';
-import { renderHelper } from './helper.js';
 import { botAvatarMarkup, hydrateBotAvatars } from './avatars.js';
 import { currentProject, initProjectSelector } from './project-selector.js';
 import { renderMarkdown } from './markdown.js';
@@ -208,6 +206,7 @@ function planActions(plan) {
   if (plan.state === 'RUNNING') parts.push(`<button class="btn btn-danger" data-act="stop">Stop</button>`);
   if (['STOPPED', 'FAILED', 'BLOCKED'].includes(plan.state)) parts.push(`<button class="btn" data-act="resume">Resume</button>`);
   parts.push(`<button class="btn" data-act="amend">Amend</button>`);
+  parts.push(`<button class="btn" data-act="log">Show log</button>`);
   return parts.join('');
 }
 
@@ -245,7 +244,7 @@ function renderPlan(data) {
     <details><summary>Plan text${(plan.amendments || []).length ? ` and ${plan.amendments.length} amendment(s)` : ''}</summary>
       <pre class="block">${esc(plan.raw_plan_text || '')}</pre>
       ${(plan.amendments || []).map(a => `<div class="card-sub">${esc(a.name)}</div><pre class="block">${esc(a.text)}</pre>`).join('')}
-    </details><div data-amend></div>`, planActions(plan));
+    </details><div data-amend></div><div data-log></div>`, planActions(plan));
   const jobs = node.querySelector('[data-jobs]');
   if (!(plan.jobs || []).length) jobs.innerHTML = '<div class="card-sub">No jobs.</div>';
   for (const job of plan.jobs || []) jobs.appendChild(jobRow(plan.id, job));
@@ -253,6 +252,14 @@ function renderPlan(data) {
     const what = b.dataset.act;
     if (what === 'stop') act({ action: 'stop', plan_id: plan.id }, b);
     if (what === 'resume') act({ action: 'resume', plan_id: plan.id }, b);
+    if (what === 'log') {
+      const box = node.querySelector('[data-log]');
+      if (box.childElementCount) { box.replaceChildren(); return; }
+      api(`/api/plans/${encodeURIComponent(plan.id)}/logs`)
+        .then(res => box.replaceChildren(renderLogs({ plan_id: plan.id, job: null, state: plan.state,
+          jobs: (plan.jobs || []).map(j => j.short_id), logs: res.logs })))
+        .catch(err => addError(err.message));
+    }
     if (what === 'amend') {
       const box = node.querySelector('[data-amend]');
       if (box.innerHTML) { box.innerHTML = ''; return; }
@@ -281,6 +288,57 @@ function renderPlan(data) {
     }, 5000);
     timers.add(timer);
   }
+  return node;
+}
+
+function renderLogs(data) {
+  const options = ['<option value="">All jobs</option>', ...data.jobs.map(j => `<option ${data.job === j ? 'selected' : ''}>${esc(j)}</option>`)].join('');
+  const node = card('Work log', '', `
+    <div class="terminal-bar">
+      <input type="search" placeholder="Search in the log" aria-label="Search in the log">
+      <select aria-label="Job">${options}</select>
+      <label class="check"><input type="checkbox" data-live ${data.state === 'RUNNING' ? 'checked' : ''}> Live</label>
+      <label class="check"><input type="checkbox" data-scroll checked> Follow</label>
+      <span data-lines></span>
+    </div>
+    <pre class="terminal mono" role="log" aria-live="polite" aria-label="Execution log output"></pre>`,
+    '<button class="btn" data-copy>Copy</button>');
+  const term = node.querySelector('.terminal');
+  const search = node.querySelector('input[type="search"]');
+  const jobSelect = node.querySelector('select');
+  const live = node.querySelector('[data-live]');
+  let raw = data.logs || '';
+  let source = null;
+  const paint = () => {
+    const needle = search.value.trim();
+    let lines = raw.split('\n');
+    if (needle) lines = lines.filter(l => l.toLowerCase().includes(needle.toLowerCase()));
+    let html = decodeAnsi(lines.join('\n'));
+    if (needle) html = html.replace(new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
+    term.innerHTML = html || '<span class="card-sub">No output captured yet.</span>';
+    node.querySelector('[data-lines]').textContent = `${lines.length} lines`;
+    if (node.querySelector('[data-scroll]').checked) term.scrollTop = term.scrollHeight;
+  };
+  const connect = () => {
+    if (source) { source.close(); source = null; }
+    if (!live.checked) return;
+    source = openLogStream(data.plan_id, jobSelect.value || null, (event) => {
+      if (event.logs !== undefined) { raw = event.logs; paint(); }
+      if (event.finished) live.checked = false;
+    });
+  };
+  search.addEventListener('input', paint);
+  live.addEventListener('change', connect);
+  jobSelect.addEventListener('change', async () => {
+    const job = jobSelect.value;
+    const res = await api(`/api/plans/${encodeURIComponent(data.plan_id)}/logs${job ? `?job=${encodeURIComponent(job)}` : ''}`);
+    raw = res.logs;
+    paint();
+    connect();
+  });
+  node.querySelector('[data-copy]').addEventListener('click', () => navigator.clipboard && navigator.clipboard.writeText(raw));
+  paint();
+  connect();
   return node;
 }
 
@@ -340,219 +398,17 @@ function renderPlanCompact(data) {
   return node;
 }
 
-function renderPlans(data) {
-  const plans = data.plans || [];
-  const node = el('<div class="card work-feed"><div class="work-feed-top">'+
-    '<strong>'+esc(data.filter ? 'Matching work' : 'Work in progress and recent activity')+'</strong>'+
-    (plans.length>3?'<button type="button" class="work-show-more">Show all</button>':'')+
-    '</div><div class="work-feed-items"></div>'+
-    '<details class="work-feed-search"><summary>Find specific work</summary>'+
-    '<input type="search" placeholder="Filter by id, state or machine" aria-label="Filter work"></details></div>');
-  const list = node.querySelector('.work-feed-items');
-  const ordered = [...plans].sort((a,b) => {
-    const priority = {RUNNING:0, PLANNING:1, BLOCKED:2, FAILED:3, QUEUED:4, DONE:5, STOPPED:6};
-    return (priority[a.state] ?? 8) - (priority[b.state] ?? 8);
-  });
-  if (!plans.length) list.textContent = data.filter ? 'Nothing matches that request.' : 'Nothing recorded yet.';
-  ordered.forEach((plan, i) => {
-    const label = readableState(plan.state);
-    const entry = el('<article class="work-entry" data-plan="'+esc(plan.id)+'">'+
-      '<div class="work-entry-head"><strong>'+esc(plan.title || 'Untitled work')+'</strong>'+
-      '<span class="work-state" data-state="'+esc(plan.state)+'">'+esc(label)+'</span></div>'+
-      '<p class="work-entry-update">'+esc(plan.update || 'No progress reported yet.')+'</p>'+
-      '<div class="work-entry-controls"><button type="button" class="work-open">See work</button>'+
-      (plan.state==='RUNNING'?'<button type="button" data-work-stop>Stop</button>':'')+
-      (['FAILED','BLOCKED','STOPPED'].includes(plan.state)?'<button type="button" data-work-resume>Resume</button>':'')+
-      '</div><div class="work-expanded"></div></article>');
-    if (i >= 3 && !data.filter) entry.hidden = true;
-    const open = entry.querySelector('.work-open');
-    open.addEventListener('click', async () => {
-      const slot = entry.querySelector('.work-expanded');
-      if (slot.childElementCount) {
-        slot.replaceChildren(); open.textContent = 'See work'; return;
-      }
-      open.disabled = true;
-      try {
-        const details = await api('/api/chat/plan/' + encodeURIComponent(plan.id));
-        slot.replaceChildren(renderPlan(details));
-        hydrateBotAvatars(slot);
-        open.textContent = 'Hide details';
-      } catch(err) {
-        addError(err.message);
-      } finally {open.disabled = false;}
-    });
-    const stop = entry.querySelector('[data-work-stop]');
-    if (stop) stop.addEventListener('click',()=>act({action:'stop',plan_id:plan.id},stop));
-    const resume = entry.querySelector('[data-work-resume]');
-    if (resume) resume.addEventListener('click',()=>act({action:'resume',plan_id:plan.id},resume));
-    list.appendChild(entry);
-  });
-  const showMore = node.querySelector('.work-show-more');
-  if(showMore) showMore.addEventListener('click',()=>{
-    const more = showMore.textContent==='Show all';
-    list.querySelectorAll('.work-entry').forEach((entry,i)=>{entry.hidden = !data.filter && !more && i>=3;});
-    showMore.textContent = more ? 'Show less' : 'Show all';
-  });
-  const filter = node.querySelector('input[type="search"]');
-  filter.addEventListener('input', () => {
-    const needle = filter.value.trim().toLowerCase();
-    list.querySelectorAll('.work-entry').forEach(entry => {
-      const id = entry.dataset.plan.toLowerCase();
-      entry.hidden = Boolean(needle) && !(entry.textContent.toLowerCase().includes(needle)||id.includes(needle));
-    });
-    if(showMore) showMore.hidden = Boolean(needle);
-  });
-  return node;
-}
 
-function renderLogs(data) {
-  const options = ['<option value="">All jobs</option>', ...data.jobs.map(j => `<option ${data.job === j ? 'selected' : ''}>${esc(j)}</option>`)].join('');
-  const node = card(`Logs of ${esc(data.plan_id)}`, '', `
-    <div class="terminal-bar">
-      <input type="search" placeholder="Search in the log" aria-label="Search in the log">
-      <select aria-label="Job">${options}</select>
-      <label class="check"><input type="checkbox" data-live ${data.state === 'RUNNING' ? 'checked' : ''}> Live</label>
-      <label class="check"><input type="checkbox" data-scroll checked> Follow</label>
-      <span data-lines></span>
-    </div>
-    <pre class="terminal mono" role="log" aria-live="polite" aria-label="Execution log output"></pre>`,
-    '<button class="btn" data-copy>Copy</button>');
-  const term = node.querySelector('.terminal');
-  const search = node.querySelector('input[type="search"]');
-  const jobSelect = node.querySelector('select');
-  const live = node.querySelector('[data-live]');
-  let raw = data.logs || '';
-  let source = null;
-  const paint = () => {
-    const needle = search.value.trim();
-    let lines = raw.split('\n');
-    if (needle) lines = lines.filter(l => l.toLowerCase().includes(needle.toLowerCase()));
-    let html = decodeAnsi(lines.join('\n'));
-    if (needle) html = html.replace(new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
-    term.innerHTML = html || '<span class="card-sub">No output captured yet.</span>';
-    node.querySelector('[data-lines]').textContent = `${lines.length} lines`;
-    if (node.querySelector('[data-scroll]').checked) term.scrollTop = term.scrollHeight;
-  };
-  const connect = () => {
-    if (source) { source.close(); source = null; }
-    if (!live.checked) return;
-    source = openLogStream(data.plan_id, jobSelect.value || null, (event) => {
-      if (event.logs !== undefined) { raw = event.logs; paint(); }
-      if (event.finished) live.checked = false;
-    });
-  };
-  search.addEventListener('input', paint);
-  live.addEventListener('change', connect);
-  jobSelect.addEventListener('change', async () => {
-    const job = jobSelect.value;
-    const res = await api(`/api/plans/${encodeURIComponent(data.plan_id)}/logs${job ? `?job=${encodeURIComponent(job)}` : ''}`);
-    raw = res.logs;
-    paint();
-    connect();
-  });
-  node.querySelector('[data-copy]').addEventListener('click', () => navigator.clipboard && navigator.clipboard.writeText(raw));
-  paint();
-  connect();
-  return node;
-}
 
-function renderMachineRows(machines) {
-  return `<div class="table-wrap"><table class="rows"><thead><tr><th>Machine</th><th>Status</th><th>Reached by</th><th>Agents</th>
-    <th>Capabilities</th><th>Running</th><th>Repositories</th><th></th></tr></thead><tbody>${machines.map(m => `
-    <tr data-machine="${esc(m.name)}"><td class="mono">${esc(m.name)}</td><td>${m.enabled ? badge('ok') : badge('off')}</td>
-    <td>${m.local ? 'this host' : esc(m.ssh || '')}</td><td>${esc((m.agents || []).join(', '))}</td>
-    <td>${esc((m.capabilities || []).join(', '))}</td><td>${(m.running || []).length} of ${m.max_jobs}</td>
-    <td>${esc((m.repositories || []).join(', '))}</td><td><button class="btn" data-probe>Probe</button></td></tr>`).join('')}</tbody></table></div>`;
-}
 
-function wireProbes(node) {
-  node.querySelectorAll('[data-machine]').forEach(tr => {
-    const b = tr.querySelector('[data-probe]');
-    if (b) b.addEventListener('click', () => send(`probe ${tr.dataset.machine}`));
-  });
-  return node;
-}
 
-function renderMachines(data) {
-  return wireProbes(card('Machines', 'Where work can run', renderMachineRows(data.machines),
-    '<button class="btn" data-all>Probe all</button>'));
-}
 
-function renderMachine(data) {
-  const jobs = data.jobs.length ? data.jobs.map(j => `<div class="job-line"><span class="job-id link" data-job="${esc(j.id)}">${esc(j.id)}</span>
-    ${badge(j.state)}<span class="job-where">${esc(j.agent)} · ${esc(j.mode)}${j.branch ? ' · ' + esc(j.branch) : ''}</span></div>`).join('')
-    : '<div class="card-sub">No running or queued jobs.</div>';
-  const node = wireProbes(card(`Machine ${esc(data.machine.name)}`, '', renderMachineRows([data.machine]) + jobs));
-  node.querySelectorAll('[data-job]').forEach(s => s.addEventListener('click', () => send(`show job ${s.dataset.job}`)));
-  return node;
-}
 
-function renderProbe(data) {
-  return card('Diagnostics probe', 'Connection, Python and agent binaries on each machine', Object.entries(data.results).map(([name, r]) => `
-    <div class="job"><div class="job-line"><span class="job-id">${esc(name)}</span>${r.success ? badge('ok') : badge(r.enabled === false ? 'off' : 'failed')}
-    <span class="card-sub">${r.exit_code !== undefined ? `exit code ${r.exit_code}` : esc(r.message || '')}</span></div>
-    ${r.stdout || r.stderr ? `<pre class="block">${esc([r.stdout, r.stderr].filter(Boolean).join('\n'))}</pre>` : ''}</div>`).join(''));
-}
 
-function renderAgents(data) {
-  return card('Coding harnesses', `Team Lead: ${esc(data.planner_agent)}`, `<div class="table-wrap"><table class="rows">
-    <thead><tr><th>Harness</th><th>Command</th><th>Prompt</th><th>Timeout</th><th>Machines</th></tr></thead><tbody>${data.agents.map(a => `
-    <tr><td class="mono">${esc(a.name)}${a.is_planner ? ' <span class="badge badge-planner">TEAM LEAD</span>' : ''}</td><td class="mono">${esc(a.command)}</td>
-    <td>${esc(a.prompt_via)} · ${esc(a.prompt_content)}</td><td>${a.timeout_seconds ? a.timeout_seconds + ' s' : ''}</td>
-    <td>${esc(a.machines.map(m => m.name).join(', '))}</td></tr>`).join('')}</tbody></table></div>`,
-    '<button class="btn" data-all>Verify binaries</button>');
-}
 
-function renderSavedRows(rows, title) {
-  const node = card(title, '', rows.length ? `<div class="table-wrap"><table class="rows"><thead><tr><th>Plan</th><th>Converged</th>
-    <th>Runs</th><th>Branches</th><th>Last run</th><th>Stopped</th><th></th></tr></thead><tbody>${rows.map(r => `
-    <tr data-name="${esc(r.name)}"><td class="mono">${esc(r.name)}${r.complete ? '' : ' <span class="badge badge-blocked">INCOMPLETE</span>'}</td>
-    <td>${r.converged ? badge('done') : '<span class="card-sub">no</span>'}</td><td>${r.series.runs}${r.max_runs ? ' of ' + r.max_runs : ''}</td>
-    <td>${esc(r.branches.join(', '))}</td><td class="mono">${r.series.last_plan_id ? `<span class="link" data-plan="${esc(r.series.last_plan_id)}">${esc(r.series.last_plan_id)}</span>` : ''}</td>
-    <td>${esc(r.series.stopped_reason || '')}</td>
-    <td><button class="btn" data-run>Run now</button>${r.series.stopped_reason ? ' <button class="btn" data-reset>Let it run again</button>' : ''}
-      <a class="btn" href="/settings#plans/${encodeURIComponent(r.name)}">Edit</a></td></tr>`).join('')}</tbody></table></div>`
-    : '<div class="card-sub">No saved plans yet. Ask "help me write a plan".</div>');
-  node.querySelectorAll('tr[data-name]').forEach(tr => {
-    const name = tr.dataset.name;
-    tr.querySelector('[data-run]').addEventListener('click', (e) => act({ action: 'run_saved', name }, e.target));
-    const reset = tr.querySelector('[data-reset]');
-    if (reset) reset.addEventListener('click', () => act({ action: 'reset_saved', name }, reset));
-    const plan = tr.querySelector('[data-plan]');
-    if (plan) plan.addEventListener('click', () => send(`show plan ${plan.dataset.plan}`));
-  });
-  return node;
-}
 
 const CARDS = {
-  overview: (d) => card('At a glance', '', 
-    '<div class="briefing-points">'+
-    '<p><strong>'+esc(d.running_jobs)+' working</strong> · '+esc(d.awaiting_approval)+' needing approval</p>'+
-    (d.active_plans ? '<p>'+esc(d.active_plans)+' active workplan(s) are being tracked.</p>' : '<p>No active workplans right now.</p>')+
-    '</div>'),
-  plans: renderPlans,
   plan: renderPlanCompact,
-  job: (d) => { const n = card(`Task update ${badge(d.job.state)}`, '', ''); n.appendChild(jobRow(d.plan_id, d.job)); return n; },
-  logs: renderLogs,
-  machines: renderMachines,
-  machine: renderMachine,
-  probe: renderProbe,
-  agents: renderAgents,
-  groups: (d) => renderSavedRows(d.groups, 'Groups (saved plans and the branches they wrote)'),
-  saved_plans: (d) => renderSavedRows(d.plans, 'Saved plans'),
-  schedules: (d) => card('Schedules', '', d.schedules.length ? `<div class="table-wrap"><table class="rows"><thead><tr><th>Schedule</th>
-    <th>Plan</th><th>When</th><th>Next run</th><th>Stopped</th><th></th></tr></thead><tbody>${d.schedules.map(s => `<tr>
-    <td class="mono">${esc(s.name)}</td><td class="mono">${esc(s.plan)}</td><td>${s.every ? 'every ' + esc(s.every) : 'daily at ' + esc(s.daily_at) + ' UTC'}${s.enabled ? '' : ' (disabled)'}</td>
-    <td>${shortTime(s.next_run_utc)}</td><td>${esc(s.series.stopped_reason || '')}</td>
-    <td><a class="btn" href="/settings#schedules/${encodeURIComponent(s.name)}">Edit</a></td></tr>`).join('')}</tbody></table></div>`
-    : '<div class="card-sub">No schedules.</div>'),
-  confirm: (d) => {
-    const n = card(esc(d.label.charAt(0).toUpperCase() + d.label.slice(1)) + '?', '', '',
-      '<button class="btn btn-primary" data-yes>Confirm</button><button class="btn" data-no>Cancel</button>');
-    n.querySelector('[data-yes]').addEventListener('click', (e) => { act({ action: d.action, plan_id: d.plan_id, job_id: d.job_id, name: d.name, branch: d.branch, project: d.project }, e.target); n.querySelector('.actions').innerHTML = ''; });
-    n.querySelector('[data-no]').addEventListener('click', () => { n.querySelector('.actions').innerHTML = '<span class="card-sub">Cancelled.</span>'; });
-    return n;
-  },
   preview: (d) => {
     const p = d.preview;
     const steps = p.jobs.map((j, i) => {
@@ -603,27 +459,9 @@ const CARDS = {
     });
     return n;
   },
-  author: () => {
-    const n = card('Write a saved plan', 'Templates, guidance and checks; nothing runs until a schedule or you start it', '<div data-helper></div>');
-    renderHelper(n.querySelector('[data-helper]'), { onSaved: (name) => send(`saved plans`) }).catch(err => {
-      n.querySelector('[data-helper]').textContent = err.message;
-    });
-    return n;
-  },
-  links: (d) => card('Configuration pages', '', `<div class="chips" style="justify-content:flex-start">${d.links.map(l => `<a class="chip" href="${esc(l.href)}">${esc(l.label)}</a>`).join('')}</div>`),
-  help: (d) => { const n = card('Examples', 'Select one to put it in the box', `<div class="chips" style="justify-content:flex-start">${d.examples.map(x => `<button class="chip">${esc(x)}</button>`).join('')}</div>`); wireChips(n); return n; },
-  snippets: (d) => { const n = card('Example instructions', 'Select one to edit it before sending', `<div class="chips" style="justify-content:flex-start">${d.snippets.map(s => `<button class="chip" data-text="${esc(s.content)}">${esc(s.label)}</button>`).join('')}</div>`); wireChips(n); return n; },
 };
 
-function wireChips(node) {
-  node.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => { input.value = c.dataset.text || c.textContent; autoGrow(); input.focus(); }));
-}
 
-// buttons shared by several cards
-log.addEventListener('click', (e) => {
-  const target = e.target;
-  if (target.matches('[data-all]')) send('probe all machines');
-});
 
 // ---------------------------------------------------------------- composer
 function autoGrow() {

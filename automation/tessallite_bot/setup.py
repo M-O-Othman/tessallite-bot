@@ -124,7 +124,7 @@ def draft_from_config(text: str) -> dict[str, Any]:
         ],
         "tools": {
             "planner_agent": (data.get("planner") or {}).get("agent", ""),
-            "gpt_command": (data.get("gpt") or {}).get("command", ""),
+            "gpt_command": ((data.get("agents") or {}).get("gpt") or {}).get("command", ""),
             "background_tick": bool(web.get("background_tick", True)),
             "web_host": web.get("host", "127.0.0.1"),
             "web_port": web.get("port", 8123),
@@ -234,14 +234,11 @@ def build_text(current: str | None, draft: dict[str, Any], bootstrap: bool) -> s
         body = read_table(text, ("planner",)) or {}
         body["agent"] = planner
         text = replace_table(text, ("planner",), body)
-    if tools.get("gpt_command"):
-        body = read_table(text, ("gpt",)) or {}
-        body["command"] = tools["gpt_command"]
-        text = replace_table(text, ("gpt",), body)
-        if read_table(text, ("agents", "gpt")):
-            agent = read_table(text, ("agents", "gpt"))
-            agent["command"] = tools["gpt_command"]
-            text = replace_table(text, ("agents", "gpt"), agent)
+    if tools.get("gpt_command") and read_table(text, ("agents", "gpt")):
+        # the review agent: reviews run as a tool job on this harness
+        agent = read_table(text, ("agents", "gpt"))
+        agent["command"] = tools["gpt_command"]
+        text = replace_table(text, ("agents", "gpt"), agent)
 
     web = read_table(text, ("web",)) or {}
     host = str(tools.get("web_host") or web.get("host") or "127.0.0.1")
