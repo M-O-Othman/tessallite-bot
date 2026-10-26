@@ -237,6 +237,7 @@ message_file = false
 timeout_seconds = 3600
 # how a Bot's own model reaches this harness (none is set by default)
 model_args = ["--model", "{model}"]
+effort_args = ["--effort", "{effort}"]   # low, medium, high, xhigh, max
 model_position = 1
 
 [agents.claude.extra_args_by_mode]
