@@ -20,10 +20,12 @@ services:
     restart: unless-stopped
     mem_limit: 4096m
     cpus: 2.0
+    entrypoint: ["/opt/elkabeer/deploy-start.sh"]  # test containers are removed (disposable)
     environment:
       DOCKER_TLS_CERTDIR: ""                     # plain TCP 2375, on the compose network only
     volumes:
       - /srv/agents-shared:/shared
-      - deploy-docker:/var/lib/docker
+      - /opt/agents/elkabeer:/opt/elkabeer:ro
+      - deploy-docker:/var/lib/docker            # the image cache
 volumes:
   deploy-docker: {}

@@ -44,11 +44,15 @@ detached (`setsid`) in their own containers.
 
 ## Docker for the team (Deploy)
 
-`run-like-ci.sh` and other Docker work from a fixer run on the Deploy container's daemon:
-each team container has the Docker CLI (`/usr/local/bin/docker`) with the context `deploy`
-(`tcp://deploy:2375`). Bind mounts are resolved by that daemon, so the fixers work under
-`/shared/work/<Name>`, which Deploy sees at the same path. `run-like-ci.sh` names its
-network and Postgres container by machine and process, so several fixers can test at once.
+Deploy gives the fixers Docker for short test deployments (no CI runs). Each team container
+has the Docker CLI (`/usr/local/bin/docker`) with the context `deploy` (`tcp://deploy:2375`).
+Bind mounts are resolved by that daemon, so the fixers work under `/shared/work/<Name>`,
+which Deploy sees at the same path.
+
+Test containers are disposable (`deploy-start.sh`): when Deploy starts, every container,
+network and volume left in it is removed; every 10 minutes, containers stopped for more than
+10 minutes are removed with the networks and volumes nothing uses. Only the image cache
+(`deploy-docker` volume) is kept. Start test containers with `--rm`.
 
 Deploy runs privileged: anything that can reach `tcp://deploy:2375` (every container on the
 compose network) controls the VM. Its port is not published.
@@ -56,7 +60,7 @@ compose network) controls the VM. Its port is not published.
 ```bash
 $VM sudo docker exec Faza3 docker ps                       # the team's view of Deploy
 $VM sudo docker exec Deploy docker system df               # images and space
-$VM sudo docker exec Deploy docker image prune -af         # free space (keeps nothing unused)
+$VM 'cd /opt/agents && sudo docker compose restart deploy' # clears every test container
 ```
 
 ## Network

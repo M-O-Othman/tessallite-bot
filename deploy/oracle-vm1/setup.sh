@@ -63,7 +63,7 @@ place() {   # place <source> <target> <mode>: copy when different, keep a backup
     install -m "$3" "$1" "$2"
     echo "   updated $2"
 }
-for f in elkabeer-start.sh tessallite-bot-run.sh; do place "$SRC/$f" "$DEPLOY/$f" 755; done
+for f in elkabeer-start.sh tessallite-bot-run.sh deploy-start.sh; do place "$SRC/$f" "$DEPLOY/$f" 755; done
 for f in Caddyfile ssh-team.conf GPT gpt-signin config.template.toml setup.sh README.md; do
     place "$SRC/$f" "$DEPLOY/$f" 644
 done
