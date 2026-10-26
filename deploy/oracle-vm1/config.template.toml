@@ -194,6 +194,26 @@ timeout_seconds = 3600
 [agents.gpt.env]
 CHATGPT_REQUIRE_TEXT = "REVIEW_SHA"
 
+# A review by Codex (a GPT model through the Codex sign-in, no browser): the reviewer to
+# use while the ChatGPT page cannot be reached from this VM. Set [tools.gpt_review].agent
+# to "codex_review" to switch to it.
+[agents.codex_review]
+command = "codex"
+args = ["exec", "--skip-git-repo-check", "-C", "{repo}", "-s", "{sandbox}",
+        "--output-last-message", "{message_file}", "-"]
+prompt_via = "stdin"
+message_file = true
+output_file = "Deep-review findings.md"
+require_nonempty_output = true
+prompt_content = "task"
+timeout_seconds = 3600
+model_args = ["-m", "{model}"]
+effort_args = ["-c", "model_reasoning_effort={effort}"]
+model_position = 1
+
+[agents.codex_review.sandbox_by_mode]
+read = "danger-full-access"
+
 # --------------------------------------------------------------------------
 # Machines: Elkabeer (this container) and the five team containers
 # --------------------------------------------------------------------------
@@ -222,7 +242,7 @@ ssh = "faza3"                 # the container on the compose network (/root/.ssh
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude"]
+agents = ["codex", "claude", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/root/work/worktrees"
@@ -239,7 +259,7 @@ ssh = "hazal2om"                 # the container on the compose network (/root/.
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude"]
+agents = ["codex", "claude", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/root/work/worktrees"
@@ -256,7 +276,7 @@ ssh = "hagras"                 # the container on the compose network (/root/.ss
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude"]
+agents = ["codex", "claude", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/root/work/worktrees"
@@ -273,7 +293,7 @@ ssh = "jonny"                 # the container on the compose network (/root/.ssh
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude"]
+agents = ["codex", "claude", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/root/work/worktrees"
@@ -290,7 +310,7 @@ ssh = "hadeya"                 # the container on the compose network (/root/.ss
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude"]
+agents = ["codex", "claude", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/root/work/worktrees"
