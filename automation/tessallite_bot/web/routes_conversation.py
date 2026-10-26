@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from .. import conversation, narrator, routines
@@ -33,13 +33,22 @@ def _coordinator(request: Request) -> Coordinator:
 
 
 @router.get("/conversation")
-def get_conversation(request: Request, project: str | None = None, after: int = 0) -> dict[str, Any]:
-    """Entries newer than ``after``; the page polls this.  Narrates new events first."""
+def get_conversation(request: Request, project: str | None = None, after: int = 0,
+                     open_ids: str = Query(default="", alias="open")) -> dict[str, Any]:
+    """Entries newer than ``after``; the page polls this.  Narrates new events first.
+
+    ``open`` lists the decision cards the page still shows unanswered; those answered
+    meanwhile (in another browser) come back in ``answered``.
+    """
     coordinator = _coordinator(request)
     narrator.narrate(coordinator)
+    waiting = [int(x) for x in open_ids.split(",")[:50] if x.strip().isdigit()]
     with coordinator._lock:
         items = conversation.entries(coordinator.db, project or None, after=max(0, after))
-        return {"entries": items, "pending": chief_front.pending(coordinator, project or None)}
+        answered = [e for e in (conversation.get(coordinator.db, i) for i in waiting)
+                    if e and e["kind"] == "decision" and (e.get("decision") or {}).get("resolved")]
+        return {"entries": items, "answered": answered,
+                "pending": chief_front.pending(coordinator, project or None)}
 
 
 @router.post("/conversation")

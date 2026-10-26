@@ -108,15 +108,24 @@ function showThinking(on) {
   }
 }
 
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 function scrollDown() {
-  scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+  scroller.scrollTo({ top: scroller.scrollHeight, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
 }
 
 async function poll() {
+  if (document.hidden) return;   // a hidden tab asks nothing; it catches up when shown
   const project = currentProject() || '';
+  // decision cards still waiting here: the server says which were answered elsewhere
+  const open = [...log.querySelectorAll('.decision-actions [data-decision]')].map(b => b.dataset.decision);
   try {
-    const data = await api(`/api/conversation?project=${encodeURIComponent(project)}&after=${lastId}`);
+    const data = await api(`/api/conversation?project=${encodeURIComponent(project)}&after=${lastId}`
+      + `&open=${[...new Set(open)].join(',')}`);
     if ((currentProject() || '') !== project) return;   // the project changed meanwhile
+    for (const entry of data.answered || []) {
+      const shownEntry = log.querySelector(`[data-entry="${entry.id}"]`);
+      if (shownEntry) shownEntry.replaceWith(renderEntry(entry));
+    }
     const fresh = data.entries.filter(e => e.id > lastId);
     if (fresh.length) {
       started();
@@ -166,15 +175,15 @@ async function send(text) {
 log.addEventListener('click', async (e) => {
   const button = e.target.closest('[data-decision]');
   if (!button) return;
-  button.closest('.decision-actions').querySelectorAll('button').forEach(b => { b.disabled = true; });
+  const buttons = [...button.closest('.decision-actions').querySelectorAll('button')];
+  buttons.forEach(b => { b.disabled = true; });
   try {
     await api(`/api/conversation/decisions/${button.dataset.decision}`, { method: 'POST', body: { choice: button.dataset.choice } });
-    const entry = button.closest('[data-entry]');
-    if (entry) lastId = Math.min(lastId, Number(entry.dataset.entry) - 1);   // re-render the answered card
-    await poll();
   } catch (err) {
     addError(err.message);
+    buttons.forEach(b => { b.disabled = false; });   // still answerable, unless poll shows it was answered
   }
+  await poll();   // the answered card comes back in "answered" and is drawn again
 });
 
 async function act(body, button) {
@@ -537,6 +546,7 @@ async function refreshStatus() {
 // the theme and token are set in Settings; here the stored theme is only applied
 initTheme(null);
 window.addEventListener('projectchange', showConversation);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 initProjectSelector(document.getElementById('projectSelect'));
 loadPromptChips();
 loadChief().then(showConversation);

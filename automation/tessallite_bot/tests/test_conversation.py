@@ -132,6 +132,19 @@ class TestLoopBoard(ConversationCase):
         self.assertEqual(entry["tone"], "attention")
         self.assertEqual(entry["line"], "Stopped: the review job did not finish. Ask Chief of Staff to retry it.")
 
+    def test_reviews_are_counted_per_branch_across_its_runs(self):
+        first = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-1", sha="f" * 40)
+        self.db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (first["id"],))
+        second = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-1", sha="e" * 40)
+        other = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-2", sha="d" * 40)
+        for run_id in (first["id"], second["id"], other["id"]):
+            self.db.execute(
+                "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+                "VALUES (?,?,?,?,?,?,?)", (run_id, "now", "queued", "review", "reported", "assess", "{}"))
+        self.db.commit()
+        counts = {e["branch"]: e["reviews"] for e in self.board()}
+        self.assertEqual(counts, {"demo-1": 2, "demo-2": 1})
+
 
 class TestRoutineSwitch(ConversationCase):
     def test_routines_start_off_and_the_queue_waits_until_switched_on(self):
@@ -323,6 +336,20 @@ class TestRoutes(ConversationCase):
         switched = self.client.put("/api/routines/loop", json={"on": True}).json()
         self.assertEqual(next(r for r in switched["routines"] if r["id"] == "loop")["state"], "Active")
         self.assertEqual(self.client.put("/api/routines/nope", json={"on": True}).status_code, 400)
+
+    def test_a_decision_answered_elsewhere_comes_back_answered(self):
+        card = conversation.append(self.db, "default", "decision", "Switch on?", decision={"options": [
+            {"id": "yes", "label": "Switch on", "action": {"type": "switch_routine", "routine": "loop", "on": True}},
+            {"id": "no", "label": "Not now", "action": {"type": "none"}}]})
+        self.db.commit()
+        newest = self.entries()[-1]["id"]
+        poll = lambda: self.client.get("/api/conversation", params={
+            "project": "default", "after": newest, "open": str(card)}).json()
+        self.assertEqual(poll()["answered"], [])
+        self.client.post(f"/api/conversation/decisions/{card}", json={"choice": "yes"})   # another browser
+        answered = poll()["answered"]
+        self.assertEqual([e["id"] for e in answered], [card])
+        self.assertEqual(answered[0]["decision"]["resolved"]["choice"], "yes")
 
 
 class TestChiefProfile(ConversationCase):

@@ -15,13 +15,13 @@ from __future__ import annotations
 
 import json
 import re
-import tomllib
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import loop_git, scenario_runs
 from .agents import run_agent
+from .content import load_toml
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
 from .scenario_defs import ScenarioPolicy
@@ -34,7 +34,7 @@ ALL_SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 
 
 def settings() -> dict[str, Any]:
-    return tomllib.loads(PROMPTS_FILE.read_text(encoding="utf-8"))
+    return load_toml(PROMPTS_FILE)
 
 
 def _render(name: str, **values: Any) -> str:

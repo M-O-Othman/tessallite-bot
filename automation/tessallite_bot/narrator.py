@@ -11,11 +11,11 @@ project is written once.
 from __future__ import annotations
 
 import json
-import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import conversation
+from .content import load_toml
 
 if TYPE_CHECKING:
     from .coordinator import Coordinator
@@ -29,7 +29,7 @@ SEVERITY_ORDER = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 
 
 def _templates() -> dict[str, Any]:
-    return tomllib.loads(NARRATION_FILE.read_text(encoding="utf-8"))
+    return load_toml(NARRATION_FILE)
 
 
 def _history(coordinator: "Coordinator", run_id: Any) -> dict[str, Any]:
@@ -182,6 +182,12 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
     templates = _templates()
     lines, words = templates["loop"], templates["words"]
     chief = coordinator.config.chief.display_name
+    # one query for every branch's review count, one switch read per routine
+    reviewed = {(r["scenario"], r["subject"]): r["n"] for r in coordinator.db.execute(
+        "SELECT r.scenario, r.subject, COUNT(*) AS n FROM scenario_history h "
+        "JOIN scenario_runs r ON r.id = h.run_id WHERE h.outcome = 'reported' "
+        "GROUP BY r.scenario, r.subject").fetchall()}
+    switched_on: dict[str, bool] = {}
     seen: set[tuple[str, str]] = set()
     board = []
     for run in runs:
@@ -202,14 +208,13 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
             "routine": run["scenario"].replace("_", " "),
             "reason": str(evidence.get("error") or evidence.get("reason") or words["reason_fallback"])[:200],
         }
-        if state == "QUEUED" and not routines.is_on(coordinator.db, run["scenario"]):
+        if run["scenario"] not in switched_on:
+            switched_on[run["scenario"]] = routines.is_on(coordinator.db, run["scenario"])
+        if state == "QUEUED" and not switched_on[run["scenario"]]:
             template = lines["paused_routine"]
         else:
             template = lines.get(f"{state}:{adapter}") or lines.get(state) or lines["QUEUED:gpt_bridge"]
-        reviews = coordinator.db.execute(
-            "SELECT COUNT(*) AS n FROM scenario_history WHERE run_id IN "
-            "(SELECT id FROM scenario_runs WHERE scenario = ? AND subject = ?) AND outcome = 'reported'",
-            key).fetchone()["n"]
+        reviews = reviewed.get(key, 0)
         board.append({
             "branch": run["subject"], "routine": run["scenario"], "state": state, "adapter": adapter,
             "bot": context.get("loop_bot") if state == "RUNNING" and adapter == "fixer_bot" else None,

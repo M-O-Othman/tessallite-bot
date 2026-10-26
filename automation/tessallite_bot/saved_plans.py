@@ -17,7 +17,6 @@ that text.  This module provides the authoring helper's back end:
 from __future__ import annotations
 
 import re
-import tomllib
 from datetime import date
 from pathlib import Path
 from typing import Any, Iterable
@@ -25,6 +24,7 @@ from typing import Any, Iterable
 from .branches import BRANCH_PLACEHOLDERS, protected_set, protected_write_allowed, render_branch_name
 from .config import Config, ConfigError
 from .config_sections import BRANCH_RULES, SavedPlanConfig
+from .content import load_toml
 from .planner import ANY_MACHINE, PlannedJob
 
 __all__ = [
@@ -53,7 +53,7 @@ class _Blank(dict):
 
 
 def data() -> dict[str, Any]:
-    return tomllib.loads(DATA_FILE.read_text(encoding="utf-8"))
+    return load_toml(DATA_FILE)
 
 
 def _estate(config: Config) -> dict[str, str]:

@@ -95,5 +95,20 @@ class TestSchedulerPass(Case):
         run_pass.assert_called_once()
 
 
+class TestContentFiles(Case):
+    def test_a_content_file_is_read_again_only_when_it_changes(self):
+        import os
+        from tessallite_bot.content import load_toml
+        path = self.tmp / "words.toml"
+        path.write_text('greeting = "hello"\n', encoding="utf-8")
+        first = load_toml(path)
+        first["greeting"] = "changed by a caller"
+        self.assertEqual(load_toml(path)["greeting"], "hello", "callers get their own copy")
+        path.write_text('greeting = "welcome"\n', encoding="utf-8")
+        stat = path.stat()
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+        self.assertEqual(load_toml(path)["greeting"], "welcome")
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

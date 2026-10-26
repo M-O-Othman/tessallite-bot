@@ -9,12 +9,12 @@ plan card is what the conversation's Start, Stop, Resume and Approve buttons ret
 from __future__ import annotations
 
 import re
-import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 from ..config import ConfigError
+from ..content import load_toml
 from ..coordinator import Coordinator, PlanView
 from ..operations import project_of_plan
 from .routes_plans import _serialize_job, _serialize_plan
@@ -30,7 +30,7 @@ STATE_WORDS = {"active": "RUNNING", "running": "RUNNING", "finished": "DONE"}
 
 
 def phrases() -> dict[str, Any]:
-    return tomllib.loads(PHRASES_FILE.read_text(encoding="utf-8"))
+    return load_toml(PHRASES_FILE)
 
 
 def _patterns(coordinator: Coordinator) -> list[tuple[str, re.Pattern[str]]]:

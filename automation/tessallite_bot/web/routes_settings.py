@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from .. import config_store, saved_plans
 from ..config import ConfigError
 from ..config_sections import AVATARS
+from ..content import load_toml
 from .routes_bots import avatar_files
 from ..coordinator import Coordinator
 
@@ -36,7 +37,7 @@ class TableValues(BaseModel):
 
 
 def pages() -> list[dict[str, Any]]:
-    return tomllib.loads(PAGES_FILE.read_text(encoding="utf-8"))["pages"]
+    return load_toml(PAGES_FILE)["pages"]
 
 
 def _sections() -> dict[str, dict[str, Any]]:

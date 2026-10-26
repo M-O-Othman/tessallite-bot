@@ -11,6 +11,15 @@ let selectedBot = null;
 let latest = null;
 let handle = null;
 let chiefProfile = null;
+// A section is drawn again only when its data changed: keyboard focus and screen
+// readers are not disturbed by a refresh that brings nothing new.
+const shown = new Map();
+function changed(key, value) {
+  const text = JSON.stringify(value);
+  if (shown.get(key) === text) return false;
+  shown.set(key, text);
+  return true;
+}
 
 function titleState(status) {
   return ({
@@ -63,7 +72,10 @@ function renderTeam(ops) {
     button.append(portrait,labels,dot);
     button.addEventListener('click',()=>{
       selectedBot=selectedBot===bot.id?null:bot.id;
-      renderFocus(latest?.bots||latest?.operators||[]);
+      const all=latest?.bots||latest?.operators||[];
+      shown.set('team',JSON.stringify([all,selectedBot]));
+      shown.set('focus',JSON.stringify([all.find(b=>b.id===selectedBot)||null]));
+      renderFocus(all);
       roster.querySelectorAll('.member-row').forEach(n=>n.setAttribute('aria-pressed',String(n.dataset.botId===selectedBot)));
     });
     roster.appendChild(button);
@@ -201,7 +213,12 @@ function renderRoutines(list) {
       try{
         await api('/api/routines/'+encodeURIComponent(routine.id),{method:'PUT',body:{on:box_.checked}});
         window.dispatchEvent(new CustomEvent('ops:refresh'));
-      }catch(err){box_.checked=!box_.checked;}
+      }catch(err){
+        box_.checked=!box_.checked;
+        shown.delete('routines');
+        row.querySelector('.routine-error')?.remove();
+        text.append(el('span','routine-error','Could not switch: '+err.message));
+      }
       finally{box_.disabled=!routine.available;}
     });
     label.append(box_,el('span','switch-track'));
@@ -217,24 +234,27 @@ async function refresh() {
     latest=await api('/api/operations'+suffix);
     if(!chiefProfile) chiefProfile=await api('/api/chief').catch(()=>null);
     $('livePanel').classList.remove('is-offline');
-    renderTeam(latest.bots||latest.operators||[]);
-    renderFocus(latest.bots||latest.operators||[]);
-    updateSummary(latest);
-    renderAttention(latest);
-    renderRunning(latest);
-    renderQueue(latest);
-    renderNext(latest);
+    const bots=latest.bots||latest.operators||[];
+    if(changed('team',[bots,selectedBot])) renderTeam(bots);
+    if(changed('focus',[bots.find(b=>b.id===selectedBot)||null])) renderFocus(bots);
+    if(changed('summary',[latest.task_brief?.counts,latest.task_brief?.today,latest.today,latest.counts])) updateSummary(latest);
+    if(changed('attention',[latest.loop,latest.counts?.waiting,latest.attention])) renderAttention(latest);
+    if(changed('running',[latest.loop,bots])) renderRunning(latest);
+    if(changed('queue',latest.loop)) renderQueue(latest);
+    if(changed('next',latest.task_brief?.next)) renderNext(latest);
     renderNetwork($('liveNetwork'),latest,chiefProfile);
     const routines=await api('/api/routines'+suffix);
-    renderRoutines(routines.routines||[]);
+    if(changed('routines',routines.routines)) renderRoutines(routines.routines||[]);
   } catch(e){
+    shown.clear();
     $('livePanel').classList.add('is-offline');
     $('liveSummary').textContent=e.status===401?
       'Open Settings and enter the access token.':'Could not read live status: '+e.message;
   }
-  handle=setTimeout(refresh,document.hidden?15000:5000);
+  // a hidden tab asks nothing; it catches up when it is shown again
+  handle=document.hidden?null:setTimeout(refresh,5000);
 }
-window.addEventListener('projectchange',()=>{selectedBot=null;refresh();});
+window.addEventListener('projectchange',()=>{selectedBot=null;shown.clear();refresh();});
 window.addEventListener('ops:refresh',refresh);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 refresh();

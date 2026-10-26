@@ -22,7 +22,6 @@ import json
 import logging
 import re
 import threading
-import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -30,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 from .. import config_store, conversation, loop_enrol, loop_git, routines, scenario_runs
 from ..config import ConfigError
 from ..config_sections import model_value
+from ..content import load_toml
 from . import chat
 from .chief_chat import _snapshot, ask_model
 from .routes_plans import run_preview
@@ -48,7 +48,7 @@ _JSON = re.compile(r"\{.*\}", re.DOTALL)
 
 
 def _prompts() -> dict[str, Any]:
-    return tomllib.loads(PROMPTS_FILE.read_text(encoding="utf-8"))
+    return load_toml(PROMPTS_FILE)
 
 
 def suggestions() -> dict[str, Any]:
