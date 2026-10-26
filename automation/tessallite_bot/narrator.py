@@ -165,9 +165,9 @@ def activity_line(status: str, card: dict[str, Any] | None) -> str:
     """The team column's one sentence for a member, from its current or latest job card."""
     lines = _templates()["activity"]
     state = {"Working": "running", "Queued": "queued", "Waiting": "waiting", "Completed": "done",
-             "Blocked": "blocked", "Unknown": "unreachable"}.get(status, "idle")
-    if state in {"idle", "unreachable"} or not card or not card.get("branch"):
-        return lines["unreachable" if state == "unreachable" else "idle"]
+             "Blocked": "blocked", "Unknown": "unreachable", "Elsewhere": "elsewhere"}.get(status, "idle")
+    if state in {"idle", "unreachable", "elsewhere"} or not card or not card.get("branch"):
+        return lines[state if state in {"unreachable", "elsewhere"} else "idle"]
     template = lines.get(f"{state}:{card.get('purpose') or ''}") or lines.get(state) or lines["idle"]
     return template.format_map({"branch": card["branch"]})
 

@@ -61,6 +61,7 @@ reason_fallback = "no reason was recorded"
 "blocked" = "Stuck on **{branch}**; needs attention"
 "idle" = "Available"
 "unreachable" = "Its machine is not answering"
+"elsewhere" = "Working on another project"
 
 # One plain line per branch in a routine (right panel and live network), from the run's
 # current step.  Keys: "<STATE>:<adapter>" then "<STATE>".  Extra placeholders: {chief}.

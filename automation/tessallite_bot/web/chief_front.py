@@ -66,7 +66,8 @@ def _facts(coordinator: "Coordinator", project: str | None) -> dict[str, Any]:
         "bot": bot.display_name, "harness": cfg.operator_harness(bot),
         "model": bot.model or "the harness default", "effort": bot.effort or "the harness default",
         "can_change_model": bool(getattr(cfg.agents.get(cfg.operator_harness(bot)), "model_args", ())),
-    } for bot in cfg.operators.values()]
+    } for bot in cfg.operators.values()
+        if not project or (cfg.machines.get(bot.machine) and cfg.checkout(cfg.machines[bot.machine], project))]
     facts["routines"] = [
         {k: r[k] for k in ("id", "title", "state", "queued", "running", "blocked")}
         for r in routines.rows(coordinator, project)

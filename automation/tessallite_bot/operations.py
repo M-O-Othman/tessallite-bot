@@ -184,10 +184,25 @@ def _operator_status(jobs: list[dict[str, Any]], unreachable: bool) -> str:
     return "Unknown" if unreachable else "Idle"
 
 
-def _operators(coordinator, rows, index, unreachable) -> list[dict[str, Any]]:
+def _busy_elsewhere(coordinator, project: str | None) -> set[str]:
+    """Bots running a job in another project; only the fact is shown, never the work."""
+    if not project:
+        return set()
+    rows = coordinator.db.execute(
+        "SELECT DISTINCT operator FROM jobs WHERE state = 'RUNNING' AND operator IS NOT NULL "
+        "AND (repository IS NULL OR repository != ?)", (project,)).fetchall()
+    return {r["operator"] for r in rows}
+
+
+def _operators(coordinator, rows, index, unreachable, project: str | None = None) -> list[dict[str, Any]]:
+    """The team for one project: Bots whose machine has a checkout of it (all Bots for all projects)."""
     cfg = coordinator.config
+    elsewhere = _busy_elsewhere(coordinator, project)
     groups: dict[str, dict[str, Any]] = {}
     for op in cfg.operators.values():
+        machine = cfg.machines.get(op.machine)
+        if project and not (machine and cfg.checkout(machine, project)):
+            continue  # cannot work on this project: not part of its team
         groups[op.name] = {
             "id": op.name, "name": op.display_name, "avatar": op.avatar, "configured": True,
             "description": op.description, "personality": op.personality, "machine": op.machine,
@@ -223,6 +238,8 @@ def _operators(coordinator, rows, index, unreachable) -> list[dict[str, Any]]:
             counters=_counters(rows_, index),
         )
         group["activity"] = narrator.activity_line(group["status"], current or (cards[-1] if cards else None))
+        if group["configured"] and group["status"] in {"Idle", "Completed"} and group["id"] in elsewhere:
+            group.update(status="Elsewhere", activity=narrator.activity_line("Elsewhere", None))
         # a configured Operator is always listed; a machine-and-harness group only
         # while it has something to show (old finished work alone is not shown)
         if group["configured"] or group["status"] != "Idle":
@@ -284,6 +301,7 @@ def summary(coordinator: "Coordinator", project: str | None = None, event_limit:
         task_brief["narration"] = task_ledger.narration(task_brief)
         work_items = task_ledger.list_tasks(coordinator.db, project=project, limit=60)
     runs = [_scenario_run(run) for run in scenario_runs.list_runs(coordinator, project, limit=40)]
+    team = _operators(coordinator, rows, index, unreachable, project)
     today = _now().date().isoformat()
     day_events = [e for e in events.recent(coordinator.db, project, 500) if e["utc"].startswith(today)]
     return {
@@ -307,8 +325,8 @@ def summary(coordinator: "Coordinator", project: str | None = None, event_limit:
             "branches_touched": len({(e["repository"], e["branch"]) for e in day_events if e["branch"]}),
             "approvals_requested": sum(1 for e in day_events if e["kind"] == "approval_required"),
         },
-        "operators": _operators(coordinator, rows, index, unreachable),
-        "bots": _operators(coordinator, rows, index, unreachable),
+        "operators": team,
+        "bots": team,
         "active": active,
         "branches": branches,
         "attention": attention,

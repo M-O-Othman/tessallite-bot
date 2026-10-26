@@ -16,7 +16,7 @@ function titleState(status) {
   return ({
     Working:'Working', Waiting:'Waiting for approval', Queued:'Queued',
     Completed:'Recently finished', Blocked:'Needs attention',
-    Unknown:'Connection uncertain', Idle:'Available'
+    Unknown:'Connection uncertain', Elsewhere:'Working on another project', Idle:'Available'
   })[status] || status || 'Unknown';
 }
 function sentence(text, length=160) {

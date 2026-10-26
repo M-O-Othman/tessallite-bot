@@ -282,5 +282,27 @@ class TestPortSettings(ConversationCase):
         self.assertEqual(load_config(source).tools["review"].agent, "fakeagent")
 
 
+class TestProjectIsolation(ConversationCase):
+    def test_a_project_team_is_only_bots_that_can_work_on_it(self):
+        from tessallite_bot import operations
+        source = self.coordinator.config.source
+        source.write_text(source.read_text() + (
+            '\n[machines.farhost]\nenabled = true\nssh = "farhost"\nagents = ["fakeagent"]\n'
+            '\n[operators.cy]\ndisplay_name = "Cy"\nmachine = "farhost"\n'))
+        self.coordinator.config = load_config(source)
+        team = {b["id"] for b in operations.summary(self.coordinator, "default")["bots"]}
+        self.assertEqual(team, {"ada", "bo"})                       # Cy's machine has no checkout
+        everyone = {b["id"] for b in operations.summary(self.coordinator, None)["bots"] if b["configured"]}
+        self.assertEqual(everyone, {"ada", "bo", "cy"})
+        facts = chief_front._facts(self.coordinator, "default")
+        self.assertNotIn("Cy", [b["bot"] for b in facts["bot_models"]])
+
+    def test_a_bot_busy_in_another_project_shows_no_details_here(self):
+        from tessallite_bot import operations
+        with mock.patch.object(operations, "_busy_elsewhere", return_value={"ada"}):
+            ada = next(b for b in operations.summary(self.coordinator, "default")["bots"] if b["id"] == "ada")
+        self.assertEqual((ada["status"], ada["activity"]), ("Elsewhere", "Working on another project"))
+
+
 if __name__ == "__main__":
     unittest.main()
