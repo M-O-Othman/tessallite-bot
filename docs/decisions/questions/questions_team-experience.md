@@ -1,7 +1,7 @@
 # Team experience — owner questions
 
-Plan: [`work/team-experience-plan.md`](../../work/team-experience-plan.md). Spec:
-[`docs/SPEC.md`](../SPEC.md). Each question states what it blocks and the recommendation the
+Plan: [`work/team-experience-plan.md`](../../../work/team-experience-plan.md). Spec:
+[`docs/SPEC.md`](../../product/spec.md). Each question states what it blocks and the recommendation the
 work proceeds on unless the owner answers otherwise.
 
 ## Q1. Chief of Staff model for conversation (blocks nothing; affects feel)

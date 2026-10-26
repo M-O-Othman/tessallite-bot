@@ -3,9 +3,9 @@
 Operating `tessallite-bot`: install it, configure it, write plans, watch them run, and recover
 when something blocks.
 
-* Architecture: [`ARCHITECTURE.md`](ARCHITECTURE.md)
-* Governing spec: [`Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md`](Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md)
-* What has been tested: [`VERIFICATION_LOG.md`](VERIFICATION_LOG.md)
+* Architecture: [`ARCHITECTURE.md`](../architecture/overview.md)
+* Governing spec: [`Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md`](../archive/orchestrator-spec-v2.md)
+* What has been tested: [`VERIFICATION_LOG.md`](../verification/verification-log.md)
 
 ---
 
@@ -324,7 +324,7 @@ tessallite-bot web --host 0.0.0.0 --port 8123     # allow LAN access (set a toke
   whole file with its backups. Every save is validated by the loader; a rejected save changes
   nothing.
 
-The [user guide](user-guide.md) describes both pages; [ui-specs.md](ui-specs.md) is the
+The [user guide](user-guide.md) describes both pages; [ui-specs.md](../archive/ui-spec-v2.md) is the
 specification, including where each feature of the former console now lives.
 
 ### The web service as the scheduler

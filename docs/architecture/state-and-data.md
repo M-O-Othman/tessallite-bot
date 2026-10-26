@@ -1,0 +1,41 @@
+# State and data
+
+## Configuration and runtime data on the controller
+
+| Location | Contents | In Git |
+|---|---|---|
+| `~/.config/tessallite-bot/config.toml` | the live configuration: machines, harnesses, projects, Bots, Chief of Staff, tools, routines | no |
+| `~/.config/tessallite-bot/.env` | the web token (`TESSALLITE_BOT_WEB_TOKEN`) | no |
+| `~/.config/tessallite-bot/bot-avatars/` | uploaded pictures, `<id>.png` or `<id>.jpg` | no |
+| `~/.local/share/tessallite-bot/state.sqlite3` | all records (below) | no |
+| `~/.local/share/tessallite-bot/plans/<plan>/` | workplan text, amendments, job instructions, logs, results, review reports | no |
+| `~/.local/share/tessallite-bot/backups/` | the configuration before each save | no |
+| `automation/tessallite_bot/config.example.toml` | a documented example configuration | yes |
+| `automation/tessallite_bot/data/*.toml` | prompts, sentences, settings page layout | yes |
+
+A different file is used with `tessallite-bot --config <path>` or `TESSALLITE_BOT_CONFIG`.
+
+## Database tables (`state.sqlite3`)
+
+| Table | Written by | Holds |
+|---|---|---|
+| `plans`, `jobs` | coordinator | every dispatched plan and job, state, machine, Bot, branch, SHAs |
+| `events` | coordinator, scenario runs, loop driver, task ledger | append-only observed facts; the narrator's source |
+| `conversation_entries`, `conversation_state` | conversation, narrator, Chief of Staff | the conversation per project, decision cards, the narrator cursor, the "thinking" flag |
+| `routine_switches` | routines | the owner's on/off switch per routine |
+| `scenario_runs`, `scenario_history`, `integration_trust` | scenario runs | one run per branch per routine, each step's outcome and evidence, trust of integration branches |
+| `work_tasks`, `work_task_history` | task ledger | durable task records for the briefing |
+| `series` | schedules | saved-plan schedule series |
+
+Plans and jobs are the execution record; scenario runs are the loop's queue; events are the
+shared fact stream that the conversation and the side panel read. The task ledger copies
+jobs and steps into one briefing format; it does not drive execution (spec D1 describes the
+target where it would).
+
+## On worker machines
+
+| Location (per machine configuration) | Contents |
+|---|---|
+| `checkouts.<project>` | a dedicated clone used only by the bot |
+| `worktree_root` | one fresh worktree per job, removed after the job when `cleanup_worktree` is true |
+| `remote_state_dir` | the copied worker code, job payloads, logs and results |

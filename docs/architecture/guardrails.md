@@ -1,0 +1,19 @@
+# Guardrails
+
+Enforced by software, whatever a model proposes. They stay out of sight until they stop
+something, and then say so in one sentence.
+
+| Guardrail | Where |
+|---|---|
+| Every API call needs the web token when one is configured | `web/app.py` |
+| Configuration is validated on load and on every save; a rejected save changes nothing; each save is backed up | `config.py`, `config_store.py` |
+| Unknown machines, harnesses, Bots, branches or tools are errors, never guesses | `config.py`, `planner.py` |
+| Allowed remotes per project; protected branches are never written; `main` is always protected | `branches.py`, `worker.py`, `loop_git.py` |
+| Reviews and merges use exact commits; a branch that moved after its review is not merged | `loop_enrol.py`, `loop_git.merge_into` |
+| A review report without its stated totals and reviewed commit is unreadable, never clean | `loop_adapters.read_verdict` |
+| Merges are made by software, never forced | `loop_git.merge_into` |
+| Branch copies never overwrite a branch and never create protected names | `loop_git.copy_branch` |
+| The Chief of Staff's work-changing actions wait for the owner's button | `web/chief_front.py` |
+| Harness prompts are passed by stdin, argument or file, never through a shell string | `agents.py` |
+| Uploaded pictures are checked by content (PNG or JPEG structure, at most 2048 px, 2 MB), stored privately | `web/routes_bots.py` |
+| Model-written markdown is escaped before rendering | `web/static/markdown.js` |

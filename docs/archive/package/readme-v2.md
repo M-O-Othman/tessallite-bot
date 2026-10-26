@@ -12,19 +12,19 @@ schedule, with its repository, branch rule, machines, stop conditions, notificat
 approval points enforced around it.
 
 The web server (`tessallite-bot web`) serves a chat page and configuration pages; see
-[`docs/user-guide.md`](../../docs/user-guide.md).
+[`docs/user-guide.md`](../../guides/user-guide.md).
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
-| [`docs/user-guide.md`](../../docs/user-guide.md) | the chat, configuration pages, saved plans, branches, fleet |
-| [`docs/USAGE.md`](../../docs/USAGE.md) | install, configure, write plans, run, observe, intervene, troubleshoot |
-| [`docs/ui-specs.md`](../../docs/ui-specs.md) | interface specification and the former-console feature map |
-| [`docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md) | components, the life of a plan, concurrency, recovery, extension points |
-| [`docs/VERIFICATION_LOG.md`](../../docs/VERIFICATION_LOG.md) | every test performed, with evidence and the defects it found |
-| [`docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md`](../../docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md) | the governing specification |
-| [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) | verified environment facts and the design decisions behind the code |
+| [`docs/user-guide.md`](../../guides/user-guide.md) | the chat, configuration pages, saved plans, branches, fleet |
+| [`docs/USAGE.md`](../../guides/usage.md) | install, configure, write plans, run, observe, intervene, troubleshoot |
+| [`docs/ui-specs.md`](../ui-spec-v2.md) | interface specification and the former-console feature map |
+| [`docs/ARCHITECTURE.md`](../architecture-v2.md) | components, the life of a plan, concurrency, recovery, extension points |
+| [`docs/VERIFICATION_LOG.md`](../../verification/verification-log.md) | every test performed, with evidence and the defects it found |
+| [`docs/Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md`](../orchestrator-spec-v2.md) | the governing specification |
+| [`IMPLEMENTATION_PLAN.md`](implementation-plan-v2.md) | verified environment facts and the design decisions behind the code |
 
 ## Quick start
 

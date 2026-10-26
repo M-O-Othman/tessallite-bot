@@ -23,7 +23,7 @@ from tessallite_bot.web.chat import classify
 
 PACKAGE = Path(__file__).resolve().parents[1]
 MAP_FILE = PACKAGE / "web" / "feature_map.toml"
-SPEC = PACKAGE.parents[1] / "docs" / "ui-specs.md"
+SPEC = PACKAGE.parents[1] / "docs" / "archive" / "ui-spec-v2.md"  # the former console's feature list
 
 FORMER_CONSOLE = {
     # header

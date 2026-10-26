@@ -10,7 +10,7 @@ You use it through two pages:
 * the **configuration pages** (`http://<host>:8123/settings`) for everything that is set.
 
 The command line (`tessallite-bot ...`) does the same things and is described in
-[USAGE.md](USAGE.md).
+[USAGE.md](usage.md).
 
 ---
 

@@ -3,7 +3,7 @@
 How the Tessallite Runtime Workplan Orchestrator is put together, and why.
 
 The governing requirement is in
-[`Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md`](Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md).
+[`Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md`](orchestrator-spec-v2.md).
 This document describes the implementation of that requirement.
 
 ---

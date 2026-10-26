@@ -1,19 +1,19 @@
 # Tessallite Bot — Governing Specification (v3, Team Experience)
 
-Status: governing. Owner requirement: [requirements-hl.md](requirements-hl.md).
+Status: governing. Owner requirement: [requirements-hl.md](requirements.md).
 This document decides *what* the product is and *how it is built*. Every change is checked
 against it. Where an older document disagrees, this one wins:
 
 Owner's workday scenario (verbatim, 2026-10-25) is the source of section 6; where it and
-`requirements-hl.md` differ, the open point is recorded in
-[questions_team-experience.md](questions/questions_team-experience.md).
+`requirements.md` differ, the open point is recorded in
+[questions_team-experience.md](../decisions/questions/questions_team-experience.md).
 
 | Older document | Status under v3 |
 |---|---|
-| `Tessallite_Runtime_Workplan_Orchestrator_Spec_v2.md` | Superseded for product behaviour. Its execution rules (machine isolation, Git ownership, agent templates, no guessing) remain in force through section 7. |
-| `ui-specs.md`, `enhancements/Tessallite_Bot_Experience_Redesign_Spec.md` | Superseded by section 3. Visual tokens (colours, type) still apply. |
-| `enhancements/scenario-contract.md`, `enhancements/universal-task-engine.md` | Superseded by sections 4 to 6. Their implemented code is reused, not discarded. |
-| `ARCHITECTURE.md` | Describes the current code; updated as each phase lands. |
+| `../archive/orchestrator-spec-v2.md` | Superseded for product behaviour. Its execution rules (machine isolation, Git ownership, agent templates, no guessing) remain in force through section 7. |
+| `../archive/ui-spec-v2.md`, `../archive/enhancements/Tessallite_Bot_Experience_Redesign_Spec.md` | Superseded by section 3. Visual tokens (colours, type) still apply. |
+| `../archive/enhancements/scenario-contract.md`, `../archive/enhancements/universal-task-engine.md` | Superseded by sections 4 to 6. Their implemented code is reused, not discarded. |
+| `../archive/architecture-v2.md` | The v2 architecture; the current one is in `../architecture/`. |
 
 ---
 

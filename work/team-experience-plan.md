@@ -1,8 +1,8 @@
 # Team experience transformation — plan
 
-Governing spec: [`docs/SPEC.md`](../docs/SPEC.md). Owner requirement:
-[`docs/requirements-hl.md`](../docs/requirements-hl.md). Open questions:
-[`docs/questions/questions_team-experience.md`](../docs/questions/questions_team-experience.md).
+Governing spec: [`docs/product/spec.md`](../docs/product/spec.md). Owner requirement:
+[`docs/product/requirements.md`](../docs/product/requirements.md). Open questions:
+[`docs/decisions/questions/questions_team-experience.md`](../docs/decisions/questions/questions_team-experience.md).
 
 ## Parent objective (owner, 2026-10-25, verbatim in substance)
 

@@ -1,0 +1,19 @@
+# Template: replace %h/tessallite-bot with this checkout, PYTHON with the interpreter that has
+# the dependencies (pip install -e .), and TMPDIR with a folder on a work disk.
+[Unit]
+Description=Tessallite Bot web service: the conversation, side panel and configuration pages on port 8123
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/tessallite-bot/automation
+Environment=PATH=%h/.npm-global/bin:%h/.local/bin:%h/.bun/bin:/usr/local/bin:/usr/bin:/bin
+Environment=TMPDIR=%h/tessallite-bot-tmp
+Environment=PYTHON=%h/.venv/tessallite-bot/bin/python3
+ExecStart=%h/tessallite-bot/automation/tessallite_bot/bin/tessallite-bot web --host 0.0.0.0 --port 8123
+Restart=on-failure
+# Restarting the page must not kill review or fixer jobs started on the local machine.
+KillMode=process
+RestartSec=10
+
+[Install]
+WantedBy=default.target
