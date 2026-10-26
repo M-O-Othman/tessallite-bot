@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from .. import conversation, harness_defaults, narrator, routines
+from .. import conversation, harness_defaults, loop_history, narrator, routines
 from ..operations import running_model
 from ..config import ConfigError
 from ..coordinator import Coordinator
@@ -99,6 +99,21 @@ def get_chief(request: Request) -> dict[str, Any]:
     return {"id": "chief", "name": chief.display_name, "role": chief.role, "avatar": chief.avatar,
             "machine": socket.gethostname(), "harness": harness,
             "model": model, "effort": effort, "tools": tools}
+
+
+@router.get("/loop/history")
+def get_loop_history(request: Request, project: str = Query(...), routine: str = Query(...),
+                     branch: str = Query(...)) -> dict[str, Any]:
+    """Everything recorded for one branch in one routine: steps, reviews, retries, questions."""
+    coordinator = _coordinator(request)
+    try:
+        coordinator.config.repository(project)
+    except ConfigError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+    history = loop_history.branch_history(coordinator, project, routine, branch)
+    if history["state"] is None:
+        raise HTTPException(status_code=404, detail=f"{branch} is not in the {routine} routine")
+    return history
 
 
 @router.get("/routines")

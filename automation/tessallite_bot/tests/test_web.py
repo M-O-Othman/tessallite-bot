@@ -655,7 +655,8 @@ class TestOperatorExperienceMarkup(unittest.TestCase):
         self.assertIn("/api/bots/", js)
         self.assertIn("URL.createObjectURL", js)
         self.assertIn("botAvatarMarkup", js)
-        settings = self.client.get("/static/settings.js").text
+        # the upload controls are shared by the settings pages and the team panel's editor
+        settings = self.client.get("/static/settings-form.js").text
         self.assertIn("Upload picture", settings)
         self.assertIn("accept='image/png,image/jpeg'", settings)   # PNG or JPG
         self.assertIn("'Content-Type':file.type", settings)

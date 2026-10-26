@@ -178,8 +178,9 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
     ``runs`` are routine runs newest first, each with the ``adapter`` of its current
     step.  Used by the right panel and the live network; no identifiers in ``line``.
     """
-    from . import routines
+    from . import loop_history, routines
     templates = _templates()
+    series = loop_history.review_series(coordinator)   # findings per review: the cards' progress chart
     lines, words = templates["loop"], templates["words"]
     chief = coordinator.config.chief.display_name
     # one query for every branch's review count, one switch read per routine
@@ -222,10 +223,12 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
             template = lines.get(f"{state}:{adapter}") or lines.get(state) or lines["QUEUED:gpt_bridge"]
         reviews = reviewed.get(key, 0)
         board.append({
-            "branch": run["subject"], "routine": run["scenario"], "state": state, "adapter": adapter,
+            "branch": run["subject"], "routine": run["scenario"], "project": run["project"],
+            "state": state, "adapter": adapter,
             "bot": context.get("loop_bot") if state == "RUNNING" and adapter == "fixer_bot" else None,
             "integration": bool(scenario and scenario.integration_branch == run["subject"]),
             "line": template.format_map(values), "reviews": reviews,
+            "series": [item["counts"] for item in series.get(key, [])],
             "waiting": waiting,
             "tone": ("attention" if state in {"BLOCKED", "PAUSED"} else
                      "active" if state == "RUNNING" and not waiting else "done" if state == "DONE" else "waiting"),

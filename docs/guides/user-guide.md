@@ -85,6 +85,12 @@ configuration. It adds and updates; it never deletes anything, and running work 
   deleted from its editor; the Chief of Staff cannot. Bots and the Chief of Staff are no longer
   edited on the Settings pages.
 * **Live work** (right): tasks, queue, attention items and events reported from the coordinator.
+  Each branch card in a routine shows a small chart of its findings per review (one column per
+  review, newest right, stacked by severity: light LOW to dark CRITICAL; hover a column for its
+  counts). Click the card (or press Enter on it) for its history: where it is now, its fix
+  cycles, reviews, findings raised, fixes pushed, retries and questions; a larger chart with a
+  legend; and every step in order, with each review's findings and each question with its answer
+  and who gave it.
   The Automation link opens the routines, drawn as flows, and the reusable Tools. The large animated network is not
   the default screen. Work statuses reflect actual jobs and evidence rather than sample data.
   Precise timestamps, commit ids, host paths and database references are in Details only.

@@ -1,0 +1,115 @@
+"""What happened to one branch in a routine: every step, review, retry, question and answer.
+
+Read only, from records the loop already keeps: ``scenario_history`` (each finished step with
+its evidence), the events of its runs (retries, pauses, enrolments, fixer questions and
+answers) and the saved review reports (their findings).  ``review_series`` gives the finding
+counts of every review of every branch, for the progress chart on the branch cards.
+"""
+from __future__ import annotations
+
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from .loop_adapters import ALL_SEVERITIES
+
+if TYPE_CHECKING:
+    from .coordinator import Coordinator
+
+__all__ = ["review_series", "branch_history"]
+
+EVENT_KINDS = ("scenario_enqueued", "scenario_task_released", "scenario_paused", "fixer_question", "fixer_answered")
+FINDING = re.compile(r"^\s*[-*]?\s*\[(CRITICAL|HIGH|MEDIUM|LOW)\]\s*(F\d+):\s*(.+?)\s+-\s+(.+?)(?:\.\s|$)",
+                     re.IGNORECASE | re.MULTILINE)
+# the evidence a step keeps that is worth showing; paths and record files stay out
+SHOWN = ("plan_id", "counts", "decision", "final", "reason", "overridden", "bot", "previous_sha",
+         "pushed_sha", "merged_sha", "error", "machine")
+
+
+def _counts(value: Any) -> dict[str, int]:
+    value = value if isinstance(value, dict) else {}
+    return {s: int(value.get(s, 0) or 0) for s in ALL_SEVERITIES}
+
+
+def review_series(coordinator: "Coordinator", limit: int = 12) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    """(routine, branch) -> its reviews, oldest first: when, and the findings by severity."""
+    series: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT r.scenario, r.subject, h.utc, h.evidence_json FROM scenario_history h "
+            "JOIN scenario_runs r ON r.id = h.run_id WHERE h.outcome = 'reported' ORDER BY h.id").fetchall()
+    for scenario, subject, utc, raw in rows:
+        evidence = json.loads(raw or "{}")
+        series.setdefault((scenario, subject), []).append(
+            {"utc": utc, "counts": _counts(evidence.get("counts")), "plan_id": evidence.get("plan_id")})
+    return {key: items[-limit:] for key, items in series.items()}
+
+
+@lru_cache(maxsize=512)
+def _findings(report: str) -> tuple[dict[str, str], ...]:
+    """The findings of a saved review report (reports never change once saved)."""
+    try:
+        text = Path(report).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ()
+    return tuple({"severity": m.group(1).upper(), "id": m.group(2), "where": m.group(3).strip("` "),
+                  "title": m.group(4).strip()[:240]} for m in FINDING.finditer(text))
+
+
+def branch_history(coordinator: "Coordinator", project: str, scenario: str, branch: str) -> dict[str, Any]:
+    """Every recorded step of the branch in this routine, oldest first, with a summary."""
+    tools = coordinator.config.tools
+    with coordinator._lock:
+        runs = coordinator.db.execute(
+            "SELECT id, state, event, context_json FROM scenario_runs WHERE project = ? AND scenario = ? "
+            "AND subject = ? ORDER BY id", (project, scenario, branch)).fetchall()
+        run_ids = [r["id"] for r in runs]
+        marks = ",".join("?" * len(run_ids)) or "NULL"
+        steps = coordinator.db.execute(
+            f"SELECT run_id, utc, event, tool, outcome, next_event, evidence_json FROM scenario_history "
+            f"WHERE run_id IN ({marks}) ORDER BY id", run_ids).fetchall()
+        happened = coordinator.db.execute(
+            f"SELECT utc, kind, detail_json FROM events WHERE repository = ? AND branch = ? "
+            f"AND kind IN ({','.join('?' * len(EVENT_KINDS))}) ORDER BY id",
+            (project, branch, *EVENT_KINDS)).fetchall()
+    entries: list[dict[str, Any]] = []
+    for row in steps:
+        evidence = json.loads(row["evidence_json"] or "{}")
+        tool = tools.get(row["tool"])
+        bot = coordinator.config.operators.get(str(evidence.get("bot") or ""))
+        if bot:
+            evidence["bot"] = bot.display_name   # the Bot's name, not its id
+        entry = {"utc": row["utc"], "kind": "step", "run": row["run_id"], "step": row["event"],
+                 "adapter": tool.adapter if tool else "", "outcome": row["outcome"], "next": row["next_event"],
+                 "evidence": {k: evidence[k] for k in SHOWN if evidence.get(k) not in (None, "", [], {})}}
+        if row["outcome"] == "reported" and evidence.get("report"):
+            entry["findings"] = list(_findings(str(evidence["report"])))
+        entries.append(entry)
+    for row in happened:
+        detail = json.loads(row["detail_json"] or "{}")
+        if detail.get("scenario") not in (None, scenario) or (detail.get("run_id") and detail["run_id"] not in run_ids):
+            continue
+        entries.append({"utc": row["utc"], "kind": row["kind"], "run": detail.get("run_id"),
+                        "step": detail.get("event"), "detail": {k: v for k, v in detail.items()
+                                                                if k not in ("scenario", "run_id", "event")}})
+    entries.sort(key=lambda e: e["utc"])
+    current = runs[-1] if runs else None
+    context = json.loads(current["context_json"]) if current else {}
+    reviews = [e for e in entries if e["kind"] == "step" and e["outcome"] == "reported"]
+    return {
+        "branch": branch, "routine": scenario, "project": project,
+        "state": current["state"] if current else None, "step": current["event"] if current else None,
+        "cycles": int(context.get("cycles", 0) or 0),
+        "summary": {
+            "reviews": len(reviews),
+            "findings": {s: sum(_counts(e["evidence"].get("counts"))[s] for e in reviews) for s in ALL_SEVERITIES},
+            "fixes_pushed": sum(1 for e in entries if e["kind"] == "step" and e["outcome"] == "pushed"),
+            "retries": sum(1 for e in entries if e["kind"] == "scenario_task_released"),
+            "questions": sum(1 for e in entries if e["kind"] == "fixer_question"),
+            "owner_answers": sum(1 for e in entries if e["kind"] == "fixer_answered"),
+        },
+        "series": [{"utc": e["utc"], "counts": _counts(e["evidence"].get("counts"))} for e in reviews],
+        "entries": entries,
+    }

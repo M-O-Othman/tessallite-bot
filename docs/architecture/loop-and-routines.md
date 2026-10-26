@@ -53,6 +53,7 @@ integration_review ──review──► chief_assesses_integration ──truste
 | A fixer that finishes without pushing is a question: the Chief of Staff answers from the constitution and architecture (read-only in the checkout) and the step is requeued with the answer and the saved work; an unsure answer, or one that changes product, architecture or process, pauses the run behind an owner decision card | `loop_questions`, `loop_driver._answer_question`, `chief_actions.carry_out` (`answer_fixer`) |
 | Claim order: integration branch, then most fix cycles (restarting every `priority_reset_after_cycles`), then the longest wait | `scenario_runs.claim(priority=)`, `loop_driver._priority` |
 | A review's `REVIEW_SEVERITIES` and `REVIEW_SHA` count wherever they stand, exactly once each | `loop_adapters.read_verdict` |
+| A branch's history (steps with evidence, retries, pauses, questions and answers, each review's findings) is read from `scenario_history`, its run events and the saved reports; the board carries each branch's findings per review | `loop_history`, `GET /api/loop/history`, `narrator.loop_board` (`series`) |
 
 ## How a review reaches the code
 

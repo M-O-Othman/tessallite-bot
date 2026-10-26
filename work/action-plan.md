@@ -63,4 +63,4 @@ integration trust baseline are not wanted.
 | 3 cycles + priority + reset | done |
 | Tests | done |
 | Docs | done |
-| Deploy linuxOX + VM 1 | |
+| Deploy linuxOX + VM 1 | done |

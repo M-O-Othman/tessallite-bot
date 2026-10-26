@@ -3,6 +3,7 @@
 import { api, esc } from './common.js';
 import { botAvatarMarkup, hydrateBotAvatars, runtimeLine } from './avatars.js';
 import { openEditor } from './bot-editor.js';
+import { cardChart, openHistory } from './loop-history.js';
 import { currentProject } from './project-selector.js';
 import { renderMarkdown } from './markdown.js';
 import { renderNetwork } from './live-network.js';
@@ -114,12 +115,21 @@ function updateSummary(data) {
 // The right panel speaks in the same plain sentences as the conversation: every
 // branch line comes from the server's loop board (narrator.loop_board).
 function loopRow(entry, urgent) {
-  const row=el('div','live-item'+(urgent?' urgency':''));
+  // the whole card opens the branch's history: steps, reviews, findings, questions
+  const row=el('div','live-item live-item-open'+(urgent?' urgency':''));
+  row.tabIndex=0;
+  row.setAttribute('role','button');
+  row.setAttribute('aria-label',entry.branch+': show its history in the loop');
   const head=el('strong','',entry.branch);
   if(entry.integration) head.appendChild(el('span','role-badge live-tag','integration'));
   row.appendChild(head);
   row.appendChild(el('p','',entry.line));
   if(entry.reviews) row.appendChild(el('span','live-item-meta','Reviewed '+entry.reviews+' time'+(entry.reviews===1?'':'s')));
+  const chart=cardChart(entry.series);
+  if(chart) row.appendChild(chart);
+  const open=()=>openHistory(entry);
+  row.addEventListener('click',open);
+  row.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); open(); } });
   return row;
 }
 function renderAttention(data) {

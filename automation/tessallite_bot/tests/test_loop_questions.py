@@ -111,3 +111,30 @@ class TestPriority(LoopCase):
         order = [scenario_runs.claim(self.coordinator, "review", priority=driver._priority)["branch"]
                  for _ in range(3)]
         self.assertEqual(order, ["busy", "new", "long"])   # 5 cycles: back to the start, then the oldest
+
+
+class TestBranchHistory(QuestionCase):
+    def test_the_history_shows_reviews_with_findings_and_the_questions_asked(self):
+        from starlette.testclient import TestClient
+        from tessallite_bot.web.app import create_app
+        self.answer({"answer": "Push.", "confidence": "high", "change": "none", "options": [],
+                     "reason": "CLAUDE.md", "needs_owner": False})
+        report = self.tmp / "report.md"
+        report.write_text("- [HIGH] F1: a.py:3 - Lost filter. Why.\n- [LOW] F2: b.py:9 - Typo. Why.\n"
+                          f"REVIEW_SEVERITIES: CRITICAL=0 HIGH=1 MEDIUM=0 LOW=1 REVIEW_SHA: {SHA}")
+        review = scenario_runs.claim(self.coordinator, "fixer")   # the requeued fix step
+        scenario_runs.complete(self.coordinator, review["run_id"], review["claim_token"], "pushed",
+                               {"pushed_sha": "b" * 40, "previous_sha": SHA})
+        review = scenario_runs.claim(self.coordinator, "review")
+        scenario_runs.complete(self.coordinator, review["run_id"], review["claim_token"], "reported",
+                               {"plan_id": "P-3", "report": str(report),
+                                "counts": {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 0, "LOW": 1}})
+        client = TestClient(create_app(self.coordinator.config, self.coordinator))
+        h = client.get("/api/loop/history", params={"project": "default", "routine": "loop", "branch": "demo"}).json()
+        self.assertEqual(h["summary"]["reviews"], 1)
+        self.assertEqual(h["summary"]["findings"]["HIGH"], 1)
+        self.assertEqual((h["summary"]["questions"], h["summary"]["fixes_pushed"]), (1, 1))
+        reviewed = next(e for e in h["entries"] if e.get("outcome") == "reported")
+        self.assertEqual([f["id"] for f in reviewed["findings"]], ["F1", "F2"])
+        board = client.get("/api/operations", params={"project": "default"}).json()["loop"]
+        self.assertEqual(board[0]["series"], [{"CRITICAL": 0, "HIGH": 1, "MEDIUM": 0, "LOW": 1}])

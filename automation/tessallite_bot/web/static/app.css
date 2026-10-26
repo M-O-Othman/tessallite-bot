@@ -68,6 +68,8 @@
   --state-done: var(--tess-brand-green);
   --state-blocked: #b45309;
   --state-failed: #b91c1c;
+  /* review severity: one hue, light (LOW) to dark (CRITICAL); validated as an ordinal ramp */
+  --sev-low: #86b6ef; --sev-medium: #3987e5; --sev-high: #1c5cab; --sev-critical: #0d366b;
   --state-stopped: #6b7280;
   --shadow: 0 1px 2px rgba(0, 108, 53, 0.05), 0 6px 18px rgba(0, 108, 53, 0.06);
 }
@@ -93,6 +95,8 @@
   --state-done: #4fbf82;
   --state-blocked: #e0a43c;
   --state-failed: #f07a6e;
+  /* on dark the more severe step is the lighter one; validated against #0c1511 */
+  --sev-low: #1c5cab; --sev-medium: #3987e5; --sev-high: #86b6ef; --sev-critical: #cde2fb;
   --state-stopped: #9aa3a0;
   --shadow: none;
 }
@@ -118,6 +122,8 @@
     --state-done: #4fbf82;
     --state-blocked: #e0a43c;
     --state-failed: #f07a6e;
+  /* on dark the more severe step is the lighter one; validated against #0c1511 */
+  --sev-low: #1c5cab; --sev-medium: #3987e5; --sev-high: #86b6ef; --sev-critical: #cde2fb;
     --state-stopped: #9aa3a0;
     --shadow: none;
   }
@@ -1060,3 +1066,40 @@ button.flow-box:hover {border-color:var(--primary);}
 @keyframes net-pulse { 0% { stroke-width: 6; stroke-opacity: 0.35; } 100% { stroke-opacity: 1; } }
 .live-tag { margin-left: 6px; font-size: 10px; font-weight: 500; vertical-align: middle; }
 @media (prefers-reduced-motion: reduce) { .net-node.pulse .net-ring { animation: none; } }
+
+/* branch progress: findings per review (card chart and history dialog) */
+.sev-low { fill: var(--sev-low); background: var(--sev-low); }
+.sev-medium { fill: var(--sev-medium); background: var(--sev-medium); }
+.sev-high { fill: var(--sev-high); background: var(--sev-high); }
+.sev-critical { fill: var(--sev-critical); background: var(--sev-critical); }
+.findings-chart { display: block; overflow: visible; }
+.findings-axis { stroke: var(--border); stroke-width: 1; }
+.findings-none { fill: var(--border-strong); }
+.findings-hit { fill: transparent; }
+.findings-col:hover path { opacity: .82; }
+.card-chart { display: flex; align-items: flex-end; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.card-chart .findings-chart { flex: none; }
+.live-item-open { cursor: pointer; }
+.live-item-open:hover { border-color: var(--border-strong); }
+.live-item-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.findings-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: var(--text-2); margin: 6px 0 4px; }
+.findings-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.findings-legend .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.history-dialog { width: min(900px, 94vw); max-height: 90vh; padding: 16px; border: 1px solid var(--border);
+  border-radius: var(--radius-card); background: var(--bg); color: var(--text); overflow: auto; }
+.history-dialog::backdrop { background: rgba(0, 0, 0, .45); }
+.history-dialog h3 { font-size: 13px; margin: 16px 0 6px; }
+.history-dialog [data-chart] { overflow-x: auto; }
+.history-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.history-facts div { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.history-facts span { display: block; font-size: 11px; color: var(--muted); }
+.history-facts strong { font-size: 14px; }
+.history-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.history-table th { text-align: left; font-size: 11px; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); padding: 4px 6px; }
+.history-table td { vertical-align: top; border-bottom: 1px solid var(--border); padding: 6px; }
+.history-table .nowrap { white-space: nowrap; color: var(--text-2); }
+.history-more { color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
+.history-table details { margin-top: 4px; }
+.history-table details ul { margin: 4px 0 0; padding-left: 18px; }
+.history-table code { font-size: 11.5px; overflow-wrap: anywhere; }
+.sev-label { font-size: 10.5px; font-weight: 700; color: var(--text-2); }
