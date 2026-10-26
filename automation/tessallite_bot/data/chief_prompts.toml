@@ -49,6 +49,7 @@ actions = """
 
 [fallback]
 unavailable = "I could not reach my planning model just now, so I cannot act on this yet; here is what the records say. Send it again in a moment and I will take it from there."
+failed = "Something went wrong while I was answering, so nothing was done. Please send your message again."
 
 # Shown under the message box. "edit" ones are put in the box to complete first.
 [suggestions]

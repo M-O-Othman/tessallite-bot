@@ -92,7 +92,6 @@ def save_scenario(scenario_id: str, payload: ScenarioInput, request: Request) ->
             outcome = config_store.save_text(coordinator, updated, f"scenario-{scenario_id}")
         except ConfigError as exc:
             raise HTTPException(status_code=400, detail=f"Not saved: {exc}") from None
-        request.app.state.config = coordinator.config
         return {"ok": True, "definition": describe_scenario(coordinator.config.scenarios[scenario_id]),
                 "backup": outcome["backup"]}
 

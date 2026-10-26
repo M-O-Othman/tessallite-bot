@@ -59,7 +59,7 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         task = None
-        if application.state.config.web.background_tick:
+        if application.state.coordinator.config.web.background_tick:
             task = asyncio.create_task(start_background_scheduler(application))
         try:
             yield
@@ -75,7 +75,6 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
         version="2.0.0",
         lifespan=lifespan,
     )
-    app.state.config = config
     app.state.coordinator = coordinator
     app.state.loop = LoopDriver(coordinator)
     app.state.chief_in_background = True  # tests answer inline
@@ -85,7 +84,7 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
     # Authentication middleware
     @app.middleware("http")
     async def auth_middleware(request: Request, call_next: Callable) -> Response:
-        expected_token = request.app.state.config.web.token
+        expected_token = request.app.state.coordinator.config.web.token  # current after every save
         if expected_token and request.url.path.startswith("/api/"):
             # Check Authorization header, X-API-Token, or ?token= query parameter
             auth_header = request.headers.get("Authorization", "")

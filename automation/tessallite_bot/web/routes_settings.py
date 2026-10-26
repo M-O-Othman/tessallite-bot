@@ -169,7 +169,6 @@ def _save(request: Request, text: str, label: str) -> dict[str, Any]:
         outcome = config_store.save_text(coordinator, text, label)
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=f"Not saved: {exc}") from None
-    request.app.state.config = coordinator.config
     return {"success": True, "backup": outcome["backup"]}
 
 
@@ -184,15 +183,16 @@ def _section(table: str, kinds: tuple[str, ...]) -> dict[str, Any]:
 def put_single(table: str, payload: TableValues, request: Request) -> dict[str, Any]:
     section = _section(table, ("single", "map"))
     coordinator: Coordinator = request.app.state.coordinator
-    text, data = _raw(coordinator)
-    try:
-        if section["kind"] == "map":
-            body = _coerce({"key": table, "type": "map", "label": section["title"]}, payload.values) or {}
-        else:
-            body = _merge(section, data.get(table) or {}, payload.values)
-    except ConfigError as exc:
-        raise HTTPException(status_code=400, detail=f"Not saved: {exc}") from None
-    return _save(request, config_store.replace_table(text, (table,), body), table)
+    with coordinator._lock:  # read, change and save as one step
+        text, data = _raw(coordinator)
+        try:
+            if section["kind"] == "map":
+                body = _coerce({"key": table, "type": "map", "label": section["title"]}, payload.values) or {}
+            else:
+                body = _merge(section, data.get(table) or {}, payload.values)
+        except ConfigError as exc:
+            raise HTTPException(status_code=400, detail=f"Not saved: {exc}") from None
+        return _save(request, config_store.replace_table(text, (table,), body), table)
 
 
 @router.put("/{table}/{name}")
@@ -204,30 +204,32 @@ def put_entry(table: str, name: str, payload: TableValues, request: Request) -> 
             detail="Not saved: use only letters, digits, hyphens and underscores in the name",
         )
     coordinator: Coordinator = request.app.state.coordinator
-    text, data = _raw(coordinator)
-    existing = (data.get(table) or {}).get(name) or {}
-    try:
-        body = _merge(section, existing, payload.values)
-    except ConfigError as exc:
-        raise HTTPException(status_code=400, detail=f"Not saved: {exc}") from None
-    if table == "plans":
-        check = saved_plans.validate_saved_plan(coordinator.config, {"name": name, **body})
-        if not check["ok"]:
-            raise HTTPException(
-                status_code=400,
-                detail={"message": "Not saved: the plan is not complete yet.", "issues": check["issues"]},
-            )
-    return _save(request, config_store.replace_table(text, (table, name), body), f"{table}-{name}")
+    with coordinator._lock:  # read, change and save as one step
+        text, data = _raw(coordinator)
+        existing = (data.get(table) or {}).get(name) or {}
+        try:
+            body = _merge(section, existing, payload.values)
+        except ConfigError as exc:
+            raise HTTPException(status_code=400, detail=f"Not saved: {exc}") from None
+        if table == "plans":
+            check = saved_plans.validate_saved_plan(coordinator.config, {"name": name, **body})
+            if not check["ok"]:
+                raise HTTPException(
+                    status_code=400,
+                    detail={"message": "Not saved: the plan is not complete yet.", "issues": check["issues"]},
+                )
+        return _save(request, config_store.replace_table(text, (table, name), body), f"{table}-{name}")
 
 
 @router.delete("/{table}/{name}")
 def delete_entry(table: str, name: str, request: Request) -> dict[str, Any]:
     _section(table, ("collection",))
     coordinator: Coordinator = request.app.state.coordinator
-    text, data = _raw(coordinator)
-    if name not in (data.get(table) or {}):
-        raise HTTPException(status_code=404, detail=f"[{table}.{name}] is not in the configuration")
-    result = _save(request, config_store.replace_table(text, (table, name), None), f"delete-{table}-{name}")
+    with coordinator._lock:  # read, change and save as one step
+        text, data = _raw(coordinator)
+        if name not in (data.get(table) or {}):
+            raise HTTPException(status_code=404, detail=f"[{table}.{name}] is not in the configuration")
+        result = _save(request, config_store.replace_table(text, (table, name), None), f"delete-{table}-{name}")
     # Delete an uploaded picture when its Bot profile is deleted. Keep images outside TOML.
     if table == "operators" and NAME.fullmatch(name):
         for avatar in avatar_files(coordinator.config.source, name).values():

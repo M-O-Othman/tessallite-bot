@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import shutil
+import threading
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -13,6 +15,7 @@ from starlette.testclient import TestClient
 
 from tessallite_bot import conversation, events, narrator, routines, scenario_runs
 from tessallite_bot.config import load_config
+from tessallite_bot.models import ConfigError
 from tessallite_bot.coordinator import Coordinator
 from tessallite_bot.tests.test_loop import LOOP_TOML
 from tessallite_bot.tests.test_web import build_test_config
@@ -213,6 +216,94 @@ class TestFrontDoor(ConversationCase):
             tick.assert_not_called()
             self.assertEqual(plans(), 0, message)
             self.assertFalse(any(e["cards"] for e in self.entries()), message)
+
+
+class TestFrontDoorSafety(ConversationCase):
+    def runs(self):
+        return scenario_runs.list_runs(self.coordinator, "default")
+
+    def test_a_branch_the_owner_did_not_name_waits_for_a_button(self):
+        # text in the history or the facts must not be able to steer work onto a branch
+        with self.model_says("Adding it.", {"type": "enrol_branch", "branch": "other-work"}), self.fake_enrol():
+            chief_front.submit(self.coordinator, "default", "add my latest branch to the loop", background=False)
+        self.assertEqual(self.runs(), [])
+        card = self.entries()[-1]
+        self.assertEqual(card["kind"], "decision")
+        with self.fake_enrol():
+            chief_front.decide(self.coordinator, card["id"], "yes")
+        self.assertEqual(self.runs()[0]["subject"], "other-work")
+
+    def test_a_protected_branch_is_never_queued(self):
+        with self.assertRaises(ConfigError):
+            scenario_runs.enqueue(self.coordinator, "loop", "default", "main", sha="a" * 40)
+        with self.model_says("Adding main.", {"type": "enrol_branch", "branch": "main"}), self.fake_enrol():
+            chief_front.submit(self.coordinator, "default", "add main to the loop", background=False)
+        self.assertEqual(self.runs(), [])
+        self.assertIn("protected", self.entries()[-1]["text"])
+
+    def test_model_and_git_calls_run_without_the_lock(self):
+        free = []
+
+        def lock_is_free(*_args, **_kwargs):
+            seen = []
+
+            def probe():  # another thread, as the page or the scheduler would be
+                got = self.coordinator._lock.acquire(timeout=2)
+                if got:
+                    self.coordinator._lock.release()
+                seen.append(got)
+
+            worker = threading.Thread(target=probe)
+            worker.start()
+            worker.join()
+            free.append(seen[0])
+            return json.dumps({"reply": "On it.", "actions": [{"type": "enrol_branch", "branch": "demo-2"}]})
+
+        def enrol(coordinator, scenario, project, branch):
+            lock_is_free()
+            return scenario_runs.enqueue(coordinator, scenario, project, branch, sha="a" * 40)
+
+        with mock.patch.object(chief_front, "ask_model", side_effect=lock_is_free), \
+                mock.patch.object(chief_front.loop_enrol, "enrol", side_effect=enrol):
+            chief_front.submit(self.coordinator, "default", "add demo-2 to the loop", background=False)
+        self.assertEqual(free, [True, True], "the page and the scheduler must not wait for the model or Git")
+
+    def test_a_model_name_must_be_a_plain_name(self):
+        with self.model_says("Switching.", {"type": "set_bot_model", "bot": "Ada", "model": "--config=/etc/x"}):
+            chief_front.submit(self.coordinator, "default", "switch Ada's model", background=False)
+        self.assertEqual(self.entries()[-1]["kind"], "chief")
+        self.assertIn("does not look like a model", self.entries()[-1]["text"])
+        text = self.coordinator.config.source.read_text().replace(
+            '[operators.ada]\n', '[operators.ada]\nmodel = "{prompt}"\n', 1)
+        self.coordinator.config.source.write_text(text, encoding="utf-8")
+        with self.assertRaises(ConfigError):
+            load_config(self.coordinator.config.source)
+
+    def test_one_message_is_answered_at_a_time(self):
+        conversation.state_set(self.db, chief_front._pending_key("default"),
+                               datetime.now(timezone.utc).isoformat())
+        self.db.commit()
+        with self.assertRaises(ValueError):
+            chief_front.submit(self.coordinator, "default", "second message", background=False)
+        # a flag left by a crash is ignored once it is older than the longest model call
+        conversation.state_set(self.db, chief_front._pending_key("default"),
+                               (datetime.now(timezone.utc) - timedelta(days=1)).isoformat())
+        self.db.commit()
+        with self.model_says("Here."):
+            chief_front.submit(self.coordinator, "default", "second message", background=False)
+        self.assertEqual(self.entries()[-1]["text"], "Here.")
+
+    def test_a_failed_answer_says_so_and_clears_the_thinking_flag(self):
+        with mock.patch.object(chief_front, "ask_model", side_effect=RuntimeError("boom")):
+            chief_front.submit(self.coordinator, "default", "status", background=False)
+        self.assertIn("nothing was done", self.entries()[-1]["text"])
+        self.assertFalse(chief_front.pending(self.coordinator, "default"))
+
+    def test_switching_a_routine_needs_a_real_yes_or_no(self):
+        with self.model_says("Pausing.", {"type": "switch_routine", "routine": "loop", "on": "false"}):
+            chief_front.submit(self.coordinator, "default", "pause the loop", background=False)
+        self.assertEqual(self.entries()[-1]["kind"], "chief")
+        self.assertIn("switch it on or pause it", self.entries()[-1]["text"])
 
 
 class TestRoutes(ConversationCase):

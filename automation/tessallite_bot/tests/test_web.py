@@ -696,6 +696,14 @@ class TestWebAuthentication(unittest.TestCase):
         resp = self.client.get("/api/plans/T-none/logs/stream?token=secret-token-123")
         self.assertEqual(resp.status_code, 404)   # past authentication: the plan is unknown
 
+    def test_a_saved_token_applies_at_once(self):
+        from tessallite_bot import config_store
+        text = self.coordinator.config.source.read_text(encoding="utf-8")
+        config_store.save_text(self.coordinator, text.replace("secret-token-123", "secret-token-456"))
+        old = self.client.get("/api/system", headers={"Authorization": "Bearer secret-token-123"})
+        new = self.client.get("/api/system", headers={"Authorization": "Bearer secret-token-456"})
+        self.assertEqual((old.status_code, new.status_code), (401, 200))
+
     def test_wrong_token_is_refused(self):
         resp = self.client.get("/api/system", headers={"Authorization": "Bearer secret-token-124"})
         self.assertEqual(resp.status_code, 401)

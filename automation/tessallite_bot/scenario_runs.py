@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Callable
 
 from . import events, routines, task_ledger
-from .branches import sanitize_ref
+from .branches import is_protected, protected_set, sanitize_ref
 from .models import ConfigError
 from .scenario_defs import ScenarioDefinition, describe_scenario
 from .tool_registry import describe_tool
@@ -131,12 +131,16 @@ def enqueue(
         scenario: ScenarioDefinition | None = coordinator.config.scenarios.get(scenario_name)
         if not scenario or not scenario.enabled or project not in scenario.projects:
             raise ConfigError(f"scenario {scenario_name!r} is not enabled for project {project!r}")
-        coordinator.config.repository(project)
+        repository = coordinator.config.repository(project)
         first_event = start_event or scenario.start_event
         if first_event not in scenario.steps:
             raise ConfigError(f"scenario {scenario_name!r} has no event {first_event!r}")
         if not branch or sanitize_ref(branch) != branch:
             raise ConfigError("branch must be a valid, unchanged Git ref name")
+        if is_protected(branch, protected_set(repository.protected_branches,
+                                              coordinator.config.worker.protected_branches)):
+            # a fixer would push to it and the merge step would write it: never in a routine
+            raise ConfigError(f"{branch} is a protected branch; routines never work on it")
         if sha is not None and (len(sha) != 40 or any(c not in "0123456789abcdefABCDEF" for c in sha)):
             raise ConfigError("submitted SHA must be a full 40-character commit id")
         if context is not None and (not isinstance(context, dict) or len(json.dumps(context)) > 16_000):

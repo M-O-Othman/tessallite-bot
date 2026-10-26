@@ -204,27 +204,32 @@ def _validate(text: str, source: Path) -> Config:
 
 
 def save_text(coordinator: "Coordinator", text: str, label: str = "") -> dict[str, Any]:
-    """Validate, back up, write and apply a new configuration text."""
-    source = coordinator.config.source
-    if not text.strip():
-        raise ConfigError("the configuration cannot be empty")
-    _validate(text, source)
+    """Validate, back up, write and apply a new configuration text.
 
-    backup = None
-    if source.is_file():
-        directory = backups_dir(coordinator.config)
-        directory.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
-        suffix = f"_{label}" if label else ""
-        backup = directory / f"config_{stamp}{suffix}.toml"
-        backup.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
-        os.chmod(backup, 0o600)
+    A caller that reads the file, changes it and saves it holds ``coordinator._lock``
+    across all three, so two saves never lose each other's change.
+    """
+    with coordinator._lock:  # one writer at a time; callers that read first hold it too
+        source = coordinator.config.source
+        if not text.strip():
+            raise ConfigError("the configuration cannot be empty")
+        _validate(text, source)
 
-    mode = source.stat().st_mode & 0o777 if source.is_file() else 0o600
-    source.parent.mkdir(parents=True, exist_ok=True)
-    temp = source.with_name(source.name + ".tmp")
-    temp.write_text(text, encoding="utf-8")
-    os.chmod(temp, mode)
-    os.replace(temp, source)
-    coordinator.config = load_config(source)
-    return {"backup": str(backup) if backup else None, "config": coordinator.config}
+        backup = None
+        if source.is_file():
+            directory = backups_dir(coordinator.config)
+            directory.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
+            suffix = f"_{label}" if label else ""
+            backup = directory / f"config_{stamp}{suffix}.toml"
+            backup.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+            os.chmod(backup, 0o600)
+
+        mode = source.stat().st_mode & 0o777 if source.is_file() else 0o600
+        source.parent.mkdir(parents=True, exist_ok=True)
+        temp = source.with_name(source.name + ".tmp")
+        temp.write_text(text, encoding="utf-8")
+        os.chmod(temp, mode)
+        os.replace(temp, source)
+        coordinator.config = load_config(source)
+        return {"backup": str(backup) if backup else None, "config": coordinator.config}

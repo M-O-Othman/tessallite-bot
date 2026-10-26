@@ -21,15 +21,21 @@ background thread:
 
 | Action | Effect |
 |---|---|
-| `enrol_branch` | queues the branch at once; if its routine is off, a decision card offers to switch it on (also the way to retry a blocked branch) |
+| `enrol_branch` | queues the branch at once when the owner's latest message names it, otherwise a decision card asks first; protected branches are refused; if its routine is off, a decision card offers to switch it on (also the way to retry a blocked branch) |
 | `switch_routine` | decision card; the button switches |
 | `prepare_branch` | decision card; the button creates an exact copy of a branch and enrols it |
-| `set_bot_model` | decision card; the button saves the Bot's model and effort through a validated configuration save |
+| `set_bot_model` | decision card; the button saves the Bot's model and effort through a validated configuration save; a value that is not a plain name is refused |
 | `run_plan` | a plan preview card; the owner's Start work button dispatches it (with `[chat].confirm_before_dispatch = false` the work starts at once and a plan card is shown) |
 
 4. If the model cannot be reached or answers unreadably, a status answer from the records
    (`chat.answer`: patterns in `data/chat_phrases.toml`, every intent read-only) is given as
    text, with a note that nothing was acted on.
+
+One message is answered at a time per project: a second one while the reply is in progress is
+refused (a flag older than the planner timeout plus a minute is treated as left over). A reply
+that fails leaves a short apology, never silence. The model, Git and planner calls run without
+the coordinator's lock; only the database writes take it, so the page and the scheduler never
+wait for the model.
 
 ## Plan cards
 

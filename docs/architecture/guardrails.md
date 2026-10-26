@@ -13,6 +13,9 @@ something, and then say so in one sentence.
 | Configuration is validated on load and on every save; a rejected save changes nothing; each save is backed up | `config.py`, `config_store.py` |
 | Unknown machines, harnesses, Bots, branches or tools are errors, never guesses | `config.py`, `planner.py` |
 | Allowed remotes per project; protected branches are never written; `main` is always protected | `branches.py`, `worker.py`, `loop_git.py` |
+| A protected branch is never queued in a routine | `scenario_runs.enqueue` |
+| Model and effort names are plain names, never flags or placeholders | `config_sections.model_value` |
+| Configuration saves are one read-change-write step under the coordinator's lock; the service always uses the saved file | `config_store.save_text`, `web/routes_settings.py` |
 | Reviews and merges use exact commits; a branch that moved after its review is not merged | `loop_enrol.py`, `loop_git.merge_into` |
 | A review report without its stated totals and reviewed commit is unreadable, never clean | `loop_adapters.read_verdict` |
 | Merges are made by software, never forced | `loop_git.merge_into` |

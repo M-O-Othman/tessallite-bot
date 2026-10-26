@@ -71,7 +71,6 @@ def put_tool(tool_id: str, payload: ToolInput, request: Request) -> dict[str, An
             result = config_store.save_text(coordinator, next_text, f"tool-{tool_id}")
         except ConfigError as exc:
             raise HTTPException(status_code=400, detail=f"Tool not saved: {exc}") from None
-        request.app.state.config = coordinator.config
         return {"saved": True, "tool": describe_tool(coordinator.config.tools[tool_id]),
                 "backup": result["backup"]}
 
@@ -92,7 +91,6 @@ def delete_tool(tool_id: str, request: Request) -> dict[str, Any]:
             config_store.save_text(coordinator, updated, f"delete-tool-{tool_id}")
         except ConfigError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
-        request.app.state.config = coordinator.config
         return {"deleted": True, "tool": tool_id}
 
 

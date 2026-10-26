@@ -13,10 +13,22 @@ to save or to run is decided by :mod:`tessallite_bot.saved_plans`.
 from __future__ import annotations
 
 import ipaddress
+import re
 from dataclasses import dataclass
 from typing import Any
 
 from .models import ConfigError
+
+# A model or effort name goes into a harness's argument list: a plain name, never a flag
+# (a leading "-") or a {placeholder}.
+MODEL_VALUE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,80}$")
+
+
+def model_value(value: Any, where: str, key: str) -> str:
+    text = str(value or "").strip()
+    if text and not MODEL_VALUE.fullmatch(text):
+        raise ConfigError(f"[{where}].{key} must be a plain name (letters, digits and . _ : / @ -), got {text!r}")
+    return text
 
 __all__ = [
     "RepositoryConfig",
@@ -28,6 +40,7 @@ __all__ = [
     "ChiefConfig",
     "CHIEF_ID",
     "parse_chief",
+    "model_value",
     "AVATARS",
     "JOB_PURPOSES",
     "parse_operators",
@@ -283,8 +296,8 @@ def parse_operators(raw: dict[str, Any]) -> dict[str, OperatorConfig]:
             description=str(body.get("description", "")),
             instructions=str(body.get("instructions", "")),
             personality=str(body.get("personality", "")),
-            model=str(body.get("model", "")).strip(),
-            effort=str(body.get("effort", "")).strip(),
+            model=model_value(body.get("model"), where, "model"),
+            effort=model_value(body.get("effort"), where, "effort"),
         )
     return operators
 

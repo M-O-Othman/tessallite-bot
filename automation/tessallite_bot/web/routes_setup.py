@@ -108,5 +108,4 @@ def post_save(payload: Draft, request: Request) -> dict[str, Any]:
         outcome = config_store.save_text(request.app.state.coordinator, candidate, "setup")
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=f"Not saved: {exc}") from None
-    request.app.state.config = request.app.state.coordinator.config
     return {"success": True, "restarting": False, "backup": outcome["backup"], "token_created": token_created, **result}

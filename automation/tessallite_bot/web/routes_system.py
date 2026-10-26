@@ -268,7 +268,6 @@ def update_config(payload: UpdateConfigRequest, request: Request) -> dict[str, A
         outcome = config_store.save_text(coordinator, raw_toml + "\n", "raw")
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=f"Configuration validation failed: {exc}") from None
-    request.app.state.config = coordinator.config
     return {
         "success": True,
         "message": "Configuration successfully validated, saved, and reloaded.",
@@ -320,7 +319,6 @@ def restore_config_backup(payload: RestoreBackupRequest, request: Request) -> di
         config_store.save_text(coordinator, backup_path.read_text(encoding="utf-8"), "prerestore")
     except (ConfigError, OSError) as exc:
         raise HTTPException(status_code=400, detail=f"Failed to restore backup: {exc}") from None
-    request.app.state.config = coordinator.config
     return {"success": True, "message": f"Successfully restored configuration from {backup_path.name}"}
 
 
