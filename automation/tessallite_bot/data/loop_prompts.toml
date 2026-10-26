@@ -42,6 +42,17 @@ transient_agent_errors = [
 transient_scan_lines = 12
 transient_retry_after_seconds = 1800
 max_transient_attempts = 6
+# A step whose job never reached its machine (the task could not be delivered, the worker
+# could not be started, the machine did not answer) is the machine's fault, not the step's:
+# it counts against max_transient_attempts too, and the step is offered again after
+# machine_retry_after_seconds, to any free member.  Matched against the job's error.
+machine_errors = [
+  "^cannot deliver ",
+  "^cannot start worker ",
+  "^cannot reach machine ",
+  "^remote command timed out",
+]
+machine_retry_after_seconds = 300
 # A fixer that stops before pushing (it finished, but left its fix unpushed, usually with a
 # question) is answered by the Chief of Staff; the owner is asked only when the Chief cannot
 # answer with high confidence or the answer changes the product, the architecture or the ways of

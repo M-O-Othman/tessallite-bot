@@ -89,6 +89,30 @@ class TestProviderErrorRetry(LoopCase):
         driver._retry_or_fail(scenario_runs.claim(self.coordinator, "review"), "review timed out")
         self.assertIsNone(scenario_runs.list_runs(self.coordinator, "default")[0]["context"]["resume_from"])
 
+    def test_a_job_that_never_reached_its_machine_does_not_use_an_attempt(self):
+        driver = LoopDriver(self.coordinator)
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        task = scenario_runs.claim(self.coordinator, "review")
+        job = {"id": "J1", "machine": "any", "agent": "fakeagent", "mode": "read", "repository": "default",
+               "instructions": "Review the branch demo.", "purpose": "review"}
+        plan_id = loop_adapters._start_plan(self.coordinator, "default", "Review the branch demo.", job)
+        with self.coordinator._lock:   # what the coordinator records when delivery fails
+            path = self.coordinator._write_result(plan_id, "J1", "localtest", "fakeagent", "BLOCKED",
+                                                  "cannot deliver payload to alex: connection failed")
+            self.coordinator.db.execute("UPDATE jobs SET state = 'BLOCKED', result_path = ? WHERE plan_id = ?",
+                                        (path, plan_id))
+            self.coordinator.db.commit()
+        ok, evidence, _ = loop_adapters.collect_review(self.coordinator, plan_id)
+        self.assertFalse(ok)
+        self.assertTrue(evidence["machine_fault"])
+        driver._retry_transient(task, evidence["error"], evidence)
+        context = scenario_runs.get(self.coordinator, run["id"])["context"]
+        self.assertNotIn(f"attempts:{task['event']}", context)
+        self.assertEqual(context[f"transient:{task['event']}"], 1)
+        pause = driver._cooldown[task["run_id"]] - time.monotonic()
+        self.assertLessEqual(pause, float(loop_adapters.settings()["machine_retry_after_seconds"]))
+        self.assertEqual(loop_adapters.machine_error("agent exited with code 1"), "")   # a real failure stays one
+
     def test_a_timed_out_fix_uses_an_attempt_but_hands_its_work_on(self):
         driver = LoopDriver(self.coordinator)
         scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)

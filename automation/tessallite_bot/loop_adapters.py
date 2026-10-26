@@ -231,6 +231,8 @@ def collect_review(coordinator: "Coordinator", plan_id: str,
     evidence: dict[str, Any] = {"plan_id": plan_id, "plan_state": plan.state if plan else "missing"}
     if not job or plan.state != "DONE" or not result:
         evidence["error"] = (result or {}).get("error") or "the review job did not finish"
+        if machine_error(evidence["error"]):
+            evidence.update(transient=machine_error(evidence["error"]), machine_fault=True)
         return False, evidence, {}
     artifact = result.get("output_artifact")
     saved = coordinator.plan_dir(plan_id) / "reviews" / job.short_id / Path(artifact or "-").name
@@ -256,6 +258,8 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
         provider_error = transient_error(result or {})
         if provider_error:
             evidence["transient"] = provider_error
+        elif machine_error(evidence["error"]):
+            evidence.update(transient=machine_error(evidence["error"]), machine_fault=True)
         if (result or {}).get("error") == "agent timed out":
             evidence["timed_out"] = True   # a normal attempt, but its work is carried on
         wip = (result or {}).get("wip") or {}
@@ -297,6 +301,13 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
 def _question(result: dict[str, Any]) -> str:
     limit = int(settings().get("fixer_question_chars", 4000))
     return str(result.get("agent_message") or "").strip()[-limit:]
+
+
+def machine_error(error: Any) -> str:
+    """The job's error when the job never reached its machine (data/loop_prompts.toml machine_errors), or ''."""
+    text = str(error or "").strip()
+    patterns = [re.compile(p, re.IGNORECASE) for p in settings().get("machine_errors", [])]
+    return text[:300] if text and any(p.search(text) for p in patterns) else ""
 
 
 def transient_error(result: dict[str, Any]) -> str:

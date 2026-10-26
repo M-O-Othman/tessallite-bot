@@ -375,13 +375,14 @@ class LoopDriver:
         return int(context.get("cycles", 0) or 0) % every
 
     def _retry_transient(self, task: dict[str, Any], reason: str, evidence: dict[str, Any]) -> None:
-        """A provider error is not the step's fault: own budget, longer pause, work carried on."""
+        """A provider or machine error is not the step's fault: own budget, a pause, work carried on."""
         cfg = loop_adapters.settings()
         key = f"transient:{task['event']}"
+        kind = "machine error" if evidence.get("machine_fault") else "provider error"
         count = int((task.get("context") or {}).get(key, 0)) + 1
         limit = int(cfg.get("max_transient_attempts", 6))
         if count > limit:
-            self._retry_or_fail(task, f"{reason} (provider error {limit} times: {evidence['transient']})", evidence)
+            self._retry_or_fail(task, f"{reason} ({kind} {limit} times: {evidence['transient']})", evidence)
             return
         try:
             scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
@@ -389,9 +390,10 @@ class LoopDriver:
         except ConfigError:
             return   # no longer ours
         kept = "; its unfinished work is kept for the next attempt" if evidence.get("wip") else ""
-        self._release(task, f"provider error: {evidence['transient']}{kept}; trying again later "
-                            f"(provider error {count} of {limit})",
-                      pause=float(cfg.get("transient_retry_after_seconds", 1800)))
+        pause = cfg.get("machine_retry_after_seconds" if evidence.get("machine_fault") else
+                        "transient_retry_after_seconds", 1800)
+        self._release(task, f"{kind}: {evidence['transient']}{kept}; trying again later "
+                            f"({kind} {count} of {limit})", pause=float(pause))
 
     def _release(self, task: dict[str, Any], reason: str, pause: float | None = None) -> None:
         """Back to the queue, not retried before the configured pause (no rapid re-runs)."""

@@ -205,7 +205,11 @@ When an agent ends, the worker stops every process it started, including ones it
 with `setsid`, and removes the Docker containers that started during the job and mount the
 job's own folder (`[worker] stop_job_processes`, `remove_job_containers`). A failed job's
 worktree is removed once its work is saved in `wip.patch`; it is kept only when the work
-could not be saved (for example larger than `[worker] wip_patch_max_bytes`). When a test
+could not be saved (for example larger than `[worker] wip_patch_max_bytes`). A step whose job
+never reached its machine (the task could not be delivered, the worker could not start, the
+machine did not answer; `machine_errors` in `data/loop_prompts.toml`) does not use one of the
+branch's attempts either: it counts as a machine error and is offered again after
+`machine_retry_after_seconds` (300), to any free member. When a test
 container wrote files as root into the worktree, git removes its own record of the worktree
 but not those files; with `[worker] leftover_cleanup_image` set (for example `alpine:3.20`)
 the worker removes the rest through that image, and only for a folder git no longer knows.
