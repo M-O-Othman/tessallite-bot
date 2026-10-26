@@ -24,6 +24,8 @@ ELK=Elkabeer
 TEAM=(Faza3 Hazal2om Hagras Jonny Hadeya)
 BOT_URL=https://git.tessallite.io/tessallite/tessallite-bot.git
 SAMPLE_URL=https://git.tessallite.io/tessallite/File-Commander.git
+TESS_URL=https://git.tessallite.io/tessallite/tessallite-workspace.git
+TESS_STORE=/shared/repos/tessallite-workspace.git
 CADDY_VERSION=2.11.7
 STAMP=$(date +%Y%m%d-%H%M%S)
 
@@ -122,6 +124,20 @@ for c in "$ELK" "${TEAM[@]}"; do
         git -C /root/work/checkouts/File-Commander fetch -q --prune origin
       else git clone -q $SAMPLE_URL /root/work/checkouts/File-Commander; fi
       echo \"   $c: \$(git -C /root/work/checkouts/File-Commander rev-parse --short HEAD)\""
+done
+
+say "5. (continued) Tessallite workspace checkout in every container"
+# One shared object store in /shared (never prune or delete it: every checkout borrows
+# its objects); each container's clone only holds what it adds itself.
+in_c "$ELK" "set -e
+  if [ -d $TESS_STORE ]; then git -C $TESS_STORE fetch -q --prune origin '+refs/heads/*:refs/heads/*'
+  else git clone -q --bare $TESS_URL $TESS_STORE; git -C $TESS_STORE config gc.auto 0; fi"
+for c in "$ELK" "${TEAM[@]}"; do
+    in_c "$c" "set -e
+      if [ -d /root/work/checkouts/tessallite-workspace/.git ]; then
+        git -C /root/work/checkouts/tessallite-workspace fetch -q --prune origin
+      else git clone -q --reference $TESS_STORE $TESS_URL /root/work/checkouts/tessallite-workspace; fi
+      echo \"   $c: tessallite-workspace \$(git -C /root/work/checkouts/tessallite-workspace rev-parse --short HEAD)\""
 done
 
 say "5a. the GPT command and its sign-in helper in every container"

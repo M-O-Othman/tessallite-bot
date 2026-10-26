@@ -235,6 +235,7 @@ max_jobs = 1
 
 [machines.elkabeer.checkouts]
 sample = "/root/work/checkouts/File-Commander"
+tessallite = "/root/work/checkouts/tessallite-workspace"
 
 [machines.faza3]
 enabled = true
@@ -252,6 +253,7 @@ max_jobs = 1
 
 [machines.faza3.checkouts]
 sample = "/root/work/checkouts/File-Commander"
+tessallite = "/root/work/checkouts/tessallite-workspace"
 
 [machines.hazal2om]
 enabled = true
@@ -269,6 +271,7 @@ max_jobs = 1
 
 [machines.hazal2om.checkouts]
 sample = "/root/work/checkouts/File-Commander"
+tessallite = "/root/work/checkouts/tessallite-workspace"
 
 [machines.hagras]
 enabled = true
@@ -286,6 +289,7 @@ max_jobs = 1
 
 [machines.hagras.checkouts]
 sample = "/root/work/checkouts/File-Commander"
+tessallite = "/root/work/checkouts/tessallite-workspace"
 
 [machines.jonny]
 enabled = true
@@ -303,6 +307,7 @@ max_jobs = 1
 
 [machines.jonny.checkouts]
 sample = "/root/work/checkouts/File-Commander"
+tessallite = "/root/work/checkouts/tessallite-workspace"
 
 [machines.hadeya]
 enabled = true
@@ -320,6 +325,7 @@ max_jobs = 1
 
 [machines.hadeya.checkouts]
 sample = "/root/work/checkouts/File-Commander"
+tessallite = "/root/work/checkouts/tessallite-workspace"
 
 [aliases]
 elkabeer = "elkabeer"
@@ -344,6 +350,27 @@ review_by = "diff"
 instructions = """
 Push with `git push origin HEAD:<branch>` to git.tessallite.io; never force-push.
 Keep temporary files in a folder next to your worktree (../scratch), never in /tmp.
+"""
+
+# The Tessallite workspace, as on the linuxOX controller. Reviews read the GitHub mirror
+# (review_repository), so they use review_by = "repository" (the global default).
+[repositories.tessallite]
+display_name = "Tessallite Workspace"
+description = "Tessallite workspace on git.tessallite.io; reviews read the GitHub mirror"
+remote_url = "https://git.tessallite.io/tessallite/tessallite-workspace.git"
+allowed_remotes = ["https://git.tessallite.io/tessallite/tessallite-workspace.git", "https://git.tessallite.io/tessallite/tessallite-workspace", "https://git.tessallite.io/tessallite/tessallite-workspace/"]
+review_repository = "M-O-Othman/tessallite-workspace-mirror"
+protected_branches = ["main", "investor-demo", "merged-work", "pending-verrification", "migration/*", "preserve/*"]
+allow_protected_writes = []
+base_branch = "main"
+branch_pattern = "bot/{plan_id}-{task}"
+ci_command = "bash scripts/run-like-ci.sh <job>"
+instructions = """
+Follow the repository's CLAUDE.md / AGENTS.md: the pinned fix rules, protected engines and issue rules apply to every change.
+Tests: run the affected jobs with `bash scripts/run-like-ci.sh <job>`, started detached with its output in a log file, and wait for it to finish; a command timeout is not a test result. Push only when the affected jobs pass, and say in your final message which jobs ran and how they ended.
+Scratch space: keep temporary files, pip/uv/npm caches and test work directories in a folder next to your worktree (../scratch), never in /tmp or your home directory.
+Do not use sleep or timeout to wait in commands.
+Push with `git push origin HEAD:<branch>` to git.tessallite.io; never force-push.
 """
 
 [notifications.owner-log]
@@ -454,7 +481,7 @@ label = "Chief of Staff assessment"
 description = "Read the review report and decide: needs fixing (HIGH or CRITICAL), ready to merge, or, for the integration branch, trusted or waived as insignificant with a recorded reason."
 adapter = "chief_of_staff"
 enabled = true
-projects = ["sample"]
+projects = ["sample", "tessallite"]
 
 [tools.chief_of_staff.parameters.branch]
 type = "string"
@@ -471,7 +498,7 @@ label = "Fixer Bot"
 description = "A free fixer Bot fixes the reported findings, runs its own deep review, addresses it, then commits and pushes."
 adapter = "fixer_bot"
 enabled = true
-projects = ["sample"]
+projects = ["sample", "tessallite"]
 
 [tools.fixer_bot.parameters.branch]
 type = "string"
@@ -488,7 +515,7 @@ label = "Merge into integration branch"
 description = "Merge the exact reviewed SHA into the scenario's integration branch, only while that branch is trusted. Never force-pushes."
 adapter = "git_merge"
 enabled = true
-projects = ["sample"]
+projects = ["sample", "tessallite"]
 
 [tools.integration_merge.parameters.branch]
 type = "string"
@@ -570,5 +597,115 @@ unclear = "$pause"
 task = "Next free fixer Bot fixes the integration branch findings, runs its own deep review, commits and pushes"
 tool = "fixer_bot"
 [scenarios.workday_loop.steps.fix_integration.outcomes]
+pushed = "integration_review"
+failed = "$blocked"
+
+# --------------------------------------------------------------------------
+# The Tessallite loop (copied from linuxOX). It starts switched off: switch it on only
+# after the loop on linuxOX is switched off, so one controller works on integration-work.
+# --------------------------------------------------------------------------
+[tools.tessallite_review]
+label = "GPT deep review (Tessallite)"
+description = "Review an exact branch commit range and return findings classified CRITICAL, HIGH, MEDIUM or LOW."
+adapter = "gpt_bridge"
+enabled = true
+projects = ["tessallite"]
+agent = "gpt"            # GPT in Elkabeer (gpt-signin first)
+
+[tools.tessallite_review.parameters]
+
+[tools.tessallite_review.parameters.repository]
+type = "string"
+description = "Configured repository id"
+required = true
+
+[tools.tessallite_review.parameters.branch]
+type = "string"
+description = "Exact branch to inspect"
+required = true
+
+[tools.tessallite_review.parameters.base_sha]
+type = "string"
+description = "Base commit SHA"
+required = true
+
+[tools.tessallite_review.parameters.head_sha]
+type = "string"
+description = "Exact target commit SHA"
+required = true
+
+[scenarios.tessallite_loop]
+enabled = true
+projects = ["tessallite"]
+description = "Tessallite workday loop: group branches are reviewed by GPT, fixed by the fixer Bots until no CRITICAL or HIGH remains, then merged into integration-work, which is reviewed with priority and must be trusted before the next merge."
+integration_branch = "integration-work"
+start_event = "branch_queued"
+
+[scenarios.tessallite_loop.policy]
+blocking_severities = ["CRITICAL", "HIGH"]
+minor_severities = ["MEDIUM", "LOW"]
+approving_outcomes = ["ready_to_merge"]
+clean_outcomes = ["trusted"]
+waiver_outcomes = []
+trust_outcomes = ["trusted"]
+fallback_outcome = "needs_fix"
+integration_start_event = "integration_review"
+merge_requires_trusted_integration = true
+
+[scenarios.tessallite_loop.steps.branch_queued]
+task = "GPT deep review of the exact pushed commit. Review changed producers and consumers for wrong answers, lost filters, tenant and security boundaries, numerical correctness, compatibility, migrations and tests; read the repository's governing instructions; give every finding a stable id, severity, file:line evidence, impact, root cause, suggested fix and verification."
+tool = "tessallite_review"
+
+[scenarios.tessallite_loop.steps.branch_queued.outcomes]
+reported = "chief_assesses_branch"
+failed = "$blocked"
+
+[scenarios.tessallite_loop.steps.chief_assesses_branch]
+task = "Chief of Staff reads the report: HIGH or CRITICAL means the branch is untrusted and goes to the fixers; otherwise it is ready to merge"
+tool = "chief_of_staff"
+
+[scenarios.tessallite_loop.steps.chief_assesses_branch.outcomes]
+needs_fix = "fix_branch"
+ready_to_merge = "merge_into_integration"
+unclear = "$pause"
+
+[scenarios.tessallite_loop.steps.fix_branch]
+task = "Next free fixer Bot, in round-robin order, fixes the findings, runs its own deep review, commits and pushes"
+tool = "fixer_bot"
+
+[scenarios.tessallite_loop.steps.fix_branch.outcomes]
+pushed = "branch_queued"
+failed = "$blocked"
+
+[scenarios.tessallite_loop.steps.merge_into_integration]
+task = "Merge the exact reviewed SHA into the integration branch, only while the integration branch is trusted; the integration branch then gets its own review run"
+tool = "integration_merge"
+
+[scenarios.tessallite_loop.steps.merge_into_integration.outcomes]
+merged = "$done"
+failed = "$blocked"
+
+[scenarios.tessallite_loop.steps.integration_review]
+task = "GPT deep review of the exact pushed commit. Review changed producers and consumers for wrong answers, lost filters, tenant and security boundaries, numerical correctness, compatibility, migrations and tests; read the repository's governing instructions; give every finding a stable id, severity, file:line evidence, impact, root cause, suggested fix and verification. This is integration-work: it has priority over every other branch."
+tool = "tessallite_review"
+
+[scenarios.tessallite_loop.steps.integration_review.outcomes]
+reported = "chief_assesses_integration"
+failed = "$blocked"
+
+[scenarios.tessallite_loop.steps.chief_assesses_integration]
+task = "Chief of Staff decides: no findings at all means trusted; any finding, including MEDIUM and LOW, needs fixing"
+tool = "chief_of_staff"
+
+[scenarios.tessallite_loop.steps.chief_assesses_integration.outcomes]
+trusted = "$done"
+needs_fix = "fix_integration"
+unclear = "$pause"
+
+[scenarios.tessallite_loop.steps.fix_integration]
+task = "Next free fixer Bot fixes the integration branch findings, runs its own deep review, commits and pushes"
+tool = "fixer_bot"
+
+[scenarios.tessallite_loop.steps.fix_integration.outcomes]
 pushed = "integration_review"
 failed = "$blocked"
