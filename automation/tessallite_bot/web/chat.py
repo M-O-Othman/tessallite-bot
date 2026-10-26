@@ -346,6 +346,7 @@ def answer(coordinator: Coordinator, message: str, project: str | None = None) -
         coordinator.config.repository(project)
     intent, groups = classify(coordinator, message)
     groups["_project"] = project
-    reply = HANDLERS[intent](coordinator, groups)
+    with coordinator._lock:   # the database connection is shared with the scheduler thread
+        reply = HANDLERS[intent](coordinator, groups)
     reply["project"] = project
     return reply

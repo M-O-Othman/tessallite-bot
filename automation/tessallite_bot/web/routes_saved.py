@@ -45,13 +45,12 @@ def saved_plan_rows(coordinator: Coordinator) -> list[dict[str, Any]]:
     for plan in sorted(coordinator.config.saved_plans.values(), key=lambda p: p.name):
         state = schedules.series(coordinator, plan.name)
         check = saved_plans.validate_saved_plan(coordinator.config, saved_plans.fields_of(plan))
-        branches = set()
-        for row in coordinator.db.execute(
-            "SELECT DISTINCT j.branch AS branch FROM jobs j JOIN plans p ON p.id = j.plan_id "
-            "WHERE p.saved_plan = ? AND j.branch IS NOT NULL",
-            (plan.name,),
-        ):
-            branches.add(row["branch"])
+        with coordinator._lock:   # the database connection is shared with the scheduler thread
+            branches = {row["branch"] for row in coordinator.db.execute(
+                "SELECT DISTINCT j.branch AS branch FROM jobs j JOIN plans p ON p.id = j.plan_id "
+                "WHERE p.saved_plan = ? AND j.branch IS NOT NULL",
+                (plan.name,),
+            )}
         output = schedules.run_output(coordinator, state["last_plan_id"])
         marker = plan.stop_when_output_contains
         rows.append(

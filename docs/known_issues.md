@@ -155,3 +155,11 @@
 - Fixed: `put_tool` merges the saved values into the existing table, so keys the form does not
   send are kept (as on the settings pages); `ToolInput.agent` is optional and, when given, sets
   the harness. Test: `test_saving_a_tool_keeps_the_harness_the_form_does_not_send`.
+
+## FIXED (2026-10-26): pages read the database while the scheduler wrote to it
+
+- Found 2026-10-26 09:25 on linuxOX: `GET /api/operations` failed with
+  `sqlite3.InterfaceError: bad parameter or other API misuse`. The coordinator has one database
+  connection, shared by the web requests and the scheduler thread; `operations.summary`, the
+  chat status answers (`web/chat.py`) and `saved_plan_rows` read it without the coordinator lock.
+- Fixed: each of them reads under `coordinator._lock` (re-entrant). Other routes already did.

@@ -289,7 +289,16 @@ def _branches(coordinator, rows, index) -> list[dict[str, Any]]:
 
 
 def summary(coordinator: "Coordinator", project: str | None = None, event_limit: int = 40) -> dict[str, Any]:
-    """Everything the Live Operations panel shows, for one project or all."""
+    """Everything the Live Operations panel shows, for one project or all.
+
+    The coordinator's single database connection is shared with the scheduler thread, so the
+    whole read happens under its lock (a concurrent use fails with sqlite3.InterfaceError).
+    """
+    with coordinator._lock:
+        return _summary(coordinator, project, event_limit)
+
+
+def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) -> dict[str, Any]:
     if project:
         coordinator.config.repository(project)  # unknown project: ConfigError
     rows = _job_rows(coordinator, project)
