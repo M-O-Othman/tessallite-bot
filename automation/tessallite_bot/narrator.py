@@ -80,6 +80,8 @@ def sentence(coordinator: "Coordinator", event: dict[str, Any],
     words = templates["words"]
     detail = event.get("detail") or {}
     kind = event["kind"]
+    if kind == "loop_activity" and not (event.get("plan_id") or detail.get("plan_id")):
+        return None  # only a step that starts work is told; finishes are told by scenario_outcome
     adapter = _adapter(coordinator, detail.get("tool"))
     outcome = str(detail.get("outcome") or "")
     failed = kind == "scenario_outcome" and (

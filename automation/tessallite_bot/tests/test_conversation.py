@@ -91,6 +91,16 @@ class TestNarrator(ConversationCase):
         narrator.narrate(self.coordinator)
         self.assertEqual(self.entries()[-1]["text"], "Review of **demo-1** finished: 1 HIGH, 2 MEDIUM")
 
+    def test_a_fix_is_told_when_it_starts_not_again_when_it_finishes(self):
+        narrator.narrate(self.coordinator)
+        common = dict(repository="default", branch="demo-1", scenario="loop", run_id=1, event="fix", tool="fixer")
+        events.record(self.db, "loop_activity", operator="ada", plan_id="P-1", text="fix started", **common)
+        events.record(self.db, "loop_activity", text="fixer finished: pushed", outcome="pushed", **common)
+        self.db.commit()
+        narrator.narrate(self.coordinator)
+        texts = [e["text"] for e in self.entries() if e["kind"] == "event"]
+        self.assertEqual(texts, ["Ada is fixing **demo-1**"])
+
     def test_a_repeated_sentence_is_written_once(self):
         narrator.narrate(self.coordinator)
         for _ in range(3):
