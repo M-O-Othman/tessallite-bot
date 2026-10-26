@@ -37,3 +37,26 @@ rep". The owner said "vm2"; the prepared containers are on Oracle VM 1
 |---|---|---|
 | T1 Tessallite loop on VM 1 | DONE, switched off | tessallite-agents given write on tessallite-workspace; checkouts in all six containers (objects from `/shared/repos/tessallite-workspace.git`); `[repositories.tessallite]`, `tessallite_review` (agent `gpt`), `tessallite_loop` copied from linuxOX; probe 6/6; Routines: `tessallite_loop` off. Blocked from running until (1) Elkabeer is signed in to ChatGPT, (2) the owner decides how fixers meet the run-like-ci rule without Docker in the containers, (3) the linuxOX loop is switched off |
 
+
+## Feasibility: a deploy container with Docker in Docker (owner, 2026-10-26)
+
+Checked on VM 1 with a temporary `docker:27-dind --privileged` container (removed afterwards):
+the inner daemon runs (27.5.1, overlay2, cgroup v2, aarch64) and runs the images
+`run-like-ci.sh` uses: postgres:15 (a second container connected to it on a private
+network), python:3.12 and node:22-alpine, all arm64. The images take 1.75 GB; the inner
+daemon used 173 MB of memory when idle.
+
+Constraints:
+- It must run `--privileged`: whoever controls that container controls the VM.
+- Disk: 8.8 GB free on `/`. The boot volume is 46.6 GB (29.5 GB `/`, 15 GB `/var/oled`) and
+  can be grown in OCI.
+- Memory: 12 GB on the VM; the six containers' limits already add up to 10.5 GB.
+- `run-like-ci.sh` bind-mounts the checkout (`-v $ROOT:/workspace`): the daemon must see the
+  checkout at the same path. Its container names use `$$`, which can repeat across
+  containers that share one daemon.
+- Not run yet: a real `run-like-ci.sh` job and the full fast-deploy stack on this VM.
+
+Open owner decisions: (A) one privileged deploy container whose daemon serves every fixer
+(work folders under /shared, CI names made unique per machine); (B) one privileged deploy
+container where the tests run, with the fixers handing over; (C) Docker inside every fixer
+container (five privileged containers, about 1.75 GB of images each). Disk and memory budget.
