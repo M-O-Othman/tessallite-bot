@@ -1,4 +1,4 @@
-## OPEN: commands to ALEX fail intermittently: wsl.exe cannot reach WSL
+## FIXED: commands to ALEX failed intermittently: wsl.exe could not reach WSL
 
 - Found 2026-10-26 20:18, the first fix sent to ALEX after the systemd-user launch fix
   (P-20261026-104, issue-group-13-EVIDENCE): "cannot deliver payload to alex:" with no reason;
@@ -16,6 +16,10 @@
 - Open (owner's machine): either free memory on ALEX, or run an SSH server inside WSL (own
   port, mirrored networking) so commands reach Linux without wsl.exe at all. ALEX stays off until
   one of them is done and a 20-cycle delivery test passes.
+- Resolved 2026-10-26: the owner freed memory on ALEX (Windows 9.2 GB free); the 20-cycle
+  delivery test then passed (0 failures, 1 retried, median 1 s) and ALEX was switched on again.
+  If memory runs short again, the same failures return; running an SSH server inside WSL
+  would remove wsl.exe from the path.
 
 ## FIXED: the Chief's model card put a model on the wrong harness, and said "done" before the owner confirmed
 
