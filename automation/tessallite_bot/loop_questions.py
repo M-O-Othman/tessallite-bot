@@ -13,7 +13,7 @@ import json
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, loop_adapters, loop_git, scenario_runs
+from . import conversation, events, loop_adapters, loop_git, scenario_runs
 from .agents import run_agent
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
@@ -96,5 +96,10 @@ def owner_answer(coordinator: "Coordinator", run_id: int, answer: str) -> dict[s
     """The owner chose an answer: the waiting run is queued again with it."""
     run = scenario_runs.get(coordinator, run_id)
     asked = (run["context"].get("fixer_question") or {}).get("question", "")
-    return scenario_runs.requeue(coordinator, run_id, {
+    queued = scenario_runs.requeue(coordinator, run_id, {
         "fixer_answer": {"question": asked, "answer": answer, "by": "the owner"}})
+    with coordinator._lock:
+        events.record(coordinator.db, "fixer_answered", repository=run["project"], branch=run["subject"],
+                      scenario=run["scenario"], run_id=run_id, answer=answer, by="owner")
+        coordinator.db.commit()
+    return queued

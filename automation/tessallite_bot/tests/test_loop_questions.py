@@ -59,7 +59,12 @@ class TestFixerQuestions(QuestionCase):
         self.assertEqual(run["state"], "PAUSED")
         card = [e for e in conversation.entries(self.coordinator.db, "default") if e["kind"] == "decision"][-1]
         self.assertEqual([o["label"] for o in card["decision"]["options"]], ["Widen the scope", "Keep the scope"])
+        kinds = [r[0] for r in self.coordinator.db.execute("SELECT kind FROM events ORDER BY id")]
+        self.assertIn("fixer_question", kinds)
+        self.assertIn("scenario_paused", kinds)
         chief_actions.carry_out(self.coordinator, "default", card["decision"]["options"][1]["action"])
+        self.assertEqual(self.coordinator.db.execute(
+            "SELECT kind FROM events ORDER BY id DESC LIMIT 1").fetchone()[0], "fixer_answered")
         run = scenario_runs.get(self.coordinator, self.task["run_id"])
         self.assertEqual(run["state"], "QUEUED")
         self.assertEqual(run["context"]["fixer_answer"], {"question": QUESTION, "answer": "Keep the scope",

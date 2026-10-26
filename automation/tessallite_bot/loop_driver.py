@@ -329,6 +329,14 @@ class LoopDriver:
                            "reason": f"This step has already been answered {asked - 1} times."}
             facts = {key: asked, "resume_from": evidence.get("wip"),
                      "fixer_question": {"question": question, "plan_id": evidence.get("plan_id"), "chief": verdict}}
+            with self.coordinator._lock:   # the branch history shows every question and its answer
+                events.record(self.coordinator.db, "fixer_question", plan_id=evidence.get("plan_id"),
+                              repository=task["project"], branch=task["branch"], operator=evidence.get("bot"),
+                              scenario=task["scenario"], run_id=task["run_id"], question=question[-2000:],
+                              answer=verdict.get("answer", ""), confidence=verdict.get("confidence", ""),
+                              change=verdict.get("change", ""), reason=verdict.get("reason", ""),
+                              needs_owner=verdict["needs_owner"], options=verdict.get("options", []))
+                self.coordinator.db.commit()
             if not verdict["needs_owner"]:
                 facts["fixer_answer"] = {"question": question, "answer": verdict["answer"],
                                          "by": self.coordinator.config.chief.display_name}
