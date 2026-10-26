@@ -118,25 +118,38 @@ ssh -i ~/.ssh/oracle_vm_1.key -t opc@132.145.24.186 sudo docker exec -it Faza3 c
 ```
 
 Repeat for Hazal2om, Hagras, Jonny, Hadeya and Elkabeer (Elkabeer's codex runs the Chief of
-Staff). For the ChatGPT page see **GPT review** below.
+Staff). For the ChatGPT page see **GPT command and reviews** below.
 
-## GPT review
+## GPT command and reviews
 
-`/root/.local/bin/GPT` in Elkabeer has the interface of the GPT command on linuxOX and drives
-the ChatGPT page through `/shared/repos/chatgpt-cli` (its Python environment is
-`/shared/repos/chatgpt-cli/.venv`, created by `setup.sh`). It is not usable from this VM
-today:
+Every container has `/root/.local/bin/GPT` (same interface as the GPT command on linuxOX:
+`GPT [--new-chat] [--verbose] --out FILE "prompt"`). It drives the ChatGPT page through
+`/shared/repos/chatgpt-cli` (one shared folder and Python environment; each container keeps
+its own browser profile and its own ChatGPT sign-in). The browser runs headless with a user
+agent that names the machine's platform; without it chatgpt.com answers this VM with
+Cloudflare's challenge.
 
-- chatgpt.com answers this VM with Cloudflare's "Just a moment..." challenge, headless and
-  with a virtual display alike (checked 2026-10-26, before any sign-in), so no prompt reaches
-  ChatGPT.
-- chatgpt-cli also loads two modules from `~/.claude/skills/shared/` that are not in its
-  repository (`browser_engine.py`, `chrome_cookies.py`) and reads the cookies of a signed-in
-  Google Chrome profile.
+Until a container is signed in, GPT stops with `Cookie extraction failed: Chrome cookie
+database not found at /root/.config/google-chrome/Default/Cookies`.
 
-Until that changes, reviews run through Codex (`codex_review`, a GPT model through the
-Codex sign-in, diff in the prompt): set `agent = "codex_review"` in `[tools.gpt_review]`
-and restart the bot.
+Sign a container in (the owner, once per container; Elkabeer first, it runs the reviews):
+
+```bash
+ssh -i ~/.ssh/oracle_vm_1.key -t opc@132.145.24.186 sudo docker exec -it Elkabeer gpt-signin
+```
+
+It prints the tunnel command and the steps: open `chrome://inspect/#devices` in your own
+Chrome, add `localhost:9222`, inspect the chatgpt.com page, sign in, then press Enter in the
+`gpt-signin` session. Check it with:
+
+```bash
+ssh -i ~/.ssh/oracle_vm_1.key opc@132.145.24.186 \
+  "sudo docker exec Elkabeer bash -c 'PATH=/root/.local/bin:\$PATH GPT --out /root/gpt-check.md \"Reply with READY\" && cat /root/gpt-check.md'"
+```
+
+The sample routine's review tool uses the `gpt` harness (GPT in Elkabeer). `codex_review`
+(a GPT model through the Codex sign-in, no browser) is the alternative: set
+`agent = "codex_review"` in `[tools.gpt_review]` and restart the bot.
 
 ## Add a team container
 

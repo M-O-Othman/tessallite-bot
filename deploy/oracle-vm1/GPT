@@ -24,6 +24,9 @@ done
 # own browser profile (--session-id) because the chatgpt-cli folder is shared by all of them.
 # Sign-in: gpt-signin (once per container).
 export HEADLESS="${HEADLESS:-true}"
+# A user agent that names this machine's platform; otherwise chatgpt.com shows Cloudflare's
+# challenge to the headless browser. gpt-signin signs in with the same one.
+export CHATGPT_USER_AGENT="${CHATGPT_USER_AGENT:-Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36}"
 # One ChatGPT browser session at a time.
 mkdir -p /root/.local/state/elkabeer
 exec 9>/root/.local/state/elkabeer/gpt.lock
