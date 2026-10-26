@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import config_store, conversation, loop_enrol, loop_git, routines
+from .. import config_store, conversation, loop_enrol, loop_git, routines, scenario_runs
 from ..config import ConfigError
 from . import chat
 from .chief_chat import _snapshot, ask_model
@@ -321,6 +321,19 @@ def decide(coordinator: "Coordinator", entry_id: int, choice: str) -> None:
                                 f"Created **{created['branch']}** as a copy of **{created['source']}**; "
                                 f"adding it to the {action['routine'].replace('_', ' ')}.")
             _enrol(coordinator, project, {"branch": created["branch"], "routine": action["routine"]})
+        if action.get("type") == "trust_integration":
+            name, branch = action["routine"], action["branch"]
+            repo = loop_git.local_checkout(coordinator.config, project)
+            loop_git.fetch(repo)
+            tip = loop_git.remote_sha(repo, branch)
+            if tip is None:
+                raise ValueError(f"{branch} is not on the remote")
+            scenario_runs.set_trust(coordinator, name, project, branch, trusted=True, sha=tip,
+                                    reason="the owner set this commit as the trusted starting point")
+            conversation.append(coordinator.db, project, "chief",
+                                f"**{branch}** is trusted from its current commit. Every merge after it will be reviewed.")
+        if action.get("type") == "enrol_branch":
+            _enrol(coordinator, project, action)
         if action.get("type") == "set_bot_model":
             _save_bot_model(coordinator, action["bot"], action.get("model", ""), action.get("effort", ""))
             bot = coordinator.config.operators[action["bot"]]

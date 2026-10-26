@@ -29,8 +29,12 @@ integration_review ──review──► chief_assesses_integration ──truste
 | A review report counts only with one `REVIEW_SEVERITIES` line and a `REVIEW_SHA` naming the reviewed commit | `loop_adapters.read_verdict` |
 | The Chief of Staff picks a declared outcome; the routine's policy replaces a choice that breaks it (CRITICAL/HIGH always need fixing; waivers only where the policy lists them, with a reason) | `loop_adapters.decide`, `loop_adapters.guard` |
 | Fixers are chosen round robin among free Bots whose machine has a checkout of the project | `loop_driver._free_bot` |
-| A fix counts only when the branch tip moved; the earlier review is cleared | `loop_adapters.collect_fix` |
-| Only the reviewed commit is merged, never with force; after a merge the integration branch is untrusted and reviewed with priority, and nothing merges into it until it is trusted | `loop_git.merge_into`, `loop_driver` |
+| A branch is reviewed from its later fork point (main or the integration branch); the integration branch from the point before the merge or its last trusted commit | `loop_git.review_base` |
+| Only `- [SEVERITY] F<n>:` lines count as findings | `loop_adapters.severity_counts` |
+| A fix counts only when it fast-forwards the reviewed commit and the tip is the commit the fixer finished on | `loop_adapters.collect_fix` |
+| Only the reviewed commit is merged, never with force; before the merge step is recorded, the integration branch is untrusted and its review queued; nothing merges into it until it is trusted at its current tip | `loop_git.merge_into`, `loop_driver` |
+| Trust is tied to the integration tip: a push outside the loop makes it untrusted and queues a review of what arrived; with no trusted starting point the owner is asked once (trust the current commit, or review it first) | `loop_driver._merge_allowed` |
+| A step that fails for a passing reason is retried after the pause, up to `max_attempts`; a branch that moved after its review goes back to review; adding a paused branch again resumes it, adding the integration branch starts at its review | `loop_driver._retry_or_fail`, `scenario_runs.restart`, `loop_enrol.enrol` |
 
 ## Policy per routine
 
@@ -41,7 +45,6 @@ fixed.
 
 ## Not built yet
 
-From spec section 6: the later of two fork points as the review base, a timeout count per
-commit with hold and notification, a resolution task for merge conflicts, carrying a merged
+From spec section 6: a timeout count per commit with hold and notification, a resolution task for merge conflicts, carrying a merged
 branch's remaining findings to the integration branch, and a test-evidence gate before a
 push is accepted.

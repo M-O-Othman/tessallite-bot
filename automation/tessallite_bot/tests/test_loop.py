@@ -291,6 +291,10 @@ class TestDriverFlow(LoopCase):
         patches = [mock.patch.object(loop_adapters, name, getattr(fake, name)) for name in
                    ("start_review", "start_fix", "collect_review", "collect_fix", "decide", "merge")]
         patches.append(mock.patch.object(self.coordinator, "plan", fake.plan))
+        # the integration branch's tip is the commit the loop last recorded (nobody pushes outside it)
+        patches.append(mock.patch.object(
+            loop_driver.LoopDriver, "_integration_tip",
+            lambda driver, project, branch: scenario_runs.trust(self.coordinator, "loop", project, branch)["sha"]))
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -495,6 +499,75 @@ class TestSoftwareMerge(LoopCase):
         with self.assertRaises(ConfigError):
             loop_git.review_diff(str(self.repo), "main", self.sha, 10)
 
+
+class TestRecovery(LoopCase):
+    """L3: the loop recovers instead of freezing (LOOP-3, LOOP-7, LOOP-8)."""
+
+    def setUp(self):
+        super().setUp()
+        switch_on_routines(self.coordinator)
+        self.driver = loop_driver.LoopDriver(self.coordinator)
+
+    def claim(self, tool="review"):
+        return scenario_runs.claim(self.coordinator, tool)
+
+    def test_a_passing_failure_is_retried_before_the_run_stops_LOOP_3(self):
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        for attempt in (1, 2):
+            task = self.claim()
+            self.driver._retry_or_fail(task, "review timed out")
+            self.driver._cooldown.clear()
+            run = scenario_runs.list_runs(self.coordinator, "default")[0]
+            self.assertEqual((run["state"], run["context"][f"attempts:{task['event']}"]), ("QUEUED", attempt))
+        self.driver._retry_or_fail(self.claim(), "review timed out")
+        self.assertEqual(scenario_runs.list_runs(self.coordinator, "default")[0]["state"], "BLOCKED")
+
+    def test_re_enrolling_the_integration_branch_starts_at_its_review_and_a_paused_run_resumes_LOOP_3(self):
+        from tessallite_bot import loop_enrol
+        with mock.patch.object(loop_enrol.loop_git, "local_checkout", lambda c, p: "/repo"), \
+                mock.patch.object(loop_enrol.loop_git, "fetch", lambda repo: None), \
+                mock.patch.object(loop_enrol.loop_git, "remote_sha", lambda repo, b: "b" * 40):
+            run = loop_enrol.enrol(self.coordinator, "loop", "default", "loop-integration")
+            self.assertEqual(run["event"], "integration_review")
+            self.coordinator.db.execute("UPDATE scenario_runs SET state = 'PAUSED' WHERE id = ?", (run["id"],))
+            self.coordinator.db.commit()
+            resumed = loop_enrol.enrol(self.coordinator, "loop", "default", "loop-integration")
+        self.assertEqual((resumed["id"], resumed["state"]), (run["id"], "QUEUED"))
+
+    def test_trust_is_tied_to_the_integration_tip_LOOP_7(self):
+        candidate = {"scenario": "loop", "project": "default"}
+        tip = "c" * 40
+        with mock.patch.object(loop_driver.LoopDriver, "_integration_tip", lambda d, p, b: tip):
+            self.assertFalse(self.driver._merge_allowed(candidate))       # no trusted starting point
+            asked = [e for e in conversation_entries(self.coordinator) if e["kind"] == "decision"]
+            self.assertEqual(len(asked), 1)
+            self.assertFalse(self.driver._merge_allowed(candidate))       # asked only once
+            self.assertEqual(len([e for e in conversation_entries(self.coordinator) if e["kind"] == "decision"]), 1)
+            scenario_runs.set_trust(self.coordinator, "loop", "default", "loop-integration",
+                                    trusted=True, sha=tip, reason="owner")
+            self.assertTrue(self.driver._merge_allowed(candidate))
+            tip = "d" * 40                                                # pushed outside the loop
+            self.assertFalse(self.driver._merge_allowed(candidate))
+        run = scenario_runs.list_runs(self.coordinator, "default")[0]
+        self.assertEqual((run["subject"], run["event"], run["context"]["review_base"]),
+                         ("loop-integration", "integration_review", "c" * 40))
+
+    def test_a_branch_that_moved_after_review_goes_back_to_review_LOOP_8(self):
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        task = self.claim()
+        scenario_runs.restart(self.coordinator, task["run_id"], task["claim_token"],
+                              "branch demo moved after its review", "queued")
+        run = scenario_runs.list_runs(self.coordinator, "default")[0]
+        self.assertEqual((run["state"], run["event"]), ("QUEUED", "queued"))
+
+    def test_an_unclear_decision_with_blocking_findings_becomes_a_fix(self):
+        policy = self.coordinator.config.scenarios["loop"].policy
+        self.assertEqual(loop_adapters.guard(policy, "unclear", {"HIGH": 1}, "")[0], policy.fallback_outcome)
+
+
+def conversation_entries(coordinator):
+    from tessallite_bot import conversation
+    return conversation.entries(coordinator.db, None)
 
 if __name__ == "__main__":
     unittest.main()

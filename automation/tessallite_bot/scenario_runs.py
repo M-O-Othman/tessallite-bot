@@ -419,6 +419,49 @@ def release(coordinator: "Coordinator", run_id: int, claim_token: str, reason: s
         coordinator.db.commit()
 
 
+def resume(coordinator: "Coordinator", scenario: str, project: str, branch: str) -> dict[str, Any] | None:
+    """A paused run of this branch goes back to the queue at the step where it paused."""
+    with coordinator._lock:
+        row = coordinator.db.execute(
+            "SELECT * FROM scenario_runs WHERE scenario = ? AND project = ? AND subject = ? AND state = 'PAUSED'",
+            (scenario, project, branch)).fetchone()
+        if row is None:
+            return None
+        coordinator.db.execute("UPDATE scenario_runs SET state = 'QUEUED', updated_utc = ? WHERE id = ?",
+                               (_now(), row["id"]))
+        events.record(coordinator.db, "scenario_enqueued", repository=project, branch=branch,
+                      scenario=scenario, run_id=row["id"], event=row["event"], resumed=True)
+        coordinator.db.commit()
+        return _row(_get(coordinator, row["id"]))
+
+
+def restart(coordinator: "Coordinator", run_id: int, claim_token: str, reason: str,
+            start_event: str) -> None:
+    """Send a claimed run back to a review step (the branch moved after its review)."""
+    with coordinator._lock:
+        run = _get(coordinator, run_id)
+        context = json.loads(run["context_json"])
+        for stale in ("report_path", "counts", "head_sha", "loop_plan", "decision"):
+            context.pop(stale, None)
+        moment = _now()
+        updated = coordinator.db.execute(
+            "UPDATE scenario_runs SET state = 'QUEUED', event = ?, transitions = transitions + 1, "
+            "context_json = ?, claim_token = NULL, claimed_utc = NULL, updated_utc = ? "
+            "WHERE id = ? AND state = 'RUNNING' AND claim_token = ?",
+            (start_event, json.dumps(context, sort_keys=True), moment, run_id, claim_token))
+        if updated.rowcount != 1:
+            coordinator.db.rollback()
+            raise ConfigError("scenario task was already completed or claimed elsewhere")
+        coordinator.db.execute(
+            "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (run_id, moment, run["event"], "loop", "restarted", start_event, json.dumps({"reason": reason[:500]})))
+        events.record(coordinator.db, "scenario_task_released", repository=run["project"],
+                      branch=run["subject"], scenario=run["scenario"], run_id=run_id,
+                      event=run["event"], reason=reason[:300])
+        coordinator.db.commit()
+
+
 def claimed(coordinator: "Coordinator") -> list[dict[str, Any]]:
     """Tasks currently claimed, with their tokens: only the loop driver uses this, to resume after a restart."""
     with coordinator._lock:
@@ -455,7 +498,10 @@ def trust(coordinator: "Coordinator", scenario: str, project: str, branch: str) 
             (scenario, project, branch),
         ).fetchone()
         if row is None:
-            return {"trusted": True, "sha": None, "reason": "nothing merged yet", "updated_utc": None}
+            # never reviewed here: no trusted starting point until the owner sets one or a
+            # review passes (an absent integration branch is handled by the merge gate)
+            return {"trusted": False, "sha": None, "reason": "no trusted starting point yet",
+                    "updated_utc": None}
         return {"trusted": bool(row["trusted"]), "sha": row["sha"], "reason": row["reason"],
                 "updated_utc": row["updated_utc"]}
 

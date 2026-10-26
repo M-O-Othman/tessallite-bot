@@ -13,7 +13,7 @@ from .branches import is_protected, protected_set, sanitize_ref
 from .config import Config
 from .models import ConfigError
 
-__all__ = ["local_checkout", "fetch", "remote_sha", "is_ancestor", "review_base", "review_diff", "merge_into", "copy_branch"]
+__all__ = ["local_checkout", "fetch", "remote_sha", "is_ancestor", "review_base", "review_diff", "merge_into", "copy_branch", "prune_merge_worktrees"]
 
 
 def _git(repo: str, *args: str) -> tuple[int, str]:
@@ -157,3 +157,18 @@ def copy_branch(config: Config, project: str, source: str, target: str) -> dict[
         raise ConfigError(f"branch {source!r} is not on origin")
     _must(repo, "push", "origin", f"{sha}:refs/heads/{target}")
     return {"branch": target, "source": source, "sha": sha}
+
+
+def prune_merge_worktrees(config: Config) -> None:
+    """Remove merge worktrees a crash left behind, on every local checkout."""
+    import shutil
+    folder = config.paths.local_work_dir / "merges"
+    for project in config.repositories:
+        try:
+            repo = local_checkout(config, project)
+        except ConfigError:
+            continue
+        _git(repo, "worktree", "prune")
+    if folder.is_dir():
+        for leftover in folder.iterdir():
+            shutil.rmtree(leftover, ignore_errors=True)

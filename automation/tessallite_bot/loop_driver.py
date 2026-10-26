@@ -8,8 +8,12 @@ the scenario's configuration; the driver only knows the four adapter contracts
 * Decision and merge steps run in worker threads, so the scheduler never waits.
 * A restart resumes claimed review/fix steps from their recorded plan id and
   returns interrupted decision/merge steps to the queue.
-* The integration branch is gated by its recorded trust: no merge while it is
-  untrusted, and a merge makes it untrusted and queues its own review.
+* The integration branch is gated by its recorded trust, tied to its exact tip: no
+  merge while it is untrusted or moved since it was trusted; a merge makes it
+  untrusted and queues its own review.  With no trusted starting point the owner
+  is asked once to set one.
+* A step that fails for a passing reason is retried after a pause, up to
+  ``max_attempts`` (data/loop_prompts.toml), before the run stops.
 """
 from __future__ import annotations
 
@@ -18,7 +22,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from . import events, loop_adapters, scenario_runs
+from . import conversation, events, loop_adapters, loop_git, scenario_runs
 from .models import ConfigError
 from .tool_registry import ADAPTER_OUTCOMES
 
@@ -38,6 +42,7 @@ class LoopDriver:
         self._recovered = False
         self._bot_turns: dict[str, int] = {}             # round robin across fixer Bots
         self._cooldown: dict[int, float] = {}            # run_id -> monotonic time it may run again
+        self._fetched: dict[str, float] = {}             # project -> monotonic time of the last fetch
 
     # -- public ------------------------------------------------------------
     def tick(self) -> int:
@@ -111,6 +116,7 @@ class LoopDriver:
 
     # -- resume after a restart ---------------------------------------------
     def _recover(self) -> None:
+        loop_git.prune_merge_worktrees(self.coordinator.config)
         for task in scenario_runs.claimed(self.coordinator):
             plan_id = task["context"].get("loop_plan")
             if plan_id and self.coordinator.plan(plan_id) is not None:
@@ -146,7 +152,10 @@ class LoopDriver:
                         self.coordinator, task["plan_id"], (task.get("context") or {}).get("head_sha"))
             except ConfigError as exc:
                 ok, evidence, patch = False, {"plan_id": task["plan_id"], "error": str(exc)}, {}
-            self._finish(task, "ok" if ok else "fail", evidence, patch)
+            if ok:
+                self._finish(task, "ok", evidence, patch)
+            else:
+                self._retry_or_fail(task, str(evidence.get("error") or "the step did not succeed"), evidence)
             changed += 1
         return changed
 
@@ -162,10 +171,57 @@ class LoopDriver:
             return False
         if scenario.policy and not scenario.policy.merge_requires_trusted_integration:
             return True
-        target = scenario.integration_branch
-        if target in scenario_runs.active_subjects(self.coordinator, scenario.name, candidate["project"]):
+        project, target = candidate["project"], scenario.integration_branch
+        if target in scenario_runs.active_subjects(self.coordinator, scenario.name, project):
             return False
-        return scenario_runs.trust(self.coordinator, scenario.name, candidate["project"], target)["trusted"]
+        tip = self._integration_tip(project, target)
+        if tip is None:
+            return True   # the integration branch does not exist yet: the merge creates it
+        trust = scenario_runs.trust(self.coordinator, scenario.name, project, target)
+        if trust["sha"] is None:
+            self._ask_for_baseline(scenario.name, project, target)
+            return False
+        if trust["trusted"] and trust["sha"] == tip:
+            return True
+        if trust["trusted"]:
+            # it moved outside the loop since it was trusted: review what arrived first
+            scenario_runs.set_trust(self.coordinator, scenario.name, project, target, trusted=False,
+                                    sha=trust["sha"], reason="changed outside the loop since it was trusted")
+            if scenario.policy and scenario.policy.integration_start_event:
+                scenario_runs.enqueue(self.coordinator, scenario.name, project, target, sha=tip,
+                                      start_event=scenario.policy.integration_start_event,
+                                      context={"enrolled_by": "loop driver: integration branch moved",
+                                               "review_base": trust["sha"]})
+        return False
+
+    def _integration_tip(self, project: str, branch: str) -> str | None:
+        """The integration branch's remote tip, fetched at most once a minute per project."""
+        repo = loop_git.local_checkout(self.coordinator.config, project)
+        if time.monotonic() - self._fetched.get(project, 0) > 60:
+            loop_git.fetch(repo)
+            self._fetched[project] = time.monotonic()
+        return loop_git.remote_sha(repo, branch)
+
+    def _ask_for_baseline(self, scenario: str, project: str, branch: str) -> None:
+        """Ask the owner once to trust the integration branch's current commit as the start."""
+        key = f"baseline_asked:{scenario}:{project}"
+        with self.coordinator._lock:
+            if conversation.state_get(self.coordinator.db, key):
+                return
+            conversation.append(
+                self.coordinator.db, project, "decision",
+                f"**{branch}** has never been reviewed in the {scenario.replace('_', ' ')}, so nothing can "
+                f"merge into it yet. Trust its current commit as the starting point? Everything merged "
+                f"after it will be reviewed.",
+                decision={"options": [
+                    {"id": "yes", "label": "Trust the current commit",
+                     "action": {"type": "trust_integration", "routine": scenario, "branch": branch}},
+                    {"id": "no", "label": "Review it first",
+                     "action": {"type": "enrol_branch", "routine": scenario, "branch": branch}},
+                ]},
+            )
+            conversation.state_set(self.coordinator.db, key, "1")
+            self.coordinator.db.commit()
 
     def _free_bot(self, project: str, scenario: str | None = None) -> str | None:
         config = self.coordinator.config
@@ -215,6 +271,26 @@ class LoopDriver:
             return True
         return accept
 
+    def _retry_or_fail(self, task: dict[str, Any], reason: str, evidence: dict[str, Any] | None = None) -> None:
+        """A passing failure is retried after the pause; after max_attempts the step fails."""
+        key = f"attempts:{task['event']}"
+        attempts = int((task.get("context") or {}).get(key, 0)) + 1
+        limit = int(loop_adapters.settings().get("max_attempts", 3))
+        if attempts >= limit:
+            final = {**(evidence or {}), "error": f"{reason} (after {attempts} attempts)"}
+            if self._adapter(task["tool"]) in ADAPTER_OUTCOMES:
+                self._finish(task, "fail", final)
+            elif "unclear" in (task.get("outcomes") or {}):
+                self._finish(task, "unclear", final, literal=True)   # waits for the owner
+            else:
+                self._release(task, final["error"])
+            return
+        try:
+            scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], {key: attempts})
+        except ConfigError:
+            return   # no longer ours
+        self._release(task, f"{reason}; trying again later (attempt {attempts} of {limit})")
+
     def _release(self, task: dict[str, Any], reason: str) -> None:
         """Back to the queue, not retried before the configured pause (no rapid re-runs)."""
         pause = float(loop_adapters.settings().get("retry_after_seconds", 600))
@@ -243,9 +319,9 @@ class LoopDriver:
                     self._inflight[task["run_id"]] = {**task, "future": future}
                 self._activity(task, f"{task['tool']} started")
         except ConfigError as exc:
-            # a step that cannot start (missing branch, diff too large, no checkout) is a failed step
-            self._finish(task, "fail", {"error": str(exc)}) if adapter in ADAPTER_OUTCOMES else \
-                self._release(task, str(exc))
+            # a step that cannot start (fetch failure, missing branch, no checkout) is retried
+            # after the pause, and fails only when it keeps failing
+            self._retry_or_fail(task, str(exc))
 
     def _track_plan(self, task: dict[str, Any], plan_id: str, facts: dict[str, Any], bot: str | None = None) -> None:
         scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], {"loop_plan": plan_id, **facts})
@@ -260,11 +336,16 @@ class LoopDriver:
                 self._finish(task, outcome, evidence, {"decision": evidence}, literal=True)
             else:
                 evidence = loop_adapters.merge(self.coordinator, task)
+                # untrust the integration branch and queue its review before the merge step is
+                # recorded done, so a crash in between can never leave it trusted
+                self._after_outcome(task, ADAPTER_OUTCOMES["git_merge"][0], evidence, {})
                 self._finish(task, "ok", evidence, {"merged_sha": evidence["merged_sha"]})
         except ConfigError as exc:
-            if adapter == "git_merge":
-                self._finish(task, "fail", {"error": str(exc)})
+            if adapter == "git_merge" and "moved after its review" in str(exc):
+                definition = self.coordinator.config.scenarios[task["scenario"]]
+                scenario_runs.restart(self.coordinator, task["run_id"], task["claim_token"], str(exc),
+                                      definition.start_event)
             else:
-                self._release(task, str(exc))
+                self._retry_or_fail(task, str(exc))
         except Exception as exc:  # pragma: no cover - a thread must never die silently
             self._release(task, f"{type(exc).__name__}: {exc}")

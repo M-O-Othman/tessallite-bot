@@ -11,10 +11,21 @@ if TYPE_CHECKING:
 
 
 def enrol(coordinator: "Coordinator", scenario: str, project: str, branch: str) -> dict[str, Any]:
+    """Queue a branch; a paused run resumes; the integration branch starts at its own review."""
+    resumed = scenario_runs.resume(coordinator, scenario, project, branch)
+    if resumed is not None:
+        return resumed
     repo = loop_git.local_checkout(coordinator.config, project)
     loop_git.fetch(repo)
     sha = loop_git.remote_sha(repo, branch)
     if sha is None:
         raise ConfigError(f"branch {branch!r} is not on origin; push it first")
+    definition = coordinator.config.scenarios.get(scenario)
+    if definition and definition.integration_branch == branch and definition.policy \
+            and definition.policy.integration_start_event:
+        trust = scenario_runs.trust(coordinator, scenario, project, branch)
+        return scenario_runs.enqueue(coordinator, scenario, project, branch, sha=sha,
+                                     start_event=definition.policy.integration_start_event,
+                                     context={"enrolled_by": "chat", "review_base": trust.get("sha")})
     return scenario_runs.enqueue(coordinator, scenario, project, branch, sha=sha,
                                  context={"enrolled_by": "chat"})

@@ -87,7 +87,8 @@ def guard(policy: ScenarioPolicy | None, outcome: str, counts: dict[str, int], r
         return outcome, ""
     blocking = sum(counts.get(s, 0) for s in policy.blocking_severities)
     minor = sum(counts.get(s, 0) for s in policy.minor_severities)
-    if outcome in policy.approving_outcomes + policy.waiver_outcomes + policy.clean_outcomes and blocking:
+    if blocking and outcome != policy.fallback_outcome:
+        # any other choice (approve, trust, waive, unclear) with blocking findings is a fix
         return policy.fallback_outcome, f"{blocking} blocking finding(s) remain"
     if outcome in policy.clean_outcomes and minor:
         return policy.fallback_outcome, f"{minor} finding(s) remain and were not waived"

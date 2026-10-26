@@ -83,7 +83,7 @@ Source: [`work/reviews/deep-review-2026-10-26.md`](reviews/deep-review-2026-10-2
 |---|---|---|
 | L1 Review base and verdict | LOOP-1, LOOP-2 | DONE (real branches: 390→9, 298→11, 303→7 commits reviewed) |
 | L2 Fixer workspace and acceptance | LOOP-4, LOOP-5, LOOP-6, LOOP-10 | DONE (live config: Claude fixer may run run-like-ci.sh; tessallite has no fixer cap, three fixers work at once) |
-| L3 Integration trust and recovery | LOOP-3, LOOP-7, LOOP-8, LOOP-9, LOOP-11, LOOP-12 | TODO |
+| L3 Integration trust and recovery | LOOP-3, LOOP-7, LOOP-8, LOOP-9, LOOP-11, LOOP-12 | DONE (LOOP-11 HTTP claim/complete moves to L5) |
 | L4 Front door safety | CHIEF-1..7, DEAD-2 | TODO |
 | L5 Web security and API surface | SEC-1..3, ARCH-1 (remove claim/complete/tick endpoints, recommended) | TODO |
 | L6 Scheduler in watch | DOC-2 | TODO |
