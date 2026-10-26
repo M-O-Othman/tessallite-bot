@@ -181,8 +181,8 @@ timeout_seconds = 3600
 [agents.pi.extra_args_by_mode]
 read = ["--tools", "read,bash"]
 
-# The GPT review bridge: /root/.local/bin/GPT in Elkabeer drives the ChatGPT page through
-# /shared/repos/chatgpt-cli (see deploy/oracle-vm1/README.md for the sign-in).
+# The GPT review bridge: GPT (/usr/local/bin) drives the ChatGPT page through
+# /shared/repos/chatgpt-cli with the sign-in made in the Browser container (README).
 [agents.gpt]
 command = "GPT"
 args = ["--new-chat", "--out", "{message_file}"]
@@ -196,8 +196,8 @@ timeout_seconds = 3600
 [agents.gpt.env]
 CHATGPT_REQUIRE_TEXT = "REVIEW_SHA"
 
-# The reviewer on VM 1: Codex (a GPT model through the Codex sign-in, no browser, no extra
-# sign-in). The review tools name it; "gpt" (the ChatGPT page) needs gpt-signin first.
+# The fallback reviewer: Codex (a GPT model through the Codex sign-in, no browser). Set
+# agent = "codex_review" in a review tool to use it.
 [agents.codex_review]
 command = "codex"
 args = ["exec", "--skip-git-repo-check", "-C", "{repo}", "-s", "{sandbox}",
@@ -353,10 +353,8 @@ Push with `git push origin HEAD:<branch>` to git.tessallite.io; never force-push
 Keep temporary files in a folder next to your worktree (../scratch), never in /tmp.
 """
 
-# The Tessallite workspace, as on the linuxOX controller. The reviewer (Codex) gets the
-# change in its prompt (review_by = "diff"); a change larger than max_diff_chars blocks
-# the review step. review_repository names the GitHub mirror for review_by = "repository"
-# with the ChatGPT page.
+# The Tessallite workspace, as on the linuxOX controller. GPT reads the change in the
+# GitHub mirror (review_repository; review_by = "repository", the global default).
 [repositories.tessallite]
 display_name = "Tessallite Workspace"
 description = "Tessallite workspace on git.tessallite.io; reviews read the GitHub mirror"
@@ -367,7 +365,6 @@ protected_branches = ["main", "investor-demo", "merged-work", "pending-verrifica
 allow_protected_writes = []
 base_branch = "main"
 branch_pattern = "bot/{plan_id}-{task}"
-review_by = "diff"
 instructions = """
 Follow the repository's CLAUDE.md / AGENTS.md: the pinned fix rules, protected engines and issue rules apply to every change.
 Tests: no CI runs on this machine; do not run scripts/run-like-ci.sh. Prove the fix with the smallest test that shows it: run only the affected tests in a disposable container on the Deploy daemon (the docker command already points there), for example `docker run --rm -v "$PWD:/workspace" -w /workspace python:3.12 bash -c '<install what the tests need> && python -m pytest <the affected test files>'`. When the tests need a database, start a throwaway `postgres:15` on a network of your own (`docker network create <yours>`, `docker run -d --rm --network <yours> ...`) and remove both when done. Always use --rm. Push only when that test passes, and say in your final message the exact command that ran and how it ended.
@@ -457,7 +454,7 @@ description = "Review an exact branch commit range and return findings classifie
 adapter = "gpt_bridge"
 enabled = true
 projects = ["sample"]
-agent = "codex_review"     # GPT through the Codex sign-in; "gpt" uses the ChatGPT page instead
+agent = "gpt"              # the ChatGPT page (sign-in: README); "codex_review" is the fallback
 
 [tools.gpt_review.parameters.repository]
 type = "string"
@@ -613,7 +610,7 @@ description = "Review an exact branch commit range and return findings classifie
 adapter = "gpt_bridge"
 enabled = true
 projects = ["tessallite"]
-agent = "codex_review"     # GPT through the Codex sign-in; "gpt" uses the ChatGPT page instead
+agent = "gpt"              # the ChatGPT page (sign-in: README); "codex_review" is the fallback
 
 [tools.tessallite_review.parameters]
 

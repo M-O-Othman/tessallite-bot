@@ -3,5 +3,11 @@
 # The bot still requires its token on every /api/ request.
 automation.tessallite.io {
 	encode gzip
-	reverse_proxy 127.0.0.1:8123
+	# the ChatGPT sign-in browser (Browser container, only while it runs; its own password)
+	handle /browser/* {
+		reverse_proxy browser:3000
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8123
+	}
 }

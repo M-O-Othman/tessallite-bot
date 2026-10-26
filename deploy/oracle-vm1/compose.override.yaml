@@ -27,5 +27,26 @@ services:
       - /srv/agents-shared:/shared
       - /opt/agents/elkabeer:/opt/elkabeer:ro
       - deploy-docker:/var/lib/docker            # the image cache
+  # The ChatGPT sign-in browser: a normal Chromium shown as a web page at
+  # https://automation.tessallite.io/browser/ (Caddy in Elkabeer forwards to it). It runs
+  # only for a sign-in: docker compose --profile signin up -d browser; then stop it.
+  # The profile (and the ChatGPT sign-in) is in /srv/agents-shared/chatgpt-browser, which
+  # Elkabeer's GPT command reads.
+  browser:
+    image: lscr.io/linuxserver/chromium:2dba585f-ls60
+    container_name: Browser
+    hostname: Browser
+    profiles: ["signin"]
+    shm_size: 1g
+    mem_limit: 2048m
+    cpus: 1.0
+    env_file: /opt/agents/browser.env             # CUSTOM_USER, PASSWORD (root only)
+    environment:
+      PUID: "0"
+      PGID: "0"
+      TZ: Etc/UTC
+      SUBFOLDER: /browser/
+    volumes:
+      - /srv/agents-shared/chatgpt-browser:/config
 volumes:
   deploy-docker: {}

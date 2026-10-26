@@ -161,6 +161,10 @@ say "5a. the GPT command and its sign-in helper in every container"
 for c in "$ELK" "${TEAM[@]}"; do
     docker exec -i "$c" bash -c 'cat > /usr/local/bin/GPT && chmod 755 /usr/local/bin/GPT && rm -f /root/.local/bin/GPT' < "$DEPLOY/GPT"
     docker exec -i "$c" bash -c 'cat > /usr/local/bin/gpt-signin && chmod 755 /usr/local/bin/gpt-signin && rm -f /root/.local/bin/gpt-signin' < "$DEPLOY/gpt-signin"
+    # GPT reads the ChatGPT sign-in made in the Browser container (one shared profile)
+    in_c "$c" "mkdir -p /root/.config /shared/chatgpt-browser/.config/chromium
+      [ -L /root/.config/google-chrome ] || rm -rf /root/.config/google-chrome
+      ln -sfn /shared/chatgpt-browser/.config/chromium /root/.config/google-chrome"
 done
 
 say "5b. no agent attribution in commits"

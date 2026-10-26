@@ -75,3 +75,11 @@ is already signed in to: both review tools use it and both projects use `review_
 The GPT command and `gpt-signin` stay installed, unused. Proven in the sample run earlier
 (reviews on Faza3 through `codex_review`).
 
+
+## Reviews through GPT with a browser sign-in (owner: "i want it through GPT not through codex", "it is just browser login")
+
+Supersedes the Codex decision above. A Browser container (linuxserver/chromium, Chromium as a
+web page) runs only for the sign-in, at https://automation.tessallite.io/browser/ behind its
+own password (Secret Manager `TESSALLITE_BOT_VM1_BROWSER_PASSWORD`); its profile in
+`/srv/agents-shared/chatgpt-browser` is what GPT reads in every container. Both review tools
+use `gpt`; Tessallite reviews read the GitHub mirror again.

@@ -143,26 +143,33 @@ ssh -i ~/.ssh/oracle_vm_1.key -t opc@132.145.24.186 sudo docker exec -it Faza3 c
 Repeat for Hazal2om, Hagras, Jonny, Hadeya and Elkabeer (Elkabeer's codex runs the Chief of
 Staff).
 
-## Reviews
+## Reviews and the ChatGPT sign-in
 
-Reviews on VM 1 run through Codex (`codex_review`: a GPT model through the Codex sign-in the
-team containers already have; no browser and no extra sign-in). Both projects send the
-change in the review prompt (`review_by = "diff"`); a change larger than `max_diff_chars`
-(`data/loop_prompts.toml`) blocks the review step.
+Reviews run through GPT: the `GPT` command (`/usr/local/bin/GPT` in every container) drives
+the ChatGPT page headless through `/shared/repos/chatgpt-cli`. It uses the ChatGPT sign-in
+saved in one browser profile, `/srv/agents-shared/chatgpt-browser` (every container's
+`/root/.config/google-chrome` points there).
 
-The ChatGPT page route (`GPT` and `gpt-signin` in `/usr/local/bin`, through
-`/shared/repos/chatgpt-cli`) is installed but not used: it needs a ChatGPT sign-in in each
-container through a remote browser. To use it, run `gpt-signin` in Elkabeer, sign in with
-the ChatGPT email login (not Google: Google refuses the remote browser), and set
-`agent = "gpt"` in the review tools.
+Sign in (or again, when GPT reports "Not logged in"):
+
+1. Start the sign-in browser:
+   `ssh -i ~/.ssh/oracle_vm_1.key opc@132.145.24.186 'cd /opt/agents && sudo docker compose --profile signin up -d browser'`
+2. Open https://automation.tessallite.io/browser/ ; user `owner`, password:
+   `gcloud secrets versions access latest --secret TESSALLITE_BOT_VM1_BROWSER_PASSWORD --project tessallite-io`
+3. In the Chromium shown in the page, open chatgpt.com and sign in as usual.
+4. Stop the browser:
+   `ssh -i ~/.ssh/oracle_vm_1.key opc@132.145.24.186 'cd /opt/agents && sudo docker compose stop browser'`
+
+`/opt/agents/browser.env` (root only) holds that user and password for the Browser container.
+`codex_review` (GPT through the Codex sign-in) is the fallback reviewer.
 
 ## The Tessallite loop
 
 `tessallite_loop` (project `tessallite`, integration branch `integration-work`) is configured
 as on linuxOX and starts switched off. Every container has a tessallite-workspace checkout;
 its objects come from the bare store
-`/shared/repos/tessallite-workspace.git` (never delete or prune it). Reviews run through Codex
-with the change in the prompt (see **Reviews**).
+`/shared/repos/tessallite-workspace.git` (never delete or prune it). Reviews run through GPT and read
+the GitHub mirror (see **Reviews and the ChatGPT sign-in**).
 
 No CI runs here: on VM 1 the project's fixer rules (`[repositories.tessallite].instructions`)
 replace `run-like-ci.sh` with the smallest test that proves the fix, run in disposable
