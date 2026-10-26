@@ -64,6 +64,11 @@ python3 automation/scripts/seed_sample_workday.py \
   --enqueue BRANCHNAME
 ```
 
+`--activate` makes the routine available; it still starts nothing until its
+**switch is on**: switch `workday_loop` on in the workspace's Routines panel, or
+ask the Chief of Staff to switch it on. A queued branch waits while the switch is
+off.
+
 The `--enqueue` form verifies the remote commit, creates a **real scenario
 run**, and allows the existing scheduler to begin work on its turn. The script
 never creates a Git branch or invents a SHA. **Do not add `--enqueue` merely

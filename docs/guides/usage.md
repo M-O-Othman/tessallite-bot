@@ -308,24 +308,25 @@ job that would reuse an existing id is renamed rather than dropped.
 
 ---
 
-## 8. The web interface: chat and configuration pages
+## 8. The web interface: workspace, Automation and configuration pages
 
 ```bash
 tessallite-bot web                                # [web] host and port (default 127.0.0.1:8123)
 tessallite-bot web --host 0.0.0.0 --port 8123     # LAN access; refused without a token
 ```
 
-* `http://<host>:8123/` is the **chat**: ask (`status`, `what's running on cleo?`,
-  `which groups converged?`, `show the plan`) or instruct. Questions are answered from the
-  coordinator's records and never start work; instructions are previewed by the planner and
-  run when you select Dispatch. Stop, Resume and Approve are buttons on the cards.
+* `http://<host>:8123/` is the **workspace**: the conversation with the Chief of Staff, the
+  team and live work. Questions are answered from the records; work is proposed as a card and
+  starts on **Start work**; Stop, Resume and Approve are buttons on the plan cards.
+* `http://<host>:8123/automation` draws each **routine** as a flow you can edit; the Chief of
+  Staff can also design one with you in the conversation.
 * `http://<host>:8123/settings` are the **configuration pages**: machines, agents,
   repositories and branches, saved plans, schedules, notifications, general settings, and the
   whole file with its backups. Every save is validated by the loader; a rejected save changes
   nothing.
 
-The [user guide](user-guide.md) describes both pages; [ui-specs.md](../archive/ui-spec-v2.md) is the
-specification, including where each feature of the former console now lives.
+The [user guide](user-guide.md) describes the pages; `automation/tessallite_bot/web/feature_map.toml`
+lists where each feature of the former console now lives.
 
 ### The web service as the scheduler
 
@@ -338,7 +339,8 @@ background_tick = true
 background_tick_interval_seconds = 5.0
 ```
 
-Set `background_tick = false` if a separate `tessallite-bot watch` process owns scheduling.
+Set `background_tick = false` if a separate `tessallite-bot watch` process owns scheduling;
+`watch` runs the same pass (jobs, routines and the conversation's event lines).
 Only one scheduler works at a time: a cycle takes an exclusive lock
 (`state_root/coordinator.lock`) and a second scheduler skips its pass.
 
@@ -365,8 +367,8 @@ block_on_foreign_agent = false    # true = refuse when one works in the same che
 * agents already running on the host are recorded with their pid.
 
 A dynamic branch is created by the worker in a dedicated worktree, so the machine needs
-`worktree_root` and `create_worktree = true`. The job card in the chat shows the pre-flight
-and branch policy of every job.
+`worktree_root` and `create_worktree = true`. Show details on the plan card lists every
+job with its report.
 
 ### Fleet
 
@@ -386,8 +388,7 @@ first. One writing job per (repository, branch) runs at a time across the fleet.
 ### Saved plans, schedules, approvals and notifications
 
 Saved plans (`[plans.*]`), their schedules (`[schedules.*]`) and notification channels
-(`[notifications.*]`) are best written on the configuration pages or with the chat helper
-(`help me write a plan`); the fields are described in the [user guide](user-guide.md#5-saved-plans-recurring-workflows).
+(`[notifications.*]`) are best written on the configuration pages (Settings > Plans); the fields are described in the [user guide](user-guide.md#5-saved-plans-recurring-workflows).
 
 ```bash
 tessallite-bot run-saved nightly-tests        # start one run now

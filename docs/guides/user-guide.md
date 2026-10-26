@@ -1,12 +1,14 @@
 # tessallite-bot — User Guide
 
-tessallite-bot carries out work you describe in your own words across several machines. A
-planner turns your text into jobs; each job runs one coding agent on one machine; the
-coordinator records what really happened (exit codes, commits, output).
+tessallite-bot runs an AI development team through one conversation. You talk to a Chief of
+Staff; it assigns work to named Bots (coding agents on your machines) and tools (GPT review,
+merge), runs routines such as the branch review and fix loop, and reports what really
+happened (exit codes, commits, findings).
 
-You use it through two pages:
+You use it through three pages:
 
-* the **chat** (`http://<host>:8123/`) for everything that happens;
+* the **workspace** (`http://<host>:8123/`): the conversation, your team and live work;
+* **Automation** (`http://<host>:8123/automation`): the routines, drawn as flows;
 * the **configuration pages** (`http://<host>:8123/settings`) for everything that is set.
 
 The command line (`tessallite-bot ...`) does the same things and is described in
@@ -22,12 +24,12 @@ cd tessallite-bot/automation
 ./tessallite_bot/bin/tessallite-bot web --host 0.0.0.0 --port 8123
 ```
 
-The server also runs the scheduler (`[web].background_tick = true`), so dispatched plans and
-scheduled saved plans start by themselves.
+The server also runs the scheduler (`[web].background_tick = true`): started plans,
+scheduled saved plans and switched-on routines advance by themselves.
 
 A network address (such as `0.0.0.0`) needs a token; without one the server does not start.
-If the server has a token, select **Token** at the top right and paste it; it is kept in your
-browser only.
+If the server has a token, open the gear (Settings) and paste it under **This browser**; it is
+kept in your browser only.
 
 ## 1a. First run and the Setup Wizard
 
@@ -41,15 +43,15 @@ for example `ssh -L 8123:127.0.0.1:8123 <host>`). Five steps:
    **Test connection**, which only checks reachability, Python, the checkouts' remotes and which
    harnesses exist.
 3. **Your Bots**: name, assigned machine, available harnesses, preferred harness and individual
-   working instructions. After saving, upload a PNG directly on each Bot profile card.
+   working instructions. After saving, upload a picture (PNG or JPEG) on each Bot profile card.
 4. **Automation**: the Chief of Staff harness, the review agent command, scheduler, and
    who may open the pages. Choosing the network creates a token in
-   `~/.config/tessallite-bot/.env`; enter it under **Token**.
+   `~/.config/tessallite-bot/.env`; enter it in Settings under **This browser**.
 5. **Review and save**: the configuration is checked by the coordinator's own loader before
    anything is written. The server then restarts in normal mode.
 
 Later, the gear (Settings) > **Setup Wizard** (or **Run the Setup Wizard** on any Settings
-page, or typing `setup` in the chat) opens the same wizard filled in from the current
+page) opens the same wizard filled in from the current
 configuration. It adds and updates; it never deletes anything, and running work is unaffected.
 
 ## 1b. Projects, Bots and Live Execution
@@ -62,9 +64,9 @@ configuration. It adds and updates; it never deletes anything, and running work 
   preferred harness. Bot instructions are included in its work; per-job worktrees are placed
   under the Bot's own namespace when worktrees are enabled. The existing fleet lock and branch
   protection remain authoritative.
-* **PNG avatar**: open **My Bots** in Settings and press **Upload PNG** on the Bot's card.
-  A 2 MB limit and 2048-pixel maximum per dimension apply. PNGs are stored privately outside
-  the static web tree, served only through authenticated API requests. **Remove PNG** restores
+* **Picture**: open **My Bots** in Settings and press **Upload picture** on the Bot's card
+  (PNG or JPEG, at most 2 MB and 2048 pixels per side). Pictures are stored privately outside
+  the static web tree and served only through authenticated requests. Removing it restores
   the fallback symbol. A Bot keeps its avatar when tasks or harnesses change.
 * **One Chief-of-Staff conversation** (centre): tell the Chief of Staff what needs doing,
   review its proposed workplan, and receive real task results. There are no separate Bot chats.
@@ -78,8 +80,8 @@ configuration. It adds and updates; it never deletes anything, and running work 
   Precise timestamps, commit ids, host paths and database references are in Details only.
 * **Settings** (the gear, top right): the Setup Wizard, all configuration pages, and under
   *This browser* the access token and light or dark mode.
-* The ready-made prompts under the box are the questions the chat understands; select one to
-  ask it.
+* The ready-made prompts under the box are examples; select one to ask it, or to complete it
+  first.
 
 ## Universal task tracking
 
@@ -89,8 +91,8 @@ blocker (if any), completion outcome, evidence and follow-up. Reports are
 derived from the recorded work: review cycles, remaining findings, responsible
 executor/machine, completed tasks, blockages and next assignments.
 
-The optional per-outcome evidence gates can require structured proof before
-the scenario advances. See docs/enhancements/universal-task-engine.md.
+The optional per-outcome evidence gates (`required_evidence` on a routine step) can require
+structured proof before the routine advances.
 
 ## 1c. The automation loop (scenarios)
 
@@ -112,13 +114,15 @@ checks the routine exactly as the configuration file is checked and refuses a br
 the reason; **Discard changes** goes back to the saved routine.
 
 1. Push a task branch.
-2. In chat, write `add branch <name> to the loop` and confirm.  The branch is queued at the
-   commit the remote shows now.
-3. At its turn the loop runs the scenario: for example GPT reviews the branch, the Chief of
+2. Tell the Chief of Staff `add branch <name> to the loop`. The branch is queued at the commit
+   the remote shows now.
+3. Make sure the routine's switch is on (Routines panel in the workspace, or ask the Chief of
+   Staff). A switched-off routine keeps its queue and starts nothing.
+4. At its turn the loop runs the routine: for example GPT reviews the branch, the Chief of
    Staff reads the report and decides, a free fixer Bot fixes, self-reviews, commits and
    pushes, and the branch is reviewed again until it converges; then software merges it into
    the scenario's integration branch.
-4. After a merge, the integration branch is untrusted: it is reviewed first, and nothing else
+5. After a merge, the integration branch is untrusted: it is reviewed first, and nothing else
    merges into it until the Chief of Staff marks it trusted (or waives minor findings with a
    written reason).
 
@@ -127,54 +131,32 @@ activities appear in the live work panel; fixer Bots retain their personalities 
 in the team roster. A step that fails to start waits `retry_after_seconds` (10 minutes by
 default) before it is tried again.
 
-## 2. The chat
+## 2. The conversation with the Chief of Staff
 
 Type in the box and press Enter (Shift+Enter for a new line, Up arrow to recall, Ctrl+K to
-jump to the box). There is one Chief-of-Staff conversation, not a separate chat per Bot.
-Common status questions are answered directly from records. Other questions can use the
-configured Chief-of-Staff model with a bounded read-only snapshot; missing evidence is
-reported as unknown. Code-changing instructions still follow the proposed workplan and
-explicit Start work confirmation. Internal plan references and precise timestamps appear
-only under technical details.
+jump to the box). There is one conversation per project with the Chief of Staff; the team's
+progress appears in it as short event lines.
 
-### Questions (never start work)
+* **Questions** ("how are we doing?", "who is working on what?", "what did the review find on
+  demo-1?") are answered from the recorded facts. Nothing starts.
+* **Work** ("add a unit test for the parser on a new branch") comes back as a proposal card:
+  each step, the Bot and machine, the branch. Nothing runs until you select **Start work**.
+  (`[chat].confirm_before_dispatch = false` starts it at once.)
+* **The loop**: "add branch demo-1 to the loop" queues the branch when you name it; a branch you
+  did not name, a routine switch, a branch copy or a Bot's model change waits for your button.
+  Protected branches are never queued.
+* **Routines**: "build a routine that ..." starts the routine design described in section 1c.
+* **Bots' models**: "switch Mira to gpt-6-luna at max effort" shows a button; the change
+  applies from the Bot's next task.
 
-| Ask | You get |
-|---|---|
-| `status`, `give me an update`, `what needs my attention?` | A concise briefing about running work, approvals and automation queue; technical metrics are behind Details |
-| `what's running on cleo?` | the machine and its running and queued jobs |
-| `machines` | every machine, how it is reached, agents, capabilities, jobs running of its limit, repositories |
-| `agents` | every agent and the machines that have it |
-| `list plans`, `list failed plans` | Work titles, real progress, and a concise next-step description; expand Details only when needed |
-| `show the plan`, `show plan P-20261025-001` | A narrative update first; its exact plan id, jobs, machines and reports remain available on demand |
-| `show job P-20261025-001:J1` | one job with its pre-flight checks and branch policy |
-| `logs P-20261025-001 J1` | captured output with search, job selector, Live and Copy |
-| `which groups converged?` | each saved plan, the branches it wrote, its runs, and whether it converged |
-| `saved plans`, `schedules` | saved plans with their series; schedules with the next run |
-| `probe all machines`, `probe cleo` | connection, Python and agent binaries (a diagnostic, not a job) |
-| `help`, `examples`, `settings` | examples, example instructions, links to the pages |
+Plan cards have **Stop**, **Resume** and **Show details**; the details list every job by
+dependency, its report, **Approve** for a job that waits, **Stop job**, **Amend** and
+**Show log** (the captured output, live while the plan runs, with search and Copy). A running
+plan's card updates itself.
 
-Every answer to a question says "Answered from the records; nothing was started."
-
-### Instructions
-
-Anything that is not a question is an instruction, for example:
-
-> On cleo use codex in code mode on a new branch: add a unit test for the parser and run the
-> tests. Do not push.
-
-The Chief of Staff's workplan appears as a card: each job, its machine, mode, branch and any
-problem. Nothing has run yet. Select **Dispatch** to start it, **Edit** to change the text, or
-**Discard**. (`[chat].confirm_before_dispatch = false` dispatches at once.)
-
-### Actions
-
-* Plan cards have **Stop**, **Resume**, **Logs** and **Amend**; each job has **Approve** (when it
-  waits), **Stop job**, **Details** and **Logs**. A running plan's card updates itself.
-* Typed actions (`stop P-…`, `resume P-…`, `approve P-…:J2`, `run saved plan nightly now`)
-  show a confirm card; nothing happens until you select **Confirm**.
-* `amend P-…: also run the tests on linuxOX` adds work to a plan.
-* `run the scheduler now` forces one scheduler pass.
+The Chief of Staff answers one message at a time; while it is thinking, wait for its reply
+before sending the next. If its model cannot be reached, it says so and answers from the
+records only; nothing is started, stopped or changed until it can answer properly.
 
 ## 3. Branches
 
@@ -203,8 +185,7 @@ A saved plan is a workflow in your own words that can run on a schedule. There i
 built into the code: the text is the authority, and the coordinator only enforces the fields
 around it.
 
-Write one with the helper: type `help me write a plan` in the chat, or open
-**Settings > Plans > Add**.
+Write one with the helper: open **Settings > Plans > Add**.
 
 1. Pick a starter template (review, fix and merge loop; nightly test sweep; issue triage) or
    start empty.

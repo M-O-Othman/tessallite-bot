@@ -13,7 +13,9 @@
 | `automation/tessallite_bot/config.example.toml` | a documented example configuration | yes |
 | `automation/tessallite_bot/data/*.toml` | prompts, sentences, settings page layout | yes |
 
-A different file is used with `tessallite-bot --config <path>` or `TESSALLITE_BOT_CONFIG`.
+A different file is used with `tessallite-bot --config <path>` or `TESSALLITE_BOT_CONFIG`. The
+`.env` is read from the default configuration folder, or from `TESSALLITE_BOT_ENV_FILE`; it
+does not follow `--config`.
 
 ## Database tables (`state.sqlite3`)
 

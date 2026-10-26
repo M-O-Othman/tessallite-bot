@@ -26,11 +26,22 @@ python -m venv ~/.venv/tessallite-bot
 
 mkdir -p ~/.config/tessallite-bot
 cp automation/tessallite_bot/config.example.toml ~/.config/tessallite-bot/config.toml
-# edit machines, harnesses, projects, Bots and routines; put the web token in
-# ~/.config/tessallite-bot/.env as TESSALLITE_BOT_WEB_TOKEN=...
+# edit machines, harnesses, projects, Bots and routines
+
+# the access token: [web].token_env in the example names this variable
+echo "TESSALLITE_BOT_WEB_TOKEN=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')" \
+  >> ~/.config/tessallite-bot/.env
+chmod 600 ~/.config/tessallite-bot/.env
 
 ~/.venv/tessallite-bot/bin/tessallite-bot web     # http://<host>:8123/
 ```
+
+Open the page, select the gear, and paste the token under **This browser**. Without a token
+the server only starts on 127.0.0.1.
+
+Then tell the Chief of Staff what you want: "build a routine that reviews every branch I add"
+designs a routine with you; "add branch my-task to the loop" queues a branch. A routine runs
+only while its switch is on (Routines panel).
 
 Run it as a service with [`deploy/systemd/tessallite-bot-web.service`](deploy/systemd/tessallite-bot-web.service)
 (see [deployment](docs/architecture/deployment.md)).

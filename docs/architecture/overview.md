@@ -11,7 +11,7 @@ folder describes how the code delivers them.
  ───────────────                         ────────────────────                      ───────────────
  conversation  ──POST /api/conversation──► chief_front ──model──► Chief of Staff
  side panel    ◄──GET  /api/conversation── conversation store ◄── narrator ◄── events
- routines      ──PUT  /api/routines──────► routines (switches)
+ routines      ──PUT  /api/routines/<id>─► routines (switches)
                                           │
                                           ▼
                                     loop_driver (tick) ── claims ──► scenario_runs (routine queue)

@@ -28,9 +28,10 @@ package-dir = { "" = "automation" }
 [tool.setuptools.packages.find]
 where = ["automation"]
 include = ["tessallite_bot*"]
+exclude = ["tessallite_bot.tests*"]
 
 [tool.setuptools.package-data]
-tessallite_bot = ["data/*.toml", "web/*.toml", "web/static/*", "web/static/brand/*", "config.example.toml", "bin/*"]
+tessallite_bot = ["data/*.toml", "data/seeds/*.toml", "web/*.toml", "web/static/*", "web/static/brand/*", "config.example.toml", "bin/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["automation/tessallite_bot/tests"]

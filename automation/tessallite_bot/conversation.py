@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS conversation_state (
 );
 """
 
-KINDS = ("owner", "chief", "event", "decision", "briefing")
+KINDS = ("owner", "chief", "event", "decision")
 
 
 def _utc() -> str:

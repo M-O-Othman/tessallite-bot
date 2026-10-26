@@ -2,8 +2,8 @@
 
 ## One conversation per project
 
-`conversation_entries` holds five kinds of entry: `owner`, `chief` (markdown), `event` (one
-line), `decision` (a question with buttons, answered once) and `briefing`. The page polls
+`conversation_entries` holds four kinds of entry: `owner`, `chief` (markdown, may carry
+cards), `event` (one line) and `decision` (a question with buttons, answered once). The page polls
 `GET /api/conversation?after=<id>`; every browser sees the same conversation. Identifiers
 (plan ids, run ids, SHAs, paths) are kept out of text; details stay in the database.
 
@@ -48,7 +48,7 @@ runs). Its buttons call `/api/chat/action` (stop, resume, approve only), `/api/c
 
 ## Event lines
 
-`narrator.narrate` reads events after its cursor and writes one line per significant event,
+On every scheduler pass and whenever the page polls, `narrator.narrate` reads events after its cursor and writes one line per significant event,
 chosen from `data/narration.toml` by `<kind>:<adapter>:<outcome>` and filled from the event and
 its routine history (severity counts, reason, Bot name). No model is called. A line identical
 to the previous one for the project is written once. The first pass only sets the cursor.

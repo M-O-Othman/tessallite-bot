@@ -345,17 +345,15 @@ local = false
 host = "127.0.0.1"
 port = 8123
 
-# Optional machine-to-machine authentication token (Bearer token).
-# If unset or null, unauthenticated access on the local network is allowed:
-# anyone who can reach the port can then change this file.  Prefer token_env:
-# the token then lives in ~/.config/tessallite-bot/.env (outside every
+# The access token.  It lives in ~/.config/tessallite-bot/.env (outside every
 # repository) as TESSALLITE_BOT_WEB_TOKEN=..., and is never returned by the API.
-# token = "secret-orchestrator-token"
-# token_env = "TESSALLITE_BOT_WEB_TOKEN"
+# The server refuses to listen on any address other than 127.0.0.1, localhost or
+# ::1 without a token.  Comment this out only for a loopback-only setup.
+token_env = "TESSALLITE_BOT_WEB_TOKEN"
 
-# Run the coordinator on a timer inside the web service, so a plan dispatched
-# from the chat starts by itself (this also runs the schedules).  "run the
-# scheduler now" in the chat forces one cycle.
+# Run the scheduler on a timer inside the web service: jobs, routines and the
+# conversation's event lines.  `tessallite-bot watch` runs the same pass; set this
+# to false only when a watch process schedules instead.
 background_tick = true
 background_tick_interval_seconds = 5.0
 
@@ -380,7 +378,8 @@ allowed_remotes = [
   "https://github.com/M-O-Othman/tessallite-workspace-mirror.git",
   "git@github.com:M-O-Othman/tessallite-workspace-mirror.git",
 ]
-protected_branches = ["main", "investor-demo", "merged-work", "integration-work", "issue-group-*", "group-*"]
+# a routine never works on a protected branch: do not protect its integration branch
+protected_branches = ["main", "investor-demo", "merged-work"]
 allow_protected_writes = []
 base_branch = "main"
 branch_pattern = "bot/{plan_id}-{task}"
@@ -422,3 +421,51 @@ path = "~/.local/share/tessallite-bot/notifications.jsonl"
 # Show the planner's interpretation with Dispatch/Discard before anything runs.
 confirm_before_dispatch = true
 recent_plans = 10
+
+# --------------------------------------------------------------------------
+# [chief], [operators.*], [tools.*] — the team and its tools
+#
+# The Chief of Staff's profile, the Bots (coding team members, each on one
+# machine) and the tools routines use.  Settings > Chief of Staff and My Bots
+# edit the first two; the Automation page's Tools section edits tools.
+# Routines ([scenarios.*]) are easiest to build by describing them to the Chief
+# of Staff, or by drawing them on the Automation page.
+# --------------------------------------------------------------------------
+# [chief]
+# display_name = "Chief of Staff"
+# role = "Planning and coordination"
+#
+# [operators.atlas]
+# display_name = "Atlas"
+# avatar = "compass"
+# machine = "linuxOX"
+# allowed_harnesses = ["claude"]
+# preferred_harness = "claude"
+# description = "Fixer"
+# personality = "Calm and thorough"
+# model = ""              # empty: the harness's own default
+#
+# [tools.gpt_review]
+# label = "GPT deep review"
+# description = "Review an exact branch commit range and return findings classified CRITICAL, HIGH, MEDIUM or LOW."
+# adapter = "gpt_bridge"   # reports: reported, failed
+# enabled = true
+# agent = "gpt"            # the harness that runs the review
+#
+# [tools.chief_of_staff]
+# label = "Chief of Staff assessment"
+# description = "Read the review report and decide what happens next."
+# adapter = "chief_of_staff"   # the step names its own outcomes
+# enabled = true
+#
+# [tools.fixer_bot]
+# label = "Fixer Bot"
+# description = "A free fixer Bot fixes the findings, reviews its own work, commits and pushes."
+# adapter = "fixer_bot"    # reports: pushed, failed
+# enabled = true
+#
+# [tools.integration_merge]
+# label = "Merge into integration branch"
+# description = "Merge the exact reviewed commit into the routine's integration branch; never forced."
+# adapter = "git_merge"    # reports: merged, failed
+# enabled = true
