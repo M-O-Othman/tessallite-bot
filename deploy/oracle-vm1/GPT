@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# GPT — the review bridge in Elkabeer: sends a prompt to the ChatGPT page through
+# /shared/repos/chatgpt-cli and writes the answer to --out. Same interface as the GPT
+# command on linuxOX:  GPT [--new-chat] [--verbose] --out PATH "prompt"
+# Exit codes: 0 answer written, 1 ChatGPT failed (reason on stderr), 2 usage error.
+set -u
+REPO=/shared/repos/chatgpt-cli
+OUT=""
+PROMPT=""
+EXTRA=()
+usage() { echo 'Usage: GPT [--new-chat] [--verbose] --out PATH "prompt"' >&2; exit 2; }
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --out) [ $# -ge 2 ] || usage; OUT="$2"; shift 2 ;;
+        --verbose) EXTRA+=(--verbose); shift ;;
+        --new-chat) EXTRA+=(--new-chat); shift ;;
+        -h|--help) usage ;;
+        -*) echo "GPT: unknown option: $1" >&2; usage ;;
+        *) PROMPT="${PROMPT:+$PROMPT }$1"; shift ;;
+    esac
+done
+[ -n "$PROMPT" ] || usage
+# There is no display in the container: the browser runs headless.
+export HEADLESS="${HEADLESS:-true}"
+# One ChatGPT browser session at a time.
+mkdir -p /root/.local/state/elkabeer
+exec 9>/root/.local/state/elkabeer/gpt.lock
+flock 9
+STDOUT_LOG="$(mktemp)"; STDERR_LOG="$(mktemp)"
+python3 "$REPO/scripts/run.py" chatgpt.py "${EXTRA[@]}" --prompt "$PROMPT" \
+    --model latest --effort max --mode browser --timeout 0 --raw >"$STDOUT_LOG" 2>"$STDERR_LOG"
+RC=$?
+if [ $RC -ne 0 ]; then cat "$STDERR_LOG" >&2; rm -f "$STDOUT_LOG" "$STDERR_LOG"; exit 1; fi
+if [ -n "$OUT" ]; then cat "$STDOUT_LOG" >"$OUT"; else cat "$STDOUT_LOG"; fi
+rm -f "$STDOUT_LOG" "$STDERR_LOG"

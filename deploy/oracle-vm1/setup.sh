@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Tessallite Bot on Oracle VM 1 — idempotent setup. Run on the VM as root:
+#
+#   sudo bash /opt/agents/elkabeer/setup.sh            # install or update
+#   ... | sudo bash /opt/agents/elkabeer/setup.sh       # first install: the web token on stdin
+#
+# Every step checks before it acts, so running it again only updates what changed:
+#   1. Elkabeer: clone or fast-forward /root/tessallite-bot from git.tessallite.io
+#   2. copy this folder's runtime files to /opt/agents/elkabeer and compose.override.yaml
+#      to /opt/agents (backups of changed files: <file>.bak-<time>)
+#   3. Elkabeer: Python environment for the bot, Caddy, the GPT bridge environment
+#   4. Elkabeer: SSH key for the team containers (public half in /opt/agents/authorized_keys)
+#   5. every container: the sample checkout and the worktree folder
+#   6. Elkabeer: configuration from config.template.toml and the token .env, when missing
+#   7. the VM firewall opens 80 and 443; Elkabeer is recreated only when its compose
+#      definition changed
+#   8. waits until the bot answers on Elkabeer's loopback
+# Secrets are never printed. The token is read from stdin only when no .env exists yet.
+set -euo pipefail
+
+AGENTS=/opt/agents
+DEPLOY=$AGENTS/elkabeer
+ELK=Elkabeer
+TEAM=(Faza3 Hazal2om Hagras Jonny Hadeya)
+BOT_URL=https://git.tessallite.io/tessallite/tessallite-bot.git
+SAMPLE_URL=https://git.tessallite.io/tessallite/File-Commander.git
+CADDY_VERSION=2.11.7
+STAMP=$(date +%Y%m%d-%H%M%S)
+
+# The whole script is one function, so bash has read all of it before step 2 replaces this file.
+main() {
+say() { printf '== %s\n' "$*"; }
+in_c() { local c=$1; shift; docker exec -i "$c" bash -c "$*"; }
+[ "$(id -u)" = 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
+
+# Read the token now, before anything else uses stdin.
+TOKEN=""
+if ! docker exec "$ELK" test -s /root/.config/tessallite-bot/.env; then
+    if [ -t 0 ]; then
+        echo "no /root/.config/tessallite-bot/.env in $ELK: pipe the web token on stdin" >&2
+        exit 1
+    fi
+    IFS= read -r TOKEN || true
+    [ -n "$TOKEN" ] || { echo "the token on stdin is empty" >&2; exit 1; }
+fi
+
+say "1. tessallite-bot in $ELK"
+in_c "$ELK" "set -e
+  if [ -d /root/tessallite-bot/.git ]; then git -C /root/tessallite-bot pull -q --ff-only
+  else git clone -q $BOT_URL /root/tessallite-bot; fi
+  git -C /root/tessallite-bot log --oneline -1"
+
+say "2. runtime files"
+install -d -m 755 "$DEPLOY"
+SRC=$(mktemp -d)
+docker cp "$ELK:/root/tessallite-bot/deploy/oracle-vm1/." "$SRC/"
+place() {   # place <source> <target> <mode>: copy when different, keep a backup
+    if [ -f "$2" ] && cmp -s "$1" "$2"; then return 0; fi
+    if [ -f "$2" ]; then cp -p "$2" "$2.bak-$STAMP"; fi
+    install -m "$3" "$1" "$2"
+    echo "   updated $2"
+}
+for f in elkabeer-start.sh tessallite-bot-run.sh; do place "$SRC/$f" "$DEPLOY/$f" 755; done
+for f in Caddyfile ssh-team.conf GPT config.template.toml setup.sh README.md; do
+    place "$SRC/$f" "$DEPLOY/$f" 644
+done
+place "$SRC/compose.override.yaml" "$AGENTS/compose.override.yaml" 644
+rm -rf "$SRC"
+
+say "3. Python environment, Caddy and the GPT bridge in $ELK"
+in_c "$ELK" "set -e
+  # Debian's python3 has no ensurepip here: create the venv without pip, then bootstrap pip.
+  boot() { [ -x \"\$1/bin/pip\" ] && return 0
+    python3 -m venv --without-pip \"\$1\"
+    curl -fsSL https://bootstrap.pypa.io/get-pip.py -o /root/tmp/get-pip.py
+    \"\$1/bin/python\" /root/tmp/get-pip.py -q; }
+  mkdir -p /root/tmp /root/.local/bin /root/.venvs
+  boot /root/.venvs/tessallite-bot
+  /root/.venvs/tessallite-bot/bin/pip install -q -e /root/tessallite-bot
+  boot /shared/repos/chatgpt-cli/.venv
+  /shared/repos/chatgpt-cli/.venv/bin/pip install -q -r /shared/repos/chatgpt-cli/requirements.txt
+  install -m 755 /root/tessallite-bot/deploy/oracle-vm1/GPT /root/.local/bin/GPT
+  if ! /root/.local/bin/caddy version 2>/dev/null | grep -q '^v$CADDY_VERSION '; then
+    cd /root/tmp
+    base=https://github.com/caddyserver/caddy/releases/download/v$CADDY_VERSION
+    curl -fsSLO \$base/caddy_${CADDY_VERSION}_linux_arm64.tar.gz
+    curl -fsSLO \$base/caddy_${CADDY_VERSION}_checksums.txt
+    grep ' caddy_${CADDY_VERSION}_linux_arm64.tar.gz\$' caddy_${CADDY_VERSION}_checksums.txt | sha512sum -c -
+    tar -xzf caddy_${CADDY_VERSION}_linux_arm64.tar.gz caddy
+    install -m 755 caddy /root/.local/bin/caddy
+    rm -f caddy caddy_${CADDY_VERSION}_linux_arm64.tar.gz caddy_${CADDY_VERSION}_checksums.txt
+  fi
+  /root/.local/bin/caddy version | cut -d' ' -f1"
+
+say "4. SSH from $ELK to the team"
+in_c "$ELK" "set -e
+  [ -f /root/.ssh/id_ed25519 ] || ssh-keygen -q -t ed25519 -N '' -C elkabeer-bot -f /root/.ssh/id_ed25519
+  install -m 600 /root/tessallite-bot/deploy/oracle-vm1/ssh-team.conf /root/.ssh/team.conf
+  touch /root/.ssh/config; chmod 600 /root/.ssh/config
+  if ! grep -qx 'Include team.conf' /root/.ssh/config; then
+    { echo 'Include team.conf'; cat /root/.ssh/config; } > /root/.ssh/config.new
+    mv /root/.ssh/config.new /root/.ssh/config; chmod 600 /root/.ssh/config
+  fi"
+PUB=$(docker exec "$ELK" cat /root/.ssh/id_ed25519.pub)
+if ! grep -qxF "$PUB" "$AGENTS/authorized_keys"; then
+    cp -p "$AGENTS/authorized_keys" "$AGENTS/authorized_keys.bak-$STAMP"
+    printf '%s\n' "$PUB" >> "$AGENTS/authorized_keys"
+    echo "   added Elkabeer's key to $AGENTS/authorized_keys"
+fi
+
+say "5. sample checkout and worktree folder in every container"
+for c in "$ELK" "${TEAM[@]}"; do
+    in_c "$c" "set -e
+      mkdir -p /root/work/checkouts /root/work/worktrees /root/.local/share/tessallite-bot
+      if [ -d /root/work/checkouts/File-Commander/.git ]; then
+        git -C /root/work/checkouts/File-Commander fetch -q --prune origin
+      else git clone -q $SAMPLE_URL /root/work/checkouts/File-Commander; fi
+      echo \"   $c: \$(git -C /root/work/checkouts/File-Commander rev-parse --short HEAD)\""
+done
+
+say "6. configuration and token in $ELK"
+in_c "$ELK" "set -e
+  mkdir -p /root/.config/tessallite-bot; chmod 700 /root/.config/tessallite-bot
+  if [ ! -f /root/.config/tessallite-bot/config.toml ]; then
+    cp /root/tessallite-bot/deploy/oracle-vm1/config.template.toml /root/.config/tessallite-bot/config.toml
+    echo '   configuration created from the template'
+  fi"
+if [ -n "$TOKEN" ]; then
+    printf 'TESSALLITE_BOT_WEB_TOKEN=%s\n' "$TOKEN" | docker exec -i "$ELK" bash -c \
+        'umask 077; cat > /root/.config/tessallite-bot/.env'
+    echo "   token written to /root/.config/tessallite-bot/.env (600)"
+fi
+TOKEN=""
+
+say "7. firewall and container"
+if systemctl is-active -q firewalld; then
+    changed=0
+    for s in http https; do
+        firewall-cmd -q --query-service=$s || { firewall-cmd -q --permanent --add-service=$s; changed=1; }
+    done
+    [ $changed = 0 ] || firewall-cmd -q --reload
+    echo "   firewalld: $(firewall-cmd --list-services)"
+fi
+(cd "$AGENTS" && docker compose up -d elkabeer)
+
+say "8. waiting for the bot"
+for _ in $(seq 1 60); do
+    if docker exec "$ELK" curl -fsS -o /dev/null http://127.0.0.1:8123/; then
+        echo "   the bot answers on 127.0.0.1:8123 in $ELK"; return 0
+    fi
+    sleep 2
+done
+echo "the bot did not answer; see /root/.local/state/elkabeer/tessallite-bot.log in $ELK" >&2
+exit 1
+}
+
+main "$@"

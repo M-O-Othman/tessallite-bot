@@ -1,0 +1,7 @@
+# Caddy in the Elkabeer container: HTTPS for automation.tessallite.io with an automatic
+# certificate (stored in /root/.local/share/caddy), forwarded to the bot on loopback.
+# The bot still requires its token on every /api/ request.
+automation.tessallite.io {
+	encode gzip
+	reverse_proxy 127.0.0.1:8123
+}

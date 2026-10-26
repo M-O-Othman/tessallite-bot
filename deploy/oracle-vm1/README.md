@@ -1,0 +1,141 @@
+# Tessallite Bot on Oracle VM 1
+
+The bot, its gateway and its team run in the Docker containers on Oracle VM 1
+(`instance-20260925-2233`, 132.145.24.186, Oracle Linux 9, aarch64). The compose project
+is `/opt/agents`.
+
+## What runs where
+
+| Container | Runs | Reached as |
+|---|---|---|
+| Elkabeer (3 GB, 2 CPU) | `tessallite-bot web` on 127.0.0.1:8123, Caddy on 80/443, the GPT review bridge, the Chief of Staff harness (codex), the controller's sample checkout | https://automation.tessallite.io ; SSH on VM loopback 2200 |
+| Faza3, Hazal2om, Hagras, Jonny, Hadeya (1.5 GB, 1 CPU) | one fixer Bot each (codex, claude); the bot's sample checkout | from Elkabeer: `ssh faza3` (and so on) on the compose network; SSH on VM loopback 2201-2205 |
+
+Inside Elkabeer:
+
+| Path | Contents |
+|---|---|
+| `/root/tessallite-bot` | clone of git.tessallite.io/tessallite/tessallite-bot (`main`), updated with `git pull` |
+| `/root/.venvs/tessallite-bot` | the bot's Python environment (`pip install -e`) |
+| `/root/.config/tessallite-bot/config.toml` | the configuration (started from `config.template.toml`) |
+| `/root/.config/tessallite-bot/.env` | `TESSALLITE_BOT_WEB_TOKEN=...`, mode 600 |
+| `/root/.local/share/tessallite-bot` | database, plans, reports, decisions |
+| `/root/.local/share/caddy` | Caddy's certificates |
+| `/root/.local/state/elkabeer/*.log` | logs of sshd, the bot and Caddy |
+| `/root/.local/bin/GPT`, `/root/.local/bin/caddy` | the review bridge command and Caddy |
+
+Every container: `/root/work/checkouts/File-Commander` (the bot's clone of the sample) and
+`/root/work/worktrees` (one worktree per job). `/root` is each container's named volume, so
+all of this survives a container being recreated.
+
+On the VM: `/opt/agents/compose.override.yaml` (Elkabeer's command, ports 80/443, the
+read-only mount of `/opt/agents/elkabeer`) and `/opt/agents/elkabeer/` (the files of this
+folder).
+
+## Supervision
+
+The containers run without systemd. Elkabeer's command is `elkabeer-start.sh` under `tini`
+(`init: true`): it keeps three processes running (sshd, the bot, Caddy) and starts each
+again 5 seconds after it exits. The container's `restart: unless-stopped` brings everything
+back after a Docker or VM restart. Stopping the bot never stops a running job: workers run
+detached (`setsid`) in their own containers.
+
+## Network
+
+- OCI security list of the VM's subnet: ingress TCP 80 and 443 from 0.0.0.0/0 (plus the
+  existing SSH 22). The VM firewall (firewalld) allows `http` and `https`.
+- Only Elkabeer publishes 80 and 443. Every container's SSH port listens on 127.0.0.1 of the
+  VM only.
+- Caddy obtains the certificate for `automation.tessallite.io` automatically; the DNS A
+  record `automation.tessallite.io -> 132.145.24.186` must exist.
+- The bot listens on 127.0.0.1 inside Elkabeer and refuses every `/api/` request without the
+  token.
+
+## Install or update
+
+From linuxOX (or any machine with the VM key):
+
+```bash
+VM="ssh -i ~/.ssh/oracle_vm_1.key opc@132.145.24.186"
+# update: pulls the bot, refreshes the files, recreates Elkabeer only when its definition changed
+$VM sudo bash /opt/agents/elkabeer/setup.sh
+```
+
+First install (no `.env` in Elkabeer yet): copy the script once and pass the token on stdin.
+
+```bash
+scp -i ~/.ssh/oracle_vm_1.key deploy/oracle-vm1/setup.sh opc@132.145.24.186:/tmp/setup.sh
+gcloud secrets versions access latest --secret TESSALLITE_BOT_VM1_WEB_TOKEN --project tessallite-io \
+  | $VM sudo bash /tmp/setup.sh
+```
+
+The script is idempotent: run it again after every change to this folder. It never
+overwrites `config.toml` or `.env` once they exist.
+
+## Restart
+
+```bash
+$VM sudo docker exec Elkabeer pkill -f 'tessallite_bot web'   # the bot is back within 5 s
+$VM sudo docker exec Elkabeer pkill -x caddy                   # Caddy, the same way
+$VM 'cd /opt/agents && sudo docker compose restart elkabeer'   # the whole container
+$VM sudo docker exec Elkabeer tail -f /root/.local/state/elkabeer/tessallite-bot.log
+```
+
+## Roll back
+
+```bash
+$VM sudo docker exec Elkabeer git -C /root/tessallite-bot log --oneline -5
+$VM sudo docker exec Elkabeer git -C /root/tessallite-bot checkout <commit>   # detached
+$VM sudo docker exec Elkabeer pkill -f 'tessallite_bot web'
+```
+
+Return to the current code with `git -C /root/tessallite-bot checkout main` and run
+`setup.sh`. A configuration change made from the pages keeps a backup next to
+`config.toml`; copy the backup back and restart the bot. To undo the deployment's compose
+change, remove `/opt/agents/compose.override.yaml` and run
+`cd /opt/agents && sudo docker compose up -d elkabeer`.
+
+## Rotate the token
+
+```bash
+NEW=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+printf '%s' "$NEW" | gcloud secrets versions add TESSALLITE_BOT_VM1_WEB_TOKEN --data-file=- --project tessallite-io
+printf 'TESSALLITE_BOT_WEB_TOKEN=%s\n' "$NEW" | $VM sudo docker exec -i Elkabeer \
+  bash -c 'umask 077; cat > /root/.config/tessallite-bot/.env'
+unset NEW
+$VM sudo docker exec Elkabeer pkill -f 'tessallite_bot web'
+```
+
+Then paste the new token in the page (gear, **This browser**).
+
+## Sign-ins (the owner, once per container)
+
+Nothing is copied between machines; each container keeps its own sign-ins in `/root`.
+
+```bash
+ssh -i ~/.ssh/oracle_vm_1.key -t opc@132.145.24.186 sudo docker exec -it Faza3 codex login --device-auth
+ssh -i ~/.ssh/oracle_vm_1.key -t opc@132.145.24.186 sudo docker exec -it Faza3 claude   # then /login
+```
+
+Repeat for Hazal2om, Hagras, Jonny, Hadeya and Elkabeer (Elkabeer's codex runs the Chief of
+Staff). The ChatGPT page for GPT reviews: see **GPT review sign-in** below.
+
+## GPT review sign-in
+
+`/root/.local/bin/GPT` in Elkabeer drives the ChatGPT page through
+`/shared/repos/chatgpt-cli`, headless. See the notes in the deployment plan
+(`work/oracle-vm1-deployment-plan.md`) for the current state of this step.
+
+## Add a team container
+
+1. In `/opt/agents/compose.yaml`, copy the `faza3` service with a new name, container name,
+   hostname, Git identity, loopback SSH port (2206, ...) and its own `<name>-home` volume
+   (back up the file first: `cp compose.yaml compose.yaml.bak-$(date +%s)`); then
+   `cd /opt/agents && sudo docker compose up -d <name>`.
+2. Add the lowercase name to the `Host` line of `ssh-team.conf` and to `TEAM` in `setup.sh`;
+   commit, push, run `setup.sh` (it clones the sample there and refreshes Elkabeer's SSH
+   configuration).
+3. Sign the harnesses in on the new container (above).
+4. In Elkabeer's configuration add `[machines.<name>]` and `[operators.<name>]` like the
+   others (Settings pages, or ask Elkabeer), then probe the machine (Settings > Machines >
+   Probe, or `POST /api/machines/test-all`).

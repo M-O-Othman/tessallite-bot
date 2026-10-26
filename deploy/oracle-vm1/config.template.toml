@@ -1,0 +1,551 @@
+# Tessallite Bot on Oracle VM 1 (Elkabeer container) — configuration template, no secrets.
+#
+# setup.sh copies this file to /root/.config/tessallite-bot/config.toml in Elkabeer when no
+# configuration exists there yet; after that the file on the volume is the authority (edit it
+# from the Settings pages or through Elkabeer). The web token lives in the .env next to it
+# (TESSALLITE_BOT_WEB_TOKEN); Git and harness sign-ins stay in each container.
+#
+# Layout in every container:  /root/work/checkouts/File-Commander  the bot's clone
+#                             /root/work/worktrees                 one worktree per job
+#                             /root/.local/share/tessallite-bot    state
+
+[paths]
+state_root     = "/root/.local/share/tessallite-bot"
+database       = "/root/.local/share/tessallite-bot/state.sqlite3"
+plans_dir      = "/root/.local/share/tessallite-bot/plans"
+local_work_dir = "/root/.local/share/tessallite-bot/work"
+
+[git]
+repository = "tessallite/File-Commander"
+remote_url = "https://git.tessallite.io/tessallite/File-Commander.git"
+allowed_remotes = [
+  "https://git.tessallite.io/tessallite/File-Commander.git",
+  "https://git.tessallite.io/tessallite/File-Commander",
+]
+fetch_before_run = false
+allow_dirty_worktree = false
+
+# The Chief of Staff (conversation, routine decisions) and the planner use this harness on
+# Elkabeer itself.
+[planner]
+agent = "codex"
+max_passes = 2
+follow_up_requires_dependency = true
+timeout_seconds = 900
+system_prompt = """
+You are the plan interpreter of tessallite_bot.  You turn ONE user workplan into a small
+JSON job list.  You never execute anything and you never widen the plan.
+
+Rules:
+- The user workplan is the only authority.  Never invent work, machines, agents,
+  branches, issue numbers, commit SHAs or test commands.
+- "get the issues" means retrieve and report issues, not fix, close, push, review
+  or merge them.
+- A job that writes code, creates a branch, pushes, invokes a review or touches
+  the main branch requires an explicit instruction in the workplan.  If the
+  workplan does not name the target, use the most restrictive mode that still
+  lets the job report what it found.
+- Use only the machines, agents and modes listed below.
+- `depends_on` may only reference job ids from this same list.
+- `instructions` is the exact task for that worker, in the user's own words
+  where possible.  It may not exceed the workplan.
+
+Output ONLY a JSON object, no prose, no markdown fence:
+
+{
+  "jobs": [
+    {
+      "id": "J1",
+      "machine": "<machine name from the list below>",
+      "agent": "<agent installed on that machine>",
+      "mode": "<one of the modes listed below>",
+      "branch": null,
+      "depends_on": [],
+      "instructions": "<the task for this worker>"
+    }
+  ]
+}
+
+If the workplan needs a decision that depends on an earlier job's real result,
+express that with `depends_on` and keep the later job's instructions generic
+enough to be completed from the real result.  If a JSON job list is impossible,
+return {"jobs": []}.
+
+Optional job fields (leave them out when they do not apply):
+- "repository": a repository name from the list below; leave it out for the default repository.
+- "branch_rule": "dynamic" when the workplan asks for a new branch without naming it; the
+  coordinator then names the branch. Otherwise give the named "branch".
+- "machine": "any" when the workplan lets the coordinator choose the machine.
+- "requires": a list of machine capabilities the job needs.
+- "needs_approval": true when the workplan says a step must wait for the owner's approval.
+- "operator": the name of a configured operator when the workplan addresses one ("Ask Atlas
+  to ..."); the coordinator then uses that operator's machine and, unless the workplan names
+  a harness, its preferred harness. Leave "machine" and "agent" out in that case.
+- "purpose": what the job is for, one of: inspect, implement, fix, test, review, deploy,
+  merge, other. A label only; it never widens what the job may do.
+"""
+extra_instructions = ""
+
+[worker]
+governing_files = ["README.md", "Documentation.md"]
+extra_instructions = ""
+include_full_plan = true
+verify_remote_before_run = true
+require_clean_worktree = false
+result_file = "result.json"
+lock_file = "machine.lock"
+lock_wait_seconds = 0.0
+protected_branches = ["main"]
+detect_foreign_agents = true
+block_on_foreign_agent = false
+
+[dispatch]
+poll_interval_seconds   = 5.0
+max_jobs_per_machine    = 1
+ssh_connect_timeout     = 15
+remote_command_timeout  = 120
+result_poll_seconds     = 5.0
+
+[validation]
+allowed_modes = ["read", "code", "main-write"]
+require_branch_in_plan = true
+require_plan_mentions_machine = true
+max_jobs_per_plan = 32
+plan_id_prefix   = "P"
+
+[modes.read]
+writes = false
+allows_branch_creation = false
+allows_main = false
+requires_named_branch = false
+
+[modes.code]
+writes = true
+allows_branch_creation = false
+allows_main = false
+requires_named_branch = true
+
+[modes.main-write]
+writes = true
+allows_branch_creation = false
+allows_main = true
+requires_named_branch = true
+
+# --------------------------------------------------------------------------
+# Harnesses (same structure as the linuxOX controller)
+# --------------------------------------------------------------------------
+[agents.codex]
+command = "codex"
+args = ["exec", "--skip-git-repo-check", "-C", "{repo}", "-s", "{sandbox}",
+        "--output-last-message", "{message_file}", "-"]
+prompt_via = "stdin"
+message_file = true
+timeout_seconds = 3600
+model_args = ["-m", "{model}"]
+effort_args = ["-c", "model_reasoning_effort={effort}"]
+model_position = 1
+
+[agents.codex.sandbox_by_mode]
+read = "read-only"
+code = "workspace-write"
+"main-write" = "workspace-write"
+
+[agents.claude]
+command = "claude"
+args = ["-p"]
+prompt_via = "stdin"
+message_file = false
+timeout_seconds = 3600
+model_args = ["--model", "{model}"]
+effort_args = ["--effort", "{effort}"]
+model_position = 1
+
+[agents.claude.extra_args_by_mode]
+read = ["--allowedTools", "Read,Grep,Glob,Bash(git *)"]
+code = ["--permission-mode", "acceptEdits", "--allowedTools", "Read,Edit,Write,Grep,Glob,Bash(git *),Bash(ls *),Bash(cat *),Bash(tail *),Bash(grep *),Bash(python3 *)"]
+"main-write" = []
+
+# pi needs its provider key on the machine before a machine lists it in `agents`.
+[agents.pi]
+command = "pi"
+args = ["-p", "--no-session", "--model", "deepseek/deepseek-v4-pro", "--thinking", "high"]
+prompt_via = "stdin"
+message_file = false
+timeout_seconds = 3600
+
+[agents.pi.extra_args_by_mode]
+read = ["--tools", "read,bash"]
+
+# The GPT review bridge: /root/.local/bin/GPT in Elkabeer drives the ChatGPT page through
+# /shared/repos/chatgpt-cli (see deploy/oracle-vm1/README.md for the sign-in).
+[agents.gpt]
+command = "GPT"
+args = ["--new-chat", "--out", "{message_file}"]
+prompt_via = "arg"
+message_file = true
+output_file = "Deep-review findings.md"
+require_nonempty_output = true
+prompt_content = "task"
+timeout_seconds = 3600
+
+[agents.gpt.env]
+CHATGPT_REQUIRE_TEXT = "REVIEW_SHA"
+
+# --------------------------------------------------------------------------
+# Machines: Elkabeer (this container) and the five team containers
+# --------------------------------------------------------------------------
+# Elkabeer runs the GPT reviews; its checkout is also the controller's (fetch, merge).
+[machines.elkabeer]
+enabled = true
+local = true
+ssh = "localhost"
+ssh_user = "root"
+ssh_options = []
+agents = ["gpt"]
+python = "python3"
+remote_state_dir = "/root/.local/share/tessallite-bot/local-jobs"
+worktree_root = "/root/work/worktrees"
+create_worktree = true
+cleanup_worktree = true
+capabilities = ["gpt-review"]
+max_jobs = 1
+
+[machines.elkabeer.checkouts]
+sample = "/root/work/checkouts/File-Commander"
+
+[machines.faza3]
+enabled = true
+ssh = "faza3"                 # the container on the compose network (/root/.ssh/team.conf)
+ssh_user = "root"
+ssh_options = []
+local = false
+agents = ["codex", "claude"]
+python = "python3"
+remote_state_dir = "/root/.local/share/tessallite-bot"
+worktree_root = "/root/work/worktrees"
+create_worktree = true
+cleanup_worktree = true
+max_jobs = 1
+
+[machines.faza3.checkouts]
+sample = "/root/work/checkouts/File-Commander"
+
+[machines.hazal2om]
+enabled = true
+ssh = "hazal2om"                 # the container on the compose network (/root/.ssh/team.conf)
+ssh_user = "root"
+ssh_options = []
+local = false
+agents = ["codex", "claude"]
+python = "python3"
+remote_state_dir = "/root/.local/share/tessallite-bot"
+worktree_root = "/root/work/worktrees"
+create_worktree = true
+cleanup_worktree = true
+max_jobs = 1
+
+[machines.hazal2om.checkouts]
+sample = "/root/work/checkouts/File-Commander"
+
+[machines.hagras]
+enabled = true
+ssh = "hagras"                 # the container on the compose network (/root/.ssh/team.conf)
+ssh_user = "root"
+ssh_options = []
+local = false
+agents = ["codex", "claude"]
+python = "python3"
+remote_state_dir = "/root/.local/share/tessallite-bot"
+worktree_root = "/root/work/worktrees"
+create_worktree = true
+cleanup_worktree = true
+max_jobs = 1
+
+[machines.hagras.checkouts]
+sample = "/root/work/checkouts/File-Commander"
+
+[machines.jonny]
+enabled = true
+ssh = "jonny"                 # the container on the compose network (/root/.ssh/team.conf)
+ssh_user = "root"
+ssh_options = []
+local = false
+agents = ["codex", "claude"]
+python = "python3"
+remote_state_dir = "/root/.local/share/tessallite-bot"
+worktree_root = "/root/work/worktrees"
+create_worktree = true
+cleanup_worktree = true
+max_jobs = 1
+
+[machines.jonny.checkouts]
+sample = "/root/work/checkouts/File-Commander"
+
+[machines.hadeya]
+enabled = true
+ssh = "hadeya"                 # the container on the compose network (/root/.ssh/team.conf)
+ssh_user = "root"
+ssh_options = []
+local = false
+agents = ["codex", "claude"]
+python = "python3"
+remote_state_dir = "/root/.local/share/tessallite-bot"
+worktree_root = "/root/work/worktrees"
+create_worktree = true
+cleanup_worktree = true
+max_jobs = 1
+
+[machines.hadeya.checkouts]
+sample = "/root/work/checkouts/File-Commander"
+
+[aliases]
+elkabeer = "elkabeer"
+faza3 = "faza3"
+hazal2om = "hazal2om"
+hagras = "hagras"
+jonny = "jonny"
+hadeya = "hadeya"
+
+[repositories.sample]
+display_name = "File-Commander (sample)"
+description = "File-Commander sample project on git.tessallite.io, used to exercise the bot"
+default = true
+remote_url = "https://git.tessallite.io/tessallite/File-Commander.git"
+allowed_remotes = ["https://git.tessallite.io/tessallite/File-Commander.git", "https://git.tessallite.io/tessallite/File-Commander"]
+protected_branches = ["main", "lite-version"]
+allow_protected_writes = []
+base_branch = "main"
+branch_pattern = "bot/{plan_id}-{task}"
+# the repository is private: the reviewer cannot open it, so the change goes in the prompt
+review_by = "diff"
+instructions = """
+Push with `git push origin HEAD:<branch>` to git.tessallite.io; never force-push.
+Keep temporary files in a folder next to your worktree (../scratch), never in /tmp.
+"""
+
+[notifications.owner-log]
+kind = "file"
+path = "/root/.local/share/tessallite-bot/notifications.jsonl"
+events = ["started", "finished", "failed", "blocked", "stopped", "approval", "converged"]
+
+[chat]
+confirm_before_dispatch = true
+recent_plans = 10
+
+# Caddy (same container) serves https://automation.tessallite.io and forwards to this port.
+[web]
+host = "127.0.0.1"
+port = 8123
+token_env = "TESSALLITE_BOT_WEB_TOKEN"
+background_tick = true
+background_tick_interval_seconds = 5.0
+cors_origins = []
+
+[chief]
+display_name = "Elkabeer"
+role = "Chief of staff"
+
+[operators.faza3]
+display_name = "Faza3"
+avatar = "prism"
+machine = "faza3"
+allowed_harnesses = ["codex", "claude"]
+preferred_harness = "codex"
+description = "Fixer and self-reviewer"
+personality = "Sceptical and exacting. Assumes the first fix is incomplete, re-reads the diff twice, and refuses to push until the own deep review is clean."
+model = ""                    # empty: the harness's own default; set per Bot through Elkabeer
+
+[operators.hazal2om]
+display_name = "Hazal2om"
+avatar = "compass"
+machine = "hazal2om"
+allowed_harnesses = ["codex", "claude"]
+preferred_harness = "codex"
+description = "Fixer and self-reviewer"
+personality = "Methodical and calm. Reads the whole finding before touching code, fixes the root cause, and explains each change in one plain sentence."
+model = ""                    # empty: the harness's own default; set per Bot through Elkabeer
+
+[operators.hagras]
+display_name = "Hagras"
+avatar = "keystone"
+machine = "hagras"
+allowed_harnesses = ["codex", "claude"]
+preferred_harness = "codex"
+description = "Fixer and self-reviewer"
+personality = "Pragmatic and fast. Prefers the smallest correct change, keeps commits narrow, and flags anything that looks like scope creep instead of fixing it."
+model = ""                    # empty: the harness's own default; set per Bot through Elkabeer
+
+[operators.jonny]
+display_name = "Jonny"
+avatar = "orbit"
+machine = "jonny"
+allowed_harnesses = ["codex", "claude"]
+preferred_harness = "codex"
+description = "Fixer and self-reviewer"
+personality = "Careful with tests. Reproduces the finding first, writes the smallest test that proves the fix, and keeps the change to the reported files."
+model = ""                    # empty: the harness's own default; set per Bot through Elkabeer
+
+[operators.hadeya]
+display_name = "Hadeya"
+avatar = "wave"
+machine = "hadeya"
+allowed_harnesses = ["codex", "claude"]
+preferred_harness = "codex"
+description = "Fixer and self-reviewer"
+personality = "Patient and precise. Checks every caller of what she changes and says plainly what she did not verify."
+model = ""                    # empty: the harness's own default; set per Bot through Elkabeer
+
+# --------------------------------------------------------------------------
+# Tools
+# --------------------------------------------------------------------------
+[tools.gpt_review]
+label = "GPT deep review"
+description = "Review an exact branch commit range and return findings classified CRITICAL, HIGH, MEDIUM or LOW."
+adapter = "gpt_bridge"
+enabled = true
+projects = ["sample"]
+agent = "gpt"
+
+[tools.gpt_review.parameters.repository]
+type = "string"
+description = "Configured repository id"
+required = true
+
+[tools.gpt_review.parameters.branch]
+type = "string"
+description = "Exact branch to inspect"
+required = true
+
+[tools.gpt_review.parameters.base_sha]
+type = "string"
+description = "Base commit SHA"
+required = true
+
+[tools.gpt_review.parameters.head_sha]
+type = "string"
+description = "Exact target commit SHA"
+required = true
+
+[tools.chief_of_staff]
+label = "Chief of Staff assessment"
+description = "Read the review report and decide: needs fixing (HIGH or CRITICAL), ready to merge, or, for the integration branch, trusted or waived as insignificant with a recorded reason."
+adapter = "chief_of_staff"
+enabled = true
+projects = ["sample"]
+
+[tools.chief_of_staff.parameters.branch]
+type = "string"
+description = "Branch whose report is assessed"
+required = true
+
+[tools.chief_of_staff.parameters.report_id]
+type = "string"
+description = "Identifier of the review report to read"
+required = true
+
+[tools.fixer_bot]
+label = "Fixer Bot"
+description = "A free fixer Bot fixes the reported findings, runs its own deep review, addresses it, then commits and pushes."
+adapter = "fixer_bot"
+enabled = true
+projects = ["sample"]
+
+[tools.fixer_bot.parameters.branch]
+type = "string"
+description = "Branch to fix"
+required = true
+
+[tools.fixer_bot.parameters.report_id]
+type = "string"
+description = "Review report whose findings must be fixed"
+required = true
+
+[tools.integration_merge]
+label = "Merge into integration branch"
+description = "Merge the exact reviewed SHA into the scenario's integration branch, only while that branch is trusted. Never force-pushes."
+adapter = "git_merge"
+enabled = true
+projects = ["sample"]
+
+[tools.integration_merge.parameters.branch]
+type = "string"
+description = "Reviewed source branch"
+required = true
+
+[tools.integration_merge.parameters.head_sha]
+type = "string"
+description = "Exact reviewed SHA to merge"
+required = true
+
+# --------------------------------------------------------------------------
+# The sample routine (linuxOX workday_loop; integration branch on the Forgejo sample)
+# --------------------------------------------------------------------------
+[scenarios.workday_loop]
+enabled = true
+projects = ["sample"]
+description = "Workday loop: queued task branches are reviewed by GPT, assessed by the Chief of Staff, fixed by fixer Bots until no HIGH or CRITICAL remains, then merged into the trusted integration branch."
+integration_branch = "sample-loop-integration"
+start_event = "branch_queued"
+
+[scenarios.workday_loop.policy]
+blocking_severities = ["CRITICAL", "HIGH"]
+minor_severities = ["MEDIUM", "LOW"]
+approving_outcomes = ["ready_to_merge"]
+clean_outcomes = ["trusted"]
+waiver_outcomes = ["waived_insignificant"]
+trust_outcomes = ["trusted", "waived_insignificant"]
+fallback_outcome = "needs_fix"
+integration_start_event = "integration_review"
+merge_requires_trusted_integration = true
+
+[scenarios.workday_loop.steps.branch_queued]
+task = "GPT deep review of the exact pushed SHA; save findings classified by severity"
+tool = "gpt_review"
+[scenarios.workday_loop.steps.branch_queued.outcomes]
+reported = "chief_assesses_branch"
+failed = "$blocked"
+
+[scenarios.workday_loop.steps.chief_assesses_branch]
+task = "Chief of Staff reads the report: HIGH or CRITICAL means the branch is untrusted and goes to the fixers; otherwise it is ready to merge"
+tool = "chief_of_staff"
+[scenarios.workday_loop.steps.chief_assesses_branch.outcomes]
+needs_fix = "fix_branch"
+ready_to_merge = "merge_into_integration"
+unclear = "$pause"
+
+[scenarios.workday_loop.steps.fix_branch]
+task = "Next free fixer Bot, in round-robin order, fixes the findings, runs its own deep review, commits and pushes"
+tool = "fixer_bot"
+[scenarios.workday_loop.steps.fix_branch.outcomes]
+pushed = "branch_queued"
+failed = "$blocked"
+
+[scenarios.workday_loop.steps.merge_into_integration]
+task = "Merge the exact reviewed SHA into the integration branch, only while the integration branch is trusted; the integration branch then gets its own review run"
+tool = "integration_merge"
+[scenarios.workday_loop.steps.merge_into_integration.outcomes]
+merged = "$done"
+failed = "$blocked"
+
+[scenarios.workday_loop.steps.integration_review]
+task = "GPT deep review of the new integration branch SHA; it has priority over every other queued branch"
+tool = "gpt_review"
+[scenarios.workday_loop.steps.integration_review.outcomes]
+reported = "chief_assesses_integration"
+failed = "$blocked"
+
+[scenarios.workday_loop.steps.chief_assesses_integration]
+task = "Chief of Staff decides: no findings means trusted; MEDIUM or LOW only may be waived as insignificant with a recorded reason; anything else needs fixing"
+tool = "chief_of_staff"
+[scenarios.workday_loop.steps.chief_assesses_integration.outcomes]
+trusted = "$done"
+waived_insignificant = "$done"
+needs_fix = "fix_integration"
+unclear = "$pause"
+
+[scenarios.workday_loop.steps.fix_integration]
+task = "Next free fixer Bot fixes the integration branch findings, runs its own deep review, commits and pushes"
+tool = "fixer_bot"
+[scenarios.workday_loop.steps.fix_integration.outcomes]
+pushed = "integration_review"
+failed = "$blocked"

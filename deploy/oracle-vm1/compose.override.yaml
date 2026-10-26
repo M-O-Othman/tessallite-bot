@@ -1,0 +1,10 @@
+# Merged by `docker compose` with /opt/agents/compose.yaml (setup.sh copies it there).
+# Elkabeer also runs Tessallite Bot and Caddy; only Elkabeer publishes 80 and 443.
+# Every container's SSH port stays on the VM's loopback (compose.yaml).
+services:
+  elkabeer:
+    init: true                                   # tini as PID 1 reaps finished jobs
+    command: ["/opt/elkabeer/elkabeer-start.sh"]
+    ports: ["80:80", "443:443"]
+    volumes:
+      - /opt/agents/elkabeer:/opt/elkabeer:ro
