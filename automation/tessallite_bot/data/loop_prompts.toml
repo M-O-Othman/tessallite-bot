@@ -46,7 +46,9 @@ exactly this form:
 
 - [SEVERITY] F<number>: <file>:<line> - <title>. <one-sentence explanation>
 
-SEVERITY is one of: {severities}.
+SEVERITY is one of: {severities}. This is a read-only review: do not create, change or
+delete any file in the repository (a changed file blocks the review); keep any scratch file
+outside it, and do not commit, push, merge or install anything.
 If there are no findings at all, write exactly: NO FINDINGS
 
 End the report with exactly these two plain-text lines, counting every finding above:
