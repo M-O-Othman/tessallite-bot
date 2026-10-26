@@ -240,9 +240,9 @@ def _operators(coordinator, rows, index, unreachable, project: str | None = None
         group["activity"] = narrator.activity_line(group["status"], current or (cards[-1] if cards else None))
         if group["configured"] and group["status"] in {"Idle", "Completed"} and group["id"] in elsewhere:
             group.update(status="Elsewhere", activity=narrator.activity_line("Elsewhere", None))
-        # a configured Operator is always listed; a machine-and-harness group only
-        # while it has something to show (old finished work alone is not shown)
-        if group["configured"] or group["status"] != "Idle":
+        # a configured Bot is always listed; a machine-and-harness group without a Bot
+        # only while it has live work (old finished or failed work alone is not shown)
+        if group["configured"] or group["status"] in {"Working", "Queued", "Waiting"}:
             out.append(group)
     order = {"Working": 0, "Unknown": 1, "Waiting": 2, "Queued": 3, "Blocked": 4, "Completed": 5, "Idle": 6}
     out.sort(key=lambda g: (order.get(g["status"], 9), g["name"].lower()))
