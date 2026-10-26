@@ -172,3 +172,26 @@
   work and both Bots looked busy until the review ended.
 - Fixed: on recovery only a fixer step takes its recorded Bot, and starting a review clears
   `loop_bot`. Test: `test_after_a_restart_a_review_does_not_hold_the_bot_of_an_earlier_fix`.
+
+## OPEN: a fixer's question to the owner is treated as a failed attempt
+
+- Found 2026-10-26: DEMO-DEPLOY (P-20261026-052, -064), EVIDENCE (P-20261026-062) and FIELDLIST
+  (P-20261026-068) fixed their findings and committed, then held the push because test jobs failed
+  that also fail on the base commit, and asked the owner whether to widen the scope. The loop only
+  sees "no new commit pushed", retries with the same instructions, and after three attempts blocks
+  the run; each new attempt starts from origin, so the local commit is orphaned.
+- Owner decision 2026-10-26 17:20: a fix may be pushed when every failing job also fails on the
+  base commit (proved, and listed with Bug IDs). Applied to `[repositories.tessallite].instructions`
+  on linuxOX; the held commits 3a70e53 (DEMO-DEPLOY), 81714ff (EVIDENCE) and 5a26469 (FIELDLIST)
+  were pushed and the branches re-enrolled for review. Copies are kept under
+  `refs/tessallite-bot/kept/<plan>` in the checkouts.
+- Still needed: the loop should recognise a fixer that stops with a question (no push, a local
+  commit, a question in its final message), keep the commit, and ask the owner once instead of
+  retrying.
+
+## OPEN: the settings API silently ignores keys its page does not list
+
+- `PUT /api/settings/repositories/<id>` with a changed `instructions` returned success and a backup
+  but left the file unchanged: `instructions` is not a field of the repositories page in
+  `data/settings_pages.toml`, and keys outside the page are kept as they were. A save should refuse
+  a key it will not write, or the page should list it.
