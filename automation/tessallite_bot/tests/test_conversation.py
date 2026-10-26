@@ -499,6 +499,21 @@ class TestBotModels(ConversationCase):
         self.assertEqual((bot.model, bot.effort), ("small-model", "max"))
         self.assertIn('model = "small-model"', self.coordinator.config.source.read_text())
 
+    def test_the_model_goes_on_the_harness_the_owner_named(self):
+        self.with_model_args()
+        action = {"type": "set_bot_model", "bot": "Ada", "harness": "Claude", "model": "opus"}
+        with self.model_says("Ready for your confirmation.", action):
+            chief_front.submit(self.coordinator, "default", "put Ada on Claude with opus", background=False)
+        self.assertIn("cannot use Claude", self.entries()[-1]["text"])   # never put on another harness
+        action = {**action, "harness": "FakeAgent"}
+        with self.model_says("Ready for your confirmation.", action):
+            chief_front.submit(self.coordinator, "default", "put Ada on fakeagent with opus", background=False)
+        card = self.entries()[-1]
+        self.assertIn("fakeagent with opus", card["text"])
+        chief_front.decide(self.coordinator, card["id"], "yes")
+        bot = self.coordinator.config.operators["ada"]
+        self.assertEqual((bot.preferred_harness, bot.model), ("fakeagent", "opus"))
+
     def test_a_harness_without_model_args_cannot_be_given_a_model(self):
         with self.model_says("Switching.", {"type": "set_bot_model", "bot": "Ada", "model": "x"}):
             chief_front.submit(self.coordinator, "default", "put Ada on x", background=False)

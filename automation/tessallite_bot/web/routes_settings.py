@@ -55,6 +55,8 @@ def _options(coordinator: Coordinator) -> dict[str, list[str]]:
         "modes": sorted(cfg.modes),
         "operators": sorted(cfg.operators),
         "avatars": list(AVATARS),
+        # roles a Bot may hold (the Chief of Staff's pinned role is not offered)
+        "roles": sorted(name for name, role in cfg.roles.items() if not role.pinned),
     }
 
 
@@ -113,7 +115,7 @@ def _coerce(spec: dict[str, Any], value: Any) -> Any:
             return int(value) if kind == "int" else float(value)
         except (TypeError, ValueError):
             raise ConfigError(f"{spec.get('label', key)} must be a number") from None
-    if kind == "list":
+    if kind in ("list", "checks"):
         if value in (None, ""):
             return []
         if isinstance(value, str):

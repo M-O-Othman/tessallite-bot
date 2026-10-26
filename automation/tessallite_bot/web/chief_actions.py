@@ -130,28 +130,43 @@ def _model_card(coordinator: "Coordinator", project: str | None, action: dict[st
         say(coordinator, project, "chief",
              "That does not look like a model or effort name. Tell me the exact name, for example as the harness lists it.")
         return
-    harness_name = coordinator.config.operator_harness(bot)
+    # the harness the owner named (a model belongs to a harness), else the one the Bot uses now
+    allowed = coordinator.config.operator_harnesses(bot)
+    asked = str(action.get("harness") or "").strip()
+    harness_name = next((h for h in allowed if h.lower() == asked.lower()), None) if asked else \
+        coordinator.config.operator_harness(bot)
+    if harness_name is None:
+        say(coordinator, project, "chief",
+             f"**{bot.display_name}** cannot use {asked}; on {bot.machine} it may use "
+             f"{', '.join(allowed) or 'no harness'}. Add the harness to its machine first.")
+        return
     harness = coordinator.config.agents.get(harness_name)
     if (model and not (harness and harness.model_args)) or (effort and not (harness and harness.effort_args)):
         say(coordinator, project, "chief",
-             f"**{bot.display_name}** works with {harness_name}, which does not take a "
-             "model or effort from me. That has to be set in the harness itself.")
+             f"{harness_name} does not take a model or effort from me, so **{bot.display_name}** "
+             "cannot be switched that way. That has to be set in the harness itself.")
         return
-    what = (model or "its harness's default model") + (f" at {effort} effort" if effort else "")
+    what = (model or "the harness's default model") + (f" at {effort} effort" if effort else "")
     say(coordinator, project, "decision",
-         f"Switch **{bot.display_name}** to {what}? It applies from its next task; work in progress is not interrupted.",
+         f"Switch **{bot.display_name}** to {harness_name} with {what}? It applies from its next task; "
+         "work in progress is not interrupted.",
          decision={"options": [
              {"id": "yes", "label": "Switch", "action": {"type": "set_bot_model", "bot": bot.name,
+                                                         "harness": harness_name,
                                                          "model": model, "effort": effort}},
              {"id": "no", "label": "Keep as is", "action": {"type": "none"}},
          ]})
 
 
-def _save_bot_model(coordinator: "Coordinator", bot_id: str, model: str, effort: str) -> None:
-    """Write the Bot's model and effort through the validated, backed-up configuration save."""
+def _save_bot_model(coordinator: "Coordinator", bot_id: str, model: str, effort: str, harness: str = "") -> None:
+    """Write the Bot's harness, model and effort together through the validated, backed-up save."""
     with coordinator._lock:  # read, change and save as one step
         text = coordinator.config.source.read_text(encoding="utf-8")
         table = dict(config_store.read_table(text, ("operators", bot_id)) or {})
+        if not table:
+            raise ConfigError("that Bot is no longer in the team")
+        if harness:
+            table["preferred_harness"] = harness
         for key, value in (("model", model), ("effort", effort)):
             if value:
                 table[key] = value
@@ -260,10 +275,12 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
         say(coordinator, project, "chief",
              f"Thank you. **{run['subject']}** continues with your answer on its next fix.")
     elif kind == "set_bot_model":
-        _save_bot_model(coordinator, action["bot"], action.get("model", ""), action.get("effort", ""))
+        _save_bot_model(coordinator, action["bot"], action.get("model", ""), action.get("effort", ""),
+                        action.get("harness", ""))
         bot = coordinator.config.operators[action["bot"]]
         say(coordinator, project, "chief",
-             f"Done. **{team_names.bot_token(action['bot'])}** uses {bot.model or 'its harness default model'}"
+             f"Done. **{team_names.bot_token(action['bot'])}** uses {coordinator.config.operator_harness(bot)} with "
+             f"{bot.model or 'its default model'}"
              f"{' at ' + bot.effort + ' effort' if bot.effort else ''} from its next task.")
     elif kind == "save_routine":
         name = action["name"]

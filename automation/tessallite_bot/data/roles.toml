@@ -1,0 +1,101 @@
+# Roles: what kinds of work a team member takes on.  Edited as content, not code.
+#
+# A role names the actions it allows, the task modes its jobs may run in and the tools it
+# expects on the member's machine (CLI tools, skills, plugins, by name).  Actions guide by
+# prompt: the member is told what its roles allow; nothing here is enforced in code.
+# Add an action by adding a line under [actions]; add a role with a [roles.<id>] table.
+# The configuration file may add or change roles ([roles.<id>]) and actions ([actions]).
+
+[actions]
+create_branch = "Create a branch"
+commit = "Commit changes"
+push = "Push a branch"
+push_assigned_branch = "Push only the branch it was given"
+merge = "Merge a branch into another"
+modify_code = "Change code"
+address_findings = "Fix the findings of a review"
+run_tests = "Run tests"
+run_review = "Run a deep review of a branch"
+report_findings = "Report review findings with severities"
+ask_owner = "Ask the owner a question"
+ask_chief = "Ask the Chief of Staff a question"
+answer_agent_question = "Answer another member's question"
+contact_owner = "Contact the owner"
+add_task = "Add a task"
+modify_task = "Change a task"
+delete_task = "Delete a task"
+assign_task = "Assign a task to a member"
+transfer_task = "Move a task from one member to another"
+register_outcome = "Record a task's outcome"
+modify_agent = "Change a member's settings (with the owner's confirmation)"
+modify_plan = "Change a plan"
+write_report = "Write a report"
+request_deploy = "Ask for a deployment"
+create_schedule = "Create a schedule"
+create_watcher = "Create a watcher (a timer that starts a task)"
+install_tool = "Install a tool or plugin on a member's machine (with the owner's approval)"
+create_stack = "Create a deployed stack"
+assign_stack = "Give a member access to a deployed stack"
+delete_stack = "Delete a deployed stack"
+rebuild_deploy = "Rebuild and redeploy an existing stack"
+request_infrastructure = "Ask the Chief of Staff for new infrastructure"
+design_alternatives = "Draw front-end design alternatives"
+write_specification = "Write a specification"
+write_plan = "Write a plan"
+analyse_requirements = "Analyse requirements"
+
+[roles.chief_of_staff]
+label = "Chief of Staff"
+description = "The manager: plans, assigns and moves work, answers members' questions, keeps the owner informed."
+pinned = true   # held by the Chief of Staff only; a Bot cannot hold it
+actions = ["create_branch", "commit", "push", "merge", "ask_owner", "answer_agent_question",
+           "transfer_task", "run_review", "add_task", "modify_task", "delete_task", "register_outcome",
+           "modify_agent", "assign_task", "write_report", "contact_owner", "modify_plan", "request_deploy",
+           "create_schedule", "create_watcher", "install_tool", "create_stack", "assign_stack"]
+modes = []
+tools = []
+
+[roles.fixer]
+label = "Fixer"
+description = "Changes code on the branch it is given, fixes review findings and proves the fix with tests."
+actions = ["modify_code", "address_findings", "run_tests", "commit", "push_assigned_branch",
+           "request_deploy", "ask_chief"]
+modes = ["code"]
+tools = ["git"]
+
+[roles.reviewer]
+label = "Reviewer"
+description = "Runs a deep review of a branch and reports findings with severities."
+actions = ["run_review", "report_findings", "ask_chief"]
+modes = ["read"]
+tools = ["git"]
+
+[roles.external_reviewer]
+label = "External reviewer"
+description = "Reviews a branch it did not work on, for an independent view."
+actions = ["run_review", "report_findings", "ask_chief"]
+modes = ["read"]
+tools = ["git"]
+
+[roles.devops]
+label = "DevOps"
+description = "Builds, deploys and removes deployed stacks; asks the Chief of Staff for new infrastructure."
+actions = ["create_stack", "assign_stack", "delete_stack", "rebuild_deploy", "request_infrastructure",
+           "run_tests", "commit", "push_assigned_branch", "ask_chief"]
+modes = ["code"]
+tools = ["git", "docker"]
+
+[roles.frontend_designer]
+label = "Front-end designer"
+description = "Draws front-end design alternatives with design tools and writes the UI specification."
+actions = ["design_alternatives", "write_specification", "commit", "push_assigned_branch", "ask_chief"]
+modes = ["code"]
+tools = ["git"]
+
+[roles.business_analyst]
+label = "Business analyst"
+description = "Analyses requirements and writes specifications and plans."
+actions = ["analyse_requirements", "write_specification", "write_plan", "commit", "push_assigned_branch",
+           "ask_chief"]
+modes = ["code"]
+tools = ["git"]

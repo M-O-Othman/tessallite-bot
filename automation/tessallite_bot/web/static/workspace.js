@@ -82,7 +82,7 @@ function renderTeam(ops) {
     portrait.innerHTML=botAvatarMarkup(bot.id,bot.avatar,bot.name);
     const labels=el('span','member-labels');
     const name=el('strong','member-name',bot.name);
-    const role=el('span','member-role role-badge',bot.description||'Team member');
+    const role=el('span','member-role role-badge',(bot.roles||[]).join(' · ')||bot.description||'Team member');
     const runtime=el('span','runtime-line',runtimeLine(bot));
     const detail=el('span','member-update');
     detail.innerHTML=renderMarkdown(bot.activity||titleState(bot.status)).replace(/^<p>|<\/p>$/g,'');

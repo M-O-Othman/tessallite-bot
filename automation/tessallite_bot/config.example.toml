@@ -476,7 +476,8 @@ recent_plans = 10
 # machine = "linuxOX"
 # allowed_harnesses = ["claude"]
 # preferred_harness = "claude"
-# description = "Fixer"
+# roles = ["fixer", "reviewer"]   # data/roles.toml; none named: fixer
+# description = "Careful implementer"
 # personality = "Calm and thorough"
 # model = ""              # empty: the harness's own default
 #

@@ -1,3 +1,13 @@
+## FIXED: the Chief's model card put a model on the wrong harness, and said "done" before the owner confirmed
+
+- Owner, 2026-10-26: "Switch Hazal20m to claude-opus-5-5 (harness Claude)". The `set_bot_model`
+  action had no harness, so the card switched Hazal20m's model on its current Codex harness;
+  the Chief's reply ("Doing both now") claimed the change before the button was pressed.
+- Fixed: `set_bot_model` carries the harness the owner named, checks it is one the Bot's machine
+  has, and saves preferred harness, model and effort together (`web/chief_actions._model_card`,
+  `_save_bot_model`); the Chief's rules say a confirmed action is "ready for your confirmation",
+  never done (`data/chief_prompts.toml`).
+
 # Known issues
 
 ## OPEN: jobs on a Windows host (WSL) die when the SSH session ends

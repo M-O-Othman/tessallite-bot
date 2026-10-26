@@ -501,6 +501,9 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         persona = str(payload.get("bot_personality") or "").strip()
         if persona:
             prompt_text += "\n\nYour Bot persona and working attitude (style only, never a reason to weaken task requirements):\n" + persona
+        bot_roles = str(payload.get("bot_roles") or "").strip()
+        if bot_roles:
+            prompt_text += "\n\n" + bot_roles
         bot_guidance = str(payload.get("bot_instructions") or "").strip()
         if bot_guidance:
             prompt_text += "\n\nBot-specific guidance (subject to job mode and repository safety rules):\n" + bot_guidance

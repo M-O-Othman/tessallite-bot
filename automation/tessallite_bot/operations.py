@@ -207,6 +207,7 @@ def _operators(coordinator, rows, index, unreachable, project: str | None = None
         groups[op.name] = {
             "id": op.name, "name": op.display_name, "avatar": op.avatar, "configured": True,
             "description": op.description, "personality": op.personality, "machine": op.machine,
+            "roles": [cfg.roles[r].label for r in op.roles if r in cfg.roles],
             "harnesses": list(cfg.operator_harnesses(op)), "preferred_harness": op.preferred_harness,
             "bot_model": op.model, "effort": op.effort, "rows": [],
         }

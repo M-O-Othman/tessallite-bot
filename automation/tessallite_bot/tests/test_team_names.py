@@ -107,3 +107,27 @@ class TestBotLeaves(LoopCase):
         res = client.delete("/api/settings/operators/ada")
         self.assertEqual(res.status_code, 409)
         self.assertIn("ada", self.coordinator.config.operators)
+
+
+class TestRoles(LoopCase):
+    def test_a_bot_holds_several_roles_and_is_told_what_they_allow(self):
+        from tessallite_bot import roles
+        from tessallite_bot.config import load_config
+        from tessallite_bot.models import ConfigError
+        config = self.coordinator.config
+        self.assertEqual(config.operators["ada"].roles, ("fixer",))   # none named: a fixer, as before roles
+        source = config.source
+        text = source.read_text()
+        source.write_text(text.replace("[operators.ada]", '[operators.ada]\nroles = ["fixer", "reviewer"]', 1))
+        config = load_config(source)
+        told = roles.guidance(config, config.operators["ada"])
+        self.assertIn("Fixer:", told)
+        self.assertIn("Reviewer:", told)
+        self.assertIn("Run a deep review of a branch", told)
+        for wrong, why in (('["chief_of_staff"]', "Chief of Staff only"), ('["astronaut"]', "not a role")):
+            source.write_text(text.replace("[operators.ada]", f"[operators.ada]\nroles = {wrong}", 1))
+            with self.assertRaises(ConfigError) as refused:
+                load_config(source)
+            self.assertIn(why, str(refused.exception))
+        source.write_text(text + '\n[actions]\nsketch = "Sketch an idea"\n[roles.ideas]\nactions = ["sketch"]\n')
+        self.assertIn("ideas", load_config(source).roles)   # catalogue and roles extend by configuration

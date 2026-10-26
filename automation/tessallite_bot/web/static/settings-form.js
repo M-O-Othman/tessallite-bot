@@ -29,6 +29,11 @@ function control(spec, value, values, options) {
       return `<textarea class="input mono" name="${name}" rows="3">${esc(typeof v === 'object' && v !== '' ? JSON.stringify(v) : v)}</textarea>`;
     case 'secret':
       return `<input type="password" name="${name}" autocomplete="off" placeholder="${values[`${spec.key}__set`] ? 'A value is set; leave empty to keep it' : 'Not set'}">`;
+    case 'checks': {   // several of a fixed list, for example a Bot's roles
+      const chosen = Array.isArray(v) ? v : [];
+      return `<div class="check-list">${optionsFor(spec, options).map(o => `<label class="check"><input type="checkbox"
+        name="${name}" value="${esc(o)}" ${chosen.includes(o) ? 'checked' : ''}> ${esc(o.replace(/_/g, ' '))}</label>`).join('')}</div>`;
+    }
     case 'select': {
       const opts = optionsFor(spec, options);
       const all = v && !opts.includes(v) ? [v, ...opts] : opts;
@@ -48,6 +53,10 @@ export function formHtml(section, values, options) {
 export function collect(form, section) {
   const out = {};
   for (const spec of section.fields) {
+    if (spec.type === 'checks') {
+      out[spec.key] = [...form.querySelectorAll(`[name="f-${spec.key}"]:checked`)].map(n => n.value);
+      continue;
+    }
     const node = form.querySelector(`[name="f-${spec.key}"]`);
     if (!node) continue;
     out[spec.key] = spec.type === 'bool' ? node.checked : node.value;

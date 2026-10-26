@@ -88,5 +88,6 @@ def roster(config: "Config", project: str | None = None) -> list[dict[str, Any]]
         if project and not (machine and config.checkout(machine, project)):
             continue
         team.append({"name": bot.display_name, "internal_id": bot_id, "machine": bot.machine,
-                     "machine_enabled": bool(machine and machine.enabled), "role": bot.description})
+                     "machine_enabled": bool(machine and machine.enabled), "role": bot.description,
+                     "roles": [config.roles[r].label for r in bot.roles if r in config.roles]})
     return team

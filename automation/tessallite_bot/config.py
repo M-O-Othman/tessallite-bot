@@ -42,6 +42,7 @@ from .config_sections import (
     parse_schedules,
 )
 from .models import AgentConfig, ConfigError
+from .roles import RoleConfig, parse_roles
 from .scenario_defs import ScenarioDefinition, parse_scenarios
 from .tool_registry import ADAPTER_OUTCOMES, ToolDefinition, parse_tools
 
@@ -219,6 +220,9 @@ class Config:
     chief: ChiefConfig = field(default_factory=ChiefConfig)
     scenarios: dict[str, ScenarioDefinition] = field(default_factory=dict)
     tools: dict[str, ToolDefinition] = field(default_factory=dict)
+    # the action catalogue and the roles (data/roles.toml with the file's [actions] and [roles])
+    actions: dict[str, str] = field(default_factory=lambda: parse_roles(None, None)[0])
+    roles: dict[str, RoleConfig] = field(default_factory=lambda: parse_roles(None, None)[1])
 
     # -- lookups ----------------------------------------------------------
     def agent(self, name: str) -> AgentConfig:
@@ -663,6 +667,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         ),
     )
 
+    actions, role_table = parse_roles(raw.get("actions"), raw.get("roles"))
     config = Config(
         source=config_path,
         git=git,
@@ -685,6 +690,8 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         chief=parse_chief(raw.get("chief") or {}),
         scenarios=parse_scenarios(raw.get("scenarios") or {}),
         tools=parse_tools(raw.get("tools") or {}),
+        actions=actions,
+        roles=role_table,
     )
 
     _cross_validate(config)
@@ -818,6 +825,17 @@ def _cross_validate_fleet(config: Config) -> None:
             raise ConfigError(
                 f"{where}.preferred_harness {operator.preferred_harness!r} is not one of its harnesses"
             )
+        for role_name in operator.roles:
+            role = config.roles.get(role_name)
+            if role is None:
+                raise ConfigError(f"{where}.roles names {role_name!r}, which is not a role "
+                                  f"(roles: {', '.join(sorted(r for r in config.roles if not config.roles[r].pinned))})")
+            if role.pinned:
+                raise ConfigError(f"{where}.roles: {role.label} belongs to the Chief of Staff only")
+            missing_modes = [m for m in role.modes if m not in config.modes]
+            if missing_modes:
+                raise ConfigError(f"{where}.roles: {role.label} needs task mode(s) {', '.join(missing_modes)}, "
+                                  "which [modes] does not define")
         if operator.name in config.machines and operator.machine != operator.name:
             raise ConfigError(f"{where} has the name of another machine; choose a distinct name")
     for schedule in config.schedules.values():

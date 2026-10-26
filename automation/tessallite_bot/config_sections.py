@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .models import ConfigError
+from .roles import DEFAULT_BOT_ROLES
 
 # A model or effort name goes into a harness's argument list: a plain name, never a flag
 # (a leading "-") or a {placeholder}.
@@ -91,6 +92,8 @@ class OperatorConfig:
     effort: str = ""   # empty: the harness's own default effort
     # names the Bot had before a rename: saved plans and schedules that use them still find it
     previous_names: tuple[str, ...] = ()
+    # the kinds of work it takes on (data/roles.toml); several at once
+    roles: tuple[str, ...] = DEFAULT_BOT_ROLES
 
     def known_as(self) -> tuple[str, ...]:
         """Its id, its name and its earlier names: every word a plan may use for it."""
@@ -321,6 +324,7 @@ def parse_operators(raw: dict[str, Any]) -> dict[str, OperatorConfig]:
             model=model_value(body.get("model"), where, "model"),
             effort=model_value(body.get("effort"), where, "effort"),
             previous_names=_strs(body, "previous_names", where),
+            roles=_strs(body, "roles", where) or DEFAULT_BOT_ROLES,
         )
     # every word a plan may use for a Bot must point at one Bot only
     seen: dict[str, str] = {}

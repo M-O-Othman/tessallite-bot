@@ -1,3 +1,49 @@
+# Action plan: roles (owner's answers in docs/roles-open-questions.md, 2026-10-26)
+
+Principles from the answers: keep it simple (a manager, the Chief of Staff, and executors); roles
+give agents genuinely new kinds of work, not ceremony; the action catalogue guides by prompt, it is
+not enforced in code, and it must be easy to extend.
+
+## Phase 1: roles exist and are visible (this round)
+
+- `data/roles.toml`: the action catalogue (extendable: add a line) and the shipped roles:
+  chief_of_staff (pinned to the Chief), fixer, reviewer, external_reviewer, devops,
+  frontend_designer, business_analyst. Each role: label, description, actions, modes, tools
+  (CLI tools, skills, plugins by name, installed on the machine).
+- Configuration may add or change roles (`[roles.<id>]`), merged over the shipped ones.
+- A Bot holds several roles (`[operators.<id>].roles`, default `["fixer"]`); a Bot cannot hold
+  chief_of_staff; an unknown role is refused.
+- Prompt guidance: a Bot's job prompt states its roles, the actions they allow, its modes and
+  tools; the Chief of Staff's facts list each Bot's roles; its own pinned role lists its actions.
+- Editor: the Bot dialog edits roles (a checkbox list); all editable Bot properties stay there.
+- Fix: the Chief's model card ignored the harness the owner named and put the model on the
+  Bot's current harness. `set_bot_model` takes the harness too, checks it is one the Bot may
+  use, and writes preferred_harness, model and effort together.
+
+## Phase 2: work goes to the right role
+
+- The loop gives fixes only to Bots holding `fixer`; reviews by a Bot need `reviewer` or
+  `external_reviewer` (a reviewer that did not fix the branch).
+- Hand-over (deleted Bot, transfer) prefers Bots holding the work's roles and tools; when none
+  does, a card asks the owner to add the missing role to the chosen Bot.
+- Transfer a task between Bots (Chief action, owner card).
+
+## Phase 3: tools on machines
+
+- The machine probe checks each role's CLI tools; a missing tool marks the Bot not ready for that role.
+- A Bot can ask the Chief of Staff to install a tool or plugin on its machine; the Chief asks the
+  owner (card) and runs the installation as a job.
+
+## Phase 4: approvals that are remembered (allowlist)
+
+- A task type that needs the owner the first time (new deployment platform, cloud login) asks
+  once; on that card the owner chooses whether future runs are allowed and adds a descriptive
+  filter ("only project xyz", "budget 10 dollars"). Allowed tasks run without asking while the
+  filter holds; the filter is part of the task's prompt.
+- DevOps: rebuild and redeploy run without asking after the first approval; new infrastructure is
+  requested from the Chief of Staff, which provisions it (after approval) and notifies the
+  requesting Bot with its access.
+
 # Action plan: a fixed Chief of Staff; deleting a Bot hands its work on; the settings API refuses what it cannot write
 
 Owner, 2026-10-26. Roles (a set of permitted actions an agent holds; an agent may hold several) are

@@ -75,6 +75,16 @@ configuration. It adds and updates; it never deletes anything, and running work 
   conversation what moved where, and lists saved plans that still name the Bot. If no other
   Bot can take its waiting work, the deletion is refused with that list. Earlier lines and
   histories keep its name, marked "(left the team)".
+* **Roles**: the kinds of work a Bot takes on, ticked in its editor; a Bot may hold several.
+  Shipped: Fixer, Reviewer, External reviewer (reviews branches it did not work on), DevOps,
+  Front-end designer, Business analyst. Each role lists the actions it allows, the task modes
+  it works in and the tools it expects on its machine (`data/roles.toml`). A Bot's job prompt
+  tells it its roles and what they allow; this guides the Bot, it is not enforced in code. A Bot
+  with no role ticked is a Fixer. Add an action or a role in the configuration file
+  (`[actions]`, `[roles.<id>]`). The Chief of Staff holds its own pinned role.
+* **Model and harness**: ask the Chief of Staff ("put Hazal20m on Claude with
+  claude-opus-5-5"). The card names the harness and the model together; the model is never put
+  on a harness you did not name. A harness the Bot's machine does not have is refused.
 * **The Chief of Staff** is fixed: its role is always Chief of Staff, it is always on (its
   loop tool cannot be switched off), and it runs inside this service on the machine the
   service is deployed on, so it cannot be moved. It cannot be deleted. Its name, picture,

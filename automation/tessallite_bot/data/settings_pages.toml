@@ -80,7 +80,8 @@ intro = "Your independent coding Bots. Give each Bot a permanent identity, machi
     { key = "preferred_harness", type = "select", label = "Preferred harness", options_from = "agents" },
     { key = "model", type = "text", label = "Model", help = "Empty: the harness's own default. You can also ask the Chief of Staff to change it." },
     { key = "effort", type = "text", label = "Reasoning effort", help = "Empty: the harness's own default, for example low, medium, high or max." },
-    { key = "description", type = "text", label = "Role", help = "For example: careful reviewer, fast implementer." },
+    { key = "roles", type = "checks", label = "Roles", options_from = "roles", help = "The kinds of work it takes on; several at once. Each role's actions, modes and tools are in data/roles.toml. None ticked: Fixer." },
+    { key = "description", type = "text", label = "Short description", help = "For example: careful reviewer, fast implementer." },
     { key = "personality", type = "textarea", label = "Personality and attitude", help = "How the Bot thinks, communicates and challenges assumptions. Does not override the task or safety constraints." },
     { key = "instructions", type = "textarea", label = "Bot instructions", help = "Permanent working guidance for this Bot. Task instructions and repository protections take precedence." },
   ]

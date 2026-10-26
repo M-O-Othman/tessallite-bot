@@ -24,7 +24,7 @@ from typing import Any, Iterable
 
 import fcntl
 
-from . import conversation, events, fleet, notify, routines, saved_plans, schedules, scenario_runs, task_ledger
+from . import conversation, events, fleet, notify, roles, routines, saved_plans, schedules, scenario_runs, task_ledger
 from .agents import args_with_model
 from .branches import protected_set, protected_write_allowed, render_branch_name
 from .config import Config, ConfigError, MachineConfig
@@ -747,6 +747,8 @@ class Coordinator:
             "bot_id": job.operator,
             "bot_instructions": self.config.operators[job.operator].instructions if job.operator in self.config.operators else "",
             "bot_personality": self.config.operators[job.operator].personality if job.operator in self.config.operators else "",
+            "bot_roles": (roles.guidance(self.config, self.config.operators[job.operator])
+                          if job.operator in self.config.operators else ""),
             "mode": job.mode,
             "branch": job.branch,
             "repository": repo.name,

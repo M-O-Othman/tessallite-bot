@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import conversation, routine_design, routines, team_names
+from .. import conversation, roles, routine_design, routines, team_names
 from ..config import ConfigError
 from ..content import load_toml
 from ..scenario_defs import describe_scenario
@@ -104,6 +104,7 @@ def _prompt(coordinator: "Coordinator", project: str | None, message: str) -> st
         identity.append(prompts["personality"].format(personality=chief.personality.strip()))
     if chief.instructions.strip():
         identity.append(prompts["instructions"].format(instructions=chief.instructions.strip()))
+    identity.append(roles.chief_guidance(coordinator.config))
     return (
         prompts["system"].strip() + "\n" + "\n".join(identity)
         + "\n\nACTIONS:\n" + prompts["actions"].strip()
