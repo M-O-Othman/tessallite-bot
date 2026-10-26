@@ -73,3 +73,24 @@ Known gaps carried into B3 (not blocking configuration):
 Isolated checkouts (shared objects with the existing repository on each machine):
 - linuxOX: /media/oz/work/tessallite-bot/checkouts/tessallite-workspace, worktrees in /media/oz/work/tessallite-bot/worktrees
 - Cleo: /work/tessallite-bot/checkouts/tessallite-workspace, worktrees in /work/tessallite-bot/worktrees
+
+
+## Remediation and routine builder (owner, 2026-10-26: "start working on your findings + the automation page is impossible to use ... either the Chief of Staff fills it from the scenario the user describes, interrogating until it has enough, or an intuitive builder like n8n")
+
+Source: [`work/reviews/deep-review-2026-10-26.md`](reviews/deep-review-2026-10-26.md), plan RP-2026-10-26; builder: spec section 6a.
+
+| Lane | Items | Status |
+|---|---|---|
+| L1 Review base and verdict | LOOP-1, LOOP-2 | TODO |
+| L2 Fixer workspace and acceptance | LOOP-4, LOOP-5, LOOP-6, LOOP-10 | TODO |
+| L3 Integration trust and recovery | LOOP-3, LOOP-7, LOOP-8, LOOP-9, LOOP-11, LOOP-12 | TODO |
+| L4 Front door safety | CHIEF-1..7, DEAD-2 | TODO |
+| L5 Web security and API surface | SEC-1..3, ARCH-1 (remove claim/complete/tick endpoints, recommended) | TODO |
+| L6 Scheduler in watch | DOC-2 | TODO |
+| L7 Legacy removal | DEAD-1, DEAD-3, DEAD-5, DEAD-6, TEST-1 | TODO |
+| L8 UI polish | UI-1..4 | TODO |
+| L9 Documentation and packaging | DOC-1, DOC-3..7, PKG-1..3, HYG-1..2 | TODO |
+| R1 Routine design in the conversation | spec 6a.1: interrogation, routine card with flow, save/change/discard | TODO |
+| R2 Automation page as a flow canvas | spec 6a.2 | TODO |
+
+Order: L1 → L2 → L3, L5, L6 → L7 → L4 → L8 → R1 → R2 → L9.

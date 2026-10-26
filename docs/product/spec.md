@@ -229,6 +229,26 @@ Configuration of the `branch_convergence` pack, Tessallite profile:
   continue instruction at most twice, 45 minutes apart; then the task is blocked for the
   Chief of Staff.
 
+## 6a. Building a routine (owner, 2026-10-26: "the automation page is impossible to use")
+
+The owner never fills a routine form by hand. Two ways in, one result:
+
+1. **Conversation (primary).** The owner describes the routine in their own words. The Chief of
+   Staff asks follow-up questions, one or two at a time, until it knows: the project, what
+   starts it, each step's task and tool or Bot, the outcomes of each step and where each leads,
+   the rules (what blocks, what may be waived, the integration branch), and whether it should
+   start switched on. It then posts a **routine card**: the flow drawn as connected steps, a
+   plain summary, and **Save**, **Change** and **Discard** buttons. Saving writes the routine
+   through the validated configuration save; the routine starts switched off unless the owner
+   asks otherwise. Changing an existing routine works the same way ("add a test step after
+   the fix").
+2. **The Automation page.** Each routine is drawn as a flow (n8n-like: step boxes, labelled
+   outcome arrows, tool or Bot on each box). Selecting a box shows its task, tool and outcomes
+   in plain fields; adding a step or an outcome arrow is a button on the canvas. Everything
+   the page saves is validated the same way. Advanced fields stay folded away.
+
+The routine card and the page draw the same picture from the same definition.
+
 ## 7. Guardrails (in the background, enforced by software)
 
 These keep the team safe without the owner thinking about them. They surface only when they
@@ -251,7 +271,7 @@ is pulled into a phase only where its story needs it, never scheduled as a phase
 | **A. Talk and watch** | A Chief of Staff that answers everything and acts on requests (D4); the loop narrating itself in the conversation (D5); the loop as a routine with a switch (D6); markdown, identifiers behind Details; team members saying what they do. Supporting: review reports that cannot pass as clean when unreadable. | On the sample project the owner enrols demo-1 by one sentence and watches review, fix, re-review, merge and integration review narrated in the conversation, without opening settings. A branch moved during review is reported in plain words. |
 | **B. Tessallite runs here** | The Tessallite workday (section 6) running in this product, so OpenClaw can be switched off. Supporting, as needed by the workday: reviewer parity with OpenClaw, protected-branch grants, test evidence, conflict resolution, findings carry-over, priority and hold lists, timeouts with hold and WhatsApp, restart-safe progress (D1, D7). | One real Tessallite branch completes a full cycle here while OpenClaw is paused for it; then the owner switches OpenClaw's loop off and this routine on. |
 | **C. The team at a glance** | Live network chart driven by recorded events (3.3), Library and Computer tabs, morning briefing, Chief of Staff avatar, mobile layout. | Owner walk-through of section 2 steps 1 to 7. |
-| **D. New routines by configuration** | A second, non-branch routine (for example scheduled tests or document processing) created through configuration and conversation. Supporting: generic tool contract (D3) and policy pack extraction (D2), done here because this story needs them. | The owner describes the new routine to the Chief of Staff, confirms it, switches it on and watches its first run narrated. |
+| **D. New routines by conversation** | A second, non-branch routine (for example scheduled tests or document processing) created through configuration and conversation. Supporting: generic tool contract (D3) and policy pack extraction (D2), done here because this story needs them. | The owner describes the new routine to the Chief of Staff, confirms it, switches it on and watches its first run narrated. |
 
 ## 9. Out of scope
 
