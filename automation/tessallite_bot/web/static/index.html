@@ -82,7 +82,8 @@
         <div id="teamFocus"></div>
       </section>
       <section class="live-section">
-        <h3>Live network</h3>
+        <div class="live-section-head"><h3>Live network</h3>
+          <button id="netEnlarge" class="link-button" type="button" aria-haspopup="dialog">Enlarge</button></div>
         <div id="liveNetwork" class="live-network" aria-label="The team at work, drawn from recorded activity"></div>
       </section>
       <section class="live-section">
@@ -110,5 +111,11 @@
 
   <script type="module" src="/static/chat.js"></script>
   <script type="module" src="/static/workspace.js"></script>
+  <dialog id="netDialog" class="net-dialog" aria-label="Live network, enlarged">
+    <div class="net-dialog-head"><strong>Live network</strong>
+      <span class="net-dialog-note">Bright: being worked on now. Dimmed: waiting or done.</span>
+      <button id="netClose" class="btn" type="button">Close</button></div>
+    <div id="liveNetworkLarge" class="live-network"></div>
+  </dialog>
 </body>
 </html>

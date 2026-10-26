@@ -210,8 +210,14 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
         }
         if run["scenario"] not in switched_on:
             switched_on[run["scenario"]] = routines.is_on(coordinator.db, run["scenario"])
+        # a claimed step whose job has not started is waiting for its tool (the reviewer
+        # takes one branch at a time), not being worked on
+        plan = coordinator.plan(context["loop_plan"]) if state == "RUNNING" and context.get("loop_plan") else None
+        waiting = bool(plan and plan.jobs and all(j.state == "QUEUED" for j in plan.jobs))
         if state == "QUEUED" and not switched_on[run["scenario"]]:
             template = lines["paused_routine"]
+        elif waiting:
+            template = lines.get(f"WAITING:{adapter}") or lines["WAITING"]
         else:
             template = lines.get(f"{state}:{adapter}") or lines.get(state) or lines["QUEUED:gpt_bridge"]
         reviews = reviewed.get(key, 0)
@@ -220,7 +226,8 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
             "bot": context.get("loop_bot") if state == "RUNNING" and adapter == "fixer_bot" else None,
             "integration": bool(scenario and scenario.integration_branch == run["subject"]),
             "line": template.format_map(values), "reviews": reviews,
+            "waiting": waiting,
             "tone": ("attention" if state in {"BLOCKED", "PAUSED"} else
-                     "active" if state == "RUNNING" else "done" if state == "DONE" else "waiting"),
+                     "active" if state == "RUNNING" and not waiting else "done" if state == "DONE" else "waiting"),
         })
     return board

@@ -68,6 +68,8 @@ reason_fallback = "no reason was recorded"
 [loop]
 "QUEUED:gpt_bridge" = "Waiting for its review"
 "RUNNING:gpt_bridge" = "Being reviewed by GPT"
+"WAITING:gpt_bridge" = "Waiting for the reviewer, who is on another branch"
+"WAITING" = "Waiting for its tool to be free"
 "QUEUED:chief_of_staff" = "Review done ({severities}); {chief} will assess it next"
 "RUNNING:chief_of_staff" = "{chief} is reading its review ({severities})"
 "QUEUED:fixer_bot" = "Has findings to fix ({severities}); waiting for a free fixer"

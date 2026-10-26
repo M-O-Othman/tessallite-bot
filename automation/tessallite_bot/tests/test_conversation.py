@@ -132,6 +132,23 @@ class TestLoopBoard(ConversationCase):
         self.assertEqual(entry["tone"], "attention")
         self.assertEqual(entry["line"], "Stopped: the review job did not finish. Ask Chief of Staff to retry it.")
 
+    def test_a_step_waiting_for_its_busy_tool_is_not_shown_as_worked_on(self):
+        routines.switch(self.coordinator, "loop", True)
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-1", sha="f" * 40)
+        claimed = scenario_runs.claim(self.coordinator, "review")
+        self.db.execute("INSERT INTO plans (id, revision, raw_plan_path, state, created_utc) "
+                        "VALUES ('P-x', 1, 'x', 'RUNNING', 'now')")
+        self.db.execute("INSERT INTO jobs (id, plan_id, machine, agent, branch, mode, depends_on_json, state) "
+                        "VALUES ('P-x:J1', 'P-x', 'localtest', 'fakeagent', NULL, 'read', '[]', 'QUEUED')")
+        scenario_runs.attach(self.coordinator, run["id"], claimed["claim_token"], {"loop_plan": "P-x"})
+        self.db.commit()
+        entry = self.board()[0]
+        self.assertEqual((entry["tone"], entry["waiting"]), ("waiting", True))
+        self.assertIn("Waiting for the reviewer", entry["line"])
+        self.db.execute("UPDATE jobs SET state = 'RUNNING' WHERE id = 'P-x:J1'")
+        self.db.commit()
+        self.assertEqual(self.board()[0]["tone"], "active")
+
     def test_reviews_are_counted_per_branch_across_its_runs(self):
         first = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-1", sha="f" * 40)
         self.db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (first["id"],))

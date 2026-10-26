@@ -162,7 +162,8 @@ function renderAttention(data) {
 function renderRunning(data) {
   const box=$('runningFeed');box.replaceChildren();
   const active=(data.loop||[]).filter(e=>e.tone==='active');
-  const busy=(data.bots||data.operators||[]).filter(b=>b.status==='Working'&&!active.some(e=>e.bot===b.id));
+  // configured Bots only: a tool's machine (the reviewer) is not a team member
+  const busy=(data.bots||data.operators||[]).filter(b=>b.configured&&b.status==='Working'&&!active.some(e=>e.bot===b.id));
   if(!active.length&&!busy.length){box.appendChild(empty('Nobody is working on anything right now.'));return;}
   for(const entry of active.slice(0,5)) box.appendChild(loopRow(entry,false));
   for(const bot of busy.slice(0,4)){
@@ -243,6 +244,7 @@ async function refresh() {
     if(changed('queue',latest.loop)) renderQueue(latest);
     if(changed('next',latest.task_brief?.next)) renderNext(latest);
     renderNetwork($('liveNetwork'),latest,chiefProfile);
+    if($('netDialog').open) renderNetwork($('liveNetworkLarge'),latest,chiefProfile,{size:'large'});
     const routines=await api('/api/routines'+suffix);
     if(changed('routines',routines.routines)) renderRoutines(routines.routines||[]);
   } catch(e){
@@ -255,6 +257,13 @@ async function refresh() {
   handle=document.hidden?null:setTimeout(refresh,5000);
 }
 window.addEventListener('projectchange',()=>{selectedBot=null;shown.clear();refresh();});
+// the live network, enlarged in a dialog; it follows the same refreshes while open
+$('netEnlarge').addEventListener('click',()=>{
+  $('netDialog').showModal();
+  if(latest) renderNetwork($('liveNetworkLarge'),latest,chiefProfile,{size:'large'});
+});
+$('netClose').addEventListener('click',()=>$('netDialog').close());
+$('netDialog').addEventListener('click',e=>{ if(e.target===$('netDialog')) $('netDialog').close(); });
 window.addEventListener('ops:refresh',refresh);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 refresh();
