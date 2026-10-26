@@ -50,6 +50,9 @@ integration_review ──review──► chief_assesses_integration ──truste
 | A step that fails for a passing reason is retried after the pause, up to `max_attempts`; a branch that moved after its review goes back to review; adding a paused branch again resumes it, adding the integration branch starts at its review | `loop_driver._retry_or_fail`, `scenario_runs.restart`, `loop_enrol.enrol` |
 | A fixer stopped by a provider error (matched in the last lines of the agent's output) uses `max_transient_attempts`, not `max_attempts`, waits `transient_retry_after_seconds`, and the next attempt gets the saved `wip.patch` applied on the same start commit; any other failure or a success drops the saved work | `loop_adapters.transient_error`, `loop_driver._retry_transient`, `loop_adapters._hand_on`, `wip_carry` |
 | A job's processes end with the job: processes carrying its `TESSALLITE_BOT_JOB` marker are stopped, and containers it started that mount its own folder are removed, also on Stop | `job_sweep`, `worker._end_job_processes` |
+| A fixer that finishes without pushing is a question: the Chief of Staff answers from the constitution and architecture (read-only in the checkout) and the step is requeued with the answer and the saved work; an unsure answer, or one that changes product, architecture or process, pauses the run behind an owner decision card | `loop_questions`, `loop_driver._answer_question`, `chief_actions.carry_out` (`answer_fixer`) |
+| Claim order: integration branch, then most fix cycles (restarting every `priority_reset_after_cycles`), then the longest wait | `scenario_runs.claim(priority=)`, `loop_driver._priority` |
+| A review's `REVIEW_SEVERITIES` and `REVIEW_SHA` count wherever they stand, exactly once each | `loop_adapters.read_verdict` |
 
 ## How a review reaches the code
 

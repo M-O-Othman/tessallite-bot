@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
-from .. import config_store, conversation, loop_enrol, loop_git, routine_design, routines, scenario_runs
+from .. import config_store, conversation, loop_enrol, loop_git, loop_questions, routine_design, routines, scenario_runs
 from ..config import ConfigError
 from ..config_sections import model_value
 from . import chat
@@ -254,6 +254,11 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
              f"**{branch}** is trusted from its current commit. Every merge after it will be reviewed.")
     elif kind == "enrol_branch":
         _enrol(coordinator, project, action)
+    elif kind == "answer_fixer":
+        # the owner's answer to a fixer's question: the waiting run continues with it
+        run = loop_questions.owner_answer(coordinator, int(action["run_id"]), str(action["answer"]))
+        say(coordinator, project, "chief",
+             f"Thank you. **{run['subject']}** continues with your answer on its next fix.")
     elif kind == "set_bot_model":
         _save_bot_model(coordinator, action["bot"], action.get("model", ""), action.get("effort", ""))
         bot = coordinator.config.operators[action["bot"]]

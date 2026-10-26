@@ -694,8 +694,11 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             result["error"] = f"agent exited with code {run.exit_code}"
         else:
             result["state"] = "DONE"
-        if result["state"] == "FAILED" and writes and use_worktree:
-            # kept for the next attempt; the loop decides whether to hand it on
+        unpushed = (result["state"] == "DONE" and bool(wanted_branch)
+                    and wanted_branch not in (result.get("policy") or {}).get("pushed_by_job", []))
+        if (result["state"] == "FAILED" or unpushed) and writes and use_worktree:
+            # kept for the next attempt (a failure, or a fixer that stopped before pushing, for
+            # example to ask a question); the loop decides whether to hand it on
             result["wip"] = save_wip(workdir, result.get("start_sha"), job_dir,
                                      int(worker_cfg.get("wip_patch_max_bytes", 5_000_000)))
         result["finished_utc"] = _now()

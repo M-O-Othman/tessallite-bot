@@ -1,0 +1,108 @@
+"""Valid reviews are kept; a fixer's question is answered; branches already in the loop go first."""
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+from unittest import mock
+
+from tessallite_bot import conversation, loop_adapters, loop_questions, scenario_runs
+from tessallite_bot.agents import AgentRun
+from tessallite_bot.loop_driver import LoopDriver
+from tessallite_bot.tests.test_loop import LoopCase
+from tessallite_bot.web import chief_actions
+
+SHA = "a" * 40
+QUESTION = "Fixed F1-F4 and committed locally. Tests fail on base too. Should I widen the scope?"
+
+
+class TestVerdict(LoopCase):
+    def test_a_verdict_joined_to_the_last_finding_is_read(self):
+        report = (f"- [MEDIUM] F1: a.py:1 - Title. Explanation ends here. "
+                  f"REVIEW_SEVERITIES: CRITICAL=0 HIGH=0 MEDIUM=1 LOW=0 REVIEW_SHA: {SHA}")
+        counts, problem = loop_adapters.read_verdict(report, SHA)
+        self.assertEqual((counts, problem), ({"CRITICAL": 0, "HIGH": 0, "MEDIUM": 1, "LOW": 0}, ""))
+
+    def test_two_verdicts_are_still_refused(self):
+        line = "REVIEW_SEVERITIES: CRITICAL=0 HIGH=0 MEDIUM=0 LOW=0"
+        counts, problem = loop_adapters.read_verdict(f"{line}\n{line}\nREVIEW_SHA: {SHA}", SHA)
+        self.assertIsNone(counts)
+        self.assertIn("exactly once", problem)
+
+
+class QuestionCase(LoopCase):
+    def setUp(self):
+        super().setUp()
+        self.driver = LoopDriver(self.coordinator)
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha=SHA, start_event="fix")
+        self.task = scenario_runs.claim(self.coordinator, "fixer")
+
+    def answer(self, verdict):
+        with mock.patch.object(loop_questions, "ask_chief", return_value=verdict):
+            self.driver._answer_question(self.task, {"question": QUESTION, "bot": "ada", "plan_id": "P-1",
+                                                     "wip": {"patch": "/x/wip.patch", "base_sha": SHA}})
+        return scenario_runs.get(self.coordinator, self.task["run_id"])
+
+
+class TestFixerQuestions(QuestionCase):
+    def test_a_confident_answer_requeues_the_fix_with_the_answer_and_the_work(self):
+        run = self.answer({"answer": "Push: the failures are on base.", "confidence": "high",
+                           "change": "none", "options": [], "reason": "CLAUDE.md", "needs_owner": False})
+        self.assertEqual(run["state"], "QUEUED")
+        self.assertEqual(run["context"]["fixer_answer"]["answer"], "Push: the failures are on base.")
+        self.assertEqual(run["context"]["resume_from"]["patch"], "/x/wip.patch")
+        self.assertNotIn("attempts:fix", run["context"])          # an answered question is not a failure
+
+    def test_an_unsure_answer_asks_the_owner_and_the_owners_choice_continues_the_run(self):
+        run = self.answer({"answer": "Widen the scope", "confidence": "low", "change": "process",
+                           "options": ["Widen the scope", "Keep the scope"], "reason": "No rule covers it.",
+                           "needs_owner": True})
+        self.assertEqual(run["state"], "PAUSED")
+        card = [e for e in conversation.entries(self.coordinator.db, "default") if e["kind"] == "decision"][-1]
+        self.assertEqual([o["label"] for o in card["decision"]["options"]], ["Widen the scope", "Keep the scope"])
+        chief_actions.carry_out(self.coordinator, "default", card["decision"]["options"][1]["action"])
+        run = scenario_runs.get(self.coordinator, self.task["run_id"])
+        self.assertEqual(run["state"], "QUEUED")
+        self.assertEqual(run["context"]["fixer_answer"], {"question": QUESTION, "answer": "Keep the scope",
+                                                          "by": "the owner"})
+
+    def test_the_next_fix_prompt_carries_the_question_and_the_answer(self):
+        report = self.tmp / "report.md"
+        report.write_text("- [HIGH] F1: a.py:1 - T. E.\nREVIEW_SEVERITIES: CRITICAL=0 HIGH=1 MEDIUM=0 LOW=0")
+        task = {**self.task, "context": {"report_path": str(report),
+                                         "fixer_answer": {"question": QUESTION, "answer": "Keep the scope", "by": "the owner"}}}
+        with mock.patch.object(loop_adapters, "_start_plan", return_value="P-2") as start:
+            loop_adapters.start_fix(self.coordinator, task, "ada")
+        text = start.call_args.args[2]
+        self.assertIn(QUESTION, text)
+        self.assertIn("Answer from the owner: Keep the scope", text)
+
+
+class TestChiefRule(LoopCase):
+    def verdict(self, answer):
+        message = json.dumps(answer)
+        run = AgentRun(argv=[], exit_code=0, stdout=message, stderr="", message=message, timed_out=False)
+        task = {"project": "default", "branch": "demo", "context": {}}
+        with mock.patch.object(loop_questions.loop_git, "local_checkout", return_value=str(self.tmp)), \
+                mock.patch.object(loop_questions, "run_agent", return_value=run):
+            return loop_questions.ask_chief(self.coordinator, task, "Ada", QUESTION)
+
+    def test_a_confident_answer_that_changes_nothing_needs_no_owner(self):
+        self.assertFalse(self.verdict({"answer": "Push.", "confidence": "high", "change": "none"})["needs_owner"])
+
+    def test_a_change_of_product_architecture_or_process_always_goes_to_the_owner(self):
+        self.assertTrue(self.verdict({"answer": "Push.", "confidence": "high", "change": "process"})["needs_owner"])
+        self.assertTrue(self.verdict({"answer": "Push.", "confidence": "low", "change": "none"})["needs_owner"])
+
+
+class TestPriority(LoopCase):
+    def test_branches_with_more_cycles_go_first_until_the_priority_restarts(self):
+        driver = LoopDriver(self.coordinator)
+        for branch, cycles in (("new", 0), ("busy", 2), ("long", 5)):
+            run = scenario_runs.enqueue(self.coordinator, "loop", "default", branch, sha=SHA)
+            with self.coordinator._lock:
+                self.coordinator.db.execute("UPDATE scenario_runs SET context_json = ? WHERE id = ?",
+                                            (json.dumps({"cycles": cycles}), run["id"]))
+                self.coordinator.db.commit()
+        order = [scenario_runs.claim(self.coordinator, "review", priority=driver._priority)["branch"]
+                 for _ in range(3)]
+        self.assertEqual(order, ["busy", "new", "long"])   # 5 cycles: back to the start, then the oldest

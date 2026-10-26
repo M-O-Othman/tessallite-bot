@@ -59,9 +59,10 @@ def severity_counts(report: str) -> dict[str, int]:
     return counts
 
 
-VERDICT = re.compile(r"^\s*REVIEW_SEVERITIES:\s*CRITICAL=(\d+)\s+HIGH=(\d+)\s+MEDIUM=(\d+)\s+LOW=(\d+)\s*$",
-                     re.MULTILINE)
-REVIEWED = re.compile(r"^\s*REVIEW_SHA:\s*([0-9a-f]{7,40})\s*$", re.MULTILINE | re.IGNORECASE)
+# The two closing lines count wherever they stand: ChatGPT's answer sometimes joins them to the
+# last finding, and a complete review must not be thrown away for that.  Each must appear once.
+VERDICT = re.compile(r"REVIEW_SEVERITIES:\s*CRITICAL=(\d+)\s+HIGH=(\d+)\s+MEDIUM=(\d+)\s+LOW=(\d+)\b")
+REVIEWED = re.compile(r"REVIEW_SHA:\s*([0-9a-f]{7,40})\b", re.IGNORECASE)
 
 
 def read_verdict(report: str, head_sha: str | None) -> tuple[dict[str, int] | None, str]:
@@ -73,7 +74,7 @@ def read_verdict(report: str, head_sha: str | None) -> tuple[dict[str, int] | No
     """
     verdicts = VERDICT.findall(report)
     if len(verdicts) != 1:
-        return None, "the report has no single REVIEW_SEVERITIES line"
+        return None, "the report does not state REVIEW_SEVERITIES exactly once"
     shas = REVIEWED.findall(report)
     if len(shas) != 1:
         return None, "the report does not name the reviewed commit"
@@ -183,6 +184,11 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
     text = _render("fix", bot=operator.display_name, branch=task["branch"], repository=task["project"],
                    task=task["task"], blocking=blocking, report=report,
                    project_rules=rules or "None beyond the repository's own instructions.")
+    answered = task["context"].get("fixer_answer")
+    if answered:
+        # the previous attempt's question and the answer it was given (Chief of Staff or owner)
+        text += "\n" + _render("fix_answer", question=answered.get("question", ""),
+                               answer=answered.get("answer", ""), by=answered.get("by", "the Chief of Staff"))
     job = {"id": "J1", "operator": bot, "mode": cfg["fix_mode"], "branch": task["branch"],
            "branch_rule": "fixed", "repository": task["project"], "instructions": text, "purpose": "fix"}
     # held across both steps, so the job cannot be dispatched before its resume file exists
@@ -262,6 +268,13 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
     reviewed = task["context"].get("head_sha")
     if not pushed or pushed == reviewed:
         evidence["error"] = "the fixer finished without pushing a new commit to the branch"
+        # it finished but held its fix: its final message goes to the Chief of Staff as a question
+        evidence["question"] = (result or {}).get("agent_message") and _question(result)
+        wip = (result or {}).get("wip") or {}
+        saved = coordinator.plan_dir(plan_id) / job.short_id / str(wip.get("patch") or "-")
+        if saved.is_file():
+            evidence["wip"] = {"plan_id": plan_id, "patch": str(saved), "base_sha": wip.get("base_sha"),
+                               "files": wip.get("files") or []}
         return False, evidence, {}
     if reviewed and not loop_git.is_ancestor(repo, reviewed, pushed):
         evidence["error"] = ("the branch was rewritten (the reviewed commit is no longer in its history); "
@@ -273,7 +286,15 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
         return False, evidence, {}
     evidence.update({"previous_sha": reviewed, "pushed_sha": pushed})
     # the earlier review described the old SHA; the next review must start fresh
-    return True, evidence, {"head_sha": pushed, "report_path": None, "counts": None, "resume_from": None}
+    # one more cycle in the loop (it sets the branch's priority); the question and answer are spent
+    return True, evidence, {"head_sha": pushed, "report_path": None, "counts": None, "resume_from": None,
+                            "fixer_question": None, "fixer_answer": None,
+                            "cycles": int(task["context"].get("cycles", 0)) + 1}
+
+
+def _question(result: dict[str, Any]) -> str:
+    limit = int(settings().get("fixer_question_chars", 4000))
+    return str(result.get("agent_message") or "").strip()[-limit:]
 
 
 def transient_error(result: dict[str, Any]) -> str:

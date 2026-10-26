@@ -150,6 +150,19 @@ as the branch has not moved. A fix that reaches its harness's `timeout_seconds` 
 attempt, but its saved work is handed on in the same way. The patterns that mark a provider error are
 `transient_agent_errors` in `data/loop_prompts.toml`.
 
+A fixer that finishes without pushing (it stopped to ask, for example whether to widen its
+scope) is not a failed attempt. Its work is saved, and the Chief of Staff answers its question from
+the project's constitution and architecture documents; the next attempt gets the answer and the
+work. When the Chief of Staff cannot answer with high confidence, or the answer would change the
+product, the architecture or the ways of work, a decision card in the conversation asks you, and
+the branch waits for your choice (`fixer_question_chars`, `max_fixer_questions` in
+`data/loop_prompts.toml`).
+
+Branches that have already spent fix cycles in the loop are served before new ones. The priority
+is the number of fixes pushed after a review, and it starts again every
+`priority_reset_after_cycles` cycles (5), so no branch holds the lead for ever. The integration
+branch always goes first.
+
 When an agent ends, the worker stops every process it started, including ones it detached
 with `setsid`, and removes the Docker containers that started during the job and mount the
 job's own folder (`[worker] stop_job_processes`, `remove_job_containers`). A failed job's

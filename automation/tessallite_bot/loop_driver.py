@@ -17,6 +17,10 @@ the scenario's configuration; the driver only knows the four adapter contracts
 * A fixer stopped by a provider error (capacity, rate or usage limit) uses its own
   budget, ``max_transient_attempts``, waits longer, and the next attempt continues the
   work the failed one saved.
+* A fixer that finishes without pushing (it asks a question) is answered by the Chief of
+  Staff, or by the owner on a decision card (:mod:`tessallite_bot.loop_questions`).
+* Branches that already spent fix cycles go first; the priority restarts every
+  ``priority_reset_after_cycles`` cycles.
 """
 from __future__ import annotations
 
@@ -25,7 +29,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, events, loop_adapters, loop_git, scenario_runs
+from . import conversation, events, loop_adapters, loop_git, loop_questions, scenario_runs
 from .models import ConfigError
 from .tool_registry import ADAPTER_OUTCOMES
 
@@ -159,6 +163,10 @@ class LoopDriver:
                 ok, evidence, patch = False, {"plan_id": task["plan_id"], "error": str(exc)}, {}
             if ok:
                 self._finish(task, "ok", evidence, patch)
+            elif evidence.get("question"):
+                future = self._pool.submit(self._answer_question, task, evidence)
+                with self._mutex:
+                    self._inflight[task["run_id"]] = {**task, "future": future}
             elif evidence.get("transient"):
                 self._retry_transient(task, str(evidence.get("error") or "the step did not succeed"), evidence)
             else:
@@ -260,7 +268,8 @@ class LoopDriver:
                 continue
             while adapter == "fixer_bot" or self._capacity(adapter) > 0:
                 # integration-branch steps come first: scenario_runs.claim orders them first
-                task = scenario_runs.claim(self.coordinator, tool, accept=self._acceptor(adapter))
+                task = scenario_runs.claim(self.coordinator, tool, accept=self._acceptor(adapter),
+                                           priority=self._priority)
                 if task is None:
                     break
                 self._launch(adapter, task)
@@ -300,6 +309,53 @@ class LoopDriver:
         except ConfigError:
             return   # no longer ours
         self._release(task, f"{reason}; trying again later (attempt {attempts} of {limit})")
+
+    def _answer_question(self, task: dict[str, Any], evidence: dict[str, Any]) -> None:
+        """The fixer held its fix and asked: the Chief of Staff answers, or the owner is asked."""
+        try:
+            cfg = loop_adapters.settings()
+            operator = self.coordinator.config.operators.get(evidence.get("bot") or "")
+            bot_name = operator.display_name if operator else "The fixer"
+            question = str(evidence["question"])
+            key = f"questions:{task['event']}"
+            asked = int((task.get("context") or {}).get(key, 0)) + 1
+            try:
+                verdict = loop_questions.ask_chief(self.coordinator, task, bot_name, question)
+            except ConfigError as exc:
+                verdict = {"answer": "", "options": [], "needs_owner": True,
+                           "reason": f"The Chief of Staff could not answer: {exc}."}
+            if asked > int(cfg.get("max_fixer_questions", 3)):
+                verdict = {**verdict, "needs_owner": True,
+                           "reason": f"This step has already been answered {asked - 1} times."}
+            facts = {key: asked, "resume_from": evidence.get("wip"),
+                     "fixer_question": {"question": question, "plan_id": evidence.get("plan_id"), "chief": verdict}}
+            if not verdict["needs_owner"]:
+                facts["fixer_answer"] = {"question": question, "answer": verdict["answer"],
+                                         "by": self.coordinator.config.chief.display_name}
+                scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], facts)
+                self._say(task, f"{bot_name} stopped on **{task['branch']}** with a question; I answered from "
+                                f"the project's documents: {verdict['answer'][:600]}")
+                self._release(task, "the Chief of Staff answered the fixer's question", pause=0.0)
+            else:
+                scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], facts)
+                loop_questions.ask_owner(self.coordinator, task, bot_name, question, verdict)
+                scenario_runs.pause(self.coordinator, task["run_id"], task["claim_token"],
+                                    "waiting for the owner to answer the fixer's question")
+                self._activity(task, "waiting for the owner to answer the fixer's question")
+        except ConfigError as exc:
+            self._release(task, f"the fixer's question could not be handled: {exc}")
+        except Exception as exc:  # pragma: no cover - a thread must never die silently
+            self._release(task, f"{type(exc).__name__}: {exc}")
+
+    def _say(self, task: dict[str, Any], text: str) -> None:
+        with self.coordinator._lock:
+            conversation.append(self.coordinator.db, task["project"], "chief", text)
+            self.coordinator.db.commit()
+
+    def _priority(self, context: dict[str, Any]) -> int:
+        """Fix cycles already spent: the more, the sooner; it restarts every N cycles."""
+        every = max(1, int(loop_adapters.settings().get("priority_reset_after_cycles", 5)))
+        return int(context.get("cycles", 0) or 0) % every
 
     def _retry_transient(self, task: dict[str, Any], reason: str, evidence: dict[str, Any]) -> None:
         """A provider error is not the step's fault: own budget, longer pause, work carried on."""

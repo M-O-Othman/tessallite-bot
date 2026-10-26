@@ -1,74 +1,66 @@
-# Action plan: provider errors keep the fixer's work; job processes end with the job
+# Action plan: keep every valid review; the Chief of Staff answers fixer questions; priority to branches already in the loop
 
-Branch `fix/provider-errors-and-orphans` (worktree `../tessallite-bot-fix`). Not deployed:
-the service runs from the main checkout, and the worker modules are shipped from it on every
-dispatch, so no change is made there until the owner deploys.
+Owner, 2026-10-26: "the goal is not converging, it is finding issues and fixing them for a better
+product even if this delays the conversion". Full deep reviews stay; delta reviews and an
+integration trust baseline are not wanted.
 
-Source: `docs/known_issues.md`, the two OPEN entries found 2026-10-26 (P-20261026-036, -039).
+## 1. Never throw a valid review away
 
-## Issue 1: a provider capacity or rate-limit error throws away the fixer's work
+- `loop_adapters.read_verdict`: the `REVIEW_SEVERITIES` and `REVIEW_SHA` lines count wherever they
+  stand in the report (ChatGPT's answer sometimes joins them to the last finding), still exactly
+  once each and still for the reviewed commit.
+- chatgpt-cli: the answer rebuilt as Markdown keeps line breaks inside a paragraph (`<br>`), so the
+  two lines arrive on their own lines.
 
-1. Worker (`worker.py`): when a writing job ends FAILED or timed out in a dedicated worktree,
-   save every change since `start_sha` (commits not pushed, edits, new files) as
-   `wip.patch` in the job folder (binary-safe `git diff`), up to
-   `[worker] wip_patch_max_bytes`; record `result["wip"]` (base SHA, files, bytes).
-2. Coordinator (`coordinator.py`): copy `wip.patch` back with the result; when the job folder
-   holds a `resume.json`, put it in the payload as `resume`.
-3. Worker: with `payload.resume`, after the worktree is created at the same base SHA, apply
-   the patch uncommitted (`git apply --binary`) and add the matching note to the prompt;
-   at a different base, or when the patch does not apply, add the "not applied" note.
-   Record `result["resume"]`.
-4. Loop (`loop_adapters.collect_fix`): mark a failure as transient when the last lines of the
-   agent's output match `transient_agent_errors` (data/loop_prompts.toml); pass the saved
-   patch in the evidence.
-5. Loop (`loop_driver`): a transient failure is not a normal attempt; it has its own counter
-   (`max_transient_attempts`) and pause (`transient_retry_after_seconds`), and records
-   `resume_from` in the run context. A normal failure or a success clears `resume_from`.
-6. Loop (`loop_adapters.start_fix`): with `resume_from`, write `resume.json` into the new job
-   folder under the coordinator lock, before the job can be dispatched.
+## 2. The Chief of Staff answers a fixer's question
 
-## Issue 2: a fixer's detached child processes outlive the job
+- Worker: a writing job that ends without pushing its branch saves its work as `wip.patch`
+  (as a failed job already does), so a local commit is never lost.
+- `loop_adapters.collect_fix`: a fixer that finished (DONE) without pushing hands back its final
+  message as the question, with its saved work.
+- `loop_driver`: such a step goes to the Chief of Staff (`loop_adapters.answer_fixer`, run in the
+  project's checkout so it can read the constitution and architecture, read-only). It answers in
+  JSON: `answer`, `confidence` (high/low), `change` (none/product/architecture/process),
+  `options` for the owner.
+  - High confidence and no change: the step goes back to the queue with the answer and the saved
+    work; this is not a failed attempt (own limit `max_fixer_questions`).
+  - Otherwise: a decision card asks the owner (the Chief's options as buttons); the run waits
+    (PAUSED). The owner's choice queues it again with that answer (action `answer_fixer`).
+- `loop_adapters.start_fix`: the next fix prompt carries the question and the answer
+  (`fix_answer` in data/loop_prompts.toml).
+- Content (prompts, limits) in data/loop_prompts.toml.
 
-7. Worker: the agent runs with `TESSALLITE_BOT_JOB=<plan>:<job>` in its environment. When the
-   agent ends (and in `finally`, also on Stop through a SIGTERM handler), stop every process of
-   this user that carries the marker (TERM, `[worker] job_process_grace_seconds`, then KILL).
-8. Worker: remove the Docker containers that started during the job and bind-mount the Bot's
-   own folder (or the job worktree when the job has no Bot). Switches:
-   `[worker] stop_job_processes`, `[worker] remove_job_containers`. Record `result["cleanup"]`.
-9. Config (`config.py`, `config.example.toml`): the new `[worker]` keys with defaults.
+## 3. Priority to branches already in the loop
 
-## Tests (behaviour)
+- A run counts its cycles (a fix pushed after a review). `scenario_runs.claim` takes a priority
+  from the caller: the integration branch first, then more cycles first, then the oldest turn.
+- The priority restarts after `priority_reset_after_cycles` (5) so no branch holds the lead for
+  ever: priority = cycles mod 5.
 
-- Worker: a failing writing job leaves `wip.patch` with edits and new files; a resumed job
-  starts with those changes applied; a different base is reported, not applied.
-- Worker: a process detached with `setsid` by the agent is gone when the job ends.
-- Loop: a capacity error does not use a normal attempt, records `resume_from`, waits the longer
-  pause; a normal failure clears it; `start_fix` writes `resume.json`.
-- Full suite green.
+## Tests (behaviour, targeted)
+
+- A report whose verdict lines are joined to the last finding is read; two verdicts are refused.
+- A DONE fix without a push: the Chief's high-confidence answer requeues the run with the answer
+  and the work; a low-confidence answer pauses the run and posts a decision card; the owner's
+  choice requeues it with that answer.
+- Claim order: more cycles first; after 5 cycles back to the start.
 
 ## Docs
 
-- `docs/known_issues.md`: both entries FIXED (on the branch, not deployed).
-- `docs/guides/user-guide.md`, `docs/architecture/loop-and-routines.md`, README if it lists
-  worker settings, `config.example.toml`.
+- docs/known_issues.md, docs/guides/user-guide.md, docs/architecture/loop-and-routines.md,
+  chatgpt-cli CLAUDE.md.
 
 ## Scope Guard
 
 | Item | Status |
 |---|---|
-| 1 wip.patch saved | done |
-| 2 coordinator copy + payload | done |
-| 3 resume applied | done |
-| 4 transient classification | done |
-| 5 separate counter/pause | done |
-| 6 resume.json under lock | done |
-| 7 marked processes stopped | done |
-| 8 job containers removed | done |
-| 9 config keys | done |
+| 1 verdict anywhere | done |
+| 1 chatgpt-cli line breaks | done |
+| 2 save work when not pushed | done |
+| 2 question to Chief | done |
+| 2 owner decision card + answer_fixer | done |
+| 2 answer in next fix prompt | done |
+| 3 cycles + priority + reset | done |
 | Tests | done |
 | Docs | done |
-
-Added during the work (owner informed): a failed job's worktree is removed once its work is
-saved in wip.patch; failed worktrees had filled /media/oz/work on 2026-10-26.
-
-Out of scope (logged in docs/future_features.md): the shared Bot scratch folder is never cleaned.
+| Deploy linuxOX + VM 1 | |

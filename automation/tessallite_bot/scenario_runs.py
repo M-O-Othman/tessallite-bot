@@ -99,6 +99,12 @@ def list_runs(coordinator: "Coordinator", project: str | None = None, limit: int
         return [_row(row) for row in rows.fetchall()]
 
 
+def get(coordinator: "Coordinator", run_id: int) -> dict[str, Any]:
+    """One run by its id (ConfigError when unknown)."""
+    with coordinator._lock:
+        return _row(_get(coordinator, run_id))
+
+
 def _get(coordinator: "Coordinator", run_id: int) -> sqlite3.Row:
     row = coordinator.db.execute("SELECT * FROM scenario_runs WHERE id = ?", (run_id,)).fetchone()
     if row is None:
@@ -192,8 +198,12 @@ def enqueue(
 def claim(
     coordinator: "Coordinator", tool: str, *, project: str | None = None,
     accept: "Callable[[dict[str, Any]], bool] | None" = None,
+    priority: "Callable[[dict[str, Any]], int] | None" = None,
 ) -> dict[str, Any] | None:
-    """A registered tool runner requests its next turn; oldest waiting branch wins.
+    """A registered tool runner requests its next turn.
+
+    The integration branch first; then the higher ``priority`` (computed by the caller from the
+    run's context); then the branch that waited longest.
 
     The caller's identity and capacity are verified by the tool adapter layer,
     not by claiming to be a Bot here. This is a queue primitive, not a dispatcher.
@@ -210,6 +220,7 @@ def claim(
         # per-tool capacity still comes from the eventual executable adapter.
         runs.sort(key=lambda r: (
             0 if (_definition(r).get("integration_branch") == r["subject"]) else 1,
+            -(priority(json.loads(r["context_json"])) if priority else 0),
             r["last_claimed_utc"] or r["created_utc"], r["id"],
         ))
         for run in runs:
@@ -421,6 +432,38 @@ def release(coordinator: "Coordinator", run_id: int, claim_token: str, reason: s
                           branch=run["subject"], scenario=run["scenario"], run_id=run_id,
                           event=run["event"], reason=reason[:300])
         coordinator.db.commit()
+
+
+def pause(coordinator: "Coordinator", run_id: int, claim_token: str, reason: str) -> None:
+    """A claimed step waits for the owner: the run keeps its step and context until it is queued again."""
+    with coordinator._lock:
+        updated = coordinator.db.execute(
+            "UPDATE scenario_runs SET state = 'PAUSED', claim_token = NULL, claimed_utc = NULL, "
+            "updated_utc = ? WHERE id = ? AND state = 'RUNNING' AND claim_token = ?",
+            (_now(), run_id, claim_token),
+        )
+        if updated.rowcount != 1:
+            raise ConfigError("scenario task is no longer claimed by this runner")
+        run = _get(coordinator, run_id)
+        events.record(coordinator.db, "scenario_paused", repository=run["project"], branch=run["subject"],
+                      scenario=run["scenario"], run_id=run_id, event=run["event"], reason=reason[:300])
+        coordinator.db.commit()
+
+
+def requeue(coordinator: "Coordinator", run_id: int, facts: dict[str, Any]) -> dict[str, Any]:
+    """A paused run goes back to the queue at its step, with ``facts`` added to its context."""
+    with coordinator._lock:
+        run = _get(coordinator, run_id)
+        if run["state"] != "PAUSED":
+            raise ConfigError(f"run {run_id} is {run['state'].lower()}, not waiting for an answer")
+        context = {**json.loads(run["context_json"]), **facts}
+        coordinator.db.execute(
+            "UPDATE scenario_runs SET state = 'QUEUED', context_json = ?, updated_utc = ? WHERE id = ?",
+            (json.dumps(context, sort_keys=True), _now(), run_id))
+        events.record(coordinator.db, "scenario_enqueued", repository=run["project"], branch=run["subject"],
+                      scenario=run["scenario"], run_id=run_id, event=run["event"], resumed=True)
+        coordinator.db.commit()
+        return _row(_get(coordinator, run_id))
 
 
 def resume(coordinator: "Coordinator", scenario: str, project: str, branch: str) -> dict[str, Any] | None:

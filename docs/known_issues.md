@@ -173,7 +173,7 @@
 - Fixed: on recovery only a fixer step takes its recorded Bot, and starting a review clears
   `loop_bot`. Test: `test_after_a_restart_a_review_does_not_hold_the_bot_of_an_earlier_fix`.
 
-## OPEN: a fixer's question to the owner is treated as a failed attempt
+## FIXED (2026-10-26 evening): a fixer's question to the owner is treated as a failed attempt
 
 - Found 2026-10-26: DEMO-DEPLOY (P-20261026-052, -064), EVIDENCE (P-20261026-062) and FIELDLIST
   (P-20261026-068) fixed their findings and committed, then held the push because test jobs failed
@@ -185,9 +185,14 @@
   on linuxOX; the held commits 3a70e53 (DEMO-DEPLOY), 81714ff (EVIDENCE) and 5a26469 (FIELDLIST)
   were pushed and the branches re-enrolled for review. Copies are kept under
   `refs/tessallite-bot/kept/<plan>` in the checkouts.
-- Still needed: the loop should recognise a fixer that stops with a question (no push, a local
-  commit, a question in its final message), keep the commit, and ask the owner once instead of
-  retrying.
+- Fixed (owner, 2026-10-26: "making the Chief of Staff answer the fixer questions reactively based on
+  the architecture and constitution and requesting my input if an answer with high confidence can
+  not be found or a change in product, architecture or ways of work is required"): a fixer that
+  finishes without pushing saves its work (`wip.patch`) and its final message goes to the Chief of
+  Staff (`loop_questions.ask_chief`, read-only in the project checkout). A confident answer that
+  changes nothing requeues the step with the answer and the work, not as a failed attempt; any
+  other verdict posts a decision card and pauses the run until the owner chooses
+  (`answer_fixer`).
 
 ## OPEN: the settings API silently ignores keys its page does not list
 
@@ -195,3 +200,15 @@
   but left the file unchanged: `instructions` is not a field of the repositories page in
   `data/settings_pages.toml`, and keys outside the page are kept as they were. A save should refuse
   a key it will not write, or the page should list it.
+
+## FIXED (2026-10-26 evening): complete reviews were discarded when the verdict was joined to the last finding
+
+- Found 2026-10-26 in the big-picture check: P-20261026-069 and -082 (and others) were complete
+  reviews, but `REVIEW_SEVERITIES` / `REVIEW_SHA` stood at the end of the last finding instead of on
+  their own lines. `read_verdict` only accepted them as whole lines, so the review was retried, a
+  different review of the same commit came back, and an attempt was spent.
+- Root cause in chatgpt-cli: a list item's line breaks were turned into spaces when the answer was
+  rebuilt as Markdown; ChatGPT puts the two closing lines inside the last list item.
+- Fixed in both places: the converter keeps line breaks inside a list item (indented under it);
+  `read_verdict` accepts each line wherever it stands, still exactly once and for the reviewed
+  commit.
