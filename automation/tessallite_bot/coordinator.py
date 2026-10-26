@@ -765,10 +765,10 @@ class Coordinator:
         safe = "".join(c if c.isalnum() else "_" for c in checkout).strip("_")[-120:]
         return str(state_dir / "locks" / f"{safe}.lock")
 
-    def _bot_model(self, operator: str | None) -> tuple[str, str]:
-        """(model, effort) a Bot chose for itself; empty strings keep the harness defaults."""
+    def _bot_model(self, operator: str | None, harness: str) -> tuple[str, str]:
+        """(model, effort) a Bot chose for this harness; empty strings keep the harness defaults."""
         bot = self.config.operators.get(operator or "")
-        return (bot.model, bot.effort) if bot else ("", "")
+        return self.config.model_for(bot, harness) if bot else ("", "")
 
     def _payload(
         self, plan: PlanView, job: JobView, plan_text: str, prompt: str, machine: MachineConfig
@@ -834,7 +834,7 @@ class Coordinator:
             "agent": {
                 "name": agent.name,
                 "command": agent.command,
-                "args": args_with_model(agent, job.mode, *self._bot_model(job.operator)),
+                "args": args_with_model(agent, job.mode, *self._bot_model(job.operator, agent.name)),
                 "prompt_via": agent.prompt_via,
                 "sandbox": agent.sandbox_by_mode.get(job.mode, ""),
                 "timeout_seconds": agent.timeout_seconds,

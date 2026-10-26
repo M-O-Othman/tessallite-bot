@@ -82,9 +82,18 @@ configuration. It adds and updates; it never deletes anything, and running work 
   tells it its roles and what they allow; this guides the Bot, it is not enforced in code. A Bot
   with no role ticked is a Fixer. Add an action or a role in the configuration file
   (`[actions]`, `[roles.<id>]`). The Chief of Staff holds its own pinned role.
-* **Model and harness**: ask the Chief of Staff ("put Hazal20m on Claude with
-  claude-opus-5-5"). The card names the harness and the model together; the model is never put
-  on a harness you did not name. A harness the Bot's machine does not have is refused.
+* **Model and harness**: in the Bot's editor, tick the harnesses it may use (only its machine's
+  harnesses are offered) and give each harness its own model and effort: a GPT model on Codex,
+  a Claude model on Claude Code. A job uses the model set for the harness it runs on; a harness
+  with none uses its own default. Or ask the Chief of Staff ("put Hazal20m on Claude with
+  claude-opus-5-5"): the card names the harness and the model together, and saves the model for
+  that harness only. A harness the Bot's machine does not have is refused.
+* **Role documents**: Settings, **Roles** lists each role, what it allows and who holds it.
+  Each role can have an instruction document (an AGENTS.md or CLAUDE.md style Markdown file,
+  written there or uploaded, at most 64 KB). It is stored as `roles/<role>.md` next to the
+  configuration file and read fresh for every prompt: every job of a member holding the role,
+  and every Chief of Staff turn for its own role, includes it. A change applies from the next
+  turn.
 * **Role instructions**: a role may carry standing instructions every member holding it
   receives. The Fixer role's: when testing needs a running stack and the task gives no details
   of an existing development environment, deploy a new stack of your own on your own machine;
@@ -298,11 +307,19 @@ channels hear `stopped` or `converged`); **Let it run again** restarts it.
 
 ## 6. Configuration pages
 
+The first tabs belong to the Settings page itself: **Access** (this browser's access token and
+the theme), **Setup Wizard** (the five setup steps, inside Settings) and **Roles**.
+
+On the main page, the bell in the top bar counts what needs you (decisions waiting in the
+conversation, blocked branches, approvals, machines not answering, a missing access token)
+and lists them; selecting one goes to it. When the server does not accept this browser's
+access token, a banner says so and links to **Access**.
+
 | Page | What you set |
 |---|---|
 | Machines | machines, aliases; Probe, Probe all |
 | Bots | bot names, machines, harnesses, working instructions and private PNG avatars |
-| Coding harnesses | command lines, the Chief of Staff, the review agent; Verify binaries |
+| Coding harnesses | command lines, the Chief of Staff, the review agent; Verify binaries. Each harness shows its command line as it will run: fixed text as written, the parts filled in for each job (`{repo}`, `{model}` and so on) marked, with a legend saying where each comes from |
 | Repositories and branches | repositories, protected branches, writable protected branches, base branch, dynamic branch pattern; task modes |
 | Plans | saved plans (through the helper); Run now |
 | Schedules | when saved plans run; next run |

@@ -1,3 +1,24 @@
+# Action plan: UI fixes (owner, 2026-10-26 21:40)
+
+1. Findings chart in Tessallite colours: an ordered scale from mint (LOW) through green to gold
+   (CRITICAL), validated for colour-blind separation and contrast in light and dark.
+2. Agent editor:
+   - harnesses as a checkbox list (the machine's harnesses);
+   - a model and effort per harness (a GPT model cannot run on Claude Code): `[operators.<id>.harness_models]`,
+     used for the harness a job runs on; the old single model and effort stay as the fallback;
+   - role instruction documents: a Roles settings page where each role's instructions (an
+     AGENTS.md / CLAUDE.md style Markdown file) is uploaded or edited; stored next to the
+     configuration (`roles/<role>.md`); every job prompt of a member holding the role, and every
+     Chief of Staff turn for its own role, includes it, so every turn sees it.
+3. Settings: the access token (and theme) on a tab of its own, "Access", instead of above every page.
+4. Main page: a clear banner when the access token is missing or wrong, with a link to that tab.
+5. Main page: a bell in the top bar with the count of things that need the owner (decisions
+   waiting, blocked work, missing token); it opens the list.
+6. Coding harnesses page: each harness shows its command line as it will run, with the parts
+   filled in per job ({placeholders}) marked and explained, so fixed text and parameters differ.
+7. Setup Wizard on a settings tab of its own (inside Settings), not a separate link above the tabs.
+8. Left panel: the count reads "3 Agents".
+
 # Action plan: roles (owner's answers in docs/roles-open-questions.md, 2026-10-26)
 
 Principles from the answers: keep it simple (a manager, the Chief of Staff, and executors); roles

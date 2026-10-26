@@ -132,3 +132,27 @@ class TestRoles(LoopCase):
             self.assertIn(why, str(refused.exception))
         source.write_text(text + '\n[actions]\nsketch = "Sketch an idea"\n[roles.ideas]\nactions = ["sketch"]\n')
         self.assertIn("ideas", load_config(source).roles)   # catalogue and roles extend by configuration
+
+
+class TestHarnessModelsAndRoleDocuments(LoopCase):
+    def test_a_model_goes_only_to_its_harness_and_role_documents_reach_every_prompt(self):
+        from starlette.testclient import TestClient
+        from tessallite_bot import roles
+        from tessallite_bot.config import load_config
+        from tessallite_bot.web.app import create_app
+        source = self.coordinator.config.source
+        source.write_text(source.read_text().replace(
+            "[agents.fakeagent]", '[agents.fakeagent]\nmodel_args = ["-m", "{model}"]', 1)
+            + '\n[operators.ada.harness_models.fakeagent]\nmodel = "gpt-6.1-sol"\n')
+        config = load_config(source)
+        ada = config.operators["ada"]
+        self.assertEqual(config.model_for(ada, "fakeagent"), ("gpt-6.1-sol", ""))
+        self.assertEqual(config.model_for(ada, "claude"), ("", ""))   # never handed to another harness
+        self.coordinator.config = config
+        client = TestClient(create_app(config, self.coordinator))
+        res = client.put("/api/roles/fixer/document", json={"text": "# Fixer rules\nAlways run the parser tests."})
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertIn("Always run the parser tests.", roles.guidance(config, ada))   # every job prompt
+        self.assertEqual(client.put("/api/roles/astronaut/document", json={"text": "x"}).status_code, 400)
+        client.put("/api/roles/fixer/document", json={"text": ""})
+        self.assertNotIn("Fixer rules", roles.guidance(config, ada))

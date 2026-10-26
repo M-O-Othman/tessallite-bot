@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .models import ConfigError
@@ -88,8 +88,12 @@ class OperatorConfig:
     description: str
     instructions: str = ""
     personality: str = ""
-    model: str = ""    # empty: the harness's own default model
-    effort: str = ""   # empty: the harness's own default effort
+    # the model and effort it asks of each harness ({harness: {"model", "effort"}}): a model belongs
+    # to its harness (a GPT model cannot run on Claude Code); empty: the harness's own default
+    harness_models: dict[str, dict[str, str]] = field(default_factory=dict)
+    # earlier single model and effort, for its preferred harness only (kept for old files)
+    model: str = ""
+    effort: str = ""
     # names the Bot had before a rename: saved plans and schedules that use them still find it
     previous_names: tuple[str, ...] = ()
     # the kinds of work it takes on (data/roles.toml); several at once
@@ -298,6 +302,23 @@ def _review_by(body: dict[str, Any], where: str) -> str:
     return value
 
 
+def _harness_models(body: dict[str, Any], where: str) -> dict[str, dict[str, str]]:
+    raw = body.get("harness_models") or {}
+    if not isinstance(raw, dict):
+        raise ConfigError(f"[{where}].harness_models must be a table of harnesses")
+    out: dict[str, dict[str, str]] = {}
+    for harness, choice in raw.items():
+        if not isinstance(choice, dict):
+            raise ConfigError(f"[{where}.harness_models.{harness}] must be a table with model and effort")
+        unknown = set(choice) - {"model", "effort"}
+        if unknown:
+            raise ConfigError(f"[{where}.harness_models.{harness}] has unknown key(s): {', '.join(sorted(unknown))}")
+        picked = {k: model_value(choice.get(k), f"{where}.harness_models.{harness}", k) for k in ("model", "effort")}
+        if any(picked.values()):
+            out[str(harness)] = picked
+    return out
+
+
 def parse_operators(raw: dict[str, Any]) -> dict[str, OperatorConfig]:
     operators: dict[str, OperatorConfig] = {}
     for name, body in raw.items():
@@ -325,6 +346,7 @@ def parse_operators(raw: dict[str, Any]) -> dict[str, OperatorConfig]:
             effort=model_value(body.get("effort"), where, "effort"),
             previous_names=_strs(body, "previous_names", where),
             roles=_strs(body, "roles", where) or DEFAULT_BOT_ROLES,
+            harness_models=_harness_models(body, where),
         )
     # every word a plan may use for a Bot must point at one Bot only
     seen: dict[str, str] = {}

@@ -18,7 +18,8 @@ if TYPE_CHECKING:
     from .config import Config
     from .config_sections import OperatorConfig
 
-__all__ = ["RoleConfig", "CHIEF_ROLE", "DEFAULT_BOT_ROLES", "parse_roles", "guidance", "chief_guidance"]
+__all__ = ["RoleConfig", "CHIEF_ROLE", "DEFAULT_BOT_ROLES", "parse_roles", "guidance", "chief_guidance",
+           "document_path", "read_document", "write_document", "document_limit"]
 
 ROLES_FILE = Path(__file__).resolve().parent / "data" / "roles.toml"
 CHIEF_ROLE = "chief_of_staff"
@@ -76,6 +77,43 @@ def parse_roles(raw_actions: Any, raw_roles: Any) -> tuple[dict[str, str], dict[
     return actions, roles
 
 
+# A role's instruction document (an AGENTS.md / CLAUDE.md style Markdown file the owner uploads):
+# kept next to the configuration file, read fresh for every prompt, so every turn sees the
+# current text.
+def document_path(config: "Config", role: str) -> Path:
+    if not ID.fullmatch(role):
+        raise ConfigError(f"{role!r} is not a role id")
+    return Path(config.source).parent / "roles" / f"{role}.md"
+
+
+def document_limit() -> int:
+    return int(load_toml(ROLES_FILE).get("document_max_bytes", 65536))
+
+
+def read_document(config: "Config", role: str) -> str:
+    try:
+        return document_path(config, role).read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError, ConfigError):
+        return ""
+
+
+def write_document(config: "Config", role: str, text: str) -> None:
+    """Save a role's document; empty text removes it."""
+    if role not in config.roles:
+        raise ConfigError(f"{role!r} is not a role")
+    data = text.encode("utf-8")
+    if len(data) > document_limit():
+        raise ConfigError(f"the document is {len(data)} bytes; at most {document_limit()} are kept")
+    path = document_path(config, role)
+    if not text.strip():
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".md.tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
 def _describe(config: "Config", names: tuple[str, ...]) -> list[str]:
     lines = []
     for name in names:
@@ -85,6 +123,9 @@ def _describe(config: "Config", names: tuple[str, ...]) -> list[str]:
                      + (f" Modes: {', '.join(role.modes)}." if role.modes else "")
                      + (f" Tools: {', '.join(role.tools)}." if role.tools else "")
                      + (f"\n  Standing instructions for every {role.label}: {role.instructions}" if role.instructions else ""))
+        document = read_document(config, name)
+        if document:
+            lines.append(f"  The owner's instructions for every {role.label} (follow them in this turn):\n<<<\n{document}\n>>>")
     return lines
 
 

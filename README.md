@@ -14,7 +14,8 @@ The Chief of Staff is fixed: always on, always in that role, and running inside 
 the machine it is deployed on. Bots come and go: deleting one hands its waiting work to a
 similar Bot, and the work it has started finishes first. Each Bot holds one or more roles
 (fixer, reviewer, external reviewer, DevOps, front-end designer, business analyst), which tell
-it the kinds of work it takes on.
+it the kinds of work it takes on; each role can carry an instruction document every member
+holding it sees in every turn (Settings, Roles).
 
 ## What you see
 

@@ -15,11 +15,23 @@
     </a>
     <div class="topbar-actions">
       <select id="projectSelect" class="project-picker" aria-label="Project"></select>
+      <div class="attention">
+        <button id="attentionBell" class="gear attention-bell" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Nothing needs you" title="What needs you">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M10 20.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span id="attentionCount" class="attention-count" hidden></span>
+        </button>
+        <div id="attentionList" class="attention-list" role="menu" hidden></div>
+      </div>
       <a class="gear" href="/settings" aria-label="Settings" title="Settings, token, theme and the Setup Wizard">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.4 1a7.5 7.5 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.6A7.5 7.5 0 0 0 7 6.6l-2.4-1-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.4-1a7.5 7.5 0 0 0 2.6 1.5l.4 2.6h4l.4-2.6a7.5 7.5 0 0 0 2.6-1.5l2.4 1 2-3.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
       </a>
     </div>
   </header>
+
+  <div id="tokenBanner" class="token-banner" role="alert" hidden>
+    <strong data-token-text></strong>
+    <a class="btn btn-primary" href="/settings#access">Enter the access token</a>
+  </div>
 
   <div class="shell team-workspace">
     <aside id="teamPane" class="team-pane" aria-label="Your Bots">
@@ -30,7 +42,7 @@
       </div>
       <div class="chief-profile">
         <span class="chief-portrait" data-chief-avatar></span>
-        <div><strong data-chief-name>Chief of Staff</strong><span class="role-badge" data-chief-role>Planning and coordination</span>
+        <div><strong data-chief-name>Chief of Staff</strong><span class="role-badge" data-chief-role>Chief of Staff</span>
           <span class="runtime-line" data-chief-runtime></span>
           <span class="chief-tools" data-chief-tools></span></div>
         <button id="chiefEdit" class="icon-button member-edit" type="button" title="Edit the Chief of Staff" aria-label="Edit the Chief of Staff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M13.5 6.5l4 4" stroke="currentColor" stroke-width="1.7"/></svg></button>
@@ -106,6 +118,7 @@
     </aside>
   </div>
 
+  <script type="module" src="/static/attention.js"></script>
   <script type="module" src="/static/chat.js"></script>
   <script type="module" src="/static/workspace.js"></script>
   <dialog id="netDialog" class="net-dialog" aria-label="Live network, enlarged">

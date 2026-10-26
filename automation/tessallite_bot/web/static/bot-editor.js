@@ -13,6 +13,30 @@ function sectionFor(settings, table) {
   throw new Error(`the configuration pages define no table ${table}`);
 }
 
+// A Bot works on one machine: only that machine's harnesses are offered (ticks, preferred,
+// model rows), and a harness's model row is dimmed while the harness is not ticked.
+function fitHarnesses(form, settings) {
+  const machineSelect = form.querySelector('[name="f-machine"]');
+  const update = () => {
+    const machine = (settings.values.machines || {})[machineSelect?.value] || {};
+    const installed = new Set(machine.agents || []);
+    const ticks = [...form.querySelectorAll('[name="f-allowed_harnesses"]')];
+    for (const box of ticks) box.closest('label').hidden = installed.size > 0 && !installed.has(box.value);
+    const ticked = new Set(ticks.filter(b => b.checked && !b.closest('label').hidden).map(b => b.value));
+    for (const row of form.querySelectorAll('.harness-model-row')) {
+      const h = row.dataset.harness;
+      row.hidden = installed.size > 0 && !installed.has(h);
+      row.classList.toggle('is-off', ticked.size > 0 && !ticked.has(h));
+    }
+    for (const option of form.querySelectorAll('[name="f-preferred_harness"] option')) {
+      option.hidden = Boolean(option.value) && installed.size > 0 && !installed.has(option.value);
+    }
+  };
+  machineSelect?.addEventListener('change', update);
+  form.querySelectorAll('[name="f-allowed_harnesses"]').forEach(b => b.addEventListener('change', update));
+  update();
+}
+
 // openEditor({chief: true}) | openEditor({id}) | openEditor({}) for a new Bot
 export async function openEditor({ id = null, chief = false, onSaved = () => {} } = {}) {
   const settings = await api('/api/settings');
@@ -48,6 +72,7 @@ export async function openEditor({ id = null, chief = false, onSaved = () => {} 
     avatarControls(dialog.querySelector('[data-picture]'), dialog, pictureId);
     hydrateBotAvatars(dialog);
   }
+  if (!chief) fitHarnesses(form, settings);
   const close = () => { dialog.close(); dialog.remove(); };
   dialog.addEventListener('cancel', () => dialog.remove());
   dialog.querySelector('[data-cancel]').addEventListener('click', close);

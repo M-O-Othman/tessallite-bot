@@ -1,8 +1,9 @@
 // tessallite-bot — a branch's progress in the loop: the findings chart on its card, and the
 // history dialog (every step, review, retry, question and answer) opened from the card.
-// Severity is an ordered scale, so it is one hue from light (LOW) to dark (CRITICAL)
-// (--sev-* tokens, validated as an ordinal ramp in light and dark); a legend and the
-// history table carry it too, so colour is never the only cue.
+// Severity in Tessallite colours: LOW to HIGH is one green ramp (mint to deep green; in dark
+// mode light to bright), and CRITICAL is brand gold, an alarm outside the ramp (--sev-*
+// tokens: the greens validated as an ordinal ramp, gold checked against its neighbour, in
+// light and dark); a legend and the history table carry it too, so colour is never the only cue.
 
 import { api, esc } from './common.js';
 

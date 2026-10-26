@@ -135,6 +135,20 @@ def _coerce(spec: dict[str, Any], value: Any) -> Any:
             k, v = line.split("=", 1)
             out[k.strip()] = v.strip()
         return out or None
+    if kind == "harness_models":
+        # {harness: {"model", "effort"}}; harnesses with neither are left out
+        if value in (None, ""):
+            return None
+        if not isinstance(value, dict):
+            raise ConfigError(f"{spec.get('label', key)} must list a model and effort per harness")
+        out = {}
+        for harness, choice in value.items():
+            choice = choice if isinstance(choice, dict) else {}
+            kept = {k: str(choice.get(k) or "").strip() for k in ("model", "effort")}
+            kept = {k: v for k, v in kept.items() if v}
+            if kept:
+                out[str(harness)] = kept
+        return out or None
     if kind == "json":
         if value in (None, ""):
             return None

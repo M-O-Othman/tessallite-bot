@@ -322,6 +322,19 @@ class Config:
         harnesses = self.operator_harnesses(operator)
         return operator.preferred_harness or (harnesses[0] if harnesses else "")
 
+    def model_for(self, operator: OperatorConfig, harness: str | None) -> tuple[str, str]:
+        """The model and effort a Bot asks of this harness; ("", "") keeps the harness's defaults.
+
+        The old single model and effort count only for the Bot's preferred harness, so a model
+        is never handed to a harness it does not belong to.
+        """
+        chosen = operator.harness_models.get(harness or "")
+        if chosen:
+            return chosen.get("model", ""), chosen.get("effort", "")
+        if harness and harness == self.operator_harness(operator):
+            return operator.model, operator.effort
+        return "", ""
+
     def find_operator(self, name: str | None) -> OperatorConfig | None:
         """An operator by id, display name or an earlier name (case-insensitive)."""
         if not name:
@@ -834,6 +847,15 @@ def _cross_validate_fleet(config: Config) -> None:
                 f"{where}.allowed_harnesses lists {', '.join(missing)}, which machine "
                 f"{machine.name!r} does not have (it has: {', '.join(machine.agents) or 'none'})"
             )
+        for name, chosen in operator.harness_models.items():
+            if name not in harnesses:
+                raise ConfigError(f"{where}.harness_models.{name}: not one of its harnesses ({', '.join(harnesses)})")
+            agent = config.agents.get(name)
+            if chosen.get("model") and agent is not None and not agent.model_args:
+                raise ConfigError(f"{where}.harness_models.{name}: harness {name!r} has no model_args, "
+                                  "so it cannot be given a model")
+            if chosen.get("effort") and agent is not None and not agent.effort_args:
+                raise ConfigError(f"{where}.harness_models.{name}: harness {name!r} has no effort_args")
         harness = config.agents.get(config.operator_harness(operator))
         if operator.model and harness is not None and not harness.model_args:
             raise ConfigError(f"{where}.model: harness {harness.name!r} has no model_args, "

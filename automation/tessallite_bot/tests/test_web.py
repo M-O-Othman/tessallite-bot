@@ -620,7 +620,8 @@ class TestOperatorExperienceMarkup(unittest.TestCase):
     def test_the_setup_wizard_is_reachable_from_settings(self):
         self.assertIn('class="gear" href="/settings"', self.client.get("/").text)
         settings_js = self.client.get("/static/settings.js").text
-        self.assertIn('<a href="/setup"><strong>Setup Wizard</strong></a>', settings_js)
+        self.assertIn("['setup', 'Setup Wizard']", settings_js)   # a Settings tab of its own
+        self.assertIn('src="/setup?embedded=1', settings_js)
         self.assertIn("Run the Setup Wizard", settings_js)
         self.assertEqual(self.client.get("/setup").status_code, 200)
 

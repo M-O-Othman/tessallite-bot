@@ -61,7 +61,7 @@ function edited() {
 function renderTeam(ops) {
   const roster=$('teamRoster');
   const configured=ops.filter(op=>op.configured);
-  $('teamCount').textContent=configured.length ? String(configured.length) : '';
+  $('teamCount').textContent=configured.length ? `${configured.length} Agent${configured.length===1?'':'s'}` : '';
   roster.replaceChildren();
   if(!configured.length) {
     const e=el('div','team-empty');
@@ -137,6 +137,12 @@ function renderAttention(data) {
   const stuck=(data.loop||[]).filter(e=>e.tone==='attention');
   const waiting=Number(data.counts?.waiting||0);
   const machines=(data.attention||[]).filter(a=>a.kind==='unreachable');
+  // the bell in the top bar counts the same things
+  window.dispatchEvent(new CustomEvent('attention:items',{detail:{items:[
+    ...stuck.map(e=>({text:e.branch+': '+(e.line||'needs attention'),target:'attentionFeed'})),
+    ...(waiting?[{text:waiting+' task'+(waiting===1?' is':'s are')+' waiting for your approval',target:'attentionFeed'}]:[]),
+    ...machines.map(m=>({text:m.machine+' is not answering; work there waits',target:'attentionFeed'})),
+  ]}}));
   if(!stuck.length&&!waiting&&!machines.length){box.appendChild(empty('Nothing needs you right now.'));return;}
   for(const entry of stuck.slice(0,5)) box.appendChild(loopRow(entry,true));
   if(waiting){

@@ -148,6 +148,9 @@ async function poll() {
       window.dispatchEvent(new CustomEvent('ops:refresh'));
     }
     showThinking(Boolean(data.pending));
+    // the bell in the top bar counts the decisions still waiting here
+    const waiting = [...new Set([...log.querySelectorAll('.decision-actions [data-decision]')].map(b => b.dataset.decision))];
+    window.dispatchEvent(new CustomEvent('attention:decisions', { detail: { ids: waiting } }));
   } catch (err) {
     if (err.status === 401) showThinking(false);
   }

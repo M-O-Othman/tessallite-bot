@@ -34,6 +34,14 @@ function control(spec, value, values, options) {
       return `<div class="check-list">${optionsFor(spec, options).map(o => `<label class="check"><input type="checkbox"
         name="${name}" value="${esc(o)}" ${chosen.includes(o) ? 'checked' : ''}> ${esc(o.replace(/_/g, ' '))}</label>`).join('')}</div>`;
     }
+    case 'harness_models': {   // a model and an effort for each harness, side by side
+      const chosen = v && typeof v === 'object' ? v : {};
+      return `<div class="harness-models">${optionsFor(spec, options).map(h => `<div class="harness-model-row" data-harness="${esc(h)}">
+        <span class="harness-name">${esc(h)}</span>
+        <input type="text" name="${name}--model" data-for="${esc(h)}" placeholder="its default model" value="${esc((chosen[h] || {}).model || '')}" aria-label="${esc(h)} model">
+        <input type="text" name="${name}--effort" data-for="${esc(h)}" placeholder="its default effort" value="${esc((chosen[h] || {}).effort || '')}" aria-label="${esc(h)} effort">
+        </div>`).join('')}</div>`;
+    }
     case 'select': {
       const opts = optionsFor(spec, options);
       const all = v && !opts.includes(v) ? [v, ...opts] : opts;
@@ -53,6 +61,15 @@ export function formHtml(section, values, options) {
 export function collect(form, section) {
   const out = {};
   for (const spec of section.fields) {
+    if (spec.type === 'harness_models') {
+      const picked = {};
+      for (const input of form.querySelectorAll(`[name="f-${spec.key}--model"], [name="f-${spec.key}--effort"]`)) {
+        const kind = input.name.endsWith('--model') ? 'model' : 'effort';
+        (picked[input.dataset.for] ||= {})[kind] = input.value.trim();
+      }
+      out[spec.key] = picked;
+      continue;
+    }
     if (spec.type === 'checks') {
       out[spec.key] = [...form.querySelectorAll(`[name="f-${spec.key}"]:checked`)].map(n => n.value);
       continue;

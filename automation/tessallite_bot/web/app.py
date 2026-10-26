@@ -23,6 +23,7 @@ from .routes_chat import router as chat_router
 from .routes_conversation import router as conversation_router
 from .routes_operations import router as operations_router
 from .routes_plans import router as plans_router
+from .routes_roles import router as roles_router
 from .routes_saved import router as saved_router
 from .routes_scenarios import router as scenarios_router
 from .routes_settings import router as settings_router
@@ -130,6 +131,7 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
     app.include_router(scenarios_router)
     app.include_router(tools_router)
     app.include_router(tasks_router)
+    app.include_router(roles_router)
 
     # Static assets mount
     static_dir = Path(__file__).parent / "static"

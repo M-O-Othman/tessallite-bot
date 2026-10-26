@@ -23,6 +23,9 @@ export async function api(url, options = {}) {
   const init = { ...options, headers: headers(options.headers || {}) };
   if (init.body && typeof init.body !== 'string') init.body = JSON.stringify(init.body);
   const resp = await fetch(url, init);
+  // the page says whether the server accepts this browser's access token (banner, bell)
+  if (resp.status === 401) window.dispatchEvent(new CustomEvent('auth:failed', { detail: { hasToken: Boolean(getToken()) } }));
+  else if (resp.ok) window.dispatchEvent(new CustomEvent('auth:ok'));
   let data = null;
   try { data = await resp.json(); } catch (e) { data = null; }
   if (!resp.ok) {

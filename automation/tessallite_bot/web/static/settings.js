@@ -4,6 +4,7 @@
 
 import { api, badge, el, esc, getToken, initTheme, setToken, shortTime } from './common.js';
 import { renderHelper } from './helper.js';
+import { showRoles } from './roles-page.js';
 import { collect, formHtml as fieldsHtml, notice } from './settings-form.js';
 
 const nav = document.getElementById('settingsNav');
@@ -12,16 +13,20 @@ let state = null;
 // the wizard step that edits what a page shows
 const SETUP_STEP = { repositories: 'project', machines: 'machines', agents: 'operators', general: 'tools' };
 // Bots and the Chief of Staff are edited in the workspace (the pencil on their cards)
-const shownPages = () => state.pages.filter(p => !p.workspace);
+const shownPages = () => (state ? state.pages.filter(p => !p.workspace) : []);
+// tabs of this page itself, before the configuration pages: this browser's access token and
+// theme, and the Setup Wizard (shown here in a frame)
+const OWN_TABS = [['access', 'Access'], ['setup', 'Setup Wizard'], ['roles', 'Roles']];
 
 async function load() {
-  if (!document.querySelector('#settingsMain .browser-settings')) main.replaceChildren(browserSettings());
   try {
     state = await api('/api/settings');
     [state.saved, state.schedules] = await Promise.all([api('/api/saved-plans'), api('/api/schedules')]);
   } catch (err) {
-    main.append(el(`<div class="notice notice-error">${esc(err.status === 401
-      ? 'The server needs the access token: enter it under This browser.' : err.message)}</div>`));
+    state = null;
+    // without the token only the Access tab can work: it is where the token is entered
+    if (err.status === 401) { window.location.hash = 'access'; showAccess(); return false; }
+    main.replaceChildren(el(`<div class="notice notice-error">${esc(err.message)}</div>`));
     return false;
   }
   return true;
@@ -33,8 +38,22 @@ function route() {
 }
 
 function renderNav(current) {
-  nav.innerHTML = '<a href="/setup"><strong>Setup Wizard</strong></a>' + shownPages().map(p =>
-    `<a href="#${esc(p.id)}" ${p.id === current ? 'aria-current="page"' : ''}>${esc(p.title)}</a>`).join('');
+  nav.innerHTML = [...OWN_TABS, ...shownPages().map(p => [p.id, p.title])].map(([id, title]) =>
+    `<a href="#${esc(id)}" ${id === current ? 'aria-current="page"' : ''}>${esc(title)}</a>`).join('');
+}
+
+function showAccess() {
+  renderNav('access');
+  main.replaceChildren(el(`<div class="entry-head"><h1 style="font-size:22px;margin:0 0 6px">Access</h1></div>`),
+    browserSettings(),
+    el(`<p class="page-intro">${state ? 'This browser has an access token the server accepts.'
+      : 'The server needs an access token before anything can be shown or changed. Enter it above.'}</p>`));
+}
+
+function showSetup(stepId) {
+  renderNav('setup');
+  main.replaceChildren(el(`<iframe class="wizard-frame" title="Setup Wizard"
+    src="/setup?embedded=1${stepId ? '#' + encodeURIComponent(stepId) : ''}"></iframe>`));
 }
 
 // This browser's own settings: the access token the pages send, and the theme.
@@ -47,7 +66,7 @@ function browserSettings() {
     <div class="help">The token is kept in this browser only. The server's token lives in ~/.config/tessallite-bot/.env.</div></div>`);
   const input = box.querySelector('#tokenInput');
   input.value = getToken();
-  const saveToken = () => { setToken(input.value); load().then(ok => ok && show()); };
+  const saveToken = () => { setToken(input.value); load().then(ok => { if (ok) showAccess(); }); };
   box.querySelector('[data-save-token]').addEventListener('click', saveToken);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveToken(); });
   initTheme(box.querySelector('#btnTheme'));
@@ -89,6 +108,24 @@ function extras(table, name) {
 }
 
 
+// A harness's command line as it will run: fixed words as they are, {placeholders} marked
+// as the values each job fills in, with a legend (data/settings_pages.toml placeholders).
+function commandPreview(section, values) {
+  const words = [values.command || '(no command)', ...(values.args || [])];
+  const model = [...(values.model_args || []), ...(values.effort_args || [])];
+  if (model.length) words.splice(1 + Number(values.model_position || 0), 0, ...model);
+  const used = new Set();
+  const shown = words.map(w => esc(w).replace(/\{([a-z_]+)\}/g, (all, key) => {
+    used.add(key);
+    return `<span class="ph" title="${esc((section.placeholders || {})[key] || 'filled in per job')}">{${esc(key)}}</span>`;
+  })).join(' ');
+  const via = { stdin: 'the prompt is sent on standard input', arg: 'the prompt is added as the last argument',
+                file: 'the prompt is passed as {prompt_file}' }[values.prompt_via || 'stdin'] || '';
+  const legend = [...used].map(k => `<li><span class="ph">{${esc(k)}}</span> ${esc((section.placeholders || {})[k] || 'filled in per job')}</li>`).join('');
+  return `<div class="command-preview"><div class="help">Runs as (fixed text as written; marked parts are filled in for each job${via ? '; ' + esc(via) : ''}):</div>
+    <code class="command-line">${shown}</code>${legend ? `<ul class="ph-legend">${legend}</ul>` : ''}</div>`;
+}
+
 function renderCollection(section, container, openName) {
   const entries = state.values[section.table] || {};
   const node = el(`<div class="section"><div class="entry-head"><h2>${esc(section.title)}</h2>
@@ -100,7 +137,7 @@ function renderCollection(section, container, openName) {
     const entry = el(`<div class="entry" id="entry-${esc(section.table)}-${esc(name)}"><div class="entry-head">
       <div><span class="entry-name">${esc(name)}</span><div class="entry-facts">${esc(facts(section, values))}</div></div>
       <div class="actions">${extras(section.table, name)}<button class="btn" data-edit>Edit</button><button class="btn btn-danger" data-delete>Delete</button></div>
-      </div><div data-form></div><div class="notice" data-msg hidden></div></div>`);
+      </div>${section.preview === 'command' ? commandPreview(section, values) : ''}<div data-form></div><div class="notice" data-msg hidden></div></div>`);
     const formBox = entry.querySelector('[data-form]');
     const msg = entry.querySelector('[data-msg]');
     const openForm = () => {
@@ -235,8 +272,10 @@ function pageActions(page, container) {
 }
 
 async function show() {
-  if (!state) return;
   const { page: pageId, name } = route();
+  if (pageId === 'access' || !state) { showAccess(); return; }
+  if (pageId === 'setup') { showSetup(name); return; }
+  if (pageId === 'roles') { renderNav('roles'); await showRoles(main); return; }
   if (state.pages.some(p => p.id === pageId && p.workspace)) {
     // an old link to the Bots or Chief of Staff page
     main.innerHTML = `<div class="notice">Bots and the Chief of Staff are edited in the <a href="/">workspace</a>:
@@ -246,12 +285,10 @@ async function show() {
   }
   const page = shownPages().find(p => p.id === pageId) || shownPages()[0];
   renderNav(page.id);
-  const browser = main.querySelector('.browser-settings') ? main.querySelector('.browser-settings').closest('.section') : browserSettings();
   main.innerHTML = `<div class="entry-head"><h1 style="font-size:22px;margin:0 0 6px">${esc(page.title)}</h1>
-    <a class="btn btn-primary" href="/setup${SETUP_STEP[page.id] ? '#' + SETUP_STEP[page.id] : ''}">Run the Setup Wizard</a></div>
+    <a class="btn btn-primary" href="#setup${SETUP_STEP[page.id] ? '/' + SETUP_STEP[page.id] : ''}">Run the Setup Wizard</a></div>
     <p class="page-intro">${esc(page.intro)}</p>
     <p class="card-sub mono">${esc(state.source)}</p>`;
-  main.prepend(browser);
   pageActions(page, main);
   if (page.raw) { await renderAdvanced(main); return; }
   for (const section of page.sections || []) {
@@ -262,4 +299,4 @@ async function show() {
 
 initTheme(null);
 window.addEventListener('hashchange', show);
-load().then(ok => ok && show());
+load().then(ok => { if (ok) show(); });

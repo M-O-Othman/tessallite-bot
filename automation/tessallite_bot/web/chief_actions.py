@@ -165,13 +165,16 @@ def _save_bot_model(coordinator: "Coordinator", bot_id: str, model: str, effort:
         table = dict(config_store.read_table(text, ("operators", bot_id)) or {})
         if not table:
             raise ConfigError("that Bot is no longer in the team")
-        if harness:
-            table["preferred_harness"] = harness
-        for key, value in (("model", model), ("effort", effort)):
-            if value:
-                table[key] = value
-            else:
-                table.pop(key, None)
+        current = coordinator.config.operators.get(bot_id)
+        harness = harness or (coordinator.config.operator_harness(current) if current else "")
+        table["preferred_harness"] = harness
+        # the model belongs to that harness; an older single model moves to the harness it was for
+        chosen = {name: dict(v) for name, v in (table.get("harness_models") or {}).items()}
+        old_model, old_effort = table.pop("model", ""), table.pop("effort", "")
+        if (old_model or old_effort) and current:
+            chosen.setdefault(coordinator.config.operator_harness(current), {"model": old_model, "effort": old_effort})
+        chosen[harness] = {k: v for k, v in (("model", model), ("effort", effort)) if v}
+        table["harness_models"] = {name: v for name, v in chosen.items() if v}
         config_store.save_text(coordinator, config_store.replace_table(text, ("operators", bot_id), table),
                                label="bot-model")
 
@@ -278,10 +281,12 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
         _save_bot_model(coordinator, action["bot"], action.get("model", ""), action.get("effort", ""),
                         action.get("harness", ""))
         bot = coordinator.config.operators[action["bot"]]
+        harness = coordinator.config.operator_harness(bot)
+        model, effort = coordinator.config.model_for(bot, harness)
         say(coordinator, project, "chief",
-             f"Done. **{team_names.bot_token(action['bot'])}** uses {coordinator.config.operator_harness(bot)} with "
-             f"{bot.model or 'its default model'}"
-             f"{' at ' + bot.effort + ' effort' if bot.effort else ''} from its next task.")
+             f"Done. **{team_names.bot_token(action['bot'])}** uses {harness} with "
+             f"{model or 'its default model'}"
+             f"{' at ' + effort + ' effort' if effort else ''} from its next task.")
     elif kind == "save_routine":
         name = action["name"]
         routine_design.save(coordinator, name, action["routine"])

@@ -6,6 +6,9 @@
 # prompt: the member is told what its roles allow; nothing here is enforced in code.
 # Add an action by adding a line under [actions]; add a role with a [roles.<id>] table.
 # The configuration file may add or change roles ([roles.<id>]) and actions ([actions]).
+# Each role may also have an instruction document (Settings, Roles): roles/<id>.md next to
+# the configuration file, included in every prompt of a member holding the role.
+document_max_bytes = 65536
 
 [actions]
 create_branch = "Create a branch"

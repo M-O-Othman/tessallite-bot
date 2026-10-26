@@ -14,6 +14,11 @@ const STEPS = [
   ['tools', 'Automation'],
   ['review', 'Review and save'],
 ];
+// shown on the Settings page's Setup Wizard tab (in a frame): no top bar of its own, and
+// leaving the wizard moves the whole window, not the frame
+const EMBEDDED = new URLSearchParams(window.location.search).has('embedded');
+if (EMBEDDED) document.body.classList.add('embedded');
+const WINDOW = EMBEDDED ? window.top : window;
 const nav = document.getElementById('setupSteps');
 const main = document.getElementById('setupMain');
 let state = null;
@@ -247,7 +252,7 @@ async function review() {
       try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ }
       out.className = 'notice notice-ok';
       out.innerHTML = `Saved: ${esc(r.summary)}.${r.token_created ? ' A web token was created in ~/.config/tessallite-bot/.env; enter it in Settings under This browser.' : ''}
-        ${r.restarting ? ' The server is restarting in normal mode...' : ' <a href="/">Open the workspace</a> (upload Bot pictures with the pencil on each Bot).'}`;
+        ${r.restarting ? ' The server is restarting in normal mode...' : ' <a href="/" target="_top">Open the workspace</a> (upload Bot pictures with the pencil on each Bot).'}`;
       if (r.restarting) waitForRestart();
     } catch (e) { out.className = 'notice notice-error'; out.textContent = e.message; }
   });
@@ -263,7 +268,7 @@ function waitForRestart() {
   const check = async () => {
     try {
       const resp = await fetch('/', { redirect: 'manual' });
-      if (resp.status === 200) { window.location.href = '/'; return; }
+      if (resp.status === 200) { WINDOW.location.href = '/'; return; }
     } catch (e) { /* still restarting */ }
     if (Date.now() - started < 60000) setTimeout(check, 1500);
   };

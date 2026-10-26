@@ -71,9 +71,11 @@ def _facts(coordinator: "Coordinator", project: str | None) -> dict[str, Any]:
     facts = _snapshot(coordinator, project)
     cfg = coordinator.config
     facts["bot_models"] = [{
-        "bot": bot.display_name, "harness": cfg.operator_harness(bot),
-        "model": bot.model or "the harness default", "effort": bot.effort or "the harness default",
-        "can_change_model": bool(getattr(cfg.agents.get(cfg.operator_harness(bot)), "model_args", ())),
+        "bot": bot.display_name, "preferred_harness": cfg.operator_harness(bot),
+        "by_harness": [{"harness": h, "model": cfg.model_for(bot, h)[0] or "the harness default",
+                        "effort": cfg.model_for(bot, h)[1] or "the harness default",
+                        "can_change_model": bool(getattr(cfg.agents.get(h), "model_args", ()))}
+                       for h in cfg.operator_harnesses(bot)],
     } for bot in cfg.operators.values()
         if not project or (cfg.machines.get(bot.machine) and cfg.checkout(cfg.machines[bot.machine], project))]
     facts["routines"] = [

@@ -75,17 +75,16 @@ intro = "Your independent coding Bots. Give each Bot a permanent identity, machi
   title = "My Bots"
   fields = [
     { key = "display_name", type = "text", label = "Name", help = "Renaming keeps the old name under Earlier names, so saved plans and schedules that use it still find this Bot." },
-    { key = "previous_names", type = "list", label = "Earlier names", help = "One per line. Plans, saved plans and schedules may still use them; remove one only when nothing refers to it." },
-    { key = "avatar", type = "select", label = "Fallback symbol", options_from = "avatars", help = "Upload a PNG or JPG picture on the Bot card. This symbol is used until a picture is uploaded." },
     { key = "machine", type = "select", label = "Machine", options_from = "machines" },
-    { key = "allowed_harnesses", type = "list", label = "Harnesses it may use", help = "Agent names installed on that machine. Empty means all of the machine's agents." },
+    { key = "roles", type = "checks", label = "Roles", options_from = "roles", help = "The kinds of work it takes on; several at once. What each role allows, and its instruction document: Settings, Roles. None ticked: Fixer." },
+    { key = "allowed_harnesses", type = "checks", label = "Harnesses it may use", options_from = "agents", help = "Only harnesses installed on its machine. None ticked: all of the machine's harnesses." },
     { key = "preferred_harness", type = "select", label = "Preferred harness", options_from = "agents" },
-    { key = "model", type = "text", label = "Model", help = "Empty: the harness's own default. You can also ask the Chief of Staff to change it." },
-    { key = "effort", type = "text", label = "Reasoning effort", help = "Empty: the harness's own default, for example low, medium, high or max." },
-    { key = "roles", type = "checks", label = "Roles", options_from = "roles", help = "The kinds of work it takes on; several at once. Each role's actions, modes and tools are in data/roles.toml. None ticked: Fixer." },
     { key = "description", type = "text", label = "Short description", help = "For example: careful reviewer, fast implementer." },
+    { key = "harness_models", type = "harness_models", label = "Model and effort per harness", options_from = "agents", help = "A model belongs to its harness: a GPT model runs on Codex, a Claude model on Claude Code. Empty: the harness's own default. You can also ask the Chief of Staff." },
     { key = "personality", type = "textarea", label = "Personality and attitude", help = "How the Bot thinks, communicates and challenges assumptions. Does not override the task or safety constraints." },
     { key = "instructions", type = "textarea", label = "Bot instructions", help = "Permanent working guidance for this Bot. Task instructions and repository protections take precedence." },
+    { key = "avatar", type = "select", label = "Fallback symbol", options_from = "avatars", help = "Upload a PNG or JPG picture on the Bot card. This symbol is used until a picture is uploaded." },
+    { key = "previous_names", type = "list", label = "Earlier names", help = "One per line. Plans, saved plans and schedules may still use them; remove one only when nothing refers to it." },
   ]
 
 [[pages]]
@@ -97,6 +96,9 @@ intro = "Coding harness commands installed on your machines and assigned to Bots
   table = "agents"
   kind = "collection"
   title = "Agents"
+  # each harness shows its command line as it will run; {placeholders} are filled in per job
+  preview = "command"
+  placeholders = { repo = "the checkout or worktree the job works in", mode = "the job's task mode (read, code, main-write)", sandbox = "the sandbox for that mode (Sandbox by mode below)", prompt_file = "the file holding the job's prompt", message_file = "the file the harness writes its final message to", log_file = "the file the harness's output is captured in", plan_id = "the plan's id", job_id = "the job's id", plan_file = "the original workplan file", model = "the Bot's model for this harness (from the Bot's settings)", effort = "the Bot's effort for this harness (from the Bot's settings)" }
   fields = [
     { key = "command", type = "text", label = "Command" },
     { key = "args", type = "list", label = "Arguments", help = "Placeholders: {repo} {mode} {sandbox} {prompt_file} {message_file} {log_file} {plan_id} {job_id} {plan_file}" },

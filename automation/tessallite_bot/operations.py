@@ -209,7 +209,7 @@ def _operators(coordinator, rows, index, unreachable, project: str | None = None
             "description": op.description, "personality": op.personality, "machine": op.machine,
             "roles": [cfg.roles[r].label for r in op.roles if r in cfg.roles],
             "harnesses": list(cfg.operator_harnesses(op)), "preferred_harness": op.preferred_harness,
-            "bot_model": op.model, "effort": op.effort, "rows": [],
+            "rows": [],
         }
     for row in rows:
         job = row["view"]
@@ -235,8 +235,9 @@ def _operators(coordinator, rows, index, unreachable, project: str | None = None
             machine_reachable=not is_unreachable,
             active_harness=current["harness"] if current else group["preferred_harness"],
         )
-        model, effort = running_model(coordinator, group["machine"], group["active_harness"],
-                                      group.pop("bot_model", ""), group.get("effort", ""))
+        bot = cfg.operators.get(group["id"]) if group["configured"] else None
+        chosen = cfg.model_for(bot, group["active_harness"]) if bot else ("", "")
+        model, effort = running_model(coordinator, group["machine"], group["active_harness"], *chosen)
         group.update(model=model, effort=effort)
         group.update(
             current=current,
