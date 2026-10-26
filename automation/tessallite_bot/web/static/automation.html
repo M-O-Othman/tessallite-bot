@@ -13,7 +13,7 @@
       <img class="brand-mark" src="/static/brand/bot-icon.png" alt="" width="28" height="28">
       <span class="brand-title">Tessallite Bot</span>
     </a>
-    <nav class="automation-top-links" aria-label="Automation setup">
+    <nav class="automation-top-links" aria-label="Pages">
       <a href="/settings#operators">My Bots</a>
       <a href="/setup#machines">Machines</a>
       <a href="/setup#project">Projects</a>
@@ -22,39 +22,30 @@
   </header>
   <main class="automation-setup">
     <div class="automation-intro">
-      <div class="eyebrow">Automation studio</div>
-      <h1>Build a scenario, not a maze.</h1>
-      <p>A scenario is a series of linked events. Each event asks a tool to perform one task and records an outcome that decides where to go next. Choose which project may use it.</p>
+      <h1>Routines</h1>
+      <p>A routine is a flow of steps: each step gives one task to a tool or a Bot, and each outcome leads to the next step. The easiest way to build one is to <a href="/">describe it to the Chief of Staff</a>; it asks what it needs and draws it for you. You can also draw or change it here.</p>
     </div>
-    <div id="scenarioNotice" role="status" aria-live="polite"></div>
-    <section class="scenario-workspace" aria-label="Scenario editor">
-      <div class="scenario-bar">
-        <label for="scenarioSelect">Scenario
-          <select id="scenarioSelect"></select>
-        </label>
-        <button id="scenarioNew" type="button" class="btn">New scenario</button>
-        <button id="scenarioExample" type="button" class="btn">Branch review example</button>
+    <div id="routineNotice" role="status" aria-live="polite"></div>
+    <section class="routine-studio" aria-label="Routine editor">
+      <nav class="routine-list" aria-label="Routines">
+        <div id="routineList"></div>
+        <button id="routineNew" type="button" class="btn">New routine</button>
+      </nav>
+      <div class="routine-board">
+        <div class="routine-toolbar">
+          <label class="routine-name">Name<input id="routineName" type="text" autocomplete="off" placeholder="e.g. branch_review"></label>
+          <span class="routine-toolbar-gap"></span>
+          <button id="stepAdd" type="button" class="btn">Add step</button>
+          <button id="routineDiscard" type="button" class="btn">Discard changes</button>
+          <button id="routineSave" type="button" class="btn btn-primary">Save</button>
+        </div>
+        <div id="routineFlow" class="routine-flow"></div>
       </div>
-      <div class="scenario-metadata">
-        <label>Scenario ID<input id="scenarioName" placeholder="e.g. branch_review" autocomplete="off"></label>
-        <label>Project<select id="scenarioProject"></select></label>
-        <label>First event<select id="scenarioStart"></select></label>
-        <label class="scenario-enabled"><input id="scenarioEnabled" type="checkbox"> Enabled for this project</label>
-      </div>
-      <label class="scenario-integration">Integration branch (optional, only for scenarios that merge branches)
-        <input id="scenarioIntegration" placeholder="e.g. enhancement-tasks-loop-integration-work">
-      </label>
-      <p class="scenario-helper">Every row is one link. Outcomes use <code>result=next_event</code>, separated by commas. <code>$done</code>, <code>$blocked</code> and <code>$pause</code> are terminal outcomes. Cycles are allowed.</p>
-      <div class="scenario-column-head" aria-hidden="true">
-        <span>Event</span><span>Task</span><span>Tool</span><span>Outcome → next event</span>
-      </div>
-      <div id="scenarioLinks" class="scenario-links"></div>
-      <div class="scenario-actions">
-        <button id="scenarioAdd" type="button" class="btn">+ Add link</button>
-        <button id="scenarioSave" type="button" class="btn btn-primary">Save scenario</button>
-      </div>
+      <aside id="routineInspector" class="routine-inspector" aria-label="Selected step"></aside>
+    </section>
+    <section class="scenario-queue" aria-label="Tools">
       <details id="toolCatalogPanel" class="tool-library">
-        <summary><span>Tools</span><span class="tool-muted">Create once, reuse in any scenario</span></summary>
+        <summary><span>Tools</span><span class="tool-muted">Create once, use in any routine</span></summary>
         <div id="toolCatalogList" class="tool-library-list"></div>
         <div class="tool-library-actions">
           <button id="toolExampleGpt" class="btn" type="button">+ GPT review</button>
@@ -87,16 +78,15 @@
     </section>
     <section class="scenario-queue" aria-labelledby="scenarioQueueTitle">
       <div class="scenario-queue-header"><div>
-        <div class="eyebrow">Work queue</div><h2 id="scenarioQueueTitle">Branches in the loop</h2>
+        <h2 id="scenarioQueueTitle">Branches in this routine</h2>
       </div></div>
       <form id="scenarioEnroll" class="scenario-enroll">
         <label>Branch<input id="scenarioBranch" required placeholder="issue-group-10-FIELDLIST"></label>
-        <label>Exact commit SHA<input id="scenarioSha" placeholder="Optional until tool verification" minlength="40" maxlength="40"></label>
+        <label>Exact commit (optional)<input id="scenarioSha" placeholder="Taken from the remote when empty" minlength="40" maxlength="40"></label>
         <button type="submit" class="btn">Queue branch</button>
       </form>
-      <div id="scenarioRuns" aria-live="polite"></div>
+      <div id="scenarioRuns"></div>
     </section>
-    <p class="scenario-implementation-note">Scenario definitions and the persistent event queue are available. Tool execution adapters, automatic branch review/fix, and guarded Git merging are <strong>not yet enabled</strong> in this build. Saving or queueing work does not run tools or change branches.</p>
   </main>
   <script type="module" src="/static/automation.js"></script>
 </body>

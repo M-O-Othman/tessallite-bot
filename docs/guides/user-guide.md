@@ -73,7 +73,7 @@ configuration. It adds and updates; it never deletes anything, and running work 
   Select a Bot to see its current machine, harness, branch and working personality on the right;
   doing so does not start a conversation or launch a task.
 * **Live work** (right): tasks, queue, attention items and events reported from the coordinator.
-  The Automation link opens scenarios and reusable Tools. The large animated network is not
+  The Automation link opens the routines, drawn as flows, and the reusable Tools. The large animated network is not
   the default screen. Work statuses reflect actual jobs and evidence rather than sample data.
   Precise timestamps, commit ids, host paths and database references are in Details only.
 * **Settings** (the gear, top right): the Setup Wizard, all configuration pages, and under
@@ -94,9 +94,22 @@ the scenario advances. See docs/enhancements/universal-task-engine.md.
 
 ## 1c. The automation loop (scenarios)
 
-A scenario is a loop you configure: each step names a tool, and each outcome names the next
-step.  The **Automation** page edits scenarios; the rules a decision must keep are the
-scenario's `policy` in the configuration file.
+A routine (scenario) is a flow you configure: each step gives one task to a tool or the
+fixer Bots, and each outcome leads to the next step or ends the routine.
+
+**Building a routine.** Describe it to the Chief of Staff, for example "build a routine that
+reviews every branch I add, fixes HIGH findings and merges the rest into integration-work".
+It asks a few questions until it knows the project, the steps, where each outcome leads and
+the rules, then shows the routine as a drawn flow with **Save**, **Change** and **Discard**.
+Nothing is saved until you press Save; a saved routine is switched off until you switch it on
+(Routines panel) or ask the Chief of Staff to. To change a routine, say what should change.
+
+**The Automation page** draws each routine as boxes and labelled arrows. Select a box to edit
+its task, who does it and where each outcome leads; with no box selected the side panel holds
+the routine's settings (projects, first step, integration branch, and under Advanced the
+number of Bots fixing at once and the rules as JSON). **Add step** adds a box; **Save**
+checks the routine exactly as the configuration file is checked and refuses a broken one with
+the reason; **Discard changes** goes back to the saved routine.
 
 1. Push a task branch.
 2. In chat, write `add branch <name> to the loop` and confirm.  The branch is queued at the

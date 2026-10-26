@@ -122,7 +122,7 @@ class TestScenarioApi(ScenarioCase):
     def test_editor_enroll_and_audit_access(self):
         page = self.client.get("/automation")
         self.assertEqual(page.status_code, 200)
-        self.assertIn("Scenario editor", page.text)
+        self.assertIn("Routine editor", page.text)
         info = self.client.get("/api/scenarios").json()
         self.assertEqual(info["definitions"][0]["id"], "review_flow")
         response = self.client.post("/api/scenarios/enroll", json={
@@ -138,6 +138,24 @@ class TestScenarioApi(ScenarioCase):
         response = self.client.put("/api/scenarios/simple", json=payload)
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(self.coordinator.config.scenarios["simple"].steps["start"].tool, "manual")
+
+    def test_saving_from_the_page_keeps_what_the_page_does_not_change(self):
+        payload = {"enabled": True, "projects": ["default"], "start_event": "start", "max_fixers": 2,
+                   "steps": [{"event": "start", "task": "Inspect one file",
+                              "tool": "manual", "outcomes": {"ok": "$done"}}]}
+        self.assertEqual(self.client.put("/api/scenarios/simple", json=payload).status_code, 200)
+        listed = next(d for d in self.client.get("/api/scenarios").json()["definitions"] if d["id"] == "simple")
+        self.assertEqual(listed["max_fixers"], 2)
+        # the page sends back what it was given: a save round trip changes nothing
+        again = self.client.put("/api/scenarios/simple", json={k: v for k, v in listed.items() if k not in ("id", "name")})
+        self.assertEqual(again.status_code, 200, again.text)
+        self.assertEqual(self.coordinator.config.scenarios["simple"].max_fixers, 2)
+
+    def test_the_page_gets_the_tools_and_their_outcomes(self):
+        listed = self.client.get("/api/scenarios").json()
+        catalogue = listed["catalogue"]
+        self.assertEqual([t["id"] for t in catalogue["tools"]], [t["id"] for t in listed["tools"]])
+        self.assertEqual(catalogue["terminals"]["$blocked"], "Stopped")
 
     def test_bad_outcome_wont_be_saved(self):
         response = self.client.put("/api/scenarios/invalid", json={

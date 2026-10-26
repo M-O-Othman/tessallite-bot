@@ -8,6 +8,19 @@ outcomes it may return; each outcome names the next step or an end (`$done`, `$b
 the owner's switch is on (`routines.py`); switched off, running steps finish and nothing new
 is claimed.
 
+## Designing a routine
+
+A routine is designed in the conversation or on the Automation page; both produce the same
+JSON definition (`describe_scenario` form) and both save through `routine_design`:
+`check` writes the candidate `[scenarios.<id>]` table into a copy of the configuration and
+runs the service's own loader on it, `save` does the same through the validated, backed-up
+configuration save. The Chief of Staff's `design_routine` action is checked first and shown
+as a routine card (decision: Save, Change, Discard); the page's Save calls
+`PUT /api/scenarios/<id>`. `GET /api/scenarios` carries a `catalogue`: the tools with the
+outcomes each reports (`tool_registry.ADAPTER_OUTCOMES`). `web/static/flow.js` draws a
+definition for both: rows by distance from the start (and from the integration start),
+arrows back to an earlier step routed around the right side, ends shown inside the box.
+
 ## The branch review and fix loop
 
 Typical steps (the `workday_loop` and `tessallite_loop` configurations):

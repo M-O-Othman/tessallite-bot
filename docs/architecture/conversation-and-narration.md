@@ -9,12 +9,13 @@ line), `decision` (a question with buttons, answered once) and `briefing`. The p
 
 ## The Chief of Staff front door
 
-`chief_front.submit` stores the owner's message, sets the "thinking" flag and answers in a
+`chief_front.submit` stores the owner's message (actions and buttons are in `chief_actions`), sets the "thinking" flag and answers in a
 background thread:
 
 1. Prompt = `data/chief_prompts.toml` (identity from `[chief]`, rules, action catalogue) +
    the last 16 entries + a facts snapshot (`chief_chat._snapshot`: Bots, runs, tasks,
-   routines, Bot models) + the owner's message.
+   routines, Bot models) + the routine-building facts (tools with their outcomes, existing
+   routine definitions) + the owner's message.
 2. The planner harness answers once (`chief_chat.ask_model`); the reply must be one JSON
    object `{reply, actions}`.
 3. Actions are validated:
@@ -25,6 +26,7 @@ background thread:
 | `switch_routine` | decision card; the button switches |
 | `prepare_branch` | decision card; the button creates an exact copy of a branch and enrols it |
 | `set_bot_model` | decision card; the button saves the Bot's model and effort through a validated configuration save; a value that is not a plain name is refused |
+| `design_routine` | checked by the configuration loader (`routine_design.check`), then a routine card drawing the flow with Save, Change and Discard; Save writes it switched off unless the owner asked for it on; a broken routine is answered with the reason so the model can correct it |
 | `run_plan` | a plan preview card; the owner's Start work button dispatches it (with `[chat].confirm_before_dispatch = false` the work starts at once and a plan card is shown) |
 
 4. If the model cannot be reached or answers unreadably, a status answer from the records

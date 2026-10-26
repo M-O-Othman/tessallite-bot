@@ -22,6 +22,7 @@ something, and then say so in one sentence.
 | Branch copies never overwrite a branch and never create protected names | `loop_git.copy_branch` |
 | The Chief of Staff's work-changing actions wait for the owner's button (proposed plans only when `[chat].confirm_before_dispatch` is on, the default) | `web/chief_front.py` |
 | When the Chief of Staff's model is unavailable, the reply only reads the records; nothing is started, stopped or changed | `web/chat.py`, `web/chief_front._fallback` |
+| A routine is saved only after the configuration loader accepts it; the Chief of Staff's routine waits for Save | `routine_design.py`, `web/chief_actions.py` |
 | Harness prompts are passed by stdin, argument or file, never through a shell string | `agents.py` |
 | Uploaded pictures are checked by content (PNG or JPEG structure, at most 2048 px, 2 MB), stored privately | `web/routes_bots.py` |
 | Model-written markdown is escaped before rendering | `web/static/markdown.js` |

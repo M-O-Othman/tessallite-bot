@@ -66,6 +66,9 @@ class TestToolAPI(ToolApiCase):
         data = self.client.get("/api/scenarios").json()
         self.assertEqual(data["tools"][0]["id"], "gpt_review")
         self.assertIn("toolCatalogPanel", self.client.get("/automation").text)
+        # the routine editor offers the outcomes the review tool really reports
+        tool = data["catalogue"]["tools"][0]
+        self.assertEqual((tool["id"], tool["outcomes"]), ("gpt_review", ["reported", "failed"]))
         self.assertEqual(self.client.get("/api/tools").json()["tools"][0]["adapter"], "gpt_bridge")
 
     def test_disabled_tool_does_not_execute(self):

@@ -664,50 +664,77 @@ a.net-detail-link { text-decoration: underline; }
 .automation-intro {max-width:850px;margin:0 0 26px;}
 .automation-intro h1 {font-size:clamp(24px,3vw,32px);line-height:1.15;margin:6px 0 10px;letter-spacing:-.03em;}
 .automation-intro p {color:var(--text-2);font-size:14px;line-height:1.6;margin:0;}
-.scenario-workspace,.scenario-queue {background:var(--bg);border:1px solid var(--border);border-radius:16px;padding:22px;margin:20px 0;}
-.scenario-bar,.scenario-actions,.scenario-enroll,.scenario-queue-header {display:flex;align-items:end;gap:11px;flex-wrap:wrap;}
-.scenario-bar {align-items:center;margin-bottom:20px;}
-.scenario-bar label {display:flex;align-items:center;gap:8px;color:var(--text-2);font-size:12px;}
-.scenario-bar select {width:min(300px,60vw);}
-.scenario-metadata {display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:12px;align-items:end;}
-.scenario-metadata label,.scenario-enroll label {min-width:0;color:var(--text-2);font-size:12px;font-weight:600;display:grid;gap:5px;}
-.scenario-metadata .scenario-enabled {display:flex;align-items:center;gap:6px;margin-bottom:11px;}
-.scenario-metadata input[type="checkbox"] {width:17px;height:17px;accent-color:var(--primary);}
-.scenario-integration {display:grid;gap:5px;max-width:580px;margin-top:17px;font-size:12px;font-weight:600;color:var(--text-2);}
-.scenario-helper {margin:22px 0 13px;color:var(--muted);font-size:12.5px;line-height:1.5;}
-.scenario-column-head,.scenario-link {display:grid;grid-template-columns:minmax(90px,.9fr) minmax(180px,2.2fr) minmax(105px,.9fr) minmax(170px,1.5fr) 28px;gap:12px;align-items:start;}
-.scenario-column-head {color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:0 4px 8px;font-weight:650;}
-.scenario-link {position:relative;border:1px solid var(--border);padding:12px;border-radius:11px;background:var(--surface);margin:0 0 13px;}
-.scenario-link:not(:last-child)::after {content:"↓";position:absolute;left:50%;bottom:-15px;color:var(--primary);font-size:13px;}
-.scenario-link label {display:grid;gap:3px;font-size:11px;color:var(--muted);min-width:0;}
-.scenario-link textarea,.scenario-link input {width:100%;border:1px solid var(--border);border-radius:7px;padding:8px;font:inherit;font-size:12.5px;color:var(--text);background:var(--bg);min-width:0;}
-.scenario-link textarea {resize:vertical;min-height:45px;}
-.scenario-remove {background:transparent;border:0;color:var(--muted);cursor:pointer;font-size:21px;margin-top:15px;}
-.scenario-remove:hover {color:var(--state-failed);}
-.scenario-actions {margin-top:18px;}
-.scenario-queue h2 {font-size:18px;margin:4px 0 17px;}
-.scenario-enroll label {flex:1;min-width:190px;}
+.scenario-queue {background:var(--bg);border:1px solid var(--border);border-radius:16px;padding:22px;margin:20px 0;}
+.scenario-enroll,.scenario-queue-header {display:flex;align-items:end;gap:11px;flex-wrap:wrap;}
+.scenario-enroll label {flex:1;min-width:190px;color:var(--text-2);font-size:12px;font-weight:600;display:grid;gap:5px;}
 .scenario-enroll button {margin-bottom:1px;}
+.scenario-queue h2 {font-size:18px;margin:4px 0 17px;}
 #scenarioRuns {font-size:12.5px;color:var(--text-2);margin-top:20px;}
 .scenario-run {display:grid;grid-template-columns:1fr 1.4fr auto;gap:12px;padding:12px 0;border-top:1px solid var(--border);}
 .scenario-run strong {font-weight:650;color:var(--text);}
 .scenario-state {font-size:11px;text-transform:uppercase;color:var(--primary);font-weight:700;letter-spacing:.08em;}
-.scenario-implementation-note {color:var(--muted);font-size:12px;line-height:1.6;margin-top:18px;}
-@media(max-width:900px){
- .scenario-metadata {grid-template-columns:1fr 1fr;}
- .scenario-column-head {display:none;}
- .scenario-link {grid-template-columns:1fr 1fr;gap:9px;}
- .scenario-remove {position:absolute;top:3px;right:8px;}
-}
+
+/* Routine editor: routine list, flow canvas, side panel for the selected step. */
+.routine-studio {display:grid;grid-template-columns:200px minmax(0,1fr) 320px;gap:16px;align-items:start;margin:16px 0;}
+.routine-list,.routine-board,.routine-inspector {background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-card);}
+.routine-list {padding:10px;display:grid;gap:8px;}
+.routine-pick {display:grid;gap:2px;text-align:left;width:100%;padding:9px 10px;border:1px solid transparent;border-radius:var(--radius-button);background:transparent;color:var(--text);cursor:pointer;font:inherit;}
+.routine-pick span {font-size:11.5px;color:var(--muted);}
+.routine-pick:hover {background:var(--surface);}
+.routine-pick.is-current {border-color:var(--primary);background:var(--surface);}
+.routine-empty {font-size:12.5px;color:var(--muted);margin:4px;}
+.routine-board {min-width:0;}
+.routine-toolbar {display:flex;align-items:end;gap:10px;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--border);}
+.routine-toolbar label {display:grid;gap:4px;font-size:12px;font-weight:600;color:var(--text-2);}
+.routine-toolbar-gap {flex:1;}
+.routine-flow {padding:6px;}
+.routine-inspector {padding:14px 16px;display:grid;gap:12px;}
+.routine-inspector h2 {font-size:16px;margin:0;}
+.routine-hint {font-size:12.5px;color:var(--muted);margin:0;}
+.routine-field {display:grid;gap:5px;font-size:12px;font-weight:600;color:var(--text-2);}
+.routine-field > small {font-weight:400;color:var(--muted);line-height:1.45;}
+.routine-field textarea {resize:vertical;min-height:70px;}
+.routine-field .check, .routine-advanced .check {font-weight:400;font-size:13px;}
+.routine-field textarea.code-small {font-family:var(--font-mono);font-size:12px;min-height:140px;}
+.routine-advanced > summary {cursor:pointer;font-size:12px;color:var(--text-2);margin-bottom:8px;}
+.routine-advanced {display:grid;gap:10px;}
+.outcome-row {display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name remove" "lead lead" "target target";
+  gap:4px 6px;align-items:center;font-weight:400;padding:8px;border:1px solid var(--border);border-radius:var(--radius-button);}
+.outcome-row [data-outcome-name] {grid-area:name;}
+.outcome-row [data-outcome-remove] {grid-area:remove;}
+.outcome-row > span {grid-area:lead;font-size:11.5px;color:var(--muted);}
+.outcome-row [data-outcome-target] {grid-area:target;}
+.routine-step-actions {display:flex;gap:8px;flex-wrap:wrap;}
+@media(max-width:1100px){.routine-studio {grid-template-columns:minmax(0,1fr);}}
 @media(max-width:600px){
  .automation-top-links {gap:7px;font-size:11px;}
  .automation-top-links a:nth-child(2),.automation-top-links a:nth-child(3){display:none;}
- .scenario-metadata,.scenario-link {grid-template-columns:1fr;}
- .scenario-workspace,.scenario-queue {padding:16px;}
- .scenario-link label {font-size:12px;}
- .scenario-remove {top:1px;}
+ .scenario-queue {padding:16px;}
 }
 
+/* Flow drawing (flow.js): shared by the routine card and the Automation page. */
+.routine-card-flow {margin:6px 0;max-height:520px;overflow:auto;border:1px solid var(--border);border-radius:var(--radius-button);background:var(--surface);}
+.flow-scroll {overflow:auto;max-width:100%;}
+.flow-canvas {position:relative;margin:0 auto;}
+.flow-edges {position:absolute;inset:0;pointer-events:none;overflow:visible;}
+.flow-edge {fill:none;stroke:var(--border-strong);stroke-width:1.6;}
+.flow-edge-back {stroke-dasharray:5 4;}
+#flowArrow path {fill:var(--border-strong);}
+.flow-edge-label {font-size:11px;fill:var(--text-2);paint-order:stroke;stroke:var(--bg);stroke-width:4px;}
+.flow-box {position:absolute;display:flex;flex-direction:column;gap:3px;padding:9px 11px;text-align:left;overflow:hidden;
+  background:var(--bg);border:1px solid var(--border-strong);border-radius:var(--radius-button);color:var(--text);font:inherit;}
+button.flow-box {cursor:pointer;}
+button.flow-box:hover {border-color:var(--primary);}
+.flow-box.is-selected {border-color:var(--primary);box-shadow:0 0 0 2px var(--primary);}
+.flow-box.is-start {border-left:4px solid var(--primary);}
+.flow-box-head {display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;font-size:13px;}
+.flow-start {flex-basis:100%;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--primary);}
+.flow-tool {font-size:11.5px;color:var(--primary);font-weight:600;}
+.flow-task {flex-shrink:0;font-size:11.5px;color:var(--text-2);line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+.flow-ends {display:flex;gap:4px;flex-wrap:nowrap;overflow:hidden;margin-top:auto;flex-shrink:0;}
+.flow-end {white-space:nowrap;font-size:10.5px;padding:1px 6px;border-radius:var(--radius-badge);background:var(--surface);color:var(--text-2);}
+.flow-end-blocked {color:var(--state-failed);}
+.flow-end-done {color:var(--state-done);}
 
 /* Tools: the only extra UI is a closed-by-default section in Automation. */
 .tool-library {margin-top:20px;border-top:1px solid var(--border);padding-top:13px;}

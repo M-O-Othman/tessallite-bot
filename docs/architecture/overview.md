@@ -29,8 +29,8 @@ folder describes how the code delivers them.
 
 | The owner does | Path through the code |
 |---|---|
-| Sends a message | `routes_conversation` → `chief_front.submit` stores it, answers in a background thread: facts snapshot + recent conversation + action catalogue → model → `{reply, actions}` → validated actions (enrol, decision cards, plan preview) |
-| Presses a decision button | `chief_front.decide` → the action runs (switch a routine, create and enrol a branch, change a Bot's model) → a confirmation line |
+| Sends a message | `routes_conversation` → `chief_front.submit` stores it, answers in a background thread: facts snapshot + recent conversation + action catalogue → model → `{reply, actions}` → validated actions (enrol, decision cards, plan preview, routine card) |
+| Presses a decision button | `chief_front.decide` → `chief_actions.carry_out` (switch a routine, create and enrol a branch, change a Bot's model, save a routine) → a confirmation line |
 | Switches a routine | `routines.switch` → the owner's switch in the database; `scenario_runs.claim` skips switched-off routines |
 | Watches the loop | `app.start_background_scheduler` ticks the coordinator, the loop driver and the narrator; each recorded event becomes one line in the conversation |
 

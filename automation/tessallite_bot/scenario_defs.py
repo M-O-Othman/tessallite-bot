@@ -213,6 +213,7 @@ def describe_scenario(scenario: ScenarioDefinition) -> dict[str, Any]:
         "start_event": scenario.start_event, "description": scenario.description,
         "integration_branch": scenario.integration_branch,
         "policy": policy_dict(scenario.policy),
+        "max_fixers": scenario.max_fixers,
         "steps": [
             {"event": step.event, "task": step.task, "tool": step.tool,
              "outcomes": dict(step.outcomes),

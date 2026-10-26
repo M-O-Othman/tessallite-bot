@@ -19,7 +19,7 @@ from tessallite_bot.models import ConfigError
 from tessallite_bot.coordinator import Coordinator
 from tessallite_bot.tests.test_loop import LOOP_TOML
 from tessallite_bot.tests.test_web import build_test_config
-from tessallite_bot.web import chief_front
+from tessallite_bot.web import chief_actions, chief_front
 from tessallite_bot.web.app import create_app
 
 
@@ -44,7 +44,7 @@ class ConversationCase(unittest.TestCase):
         """Enrolment without a Git remote: the branch is queued at a fixed commit."""
         def enrol(coordinator, scenario, project, branch):
             return scenario_runs.enqueue(coordinator, scenario, project, branch, sha="a" * 40)
-        return mock.patch.object(chief_front.loop_enrol, "enrol", side_effect=enrol)
+        return mock.patch.object(chief_actions.loop_enrol, "enrol", side_effect=enrol)
 
 
 class TestEntries(ConversationCase):
@@ -179,7 +179,7 @@ class TestFrontDoor(ConversationCase):
         action = {"type": "prepare_branch", "branch": "loop-lite", "from": "lite", "routine": "loop"}
         copied = {"branch": "loop-lite", "source": "lite", "sha": "e" * 40}
         with self.model_says("I can prepare that.", action), \
-                mock.patch.object(chief_front.loop_git, "copy_branch", return_value=copied) as copy:
+                mock.patch.object(chief_actions.loop_git, "copy_branch", return_value=copied) as copy:
             chief_front.submit(self.coordinator, "default", "benchmark the loop on lite", background=False)
             card = self.entries()[-1]
             self.assertEqual(card["kind"], "decision")
@@ -277,7 +277,7 @@ class TestFrontDoorSafety(ConversationCase):
             return scenario_runs.enqueue(coordinator, scenario, project, branch, sha="a" * 40)
 
         with mock.patch.object(chief_front, "ask_model", side_effect=lock_is_free), \
-                mock.patch.object(chief_front.loop_enrol, "enrol", side_effect=enrol):
+                mock.patch.object(chief_actions.loop_enrol, "enrol", side_effect=enrol):
             chief_front.submit(self.coordinator, "default", "add demo-2 to the loop", background=False)
         self.assertEqual(free, [True, True], "the page and the scheduler must not wait for the model or Git")
 
@@ -317,6 +317,66 @@ class TestFrontDoorSafety(ConversationCase):
             chief_front.submit(self.coordinator, "default", "pause the loop", background=False)
         self.assertEqual(self.entries()[-1]["kind"], "chief")
         self.assertIn("switch it on or pause it", self.entries()[-1]["text"])
+
+
+REVIEW_ONLY = {
+    "description": "Review a branch and stop", "start_event": "review",
+    "steps": [
+        {"event": "review", "task": "Review the exact commit", "tool": "review",
+         "outcomes": {"reported": "decide", "failed": "$blocked"}},
+        {"event": "decide", "task": "Read the report", "tool": "chief",
+         "outcomes": {"fine": "$done", "unclear": "$pause"}},
+    ],
+}
+
+
+class TestRoutineDesign(ConversationCase):
+    def propose(self, routine, **extra):
+        action = {"type": "design_routine", "name": "review_only", "routine": routine, **extra}
+        with self.model_says("Here is the routine.", action):
+            chief_front.submit(self.coordinator, "default", "build a review-only routine", background=False)
+        return self.entries()[-1]
+
+    def test_a_proposed_routine_is_drawn_and_saved_only_on_save(self):
+        card = self.propose(REVIEW_ONLY)
+        self.assertEqual(card["kind"], "decision")
+        drawn = card["cards"][0]
+        self.assertEqual((drawn["type"], drawn["definition"]["start_event"]), ("routine", "review"))
+        self.assertEqual(drawn["definition"]["projects"], ["default"], "the selected project is filled in")
+        self.assertNotIn("review_only", self.coordinator.config.scenarios)
+        chief_front.decide(self.coordinator, card["id"], "save")
+        saved = self.coordinator.config.scenarios["review_only"]
+        self.assertEqual(saved.steps["review"].outcomes["reported"], "decide")
+        self.assertFalse(routines.is_on(self.db, "review_only"), "a saved routine starts switched off")
+        self.assertIn("switched off", self.entries()[-1]["text"])
+
+    def test_switched_on_only_when_the_owner_asked(self):
+        card = self.propose(REVIEW_ONLY, switch_on=True)
+        chief_front.decide(self.coordinator, card["id"], "save")
+        self.assertTrue(routines.is_on(self.db, "review_only"))
+
+    def test_a_broken_routine_is_refused_with_the_reason(self):
+        broken = {**REVIEW_ONLY, "steps": [dict(REVIEW_ONLY["steps"][0], outcomes={"reported": "nowhere"})]}
+        reply = self.propose(broken)
+        self.assertEqual(reply["kind"], "chief")
+        self.assertIn("could not put that routine together", reply["text"])
+        self.assertIn("nowhere", reply["text"])
+
+    def test_change_and_discard_save_nothing(self):
+        card = self.propose(REVIEW_ONLY)
+        chief_front.decide(self.coordinator, card["id"], "change")
+        self.assertIn("What should change", self.entries()[-1]["text"])
+        card = self.propose(REVIEW_ONLY)
+        chief_front.decide(self.coordinator, card["id"], "discard")
+        self.assertNotIn("review_only", self.coordinator.config.scenarios)
+
+    def test_the_model_sees_the_tools_their_outcomes_and_the_routines(self):
+        prompt = chief_front._prompt(self.coordinator, "default", "build a routine")
+        header = "ROUTINE BUILDING (tools, their outcomes, and the routines that exist):\n"
+        building = json.loads(prompt.split(header, 1)[1].split("\n\nOWNER", 1)[0])
+        review = next(t for t in building["tools"] if t["id"] == "review")
+        self.assertEqual(review["outcomes"], ["reported", "failed"])
+        self.assertIn("loop", [r["id"] for r in building["routines"]])
 
 
 class TestRoutes(ConversationCase):

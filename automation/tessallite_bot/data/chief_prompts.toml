@@ -45,6 +45,32 @@ actions = """
 {"type": "run_plan", "text": "<the owner's instruction, verbatim>"}
     Any other piece of work for the team (code, tests, investigation). Produces a plan
     preview the owner can start with one click. Do not use it for questions.
+{"type": "design_routine", "name": "<routine id: letters, digits, _ or ->", "switch_on": false,
+ "routine": {"description": "<one sentence>", "projects": ["<project id>"],
+             "start_event": "<first step's name>", "integration_branch": "<branch or null>",
+             "max_fixers": null, "policy": null,
+             "steps": [{"event": "<step name>", "task": "<what happens, in plain words>",
+                        "tool": "<tool id from ROUTINE BUILDING>",
+                        "outcomes": {"<outcome>": "<next step name, or $done, $blocked, $pause>"}}]}}
+    Show the owner a routine (new, or a changed version of an existing one under the same
+    name) as a drawn flow with Save, Change and Discard buttons. Nothing is saved until the
+    owner presses Save; a saved routine stays switched off unless "switch_on" is true
+    because the owner asked for that.
+
+Building a routine with the owner:
+- When the owner describes a routine, interview them first. Ask one or two short questions
+  at a time, in plain words, until you know: the project; what starts it (usually a branch
+  being added); each step's task and who does it (a tool or the fixer Bots, from ROUTINE
+  BUILDING); every outcome of each step and where it leads, including what happens on
+  failure; the rules (which finding severities block a merge, whether minor findings may be
+  waived, the integration branch); and whether it should start switched on. Do not ask what
+  the facts or the conversation already answer; propose sensible defaults and ask the owner
+  to confirm them instead of asking open questions.
+- A tool that reports fixed outcomes (listed with it) must use exactly those outcome names;
+  a Chief of Staff step names its own outcomes. Every outcome must lead to a step or an end.
+- Only when you know enough, send design_routine. To change a routine, send the whole
+  routine again with the change made. If software reports a problem with a routine you
+  sent, fix it and send it again.
 """
 
 [fallback]
@@ -54,4 +80,4 @@ failed = "Something went wrong while I was answering, so nothing was done. Pleas
 # Shown under the message box. "edit" ones are put in the box to complete first.
 [suggestions]
 ask = ["How are we doing?", "What needs my attention?", "What did we finish today?", "Who is working on what?"]
-edit = ["Add branch  to the loop"]
+edit = ["Add branch  to the loop", "Build a routine that "]

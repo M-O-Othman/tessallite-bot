@@ -1,287 +1,292 @@
-// Four-part scenario editor: one event, task, tool and outcome per link.
+// The Automation page: each routine drawn as a flow.  Select a box to change its step;
+// with no box selected the side panel holds the routine's settings.  Nothing is saved
+// until Save, and every save goes through the same check as the configuration file.
 import { api, esc, initTheme } from './common.js';
+import { ENDS, renderFlow, words } from './flow.js';
+import { initToolLibrary, renderToolList } from './tool-library.js';
 
 const get = id => document.getElementById(id);
-const html = text => { const t = document.createElement('template'); t.innerHTML = text.trim(); return t.content.firstElementChild; };
-let state = {definitions:[],projects:[],runs:[],tools:[]};
-let toolExamples = {};
-let editingTool = null;
-let links = [];
-let editing = null;
-let kept={description:'',policy:null};
+let state = { definitions: [], projects: [], runs: [], tools: [], catalogue: { tools: [] } };
+let draft = null;        // the routine being edited
+let savedId = null;      // its name as saved (null for a new routine)
+let selected = null;     // the selected step's event
+let dirty = false;
 
-function notice(message, error=false) {
-  const box=get('scenarioNotice'); box.textContent=message;
-  box.className=error?'notice notice-error':'notice';
+function notice(message, error = false) {
+  const box = get('routineNotice');
+  box.textContent = message;
+  box.className = message ? (error ? 'notice notice-error' : 'notice') : '';
 }
-function defaultLink(index) {
-  return {event:index?'next_event':'start', task:'', tool:'',
-    outcomes:{completed:index?'$done':'$done',failed:'$blocked'}};
+const clone = value => JSON.parse(JSON.stringify(value));
+const stepOf = event => draft.steps.find(s => s.event === event);
+const toolOf = id => state.catalogue.tools.find(t => t.id === id);
+
+function blank() {
+  return { id: '', enabled: true, projects: state.projects.length === 1 ? [state.projects[0].id] : [],
+    description: '', integration_branch: null, policy: null, max_fixers: null,
+    start_event: 'first_step', steps: [{ event: 'first_step', task: '', tool: '', outcomes: {} }] };
 }
-function sampleScenario() {
-  return [
-    {event:'branch_queued',task:'Review exact branch SHA and save severity-classified findings',tool:'gpt_review',
-      outcomes:{report_saved:'chief_assesses',failed:'$blocked'}},
-    {event:'chief_assesses',task:'Chief of Staff assesses CRITICAL/HIGH/MEDIUM/LOW findings and decides the next action',tool:'chief_of_staff',
-      outcomes:{needs_fix:'bot_fixes',ready_to_merge:'integration_gate',unclear:'$pause'}},
-    {event:'bot_fixes',task:'Assign an available fixer Bot to fix, self-review, commit and push; verify the new remote SHA',tool:'fixer_bot',
-      outcomes:{pushed:'branch_queued',failed:'$blocked'}},
-    {event:'integration_gate',task:'Merge the reviewed exact SHA only if the integration branch is trusted',tool:'git_merge',
-      outcomes:{merged:'$done',untrusted:'$pause',failed:'$blocked'}},
-  ];
-}
-function readOutcome(text) {
-  const results={};
-  for (const part of text.split(',')) {
-    const entry=part.trim();
-    if (!entry) continue;
-    const ix=entry.includes('=')?entry.indexOf('='):entry.indexOf('→');
-    if (ix<1) throw Error('Every outcome must use result=next_event.');
-    const key=entry.slice(0,ix).trim();
-    const next=entry.slice(ix+1).trim();
-    if(!key || !next || results[key])throw Error('Each outcome needs a unique result and a destination.');
-    results[key]=next;
-  }
-  return results;
-}
-function toolOptions(selected) {
-  const ids = new Set();
-  const options = [];
-  function add(id,label) {
-    if(!id || ids.has(id)) return;
-    ids.add(id);
-    options.push('<option value="'+esc(id)+'"'+(id===selected?' selected':'')+'>'+esc(label)+'</option>');
-  }
-  options.push('<option value=""'+(!selected?' selected':'')+'>Choose a Tool</option>');
-  for(const tool of state.tools || []) {
-    add(tool.id, tool.label + (tool.enabled?(tool.adapter_connected?'':' · adapter not connected'):' · disabled'));
-  }
-  // Preserve legacy/older scenario steps until their Tool is registered.
-  if(selected && !ids.has(selected))add(selected, selected+' · not registered');
-  return options.join('');
-}
-function renderLinks() {
-  const host=get('scenarioLinks');
+
+function changedDraft() { dirty = true; drawFlow(); renderList(); }
+
+// ------------------------------------------------------------------ routine list
+function renderList() {
+  const host = get('routineList');
   host.replaceChildren();
-  links.forEach((link,i)=>{
-    const row=html('<div class="scenario-link" data-index="'+i+'">'+
-      '<label>Event<input data-field="event" value="'+esc(link.event)+'" placeholder="event_name"></label>'+
-      '<label>Task<textarea data-field="task" rows="2" placeholder="What must happen?">'+esc(link.task)+'</textarea></label>'+
-      '<label>Tool<select data-field="tool" required aria-label="Tool for '+esc(link.event)+'">'+toolOptions(link.tool)+'</select></label>'+
-      '<label>Outcome<input data-field="outcomes" value="'+esc(Object.entries(link.outcomes).map(([a,b])=>a+'='+b).join(', '))+'" placeholder="success=next_event"></label>'+
-      '<button type="button" class="scenario-remove" title="Remove link" aria-label="Remove link">×</button></div>');
-    row.querySelector('.scenario-remove').addEventListener('click',()=>{collect();links.splice(i,1);renderLinks();});
-    host.appendChild(row);
-  });
-  fillStarts();
-}
-function fillStarts() {
-  const target=get('scenarioStart'), value=target.value;
-  target.replaceChildren();
-  for(const link of links) {
-    if(!link.event.trim()) continue;
-    const option=document.createElement('option');option.value=link.event;option.textContent=link.event;
-    target.appendChild(option);
+  for (const d of state.definitions) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'routine-pick' + (d.id === savedId ? ' is-current' : '');
+    b.innerHTML = `<strong>${esc(words(d.id))}</strong><span>${esc(d.steps.length)} steps · ${esc(d.projects.join(', ') || 'no project')}</span>`;
+    if (d.id === savedId && dirty) b.querySelector('span').textContent += ' · unsaved';
+    b.addEventListener('click', () => open(d.id));
+    host.appendChild(b);
   }
-  target.value=[...target.options].some(o=>o.value===value)?value:(links[0]?.event||'');
+  if (!state.definitions.length) host.innerHTML = '<p class="routine-empty">No routines yet.</p>';
 }
-function collect() {
-  const start=get('scenarioStart').value;
-  for(const row of document.querySelectorAll('.scenario-link')){
-    const item=links[Number(row.dataset.index)];
-    for(const input of row.querySelectorAll('[data-field]')){
-      item[input.dataset.field]=input.dataset.field==='outcomes'?readOutcome(input.value):input.value.trim();
+
+function open(id) {
+  if (dirty) { notice('This routine has unsaved changes: Save or Discard changes first.', true); return; }
+  const found = state.definitions.find(d => d.id === id);
+  draft = found ? clone(found) : blank();
+  savedId = found ? found.id : null;
+  selected = null; dirty = false;
+  get('routineName').value = draft.id;
+  get('routineName').disabled = Boolean(savedId);
+  notice('');
+  drawFlow(); renderInspector(); renderList(); showRuns();
+}
+
+// ------------------------------------------------------------------ canvas
+function drawFlow() {
+  const host = get('routineFlow');
+  host.replaceChildren(renderFlow(draft, {
+    tools: state.catalogue.tools, selected,
+    onSelect: event => { selected = selected === event ? null : event; drawFlow(); renderInspector(); },
+  }));
+}
+
+// ------------------------------------------------------------------ side panel
+function field(label, control, help = '') {
+  return `<label class="routine-field"><span>${label}</span>${control}${help ? `<small>${help}</small>` : ''}</label>`;
+}
+function targetOptions(current) {
+  const steps = draft.steps.map(s => `<option value="${esc(s.event)}"${s.event === current ? ' selected' : ''}>${esc(words(s.event))}</option>`);
+  const ends = Object.entries(ENDS).map(([k, v]) => `<option value="${k}"${k === current ? ' selected' : ''}>End: ${v}</option>`);
+  return `<option value=""${current ? '' : ' selected'}>Choose where it leads</option>${steps.join('')}${ends.join('')}`;
+}
+
+function renderInspector() {
+  const host = get('routineInspector');
+  const step = selected && stepOf(selected);
+  host.innerHTML = step ? stepPanel(step) : settingsPanel();
+  (step ? wireStep : wireSettings)(host, step);
+}
+
+function stepPanel(step) {
+  const tool = toolOf(step.tool);
+  const fixed = tool ? tool.outcomes : [];
+  const tools = state.catalogue.tools.map(t => `<option value="${esc(t.id)}"${t.id === step.tool ? ' selected' : ''}>${esc(t.label)}${t.enabled ? '' : ' (disabled)'}</option>`).join('');
+  const rows = Object.entries(step.outcomes).map(([name, next], i) => `
+    <div class="outcome-row" data-row="${i}">
+      ${fixed.length
+        ? `<select data-outcome-name aria-label="Outcome">${fixed.map(o => `<option${o === name ? ' selected' : ''} value="${esc(o)}">${esc(words(o))}</option>`).join('')}</select>`
+        : `<input type="text" data-outcome-name value="${esc(name)}" aria-label="Outcome name" placeholder="e.g. needs_fix">`}
+      <span aria-hidden="true">leads to</span>
+      <select data-outcome-target aria-label="Leads to">${targetOptions(next)}</select>
+      <button type="button" class="btn" data-outcome-remove aria-label="Remove this outcome">Remove</button>
+    </div>`).join('');
+  return `<h2>${esc(words(step.event))}</h2>
+    ${step.event === draft.start_event ? '<p class="routine-hint">The routine starts here.</p>' : ''}
+    ${field('Step name', `<input type="text" data-step-name value="${esc(step.event)}">`, 'Letters, digits, - and _.')}
+    ${field('Task', `<textarea class="input" data-step-task rows="4" placeholder="What must happen in this step?">${esc(step.task)}</textarea>`)}
+    ${field('Done by', `<select data-step-tool><option value="">Choose a tool or Bot</option>${tools}</select>`,
+      tool ? esc(tool.description) : 'The tools are listed under Tools below.')}
+    <div class="routine-field"><span>Outcomes</span>
+      ${rows || '<small>No outcomes yet: add one so the step leads somewhere.</small>'}
+      <button type="button" class="btn" data-outcome-add${fixed.length && Object.keys(step.outcomes).length >= fixed.length ? ' disabled' : ''}>Add outcome</button>
+      ${fixed.length ? `<small>${esc(tool.label)} reports ${fixed.map(words).join(' or ')}.</small>` : '<small>A Chief of Staff step names its own outcomes.</small>'}
+    </div>
+    <div class="routine-step-actions">
+      ${step.event === draft.start_event ? '' : '<button type="button" class="btn" data-step-start>Start here</button>'}
+      <button type="button" class="btn btn-danger" data-step-delete>Delete step</button>
+      <button type="button" class="btn" data-step-close>Routine settings</button>
+    </div>`;
+}
+
+function wireStep(host, step) {
+  const q = sel => host.querySelector(sel);
+  q('[data-step-name]').addEventListener('change', e => {
+    const name = e.target.value.trim();
+    if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(name) || (name !== step.event && stepOf(name))) {
+      notice('A step name starts with a letter, uses letters, digits, - or _, and is unique.', true);
+      e.target.value = step.event; return;
     }
-  }
-  fillStarts();
-  if([...get('scenarioStart').options].some(o=>o.value===start)) get('scenarioStart').value=start;
-}
-function display(definition=null){
-  editing=definition?.id||null;
-  // fields this one-screen editor does not show are carried through unchanged on save
-  kept={description:definition?.description||'',policy:definition?.policy||null};
-  get('scenarioName').value=definition?.id||'';
-  get('scenarioName').disabled=!!editing;
-  get('scenarioEnabled').checked=Boolean(definition?.enabled);
-  get('scenarioIntegration').value=definition?.integration_branch||'';
-  links=structuredClone(definition?.steps||[defaultLink(0)]);
-  renderLinks();
-  if(definition){
-    get('scenarioStart').value=definition.start_event;
-    get('scenarioProject').value=definition.projects[0]||'';
-  }else{
-    get('scenarioStart').value=links[0]?.event||'';
-  }
-}
-function renderSelectors(){
-  const select=get('scenarioSelect');
-  const value=editing||select.value;
-  select.replaceChildren();
-  let option=document.createElement('option');option.value='';option.textContent='Select a scenario';select.appendChild(option);
-  for(const d of state.definitions){
-    option=document.createElement('option');option.value=d.id;option.textContent=d.id+(d.enabled?' · on':' · off');
-    select.appendChild(option);
-  }
-  select.value=value||'';
-  const project=get('scenarioProject'),selected=project.value;
-  project.replaceChildren();
-  for(const p of state.projects){
-    option=document.createElement('option');option.value=p.id;option.textContent=p.label;project.appendChild(option);
-  }
-  if([...project.options].some(o=>o.value===selected))project.value=selected;
-}
-function showRuns(){
-  const host=get('scenarioRuns');
-  const project=get('scenarioProject').value;
-  const relevant=state.runs.filter(r=>(!editing||r.scenario===editing)&&(!project||r.project===project));
-  host.replaceChildren();
-  if(!relevant.length){host.textContent='No branches queued for this scenario and project.';return;}
-  for(const run of relevant){
-    const row=html('<div class="scenario-run"><strong>'+esc(run.subject)+'</strong>'+
-      '<span>'+esc(run.scenario)+' · '+esc(run.event)+'</span>'+
-      '<span class="scenario-state">'+esc(run.state)+'</span></div>');
-    host.appendChild(row);
-  }
-}
-async function refresh(){
-  try{
-    state=await api('/api/scenarios');
-    renderSelectors();
-    renderToolList();
-    showRuns();
-  }catch(err){notice(err.message,true);}
+    for (const s of draft.steps) for (const [o, n] of Object.entries(s.outcomes)) if (n === step.event) s.outcomes[o] = name;
+    if (draft.start_event === step.event) draft.start_event = name;
+    if (draft.policy?.integration_start_event === step.event) draft.policy.integration_start_event = name;
+    step.event = name; selected = name;
+    changedDraft(); renderInspector();
+  });
+  q('[data-step-task]').addEventListener('input', e => { step.task = e.target.value; dirty = true; });
+  q('[data-step-task]').addEventListener('change', () => changedDraft());
+  q('[data-step-tool]').addEventListener('change', e => {
+    step.tool = e.target.value;
+    const fixed = toolOf(step.tool)?.outcomes || [];
+    if (fixed.length) {   // keep the targets of outcomes the new tool also reports
+      const kept = {};
+      for (const o of fixed) if (step.outcomes[o] !== undefined) kept[o] = step.outcomes[o];
+      step.outcomes = kept;
+    }
+    changedDraft(); renderInspector();
+  });
+  host.querySelectorAll('.outcome-row').forEach(row => {
+    const names = Object.keys(step.outcomes);
+    const name = names[Number(row.dataset.row)];
+    row.querySelector('[data-outcome-name]').addEventListener('change', e => {
+      const fresh = e.target.value.trim();
+      if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(fresh) || (fresh !== name && step.outcomes[fresh] !== undefined)) {
+        notice('An outcome name starts with a letter and is unique within its step.', true);
+        e.target.value = name; return;
+      }
+      const rebuilt = {};
+      for (const [k, v] of Object.entries(step.outcomes)) rebuilt[k === name ? fresh : k] = v;
+      step.outcomes = rebuilt;
+      changedDraft(); renderInspector();
+    });
+    row.querySelector('[data-outcome-target]').addEventListener('change', e => {
+      step.outcomes[name] = e.target.value; changedDraft();
+    });
+    row.querySelector('[data-outcome-remove]').addEventListener('click', () => {
+      delete step.outcomes[name]; changedDraft(); renderInspector();
+    });
+  });
+  q('[data-outcome-add]').addEventListener('click', () => {
+    const fixed = toolOf(step.tool)?.outcomes || [];
+    const unused = fixed.find(o => step.outcomes[o] === undefined);
+    let name = unused;
+    for (let i = 1; !name; i++) if (step.outcomes['outcome_' + i] === undefined) name = 'outcome_' + i;
+    step.outcomes[name] = '';
+    changedDraft(); renderInspector();
+  });
+  q('[data-step-start]')?.addEventListener('click', () => { draft.start_event = step.event; changedDraft(); renderInspector(); });
+  q('[data-step-delete]').addEventListener('click', () => {
+    if (draft.steps.length === 1) { notice('A routine needs at least one step.', true); return; }
+    draft.steps = draft.steps.filter(s => s !== step);
+    for (const s of draft.steps) for (const [o, n] of Object.entries(s.outcomes)) if (n === step.event) s.outcomes[o] = '';
+    if (draft.start_event === step.event) draft.start_event = draft.steps[0].event;
+    selected = null; changedDraft(); renderInspector();
+    notice('Step deleted. Outcomes that led to it now need a new destination.');
+  });
+  q('[data-step-close]').addEventListener('click', () => { selected = null; drawFlow(); renderInspector(); });
 }
 
-function renderToolList(){
-  const host=get('toolCatalogList');host.replaceChildren();
-  get('toolCatalogPanel').querySelector('summary .tool-muted').textContent =
-    (state.tools||[]).length+' registered · create once, reuse anywhere';
-  if(!state.tools?.length){host.textContent='No tools registered yet. Start with GPT review or ZIP.';return;}
-  for(const tool of state.tools){
-    const row=html('<div class="tool-library-row">'+
-      '<div><strong>'+esc(tool.label)+'</strong><p>'+esc(tool.description)+'</p>'+
-      '<small>'+esc(Object.keys(tool.parameters||{}).join(' · ')||'No inputs')+'</small></div>'+
-      '<div class="tool-library-row-actions"><span>'+esc(tool.enabled?(tool.adapter_connected?'Adapter installed':'Needs adapter'):'Disabled')+'</span>'+
-      '<button type="button" class="btn" data-edit-tool="'+esc(tool.id)+'">Edit</button></div></div>');
-    row.querySelector('button').addEventListener('click',()=>showTool(tool));
-    host.appendChild(row);
-  }
+function settingsPanel() {
+  const projects = state.projects.map(p => `<label class="check"><input type="checkbox" data-project="${esc(p.id)}"${draft.projects.includes(p.id) ? ' checked' : ''}> ${esc(p.label)}</label>`).join('');
+  const starts = draft.steps.map(s => `<option value="${esc(s.event)}"${s.event === draft.start_event ? ' selected' : ''}>${esc(words(s.event))}</option>`).join('');
+  return `<h2>Routine settings</h2>
+    <p class="routine-hint">Select a step in the flow to change it.</p>
+    ${field('What it is for', `<textarea class="input" data-description rows="3">${esc(draft.description || '')}</textarea>`)}
+    <div class="routine-field"><span>Projects</span>${projects || '<small>No projects configured.</small>'}</div>
+    ${field('Starts at', `<select data-start>${starts}</select>`)}
+    ${field('Integration branch', `<input type="text" data-integration value="${esc(draft.integration_branch || '')}" placeholder="Only for routines that merge branches">`)}
+    <details class="routine-advanced"><summary>Advanced</summary>
+      ${field('Bots fixing at once', `<input data-max-fixers type="number" min="1" value="${esc(draft.max_fixers ?? '')}" placeholder="Every free Bot">`)}
+      <label class="check"><input type="checkbox" data-enabled${draft.enabled ? ' checked' : ''}> Available to switch on</label>
+      ${field('Rules (JSON)', `<textarea class="input code-small" data-policy rows="8" spellcheck="false">${esc(draft.policy ? JSON.stringify(draft.policy, null, 2) : '')}</textarea>`,
+        'Which findings block, which outcomes approve or waive, and the fallback. Leave empty for none.')}
+    </details>`;
 }
-function showTool(tool=null){
-  editingTool=tool?.id||null;
-  const form=get('toolEditor');
-  form.hidden=false;
-  get('toolCatalogPanel').open=true;
-  get('toolEditorTitle').textContent=tool?'Edit '+tool.label:'New Tool';
-  get('toolId').value=tool?.id||'';
-  get('toolId').readOnly=Boolean(tool);
-  get('toolLabel').value=tool?.label||'';
-  get('toolDescription').value=tool?.description||'';
-  get('toolAdapter').value=tool?.adapter||'manual';
-  get('toolProjects').value=(tool?.projects||[]).join(', ');
-  get('toolParameters').value=JSON.stringify(tool?.parameters||{},null,2);
-  get('toolEnabled').checked=Boolean(tool?.enabled);
-  get('toolDelete').hidden=!tool;
-  get('toolId').focus();
+
+function wireSettings(host) {
+  const q = sel => host.querySelector(sel);
+  q('[data-description]').addEventListener('change', e => { draft.description = e.target.value; changedDraft(); });
+  host.querySelectorAll('[data-project]').forEach(box => box.addEventListener('change', () => {
+    draft.projects = [...host.querySelectorAll('[data-project]:checked')].map(b => b.dataset.project);
+    changedDraft();
+  }));
+  q('[data-start]')?.addEventListener('change', e => { draft.start_event = e.target.value; changedDraft(); });
+  q('[data-integration]').addEventListener('change', e => { draft.integration_branch = e.target.value.trim() || null; changedDraft(); });
+  q('[data-max-fixers]').addEventListener('change', e => { draft.max_fixers = e.target.value ? Number(e.target.value) : null; changedDraft(); });
+  q('[data-enabled]').addEventListener('change', e => { draft.enabled = e.target.checked; changedDraft(); });
+  q('[data-policy]').addEventListener('change', e => {
+    try { draft.policy = e.target.value.trim() ? JSON.parse(e.target.value) : null; changedDraft(); notice(''); }
+    catch (err) { notice('The rules are not valid JSON: ' + err.message, true); }
+  });
 }
-function hideTool(){get('toolEditor').hidden=true;editingTool=null;}
-get('toolCancel').addEventListener('click',hideTool);
-get('toolNew').addEventListener('click',()=>showTool());
-function example(name){
-  const prototype=toolExamples[name];
-  if(!prototype){notice('Tool example unavailable. Try refreshing.',true);return;}
-  showTool({id:name,...prototype});
-  // An example cannot accidentally enable an executor on first save.
-  editingTool=null;get('toolId').readOnly=false;get('toolEnabled').checked=false;
-}
-get('toolExampleGpt').addEventListener('click',()=>example('gpt_review'));
-get('toolExampleZip').addEventListener('click',()=>example('zip'));
-get('toolEditor').addEventListener('submit',async event=>{
-  event.preventDefault();
+
+// ------------------------------------------------------------------ toolbar
+get('stepAdd').addEventListener('click', () => {
+  let n = draft.steps.length + 1;
+  while (stepOf('step_' + n)) n++;
+  draft.steps.push({ event: 'step_' + n, task: '', tool: '', outcomes: {} });
+  selected = 'step_' + n;
+  changedDraft(); renderInspector();
+  notice('Step added. Choose who does it, then point an outcome of another step at it.');
+});
+get('routineNew').addEventListener('click', () => {
+  if (dirty) { notice('This routine has unsaved changes: Save or Discard changes first.', true); return; }
+  open(null); get('routineName').focus();
+});
+get('routineDiscard').addEventListener('click', () => { dirty = false; open(savedId); notice('Changes discarded.'); });
+get('routineName').addEventListener('change', e => { draft.id = e.target.value.trim(); dirty = true; });
+get('routineSave').addEventListener('click', async () => {
+  const name = savedId || get('routineName').value.trim();
+  const unlinked = Object.entries(Object.fromEntries(draft.steps.map(s => [s.event, s.outcomes])))
+    .flatMap(([event, outs]) => Object.entries(outs).filter(([, n]) => !n).map(([o]) => `${words(event)}: ${words(o)}`));
+  if (!name) { notice('Give the routine a name first.', true); get('routineName').focus(); return; }
+  if (unlinked.length) { notice('Choose where these outcomes lead: ' + unlinked.join(', ') + '.', true); return; }
   try {
-    const id=get('toolId').value.trim();
-    const parameters=JSON.parse(get('toolParameters').value.trim()||'{}');
-    if(!parameters || typeof parameters!=='object' || Array.isArray(parameters))
-      throw Error('Input schema must be a JSON object.');
-    const payload={label:get('toolLabel').value.trim(),description:get('toolDescription').value.trim(),
-      adapter:get('toolAdapter').value.trim(),enabled:get('toolEnabled').checked,
-      projects:get('toolProjects').value.split(',').map(v=>v.trim()).filter(Boolean),parameters};
-    await api('/api/tools/'+encodeURIComponent(id),{method:'PUT',body:payload});
-    notice('Tool saved. It is available in scenario Tool selectors; no work has started.');
-    hideTool();
-    collect();
+    const saved = await api('/api/scenarios/' + encodeURIComponent(name), { method: 'PUT', body: { ...draft, id: undefined } });
+    dirty = false;
     await refresh();
-    renderLinks();
-  } catch(err){notice(err.message,true);}
+    open(saved.definition.id);
+    notice('Saved. Switch it on or off in the workspace\'s Routines panel, or ask the Chief of Staff.');
+  } catch (err) { notice(err.message, true); }
 });
-get('toolDelete').addEventListener('click',async()=>{
-  if(!editingTool)return;
-  if(!confirm('Delete this Tool? Scenarios that use it must be changed first.'))return;
-  try{
-    await api('/api/tools/'+encodeURIComponent(editingTool),{method:'DELETE'});
-    notice('Tool deleted.');hideTool();await refresh();renderLinks();
-  }catch(err){notice(err.message,true);}
+
+// ------------------------------------------------------------------ branches
+function showRuns() {
+  const host = get('scenarioRuns');
+  const relevant = state.runs.filter(r => r.scenario === savedId);
+  host.replaceChildren();
+  if (!savedId) { host.textContent = 'Save the routine before adding branches.'; return; }
+  if (!relevant.length) { host.textContent = 'No branches in this routine.'; return; }
+  for (const run of relevant) {
+    const row = document.createElement('div');
+    row.className = 'scenario-run';
+    row.innerHTML = `<strong>${esc(run.subject)}</strong><span>${esc(words(run.event))}</span><span class="scenario-state">${esc(run.state)}</span>`;
+    host.appendChild(row);
+  }
+}
+get('scenarioEnroll').addEventListener('submit', async e => {
+  e.preventDefault();
+  try {
+    if (!savedId) throw Error('Save the routine before adding a branch.');
+    const run = await api('/api/scenarios/enroll', { method: 'POST', body: {
+      scenario: savedId, project: draft.projects[0] || '', branch: get('scenarioBranch').value.trim(),
+      sha: get('scenarioSha').value.trim() || null } });
+    notice('Branch ' + run.subject + ' queued. It starts at its turn while the routine is switched on.');
+    get('scenarioBranch').value = ''; get('scenarioSha').value = '';
+    await refresh();
+  } catch (err) { notice(err.message, true); }
 });
-async function loadToolExamples(){
-  try{toolExamples=(await api('/api/tools')).examples||{};}catch(err){/* optional examples; existing tools still work */}
+
+async function refresh() {
+  try {
+    state = await api('/api/scenarios');
+    renderToolList(state.tools);
+    renderList(); showRuns();
+  } catch (err) { notice(err.message, true); }
 }
 
-get('scenarioSelect').addEventListener('change',()=>{
-  const selected=state.definitions.find(s=>s.id===get('scenarioSelect').value);
-  display(selected);
-  showRuns();
-});
-get('scenarioNew').addEventListener('click',()=>{display();get('scenarioName').focus();});
-get('scenarioExample').addEventListener('click',()=>{
-  display();
-  links=sampleScenario();renderLinks();
-  get('scenarioStart').value=links[0].event;
-  get('scenarioName').value='branch_convergence';
-  get('scenarioIntegration').value='enhancement-tasks-loop-integration-work';
-  get('scenarioEnabled').checked=false;
-  notice('Example loaded but disabled. Adapt events, outcomes and tools before enabling.');
-});
-get('scenarioAdd').addEventListener('click',()=>{
-  try{
-    collect();
-    const next=defaultLink(links.length);next.event='event_'+(links.length+1);
-    const previous=links[links.length-1];
-    if(previous && previous.outcomes.completed==='$done')previous.outcomes.completed=next.event;
-    links.push(next);renderLinks();
-  }
-  catch(err){notice(err.message,true);}
-});
-get('scenarioSave').addEventListener('click',async()=>{
-  try{
-    collect();
-    const name=get('scenarioName').value.trim();
-    const project=get('scenarioProject').value;
-    const body={enabled:get('scenarioEnabled').checked,projects:project?[project]:[],
-      start_event:get('scenarioStart').value,steps:links,description:kept.description,policy:kept.policy,
-      integration_branch:get('scenarioIntegration').value.trim()||null};
-    const saved=await api('/api/scenarios/'+encodeURIComponent(name),{method:'PUT',body});
-    editing=saved.definition.id;
-    notice('Scenario saved. No tools have been started.');
-    await refresh();display(saved.definition);showRuns();
-  }catch(err){notice(err.message,true);}
-});
-get('scenarioProject').addEventListener('change',showRuns);
-get('scenarioEnroll').addEventListener('submit',async e=>{
-  e.preventDefault();
-  try{
-    if(!editing)throw Error('Save your scenario before adding a branch.');
-    const run=await api('/api/scenarios/enroll',{method:'POST',body:{
-      scenario:editing,project:get('scenarioProject').value,branch:get('scenarioBranch').value.trim(),
-      sha:get('scenarioSha').value.trim()||null
-    }});
-    notice('Branch '+run.subject+' queued. No tool was automatically executed.');
-    get('scenarioBranch').value='';get('scenarioSha').value='';
-    await refresh();
-  }catch(err){notice(err.message,true);}
-});
 initTheme(null);
-Promise.all([refresh(),loadToolExamples()]).then(()=>{if(state.definitions.length){display(state.definitions[0]);get('scenarioSelect').value=editing;}else display();});
-setInterval(async()=>{
-  if(document.hidden)return;
-  try{const updated=await api('/api/scenarios');state.runs=updated.runs;showRuns();}catch(e){/* last confirmed state stays visible */}
-},5000);
+initToolLibrary({ notice, onChange: async () => { await refresh(); if (draft) { drawFlow(); renderInspector(); } } });
+refresh().then(() => {
+  const wanted = new URLSearchParams(location.search).get('routine');
+  open(state.definitions.some(d => d.id === wanted) ? wanted : state.definitions[0]?.id ?? null);
+});
+setInterval(async () => {
+  if (document.hidden) return;
+  try { const updated = await api('/api/scenarios'); state.runs = updated.runs; showRuns(); } catch (e) { /* keep the last view */ }
+}, 5000);

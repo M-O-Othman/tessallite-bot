@@ -1,0 +1,284 @@
+"""What the Chief of Staff's actions and the owner's buttons do.
+
+``apply`` carries out the actions the model returned (most become decision cards);
+``carry_out`` does what a pressed button asks.  Both run without the coordinator's lock:
+enrolment and branch copies call Git and a plan proposal calls the planner, which can take
+minutes.  Only the writes take the lock (``say``).
+"""
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING, Any
+
+from .. import config_store, conversation, loop_enrol, loop_git, routine_design, routines, scenario_runs
+from ..config import ConfigError
+from ..config_sections import model_value
+from . import chat
+from .routes_plans import run_preview
+
+if TYPE_CHECKING:
+    from ..coordinator import Coordinator
+
+__all__ = ["say", "apply", "carry_out"]
+
+
+def say(coordinator: "Coordinator", project: str | None, kind: str, text: str, **extra: Any) -> None:
+    with coordinator._lock:
+        conversation.append(coordinator.db, project, kind, text, **extra)
+        coordinator.db.commit()
+
+
+def _named(branch: str, message: str) -> bool:
+    """Did the owner write this exact branch name in the message?"""
+    return bool(re.search(r"(?<![\w./-])" + re.escape(branch) + r"(?![\w./-])", message))
+
+
+def _routine_for(coordinator: "Coordinator", project: str | None, name: str | None):
+    available = [s for s in coordinator.config.scenarios.values()
+                 if s.enabled and (not project or project in s.projects)]
+    if name:
+        available = [s for s in available if s.name == name]
+    if len(available) != 1:
+        return None, available
+    return available[0], available
+
+
+def _switch_card(coordinator: "Coordinator", project: str | None, routine: str, on: bool, why: str) -> None:
+    verb = "Switch on" if on else "Pause"
+    say(coordinator, project, "decision", f"{why} {verb} the {routine.replace('_', ' ')}?".strip(),
+         decision={"options": [
+             {"id": "yes", "label": verb, "action": {"type": "switch_routine", "routine": routine, "on": on}},
+             {"id": "no", "label": "Not now", "action": {"type": "none"}},
+         ]},
+         details={"routine": routine})
+
+
+def _enrol_card(coordinator: "Coordinator", project: str | None, branch: str, routine: str) -> None:
+    say(coordinator, project, "decision",
+         f"Add **{branch}** to the {routine.replace('_', ' ')}?",
+         decision={"options": [
+             {"id": "yes", "label": "Add it", "action": {"type": "enrol_branch", "branch": branch, "routine": routine}},
+             {"id": "no", "label": "Not now", "action": {"type": "none"}},
+         ]},
+         details={"routine": routine, "branch": branch})
+
+
+def _enrol(coordinator: "Coordinator", project: str | None, action: dict[str, Any],
+           message: str | None = None) -> None:
+    """Queue the branch.  ``message`` is the owner's text when the model proposed it: a
+    branch the owner did not name there is offered as a decision card instead."""
+    branch = str(action.get("branch") or "").strip()
+    scenario, available = _routine_for(coordinator, project, action.get("routine"))
+    if not branch:
+        say(coordinator, project, "chief", "Which branch should I add? I need its exact name.")
+        return
+    if scenario is None:
+        names = ", ".join(s.name.replace("_", " ") for s in available) or "none is available"
+        say(coordinator, project, "chief",
+             f"I could not tell which routine should take **{branch}** ({names}). "
+             "Tell me the routine, or select the project first.")
+        return
+    target = project or (scenario.projects[0] if len(scenario.projects) == 1 else None)
+    if target is None:
+        say(coordinator, project, "chief", "Select the project first, so I know where the branch lives.")
+        return
+    if message is not None and not _named(branch, message):
+        _enrol_card(coordinator, project, branch, scenario.name)
+        return
+    try:
+        loop_enrol.enrol(coordinator, scenario.name, target, branch)
+    except ConfigError as exc:
+        say(coordinator, project, "chief", f"I could not add **{branch}**: {exc}.")
+        return
+    with coordinator._lock:
+        on = routines.is_on(coordinator.db, scenario.name)
+    if not on:
+        _switch_card(coordinator, project, scenario.name, True,
+                     f"**{branch}** is queued, but the {scenario.name.replace('_', ' ')} is paused, so nothing will start.")
+
+
+def _prepare_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    target, source = str(action.get("branch") or "").strip(), str(action.get("from") or "").strip()
+    scenario, _ = _routine_for(coordinator, project, action.get("routine"))
+    if not target or not source or scenario is None or not project:
+        say(coordinator, project, "chief", "To prepare a branch I need the project, the branch to copy, "
+             "a new name and the routine. Tell me what is missing.")
+        return
+    say(coordinator, project, "decision",
+         f"Create **{target}** as an exact copy of **{source}** and add it to the "
+         f"{scenario.name.replace('_', ' ')}? **{source}** itself stays untouched.",
+         decision={"options": [
+             {"id": "yes", "label": "Create and add", "action": {
+                 "type": "prepare_branch", "branch": target, "from": source, "routine": scenario.name}},
+             {"id": "no", "label": "Not now", "action": {"type": "none"}},
+         ]},
+         details={"routine": scenario.name, "from": source, "branch": target})
+
+
+def _model_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    bot = coordinator.config.find_operator(str(action.get("bot") or ""))
+    model, effort = str(action.get("model") or "").strip(), str(action.get("effort") or "").strip()
+    if bot is None:
+        say(coordinator, project, "chief", "I could not find that Bot. Tell me its name as shown in the team.")
+        return
+    try:
+        model_value(model, "model", "name")
+        model_value(effort, "effort", "name")
+    except ConfigError:
+        say(coordinator, project, "chief",
+             "That does not look like a model or effort name. Tell me the exact name, for example as the harness lists it.")
+        return
+    harness_name = coordinator.config.operator_harness(bot)
+    harness = coordinator.config.agents.get(harness_name)
+    if (model and not (harness and harness.model_args)) or (effort and not (harness and harness.effort_args)):
+        say(coordinator, project, "chief",
+             f"**{bot.display_name}** works with {harness_name}, which does not take a "
+             "model or effort from me. That has to be set in the harness itself.")
+        return
+    what = (model or "its harness's default model") + (f" at {effort} effort" if effort else "")
+    say(coordinator, project, "decision",
+         f"Switch **{bot.display_name}** to {what}? It applies from its next task; work in progress is not interrupted.",
+         decision={"options": [
+             {"id": "yes", "label": "Switch", "action": {"type": "set_bot_model", "bot": bot.name,
+                                                         "model": model, "effort": effort}},
+             {"id": "no", "label": "Keep as is", "action": {"type": "none"}},
+         ]})
+
+
+def _save_bot_model(coordinator: "Coordinator", bot_id: str, model: str, effort: str) -> None:
+    """Write the Bot's model and effort through the validated, backed-up configuration save."""
+    with coordinator._lock:  # read, change and save as one step
+        text = coordinator.config.source.read_text(encoding="utf-8")
+        table = dict(config_store.read_table(text, ("operators", bot_id)) or {})
+        for key, value in (("model", model), ("effort", effort)):
+            if value:
+                table[key] = value
+            else:
+                table.pop(key, None)
+        config_store.save_text(coordinator, config_store.replace_table(text, ("operators", bot_id), table),
+                               label="bot-model")
+
+
+def _run_plan(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    text = str(action.get("text") or "").strip()
+    if not text:
+        return
+    if not coordinator.config.chat.confirm_before_dispatch:
+        # the owner turned the preview off ([chat].confirm_before_dispatch = false)
+        plan, _ = coordinator.create_plan(text, default_repository=project)
+        with coordinator._lock:
+            card = chat.plan_card(coordinator, plan)
+        say(coordinator, project, "chief", "I've started that.", cards=[card])
+        return
+    preview = run_preview(coordinator, text, project)
+    say(coordinator, project, "chief",
+         "Here is how the team would do that. Nothing has started; start it when you are ready.",
+         cards=[{"type": "preview", "plan_text": text, "preview": preview}])
+
+
+def _routine_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """Draw the proposed routine with Save, Change and Discard; nothing is saved yet."""
+    name, definition = str(action.get("name") or "").strip(), action.get("routine")
+    if project and isinstance(definition, dict) and not definition.get("projects"):
+        definition = {**definition, "projects": [project]}
+    try:
+        checked = routine_design.check(coordinator, name, definition)
+    except ConfigError as exc:
+        # the model sees this in the conversation and sends a corrected routine
+        say(coordinator, project, "chief", f"I could not put that routine together yet: {exc}.")
+        return
+    switch_on = action.get("switch_on") is True
+    exists = name in coordinator.config.scenarios
+    verb = "Change" if exists else "Create"
+    say(coordinator, project, "decision",
+         f"{verb} the **{name.replace('_', ' ')}** routine as drawn below?"
+         + (" It will start switched on." if switch_on else " It will start switched off."),
+         cards=[{"type": "routine", "name": name, "definition": checked,
+                 "tools": routine_design.catalogue(coordinator, project)["tools"]}],
+         decision={"options": [
+             {"id": "save", "label": "Save", "action": {"type": "save_routine", "name": name,
+                                                       "routine": checked, "switch_on": switch_on}},
+             {"id": "change", "label": "Change", "action": {"type": "change_routine", "name": name}},
+             {"id": "discard", "label": "Discard", "action": {"type": "none"}},
+         ]},
+         details={"routine": name})
+
+
+def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[str, Any]],
+           message: str) -> None:
+    for action in actions[:4]:
+        kind = action.get("type")
+        if kind == "enrol_branch":
+            _enrol(coordinator, project, action, message)
+        elif kind == "switch_routine":
+            scenario, _ = _routine_for(coordinator, project, action.get("routine"))
+            on = action.get("on", True)
+            if scenario is None:
+                continue
+            if not isinstance(on, bool):
+                say(coordinator, project, "chief", "Should I switch it on or pause it?")
+                continue
+            _switch_card(coordinator, project, scenario.name, on, "")
+        elif kind == "run_plan":
+            _run_plan(coordinator, project, action)
+        elif kind == "prepare_branch":
+            _prepare_card(coordinator, project, action)
+        elif kind == "set_bot_model":
+            _model_card(coordinator, project, action)
+        elif kind == "design_routine":
+            _routine_card(coordinator, project, action)
+
+
+def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    kind = action.get("type")
+    if kind == "prepare_branch":
+        created = loop_git.copy_branch(coordinator.config, project, action["from"], action["branch"])
+        say(coordinator, project, "chief",
+             f"Created **{created['branch']}** as a copy of **{created['source']}**; "
+             f"adding it to the {action['routine'].replace('_', ' ')}.")
+        _enrol(coordinator, project, {"branch": created["branch"], "routine": action["routine"]})
+    elif kind == "trust_integration":
+        name, branch = action["routine"], action["branch"]
+        repo = loop_git.local_checkout(coordinator.config, project)
+        loop_git.fetch(repo)
+        tip = loop_git.remote_sha(repo, branch)
+        if tip is None:
+            raise ValueError(f"{branch} is not on the remote")
+        with coordinator._lock:
+            scenario_runs.set_trust(coordinator, name, project, branch, trusted=True, sha=tip,
+                                    reason="the owner set this commit as the trusted starting point")
+            coordinator.db.commit()
+        say(coordinator, project, "chief",
+             f"**{branch}** is trusted from its current commit. Every merge after it will be reviewed.")
+    elif kind == "enrol_branch":
+        _enrol(coordinator, project, action)
+    elif kind == "set_bot_model":
+        _save_bot_model(coordinator, action["bot"], action.get("model", ""), action.get("effort", ""))
+        bot = coordinator.config.operators[action["bot"]]
+        say(coordinator, project, "chief",
+             f"Done. **{bot.display_name}** uses {bot.model or 'its harness default model'}"
+             f"{' at ' + bot.effort + ' effort' if bot.effort else ''} from its next task.")
+    elif kind == "save_routine":
+        name = action["name"]
+        routine_design.save(coordinator, name, action["routine"])
+        on = action.get("switch_on") is True
+        if on:
+            with coordinator._lock:
+                routines.switch(coordinator, name, True)
+                coordinator.db.commit()
+        say(coordinator, project, "chief",
+             f"Saved the **{name.replace('_', ' ')}** routine. "
+             + ("It is switched on; add a branch to start it." if on else
+                "It is switched off; tell me when to switch it on."))
+    elif kind == "change_routine":
+        say(coordinator, project, "chief",
+             f"What should change in the **{action['name'].replace('_', ' ')}** routine?")
+    elif kind == "switch_routine":
+        name, on = action["routine"], action.get("on") is True
+        with coordinator._lock:
+            routines.switch(coordinator, name, on)
+            coordinator.db.commit()
+        words = name.replace("_", " ")
+        say(coordinator, project, "chief",
+             f"The {words} is on. Queued branches will start at their turn." if on else
+             f"The {words} is paused. Work in progress finishes its current step; nothing new starts.")

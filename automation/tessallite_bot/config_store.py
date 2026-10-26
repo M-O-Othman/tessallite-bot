@@ -39,6 +39,7 @@ __all__ = [
     "replace_table",
     "read_table",
     "save_text",
+    "validate_text",
     "backups_dir",
 ]
 
@@ -191,7 +192,8 @@ def backups_dir(config: Config) -> Path:
     return config.paths.state_root / "backups"
 
 
-def _validate(text: str, source: Path) -> Config:
+def validate_text(text: str, source: Path) -> Config:
+    """Load ``text`` as the configuration would be loaded, without saving it."""
     with tempfile.NamedTemporaryFile(
         "w", suffix=".toml", delete=False, encoding="utf-8", dir=str(source.parent)
     ) as handle:
@@ -213,7 +215,7 @@ def save_text(coordinator: "Coordinator", text: str, label: str = "") -> dict[st
         source = coordinator.config.source
         if not text.strip():
             raise ConfigError("the configuration cannot be empty")
-        _validate(text, source)
+        validate_text(text, source)
 
         backup = None
         if source.is_file():

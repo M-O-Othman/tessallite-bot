@@ -8,7 +8,11 @@ All code is in `automation/tessallite_bot/`. One module, one responsibility.
 |---|---|
 | `web/app.py` | FastAPI application, token check, background scheduler (coordinator tick, loop driver tick, narrator) |
 | `web/routes_conversation.py` | conversation entries, owner messages, decision answers, routine switches, Chief of Staff profile, suggestion chips |
-| `web/chief_front.py` | the Chief of Staff front door: prompt, model call, action validation, decision cards, decision execution |
+| `web/chief_front.py` | the Chief of Staff front door: prompt, facts, model call, one message at a time, fallback |
+| `web/chief_actions.py` | what the Chief of Staff's actions and the owner's decision buttons do (cards, enrolment, routine save) |
+| `routine_design.py` | checks and saves a routine definition for the page and the Chief of Staff; the tool catalogue |
+| `content.py` | content files (prompts, sentences, page layouts) cached until they change |
+| `scheduler.py` | one scheduler pass (jobs, routines, conversation lines) for the web timer and `watch` |
 | `web/chief_chat.py` | the facts snapshot (`_snapshot`) and the single model call (`ask_model`) |
 | `web/chat.py`, `web/routes_chat.py` | the earlier phrase-matched chat; now the fallback when the model is unreachable, and card actions (stop, resume, approve, dispatch) |
 | `web/routes_operations.py` | the side panel feed (`operations.summary`) |

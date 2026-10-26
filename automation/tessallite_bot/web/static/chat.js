@@ -1,11 +1,13 @@
 // tessallite-bot — the chat page.
 // One conversation column with the Chief of Staff.  Its proposals arrive as cards:
-// a plan preview (Start work) and the plan card (Stop, Resume, Approve).
+// a plan preview (Start work), the plan card (Stop, Resume, Approve) and a routine drawn
+// as a flow (Save, Change, Discard on its decision buttons).
 
 import { api, badge, decodeAnsi, el, esc, initTheme, openLogStream, shortTime } from './common.js';
 import { botAvatarMarkup, hydrateBotAvatars } from './avatars.js';
 import { currentProject, initProjectSelector } from './project-selector.js';
 import { renderMarkdown } from './markdown.js';
+import { renderFlow } from './flow.js';
 
 const log = document.getElementById('chatLog');
 const input = document.getElementById('chatInput');
@@ -418,6 +420,15 @@ function renderPlanCompact(data) {
 
 const CARDS = {
   plan: renderPlanCompact,
+  // a routine the Chief of Staff proposes: the same drawing as the Automation page
+  routine: (d) => {
+    const def = d.definition || {};
+    const n = card('Routine: ' + esc(String(d.name || '').replace(/_/g, ' ')),
+      esc(def.description || ''), '<div class="routine-card-flow"></div>'
+      + '<div class="card-sub">' + esc((def.projects || []).join(', ')) + (def.integration_branch ? ' · merges into ' + esc(def.integration_branch) : '') + '</div>');
+    n.querySelector('.routine-card-flow').appendChild(renderFlow(def, { tools: d.tools || [] }));
+    return n;
+  },
   preview: (d) => {
     const p = d.preview;
     const steps = p.jobs.map((j, i) => {
