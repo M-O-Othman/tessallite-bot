@@ -73,7 +73,8 @@ intro = "Your independent coding Bots. Give each Bot a permanent identity, machi
   kind = "collection"
   title = "My Bots"
   fields = [
-    { key = "display_name", type = "text", label = "Name" },
+    { key = "display_name", type = "text", label = "Name", help = "Renaming keeps the old name under Earlier names, so saved plans and schedules that use it still find this Bot." },
+    { key = "previous_names", type = "list", label = "Earlier names", help = "One per line. Plans, saved plans and schedules may still use them; remove one only when nothing refers to it." },
     { key = "avatar", type = "select", label = "Fallback symbol", options_from = "avatars", help = "Upload a PNG or JPG picture on the Bot card. This symbol is used until a picture is uploaded." },
     { key = "machine", type = "select", label = "Machine", options_from = "machines" },
     { key = "allowed_harnesses", type = "list", label = "Harnesses it may use", help = "Agent names installed on that machine. Empty means all of the machine's agents." },

@@ -1,0 +1,76 @@
+"""Records keep ids; everything the owner and the Chief of Staff read names the team member."""
+from __future__ import annotations
+
+from tessallite_bot import scenario_runs, team_names
+from tessallite_bot.tests.test_loop import LoopCase
+from tessallite_bot.web import chief_chat
+
+SHA = "a" * 40
+
+
+class TestTeamNames(LoopCase):
+    def test_tools_and_bot_ids_are_named_by_who_does_the_work(self):
+        config = self.coordinator.config
+        self.assertEqual(team_names.performer(config, "chief"), config.chief.display_name)
+        self.assertEqual(team_names.performer(config, "fixer", "default"), "a fixer Bot: Ada, Bo")
+        self.assertEqual(team_names.bot_name(config, "ada"), "Ada")
+        self.assertEqual(team_names.bot_name(config, "someone-else"), "someone-else")
+
+    def test_a_new_run_supersedes_the_blocked_one_and_cancels_its_tasks(self):
+        old = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha=SHA)
+        task = scenario_runs.claim(self.coordinator, "review")
+        scenario_runs.complete(self.coordinator, task["run_id"], task["claim_token"], "failed", {"error": "x"})
+        self.assertEqual(scenario_runs.get(self.coordinator, old["id"])["state"], "BLOCKED")
+        new = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha=SHA)
+        self.assertEqual(scenario_runs.get(self.coordinator, old["id"])["state"], "SUPERSEDED")
+        open_tasks = self.coordinator.db.execute(
+            "SELECT COUNT(*) FROM work_tasks WHERE run_id = ? AND state NOT IN ('COMPLETED','CANCELLED')",
+            (old["id"],)).fetchone()[0]
+        self.assertEqual(open_tasks, 0)
+        snapshot = chief_chat._snapshot(self.coordinator, "default")
+        self.assertEqual([r["state"] for r in snapshot["automation"]], ["QUEUED"])   # only the current run
+        self.assertEqual(snapshot["automation"][0]["done_by"], "Review")
+        self.assertEqual([m["name"] for m in snapshot["team"]], ["Ada", "Bo"])
+        self.assertNotEqual(new["id"], old["id"])
+
+
+class TestRename(LoopCase):
+    def test_a_renamed_bot_is_still_found_by_its_old_name_and_names_cannot_clash(self):
+        from starlette.testclient import TestClient
+        from tessallite_bot.web.app import create_app
+        client = TestClient(create_app(self.coordinator.config, self.coordinator))
+        values = client.get("/api/settings").json()["values"]["operators"]["ada"]
+        res = client.put("/api/settings/operators/ada", json={"values": {**values, "display_name": "Adalyn"}})
+        self.assertEqual(res.status_code, 200, res.text)
+        config = self.coordinator.config
+        self.assertEqual(config.operators["ada"].previous_names, ("Ada",))
+        self.assertEqual(config.find_operator("Ada").name, "ada")        # a saved plan saying "Ada"
+        self.assertEqual(team_names.bot_name(config, "ada"), "Adalyn")   # what everyone reads now
+        values = client.get("/api/settings").json()["values"]["operators"]["bo"]
+        res = client.put("/api/settings/operators/bo", json={"values": {**values, "display_name": "Ada"}})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("also used by Bot", res.text)
+
+
+class TestConversationNames(LoopCase):
+    def test_a_conversation_line_stores_the_bot_id_and_shows_its_current_name(self):
+        from starlette.testclient import TestClient
+        from tessallite_bot import events, narrator
+        from tessallite_bot.web.app import create_app
+        client = TestClient(create_app(self.coordinator.config, self.coordinator))
+        narrator.narrate(self.coordinator)   # the first pass only sets the reading position
+        with self.coordinator._lock:
+            events.record(self.coordinator.db, "loop_activity", plan_id="P-1", repository="default",
+                          branch="demo", operator="ada", scenario="loop", run_id=1, event="fix",
+                          tool="fixer", text="fix started as plan P-1")
+            self.coordinator.db.commit()
+        narrator.narrate(self.coordinator)
+        stored = self.coordinator.db.execute(
+            "SELECT text FROM conversation_entries WHERE kind = 'event' ORDER BY id DESC LIMIT 1").fetchone()[0]
+        self.assertIn("[[bot:ada]]", stored)
+        shown = lambda: client.get("/api/conversation", params={"project": "default"}).json()["entries"][-1]["text"]  # noqa: E731
+        self.assertIn("Ada", shown())
+        values = client.get("/api/settings").json()["values"]["operators"]["ada"]
+        client.put("/api/settings/operators/ada", json={"values": {**values, "display_name": "Adalyn"}})
+        self.assertIn("Adalyn", shown())
+        self.assertNotIn("[[", shown())

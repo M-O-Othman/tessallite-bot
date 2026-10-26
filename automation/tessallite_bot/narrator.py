@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import conversation
+from . import conversation, team_names
 from .content import load_toml
 
 if TYPE_CHECKING:
@@ -52,6 +52,12 @@ def _severities(counts: Any, words: dict[str, str]) -> str:
 def _adapter(coordinator: "Coordinator", tool: str | None) -> str:
     definition = coordinator.config.tools.get(tool or "")
     return definition.adapter if definition else (tool or "")
+
+
+def _token(coordinator: "Coordinator", bot_id: str | None) -> str | None:
+    if not bot_id:
+        return None
+    return team_names.bot_token(bot_id) if bot_id in coordinator.config.operators else bot_id
 
 
 def _bot(coordinator: "Coordinator", name: str | None) -> str | None:
@@ -102,7 +108,8 @@ def sentence(coordinator: "Coordinator", event: dict[str, Any],
     values = {
         "branch": event.get("branch") or "",
         "machine": event.get("machine") or detail.get("machine") or "",
-        "bot": _bot(coordinator, event.get("operator") or evidence.get("bot")) or words["bot_fallback"],
+        # stored in the conversation: the Bot by id, named when the line is read (team_names.render)
+        "bot": _token(coordinator, event.get("operator") or evidence.get("bot")) or words["bot_fallback"],
         "routine": (str(detail.get("scenario") or "").replace("_", " ") or words["routine_fallback"]),
         "integration": (scenario.integration_branch if scenario and scenario.integration_branch
                         else words["integration_fallback"]),

@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from .. import routine_design, scenario_runs
+from ..team_names import performer
 from ..models import ConfigError
 from ..scenario_defs import describe_scenario
 from ..tool_registry import describe_tool
@@ -51,7 +52,9 @@ def list_scenarios(request: Request, project: str | None = Query(default=None)) 
             if not project or project in s.projects
         ],
         "projects": [{"id": r.name, "label": r.label} for r in coordinator.config.repositories.values()],
-        "tools": [describe_tool(t) for t in coordinator.config.tools.values()],
+        # each tool with the team member who carries it out (the Chief of Staff, the fixer Bots by name)
+        "tools": [{**describe_tool(t), "performed_by": performer(coordinator.config, t.name)}
+                  for t in coordinator.config.tools.values()],
         "catalogue": routine_design.catalogue(coordinator, project),
         "runs": scenario_runs.list_runs(coordinator, project),
     }

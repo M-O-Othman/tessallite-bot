@@ -212,6 +212,8 @@ def put_entry(table: str, name: str, payload: TableValues, request: Request) -> 
             body = _merge(section, existing, payload.values)
         except ConfigError as exc:
             raise HTTPException(status_code=400, detail=f"Not saved: {exc}") from None
+        if table == "operators":
+            _keep_previous_name(existing, body)
         if table == "plans":
             check = saved_plans.validate_saved_plan(coordinator.config, {"name": name, **body})
             if not check["ok"]:
@@ -220,6 +222,16 @@ def put_entry(table: str, name: str, payload: TableValues, request: Request) -> 
                     detail={"message": "Not saved: the plan is not complete yet.", "issues": check["issues"]},
                 )
         return _save(request, config_store.replace_table(text, (table, name), body), f"{table}-{name}")
+
+
+def _keep_previous_name(existing: dict[str, Any], body: dict[str, Any]) -> None:
+    """A renamed Bot keeps its earlier name, so saved plans and schedules that use it still work."""
+    old, new = str(existing.get("display_name") or ""), str(body.get("display_name") or "")
+    if old and new and old.lower() != new.lower():
+        earlier = [n for n in (body.get("previous_names") or []) if n.lower() != new.lower()]
+        if old.lower() not in (n.lower() for n in earlier):
+            earlier.append(old)
+        body["previous_names"] = earlier
 
 
 @router.delete("/{table}/{name}")

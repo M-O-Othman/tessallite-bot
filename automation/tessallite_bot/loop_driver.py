@@ -29,7 +29,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, events, loop_adapters, loop_git, loop_questions, scenario_runs
+from . import conversation, events, loop_adapters, loop_git, loop_questions, scenario_runs, team_names
 from .models import ConfigError
 from .tool_registry import ADAPTER_OUTCOMES
 
@@ -315,7 +315,7 @@ class LoopDriver:
         try:
             cfg = loop_adapters.settings()
             operator = self.coordinator.config.operators.get(evidence.get("bot") or "")
-            bot_name = operator.display_name if operator else "The fixer"
+            bot_name = team_names.bot_token(operator.name) if operator else "The fixer"   # named when read
             question = str(evidence["question"])
             key = f"questions:{task['event']}"
             asked = int((task.get("context") or {}).get(key, 0)) + 1
@@ -339,7 +339,7 @@ class LoopDriver:
                 self.coordinator.db.commit()
             if not verdict["needs_owner"]:
                 facts["fixer_answer"] = {"question": question, "answer": verdict["answer"],
-                                         "by": self.coordinator.config.chief.display_name}
+                                         "by": "chief"}   # named when shown: a rename follows
                 scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], facts)
                 self._say(task, f"{bot_name} stopped on **{task['branch']}** with a question; I answered from "
                                 f"the project's documents: {verdict['answer'][:600]}")

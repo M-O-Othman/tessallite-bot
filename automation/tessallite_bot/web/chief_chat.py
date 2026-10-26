@@ -8,14 +8,22 @@ from typing import TYPE_CHECKING
 from ..agents import run_agent
 from ..models import AgentContext
 from ..operations import summary as operations_summary
+from ..team_names import bot_name, performer, roster
 
 if TYPE_CHECKING:
     from ..coordinator import Coordinator
 
 
 def _snapshot(coordinator: "Coordinator", project: str | None) -> dict:
-    """Small allowlisted facts, avoiding configuration secrets and raw log text."""
+    """Small allowlisted facts, avoiding configuration secrets and raw log text.
+
+    Every Bot and tool appears under the name the owner uses (the team roster maps the
+    records' internal ids); only each branch's current run is listed, so a run replaced by
+    a newer one is never reported as still stuck.
+    """
     raw = operations_summary(coordinator, project, event_limit=24)
+    config = coordinator.config
+    who = lambda value: performer(config, value, project) if value in config.tools else bot_name(config, value)  # noqa: E731
     bots = []
     for bot in (raw.get("bots") or [])[:20]:
         current = bot.get("current") or {}
@@ -33,22 +41,28 @@ def _snapshot(coordinator: "Coordinator", project: str | None) -> dict:
         detail = item.get("detail") or {}
         events.append({
             "kind": item.get("kind"), "branch": item.get("branch"),
-            "bot": item.get("operator"), "machine": item.get("machine"),
+            "bot": bot_name(config, item.get("operator")), "machine": item.get("machine"),
             "text": str(detail.get("text") or "")[:180],
-            "tool": detail.get("tool"), "outcome": detail.get("outcome"),
+            "done_by": who(detail.get("tool")) if detail.get("tool") else None, "outcome": detail.get("outcome"),
         })
+    current: dict[tuple[str, str], dict] = {}
+    for run in raw.get("scenario_runs", []):   # newest first: the first run of a branch is its current one
+        if run.get("state") != "SUPERSEDED":
+            current.setdefault((run.get("scenario"), run.get("subject")), run)
     runs = [{
         "branch": run.get("subject"), "scenario": run.get("scenario"),
-        "state": run.get("state"), "event": run.get("event"),
-        "tool": run.get("tool_label") or run.get("tool"),
-    } for run in raw.get("scenario_runs", [])[:20]]
+        "state": run.get("state"), "step": run.get("event"),
+        "done_by": who(run.get("tool")),
+    } for run in list(current.values())[:20]]
     task_brief = raw.get("task_brief") or {}
     def fact(task: dict) -> dict:
-        return {name: task.get(name) for name in (
+        item = {name: task.get(name) for name in (
             "title", "owner", "executor", "machine", "branch",
             "project", "state", "progress", "blocker", "completion",
             "outcome", "next_action"
         )}
+        item["owner"], item["executor"] = who(item["owner"]), who(item["executor"])
+        return item
     return {
         "task_status": {
             "counts": task_brief.get("counts", {}),
@@ -62,6 +76,8 @@ def _snapshot(coordinator: "Coordinator", project: str | None) -> dict:
         "project": project or "all",
         "counts": raw.get("counts", {}),
         "today": raw.get("today", {}),
+        "chief": {"name": config.chief.display_name, "role": config.chief.role},
+        "team": roster(config, project),
         "bots": bots, "automation": runs,
         "attention": [str(a.get("text") or "")[:220] for a in raw.get("attention", [])[:8]],
         "recent_events": events,

@@ -40,7 +40,9 @@ function layout(definition) {
 
 function toolName(tools, id) {
   const tool = (tools || []).find(t => t.id === id);
-  return tool ? tool.label : (id ? id + ' (not installed)' : 'No tool chosen');
+  // the step names who does it: the Chief of Staff, the fixer Bots, the reviewer and its machine
+  if (!tool) return id ? id + ' (not installed)' : 'No tool chosen';
+  return tool.performed_by && tool.performed_by !== tool.label ? tool.label + ' · ' + tool.performed_by : tool.label;
 }
 
 function path(svg, d, cls) {

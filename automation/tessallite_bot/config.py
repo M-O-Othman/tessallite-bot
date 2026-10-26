@@ -308,12 +308,12 @@ class Config:
         return operator.preferred_harness or (harnesses[0] if harnesses else "")
 
     def find_operator(self, name: str | None) -> OperatorConfig | None:
-        """An operator by id or display name (case-insensitive)."""
+        """An operator by id, display name or an earlier name (case-insensitive)."""
         if not name:
             return None
         key = name.strip().lower()
         for operator in self.operators.values():
-            if key in (operator.name.lower(), operator.display_name.lower()):
+            if key in (n.lower() for n in operator.known_as()):
                 return operator
         return None
 

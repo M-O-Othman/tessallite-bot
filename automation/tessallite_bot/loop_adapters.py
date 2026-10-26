@@ -187,8 +187,10 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
     answered = task["context"].get("fixer_answer")
     if answered:
         # the previous attempt's question and the answer it was given (Chief of Staff or owner)
+        by = answered.get("by", "chief")
+        by = coordinator.config.chief.display_name if by == "chief" else by
         text += "\n" + _render("fix_answer", question=answered.get("question", ""),
-                               answer=answered.get("answer", ""), by=answered.get("by", "the Chief of Staff"))
+                               answer=answered.get("answer", ""), by=by)
     job = {"id": "J1", "operator": bot, "mode": cfg["fix_mode"], "branch": task["branch"],
            "branch_rule": "fixed", "repository": task["project"], "instructions": text, "purpose": "fix"}
     # held across both steps, so the job cannot be dispatched before its resume file exists

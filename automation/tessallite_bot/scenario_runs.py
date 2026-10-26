@@ -191,8 +191,31 @@ def enqueue(
         )
         events.record(coordinator.db, "scenario_enqueued", repository=project, branch=branch,
                       scenario=scenario.name, run_id=cursor.lastrowid, event=first_event)
+        supersede_older(coordinator, scenario.name, project, branch, cursor.lastrowid)
         coordinator.db.commit()
         return _row(_get(coordinator, cursor.lastrowid))
+
+
+def supersede_older(coordinator: "Coordinator", scenario: str, project: str, branch: str, newer: int) -> list[int]:
+    """Older blocked runs of a branch that has a newer run are history, not current work.
+
+    Their state becomes SUPERSEDED and their open tasks are cancelled, so no report, panel or
+    Chief of Staff answer counts the branch as stuck on an attempt that was replaced.
+    """
+    with coordinator._lock:
+        older = [r["id"] for r in coordinator.db.execute(
+            "SELECT id FROM scenario_runs WHERE scenario = ? AND project = ? AND subject = ? "
+            "AND state = 'BLOCKED' AND id < ?", (scenario, project, branch, newer))]
+        for run_id in older:
+            coordinator.db.execute("UPDATE scenario_runs SET state = 'SUPERSEDED', updated_utc = ? WHERE id = ?",
+                                   (_now(), run_id))
+            for task in coordinator.db.execute(
+                    "SELECT id FROM work_tasks WHERE run_id = ? AND state NOT IN ('COMPLETED','CANCELLED')",
+                    (run_id,)).fetchall():
+                task_ledger.change(coordinator.db, task["id"], state="CANCELLED",
+                                   outcome=f"Replaced by run #{newer}", next_action="None",
+                                   actor="scenario engine")
+        return older
 
 
 def claim(

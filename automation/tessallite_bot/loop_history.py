@@ -99,7 +99,7 @@ def branch_history(coordinator: "Coordinator", project: str, scenario: str, bran
     context = json.loads(current["context_json"]) if current else {}
     reviews = [e for e in entries if e["kind"] == "step" and e["outcome"] == "reported"]
     return {
-        "branch": branch, "routine": scenario, "project": project,
+        "branch": branch, "routine": scenario, "project": project, "chief": coordinator.config.chief.display_name,
         "state": current["state"] if current else None, "step": current["event"] if current else None,
         "cycles": int(context.get("cycles", 0) or 0),
         "summary": {

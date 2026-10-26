@@ -89,6 +89,12 @@ class OperatorConfig:
     personality: str = ""
     model: str = ""    # empty: the harness's own default model
     effort: str = ""   # empty: the harness's own default effort
+    # names the Bot had before a rename: saved plans and schedules that use them still find it
+    previous_names: tuple[str, ...] = ()
+
+    def known_as(self) -> tuple[str, ...]:
+        """Its id, its name and its earlier names: every word a plan may use for it."""
+        return (self.name, self.display_name, *self.previous_names)
 
 
 @dataclass(frozen=True)
@@ -313,7 +319,16 @@ def parse_operators(raw: dict[str, Any]) -> dict[str, OperatorConfig]:
             personality=str(body.get("personality", "")),
             model=model_value(body.get("model"), where, "model"),
             effort=model_value(body.get("effort"), where, "effort"),
+            previous_names=_strs(body, "previous_names", where),
         )
+    # every word a plan may use for a Bot must point at one Bot only
+    seen: dict[str, str] = {}
+    for bot in operators.values():
+        for word in {n.lower() for n in bot.known_as()}:
+            if word in seen and seen[word] != bot.name:
+                raise ConfigError(f"[operators.{bot.name}]: the name {word!r} is also used by Bot {seen[word]!r}; "
+                                  "a plan could not tell them apart")
+            seen[word] = bot.name
     return operators
 
 

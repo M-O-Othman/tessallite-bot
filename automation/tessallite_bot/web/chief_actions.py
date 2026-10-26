@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
-from .. import config_store, conversation, loop_enrol, loop_git, loop_questions, routine_design, routines, scenario_runs
+from .. import config_store, conversation, loop_enrol, loop_git, loop_questions, routine_design, routines, scenario_runs, team_names
 from ..config import ConfigError
 from ..config_sections import model_value
 from . import chat
@@ -263,7 +263,7 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
         _save_bot_model(coordinator, action["bot"], action.get("model", ""), action.get("effort", ""))
         bot = coordinator.config.operators[action["bot"]]
         say(coordinator, project, "chief",
-             f"Done. **{bot.display_name}** uses {bot.model or 'its harness default model'}"
+             f"Done. **{team_names.bot_token(action['bot'])}** uses {bot.model or 'its harness default model'}"
              f"{' at ' + bot.effort + ' effort' if bot.effort else ''} from its next task.")
     elif kind == "save_routine":
         name = action["name"]

@@ -13,7 +13,7 @@ from unittest import mock
 
 from starlette.testclient import TestClient
 
-from tessallite_bot import conversation, events, narrator, routines, scenario_runs
+from tessallite_bot import conversation, events, narrator, routines, scenario_runs, team_names
 from tessallite_bot.config import load_config
 from tessallite_bot.models import ConfigError
 from tessallite_bot.coordinator import Coordinator
@@ -101,7 +101,7 @@ class TestNarrator(ConversationCase):
         events.record(self.db, "loop_activity", text="fixer finished: pushed", outcome="pushed", **common)
         self.db.commit()
         narrator.narrate(self.coordinator)
-        texts = [e["text"] for e in self.entries() if e["kind"] == "event"]
+        texts = [team_names.render(self.coordinator.config, e["text"]) for e in self.entries() if e["kind"] == "event"]
         self.assertEqual(texts, ["Ada is fixing **demo-1**"])
 
     def test_a_repeated_sentence_is_written_once(self):

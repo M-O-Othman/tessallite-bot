@@ -64,6 +64,10 @@ configuration. It adds and updates; it never deletes anything, and running work 
   preferred harness. Bot instructions are included in its work; per-job worktrees are placed
   under the Bot's own namespace when worktrees are enabled. The existing fleet lock and branch
   protection remain authoritative.
+* **Name**: renaming a Bot keeps its old name under **Earlier names**, so saved plans and
+  schedules that use the old name still find it. Everything shown (cards, history, the Chief of
+  Staff's answers) uses the current name, because the records keep the Bot's fixed id (the
+  editor does not change it). Two Bots can never share a name or an earlier name.
 * **Picture**: press the pencil on the Bot's card in the team panel, then **Upload picture**
   (PNG or JPEG, at most 2 MB and 2048 pixels per side). Pictures are stored privately outside
   the static web tree and served only through authenticated requests. Removing it restores

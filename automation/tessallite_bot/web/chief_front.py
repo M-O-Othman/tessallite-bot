@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import conversation, routine_design, routines
+from .. import conversation, routine_design, routines, team_names
 from ..config import ConfigError
 from ..content import load_toml
 from ..scenario_defs import describe_scenario
@@ -92,7 +92,7 @@ def _routine_facts(coordinator: "Coordinator", project: str | None) -> dict[str,
 
 def _history(coordinator: "Coordinator", project: str | None) -> list[dict[str, str]]:
     items = conversation.entries(coordinator.db, project, limit=HISTORY)
-    return [{"who": e["kind"], "text": e["text"][:600]} for e in items]
+    return [{"who": e["kind"], "text": team_names.render(coordinator.config, e["text"])[:600]} for e in items]
 
 
 def _prompt(coordinator: "Coordinator", project: str | None, message: str) -> str:

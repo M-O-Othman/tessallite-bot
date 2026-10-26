@@ -342,7 +342,7 @@ def validate_jobs(
                 )
                 # or by an operator that works on it
                 and not any(
-                    _mentions(plan_text, op.name) or _mentions(plan_text, op.display_name)
+                    any(_mentions(plan_text, n) for n in op.known_as())
                     for op in config.operators.values()
                     if op.machine == machine.name
                 )

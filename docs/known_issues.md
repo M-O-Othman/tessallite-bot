@@ -212,3 +212,19 @@
 - Fixed in both places: the converter keeps line breaks inside a list item (indented under it);
   `read_verdict` accepts each line wherever it stands, still exactly once and for the reviewed
   commit.
+
+## FIXED (2026-10-26 evening): the Chief of Staff named Bots by their ids and reported replaced runs as stuck
+
+- Found by the owner: asked what blocks Hagras, Elkabeer answered that no Bot named Hagras
+  exists and listed mira, atlas and juno as stuck on many branches. Its facts carried Bot ids
+  (`operator`, task `executor`) and tool ids (`fixer_bot`, `chief_of_staff`) without names, and
+  every run of a branch, including blocked runs already replaced by a newer run of the same branch.
+- Fixed: `team_names` turns Bot ids into names and tools into who performs them (the Chief of
+  Staff's own name, the fixer Bots by name, the reviewer with its machine); the snapshot carries the
+  team roster with each Bot's machine and whether that machine is on (Hagras: ALEX is switched
+  off), and only each branch's current run. Enrolling a branch again marks its older blocked runs
+  SUPERSEDED and cancels their open tasks (`scenario_runs.supersede_older`). The Automation page
+  names who performs each step.
+- Renaming a Bot: records keep its id; its old name is kept in `previous_names`, so plans, saved
+  plans and schedules still find it; names may not clash.
+- Remaining: the task ledger's default actor text is still "Chief of Staff" (`task_ledger.change`).

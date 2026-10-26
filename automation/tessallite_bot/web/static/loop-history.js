@@ -80,12 +80,14 @@ function when(utc) {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+let chiefName = 'the Chief of Staff';   // the current name, from the history response
+
 function describe(e) {
   const d = e.detail || {}, ev = e.evidence || {};
   if (e.kind === 'step') {
     const words = STEP_WORDS[e.adapter] || {};
     if (e.adapter === 'gpt_bridge' && e.outcome === 'reported') return ['Reviewed', said(ev.counts)];
-    if (e.adapter === 'chief_of_staff') return ['Chief of Staff decided: ' + String(ev.final || e.outcome).replace(/_/g, ' '), ev.reason || ''];
+    if (e.adapter === 'chief_of_staff') return [chiefName + ' decided: ' + String(ev.final || e.outcome).replace(/_/g, ' '), ev.reason || ''];
     if (e.adapter === 'fixer_bot' && e.outcome === 'pushed')
       return ['Fix pushed' + (ev.bot ? ' by ' + ev.bot : ''), (ev.previous_sha || '').slice(0, 8) + ' → ' + (ev.pushed_sha || '').slice(0, 8)];
     return [words[e.outcome] || (e.step + ': ' + e.outcome).replace(/_/g, ' '), ev.error || ''];
@@ -94,7 +96,7 @@ function describe(e) {
   if (e.kind === 'scenario_task_released') return ['Postponed', d.reason || ''];
   if (e.kind === 'scenario_paused') return ['Waiting for you', d.reason || ''];
   if (e.kind === 'fixer_question') {
-    const head = d.needs_owner ? 'Fixer asked; sent to you' : 'Fixer asked; the Chief of Staff answered';
+    const head = d.needs_owner ? 'Fixer asked; sent to you' : 'Fixer asked; ' + chiefName + ' answered';
     const answer = d.needs_owner ? 'Options: ' + (d.options || []).join(' | ')
       : `${d.answer} (confidence ${d.confidence || '?'}${d.change && d.change !== 'none' ? ', changes ' + d.change : ''})`;
     return [head, 'Question: ' + (d.question || '').slice(-600) + '\n' + answer];
@@ -134,6 +136,7 @@ export async function openHistory(entry) {
     const q = new URLSearchParams({ project: entry.project, routine: entry.routine, branch: entry.branch });
     const h = await api('/api/loop/history?' + q);
     const s = h.summary;
+    chiefName = h.chief || chiefName;
     body.innerHTML = `<div class="history-facts">
         <div><span>Now</span><strong>${esc((h.step || '').replace(/_/g, ' '))} · ${esc((h.state || '').toLowerCase())}</strong></div>
         <div><span>Fix cycles</span><strong>${h.cycles}</strong></div>
