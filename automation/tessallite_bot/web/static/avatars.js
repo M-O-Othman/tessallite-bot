@@ -54,6 +54,13 @@ export function invalidateBotAvatar(id) {
   if (previous) previous.then((url) => { if (url) URL.revokeObjectURL(url); });
 }
 
+// Where a Chief of Staff or Bot runs, with which tool and model: "linuxOX · codex · gpt-6.1-sol".
+export function runtimeLine(who) {
+  const harness = who.active_harness || who.harness || who.preferred_harness;
+  const model = who.model ? who.model + (who.effort ? ' (' + who.effort + ')' : '') : (harness ? 'harness default model' : '');
+  return [who.machine || 'No machine', harness || 'No harness', model].filter(Boolean).join(' · ');
+}
+
 export function botAvatarMarkup(id, symbol, name) {
   return '<span class="bot-avatar" data-bot-avatar-id="' + esc(id) + '">' + avatar(symbol, name) + '</span>';
 }

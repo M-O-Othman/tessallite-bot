@@ -154,6 +154,21 @@ detect_foreign_agents = true
 # (false = record it in the result and continue).
 block_on_foreign_agent = false
 
+# When the agent ends, stop every process it started, including ones it detached
+# with setsid (found by the job marker TESSALLITE_BOT_JOB in their environment):
+# TERM, then KILL after the grace period.
+stop_job_processes = true
+job_process_grace_seconds = 10.0
+
+# Remove the Docker containers that started during the job and mount the job's
+# own folder (the Bot's folder under worktree_root, or the job worktree).
+remove_job_containers = true
+
+# A failed writing job saves its unfinished work (everything since its start
+# commit) as wip.patch, up to this size, so the next attempt can continue it.
+# Its worktree is then removed like a finished job's.
+wip_patch_max_bytes = 5000000
+
 # --------------------------------------------------------------------------
 # [dispatch] — scheduling behaviour
 # --------------------------------------------------------------------------

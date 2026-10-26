@@ -54,7 +54,7 @@
   A system copy (`/usr/lib/node_modules/@openai/codex`, 0.118.0) remains; it needs sudo to
   remove and is not on the service's path before `~/.local/bin`.
 
-## OPEN: a provider capacity or rate-limit error throws away the fixer's work
+## FIXED (deployed to Oracle VM 1 on 2026-10-26; linuxOX not yet): a provider capacity or rate-limit error throws away the fixer's work
 
 - Found 2026-10-26 (P-20261026-036, Faza3 on Cleo, `issue-group-13-EVIDENCE`): after 13 minutes
   and about 190k tokens Codex stopped with `Selected model is at capacity`; P-20261026-039
@@ -66,8 +66,15 @@
   transient; the loop should not count them toward `max_attempts`, should back off longer, and
   should give the next attempt the previous worktree (or resume the agent session) instead of
   starting over.
+- Fixed: the worker saves a failed writing job's work since its start commit as `wip.patch`
+  (`wip_carry.save_wip`); `loop_adapters.transient_error` marks provider errors from the last
+  lines of the agent output (`transient_agent_errors`, data/loop_prompts.toml);
+  `loop_driver._retry_transient` uses `max_transient_attempts` and
+  `transient_retry_after_seconds` and records `resume_from`; `loop_adapters._hand_on` gives the
+  next fix job a `resume.json`, and the worker applies the patch uncommitted on the same start
+  commit (`wip_carry.apply_resume`) and tells the agent in its prompt.
 
-## OPEN: a fixer's detached child processes outlive the job
+## FIXED (deployed to Oracle VM 1 on 2026-10-26; linuxOX not yet): a fixer's detached child processes outlive the job
 
 - Found 2026-10-26 (P-20261026-036 on Cleo): the agent started test gates with
   `start_new_session=True` (`scratch/faza3/run-gate.sh`). After the agent exited they kept
@@ -77,7 +84,12 @@
   starts (an environment variable such as the job id, or a `systemd-run --user --scope`
   unit) and stop all of them, and containers labelled with the job, when the job ends.
 - Related: the Bot scratch folder (`worktrees/bots/<bot>/scratch`) is shared by every job of
-  that Bot and is never cleaned.
+  that Bot and is never cleaned. OPEN, logged in docs/future_features.md.
+- Fixed: the agent runs with `TESSALLITE_BOT_JOB=<plan>:<job>`; when it ends, and on Stop
+  (SIGTERM now ends the worker through `finally`), `job_sweep.stop_marked` stops every
+  process carrying the marker and `job_sweep.remove_job_containers` removes containers that
+  started during the job and mount the Bot's folder (or the job worktree).
+  `[worker] stop_job_processes`, `remove_job_containers`, `job_process_grace_seconds`.
 
 ## OPEN: GPT reviews on Oracle VM 1 are not reliable yet
 
@@ -90,3 +102,20 @@
 - Effect: the run stopped as blocked after three attempts. The first branch's two reviews worked.
 - Next: compare the chatgpt-cli version and its answer extraction in Elkabeer with linuxOX's;
   find why the model choice does not take in the headless page.
+## FIXED (deployed to Oracle VM 1 on 2026-10-26; linuxOX not yet): failed jobs' worktrees fill the disk
+
+- Found 2026-10-26 08:40: `/media/oz/work` reached 100% (137 MB free). The worker removed a
+  worktree only for a DONE job, so every failed fix kept a full worktree (about 450 MB each);
+  14 had piled up under `/media/oz/work/tessallite-bot/worktrees/bots/atlas` (6.7 GB).
+- Immediate action: the 13 clean failed-job worktrees were removed with `git worktree remove`
+  (5.3 GB freed). `P-20261026-008_J1` (1.1 GB) remains: a CI container left root-owned files
+  (`.ruff_cache`, `__pycache__`), so removing it needs `sudo`.
+- Fixed: a failed job's worktree is removed once its work is saved in `wip.patch` (or it had
+  none); it is kept only when saving failed (`worker.execute_job`, `finally`).
+- OPEN: containers that write into a worktree as root leave files the worker cannot delete.
+
+## OPEN: a plan-card test fails only inside the full suite
+
+- Found 2026-10-26: `tests/test_chat.py::TestPlanCards::test_plan_card_endpoint_reflects_progress`
+  failed once in a full run and passed alone on the same code. It depends on timing or on state
+  left by an earlier test; not investigated yet.

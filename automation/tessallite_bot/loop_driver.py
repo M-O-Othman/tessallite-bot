@@ -14,6 +14,9 @@ the scenario's configuration; the driver only knows the four adapter contracts
   is asked once to set one.
 * A step that fails for a passing reason is retried after a pause, up to
   ``max_attempts`` (data/loop_prompts.toml), before the run stops.
+* A fixer stopped by a provider error (capacity, rate or usage limit) uses its own
+  budget, ``max_transient_attempts``, waits longer, and the next attempt continues the
+  work the failed one saved.
 """
 from __future__ import annotations
 
@@ -154,6 +157,8 @@ class LoopDriver:
                 ok, evidence, patch = False, {"plan_id": task["plan_id"], "error": str(exc)}, {}
             if ok:
                 self._finish(task, "ok", evidence, patch)
+            elif evidence.get("transient"):
+                self._retry_transient(task, str(evidence.get("error") or "the step did not succeed"), evidence)
             else:
                 self._retry_or_fail(task, str(evidence.get("error") or "the step did not succeed"), evidence)
             changed += 1
@@ -286,14 +291,36 @@ class LoopDriver:
                 self._release(task, final["error"])
             return
         try:
-            scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], {key: attempts})
+            # work saved by a failure that was not a provider error is not handed on
+            scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
+                                 {key: attempts, "resume_from": None})
         except ConfigError:
             return   # no longer ours
         self._release(task, f"{reason}; trying again later (attempt {attempts} of {limit})")
 
-    def _release(self, task: dict[str, Any], reason: str) -> None:
+    def _retry_transient(self, task: dict[str, Any], reason: str, evidence: dict[str, Any]) -> None:
+        """A provider error is not the step's fault: own budget, longer pause, work carried on."""
+        cfg = loop_adapters.settings()
+        key = f"transient:{task['event']}"
+        count = int((task.get("context") or {}).get(key, 0)) + 1
+        limit = int(cfg.get("max_transient_attempts", 6))
+        if count > limit:
+            self._retry_or_fail(task, f"{reason} (provider error {limit} times: {evidence['transient']})", evidence)
+            return
+        try:
+            scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
+                                 {key: count, "resume_from": evidence.get("wip")})
+        except ConfigError:
+            return   # no longer ours
+        kept = "; its unfinished work is kept for the next attempt" if evidence.get("wip") else ""
+        self._release(task, f"provider error: {evidence['transient']}{kept}; trying again later "
+                            f"(provider error {count} of {limit})",
+                      pause=float(cfg.get("transient_retry_after_seconds", 1800)))
+
+    def _release(self, task: dict[str, Any], reason: str, pause: float | None = None) -> None:
         """Back to the queue, not retried before the configured pause (no rapid re-runs)."""
-        pause = float(loop_adapters.settings().get("retry_after_seconds", 600))
+        if pause is None:
+            pause = float(loop_adapters.settings().get("retry_after_seconds", 600))
         self._cooldown[task["run_id"]] = time.monotonic() + pause
         scenario_runs.release(self.coordinator, task["run_id"], task["claim_token"], reason)
         self._activity(task, f"{task['tool']} postponed: {reason}")

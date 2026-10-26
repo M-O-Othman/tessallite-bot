@@ -224,3 +224,18 @@ class TestEvents(OperationsCase):
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
+
+
+class TestRunningModel(unittest.TestCase):
+    def test_a_bot_card_names_the_model_its_harness_runs(self):
+        from types import SimpleNamespace
+        from tessallite_bot.models import AgentConfig
+        from tessallite_bot.operations import running_model
+        named = AgentConfig("pi", "pi", ("-p", "--model", "deepseek/v4"), "stdin", None, {}, {}, None, False,
+                            model_args=("--model", "{model}"))
+        unnamed = AgentConfig("codex", "codex", ("exec",), "stdin", None, {}, {}, None, False,
+                              model_args=("-m", "{model}"))
+        cfg = SimpleNamespace(agents={"pi": named, "codex": unnamed})
+        self.assertEqual(running_model(cfg, "pi"), "deepseek/v4")
+        self.assertEqual(running_model(cfg, "codex"), "")            # the harness's own default
+        self.assertEqual(running_model(cfg, "codex", "gpt-6.1-sol"), "gpt-6.1-sol")   # the Bot's choice

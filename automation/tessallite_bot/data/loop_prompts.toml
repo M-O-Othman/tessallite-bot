@@ -25,6 +25,23 @@ retry_after_seconds = 600
 # A step that fails for a passing reason (fetch, unreachable machine, review timeout or
 # unreadable report, a fix without a push) is retried this many times before the run stops.
 max_attempts = 3
+# A fixer that stops on a provider error (the model at capacity, a rate limit, a usage
+# limit) did nothing wrong: such a failure does not use one of max_attempts.  It waits
+# longer, is retried up to max_transient_attempts times, and the next attempt continues
+# the saved unfinished work.  A failure counts as a provider error when one of the last
+# transient_scan_lines lines of the agent's output matches one of these patterns
+# (Python regular expressions, case-insensitive).
+transient_agent_errors = [
+  "selected model is at capacity",
+  "status:? 429\\b",
+  "429 too many requests",
+  "rate limit (reached|exceeded)",
+  "usage limit",
+  "\\boverloaded",
+]
+transient_scan_lines = 12
+transient_retry_after_seconds = 1800
+max_transient_attempts = 6
 
 # How many tasks of each adapter run at the same time.  Fixer Bots are limited by
 # the number of free Bots instead: each Bot works on one task at a time.
@@ -34,6 +51,18 @@ chief_of_staff = 1
 git_merge = 1
 
 [prompts]
+# Added by the worker to a fix that continues an earlier attempt's work.  The worker fills
+# {plan} (the earlier plan), {files} (the files it changed) and {reason} (why the work
+# could not be applied).
+fix_resume_applied = """
+An earlier attempt at this fix (plan {plan}) stopped on a provider error before it committed.
+Its unfinished changes are applied, uncommitted, in your worktree: {files}.
+Review them first: keep what is correct, finish the fix, run the checks, then commit and push.
+"""
+fix_resume_unapplied = """
+An earlier attempt at this fix (plan {plan}) stopped on a provider error before it committed.
+Its unfinished changes could not be applied here ({reason}); start the fix from the branch as it is.
+"""
 review = """
 Deep review of branch {branch} in repository {repository}.
 Reviewed commit: {head_sha}. Compared with: {base_sha}.

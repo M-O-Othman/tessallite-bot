@@ -13,6 +13,7 @@ Scenario-specific rules live in ``[scenarios.<id>.policy]``, never in this modul
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 import uuid
@@ -184,7 +185,26 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
                    project_rules=rules or "None beyond the repository's own instructions.")
     job = {"id": "J1", "operator": bot, "mode": cfg["fix_mode"], "branch": task["branch"],
            "branch_rule": "fixed", "repository": task["project"], "instructions": text, "purpose": "fix"}
-    return _start_plan(coordinator, task["project"], text, job)
+    # held across both steps, so the job cannot be dispatched before its resume file exists
+    with coordinator._lock:
+        plan_id = _start_plan(coordinator, task["project"], text, job)
+        _hand_on(coordinator, plan_id, task["context"].get("resume_from"), cfg)
+    return plan_id
+
+
+def _hand_on(coordinator: "Coordinator", plan_id: str, saved: dict[str, Any] | None, cfg: dict[str, Any]) -> None:
+    """Give the new fix job the unfinished work an earlier attempt saved (see wip_carry)."""
+    patch = Path(str((saved or {}).get("patch") or ""))
+    if not saved or not patch.is_file():
+        return
+    resume = {"from_plan": saved.get("plan_id"), "base_sha": saved.get("base_sha"),
+              "files": list(saved.get("files") or []),
+              "patch_b64": base64.b64encode(patch.read_bytes()).decode("ascii"),
+              "note_applied": cfg["prompts"]["fix_resume_applied"].strip(),
+              "note_unapplied": cfg["prompts"]["fix_resume_unapplied"].strip()}
+    folder = coordinator.plan_dir(plan_id) / "J1"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "resume.json").write_text(json.dumps(resume), encoding="utf-8")
 
 
 def _report_text(context: dict[str, Any]) -> str:
@@ -225,6 +245,14 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
                                 "bot": job.operator if job else None}
     if not job or plan.state != "DONE":
         evidence["error"] = (result or {}).get("error") or "the fixer job did not finish"
+        provider_error = transient_error(result or {})
+        if provider_error:
+            evidence["transient"] = provider_error
+        wip = (result or {}).get("wip") or {}
+        saved = coordinator.plan_dir(plan_id) / job.short_id / str(wip.get("patch") or "-") if job else None
+        if saved and saved.is_file():
+            evidence["wip"] = {"plan_id": plan_id, "patch": str(saved), "base_sha": wip.get("base_sha"),
+                               "files": wip.get("files") or []}
         return False, evidence, {}
     repo = loop_git.local_checkout(coordinator.config, task["project"])
     loop_git.fetch(repo)
@@ -243,7 +271,25 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
         return False, evidence, {}
     evidence.update({"previous_sha": reviewed, "pushed_sha": pushed})
     # the earlier review described the old SHA; the next review must start fresh
-    return True, evidence, {"head_sha": pushed, "report_path": None, "counts": None}
+    return True, evidence, {"head_sha": pushed, "report_path": None, "counts": None, "resume_from": None}
+
+
+def transient_error(result: dict[str, Any]) -> str:
+    """The agent's provider-error line (capacity, rate or usage limit), or ''.
+
+    Only the last lines of the agent's own output are read, so a test log that happens to
+    mention a status code earlier is not mistaken for one.
+    """
+    cfg = settings()
+    patterns = [re.compile(p, re.IGNORECASE) for p in cfg.get("transient_agent_errors", [])]
+    outputs = [c.get("output") or "" for c in result.get("commands") or [] if (c.get("argv") or [""])[0] == "<agent>"]
+    if not outputs or not patterns:
+        return ""
+    lines = [line.strip() for line in outputs[-1].splitlines() if line.strip()]
+    for line in reversed(lines[-int(cfg.get("transient_scan_lines", 12)):]):
+        if any(p.search(line) for p in patterns):
+            return line[:300]
+    return ""
 
 
 # -- decision and merge (run in the driver's worker threads) -------------------

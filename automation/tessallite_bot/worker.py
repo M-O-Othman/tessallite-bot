@@ -19,6 +19,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -27,14 +28,18 @@ from pathlib import Path
 from typing import Any
 
 try:  # package import when run as ``python -m tessallite_bot.worker``
+    from . import job_sweep
     from .agents import run_agent
     from .branches import is_protected, protected_set, protected_write_allowed
     from .models import AgentConfig, AgentContext
+    from .wip_carry import apply_resume, save_wip, tree_snapshot
 except ImportError:  # direct execution from a copied directory
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import job_sweep  # type: ignore
     from agents import run_agent  # type: ignore
     from branches import is_protected, protected_set, protected_write_allowed  # type: ignore
     from models import AgentConfig, AgentContext  # type: ignore
+    from wip_carry import apply_resume, save_wip, tree_snapshot  # type: ignore
 
 __all__ = ["main", "execute_job"]
 
@@ -95,22 +100,6 @@ def _branch_state(repo: str) -> dict[str, str]:
         if len(parts) == 2:
             state[parts[0]] = parts[1]
     return state
-
-
-def _tree_snapshot(workdir: str, index_file: Path) -> str | None:
-    """A tree id for every file in the working tree (tracked and untracked).
-
-    Built in a private index file, so the checkout's own index is untouched.
-    Files covered by .gitignore are not part of it.
-    """
-    env = dict(os.environ, GIT_INDEX_FILE=str(index_file))
-    for args in (["read-tree", "HEAD"], ["add", "-A"], ["write-tree"]):
-        completed = subprocess.run(
-            ["git", "-C", workdir, *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, check=False
-        )
-        if completed.returncode != 0:
-            return None
-    return completed.stdout.decode("utf-8", "replace").strip() or None
 
 
 def _tree_changes(workdir: str, before: str, after: str) -> list[str]:
@@ -239,6 +228,28 @@ def _foreign_agent_processes(command: str, repo: str) -> list[dict[str, Any]]:
     return found
 
 
+def _resume_note(resume: dict[str, Any], report: dict[str, Any]) -> str:
+    """The prompt note about an earlier attempt's work; the wording arrives in the payload."""
+    template = resume.get("note_applied" if report.get("applied") else "note_unapplied") or ""
+    values = {"plan": report.get("from_plan") or "", "reason": report.get("reason") or "",
+              "files": ", ".join(report.get("files") or resume.get("files") or [])}
+    return template.format_map(values)
+
+
+def _end_job_processes(sweep: dict[str, Any], worker_cfg: dict[str, Any]) -> dict[str, Any]:
+    """Stop the job's marked processes, then remove the containers it left running."""
+    report: dict[str, Any] = {"processes_stopped": [], "containers_removed": []}
+    if worker_cfg.get("stop_job_processes", True):
+        report["processes_stopped"] = job_sweep.stop_marked(
+            sweep["token"], float(worker_cfg.get("job_process_grace_seconds", 10.0)))
+    if worker_cfg.get("remove_job_containers", True):
+        containers = job_sweep.remove_job_containers(sweep.get("containers"), sweep["roots"])
+        report["containers_removed"] = containers["removed"]
+        if containers.get("error"):
+            report["containers_error"] = containers["error"]
+    return report
+
+
 def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
     """Run the job described by ``payload`` and return the result document."""
     job_dir = Path(job_dir).expanduser().resolve()
@@ -272,6 +283,8 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         result["commands"].append(
             {"argv": argv, "exit_code": exit_code, "output": output[-4000:]}
         )
+
+    sweep: dict[str, Any] = {}
 
     # -- 1. machine lock --------------------------------------------------
     lock_path = Path(payload["lock_path"])
@@ -375,6 +388,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
 
         # -- 2b. optional dedicated worktree --------------------------------
         workdir = repo
+        own_space = ""   # the folder only this job (or its Bot) works in
         worktree_root = payload.get("worktree_root")
         create_worktree = bool(payload.get("create_worktree"))
         if create_worktree and worktree_root:
@@ -383,6 +397,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             base_space = Path(worktree_root).expanduser()
             if isinstance(bot_id, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", bot_id):
                 base_space = base_space / "bots" / bot_id
+                own_space = str(base_space)
             # Existing machine-only jobs retain their original worktree paths.
             workdir = str(base_space / f"{payload.get('plan_id')}_{payload.get('job_id')}")
             Path(workdir).parent.mkdir(parents=True, exist_ok=True)
@@ -419,6 +434,11 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             record(["git", "-C", workdir, "rev-parse", "HEAD"], code, wt_sha)
             result["start_sha"] = wt_sha if code == 0 else result["start_sha"]
 
+        # an earlier attempt's unfinished work, applied uncommitted on the same start commit
+        resume = payload.get("resume") or None
+        if resume and use_worktree and writes:
+            result["resume"] = apply_resume(workdir, result.get("start_sha"), resume, job_dir)
+
         # -- 2c. pre-flight: the agent must exist, and the host must be free ---
         agent_command = agent_cfg.get("command") or ""
         agent_available = _agent_binary_available(agent_command)
@@ -452,7 +472,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
 
         # -- 2d. policy snapshot -------------------------------------------
         snapshot_index = job_dir / "snapshot.index"
-        tree_before = _tree_snapshot(workdir, snapshot_index)
+        tree_before = tree_snapshot(workdir, snapshot_index)
         branches_before = _branch_state(repo)
         if create_branch:
             # the worker itself created the new branch; it is not the agent's change
@@ -484,6 +504,8 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         bot_guidance = str(payload.get("bot_instructions") or "").strip()
         if bot_guidance:
             prompt_text += "\n\nBot-specific guidance (subject to job mode and repository safety rules):\n" + bot_guidance
+        if result.get("resume"):
+            prompt_text += "\n\n" + _resume_note(resume, result["resume"])
         prompt_file.write_text(prompt_text, encoding="utf-8")
 
         agent = AgentConfig(
@@ -514,7 +536,13 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         )
 
         # -- 4. run the agent ---------------------------------------------
-        run = run_agent(agent, context, cwd=workdir)
+        # every process the agent starts carries the job marker, so none can outlive the job
+        sweep["token"] = f"{payload.get('plan_id')}:{payload.get('job_id')}"
+        sweep["roots"] = [own_space or workdir]
+        if worker_cfg.get("remove_job_containers", True):
+            sweep["containers"] = job_sweep.running_containers()
+        run = run_agent(agent, context, cwd=workdir, env={job_sweep.MARKER: sweep["token"]})
+        result["cleanup"] = _end_job_processes(sweep, worker_cfg)
         record(["<agent>", agent.name], run.exit_code, run.stderr[-2000:])
 
         # the agent's own output artefact (e.g. a review findings file)
@@ -592,7 +620,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
 
         mode_allows_branch_creation = bool(payload.get("mode_allows_branch_creation"))
 
-        tree_after = _tree_snapshot(workdir, snapshot_index)
+        tree_after = tree_snapshot(workdir, snapshot_index)
         files_changed = (
             _tree_changes(workdir, tree_before, tree_after)
             if tree_before and tree_after and tree_before != tree_after
@@ -666,6 +694,10 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             result["error"] = f"agent exited with code {run.exit_code}"
         else:
             result["state"] = "DONE"
+        if result["state"] == "FAILED" and writes and use_worktree:
+            # kept for the next attempt; the loop decides whether to hand it on
+            result["wip"] = save_wip(workdir, result.get("start_sha"), job_dir,
+                                     int(worker_cfg.get("wip_patch_max_bytes", 5_000_000)))
         result["finished_utc"] = _now()
         return result
     except Exception as exc:  # pragma: no cover - defensive
@@ -674,11 +706,18 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         result["finished_utc"] = _now()
         return result
     finally:
+        if sweep.get("token") and "cleanup" not in result:
+            # the agent did not end normally (an error, or Stop): its processes still go
+            result["cleanup"] = _end_job_processes(sweep, worker_cfg)
         _release_lock(handle)
-        # only a finished job's worktree is removed, and never by force: git
-        # refuses to remove one with uncommitted or untracked changes
-        if payload.get("cleanup_worktree") and result.get("worktree") and result.get("state") == "DONE":
-            code, out = _git(repo, "worktree", "remove", result["worktree"])
+        # a finished job's worktree is removed, never by force: git refuses to remove one
+        # with uncommitted or untracked changes.  A failed job's worktree goes as well once
+        # its work is saved in wip.patch (or it had none); kept only when saving failed.
+        saved = "wip" in result and not (result.get("wip") or {}).get("error")
+        removable = result.get("state") == "DONE" or (result.get("state") == "FAILED" and saved)
+        if payload.get("cleanup_worktree") and result.get("worktree") and removable:
+            force = ["--force"] if result.get("state") == "FAILED" else []
+            code, out = _git(repo, "worktree", "remove", *force, result["worktree"])
             result["worktree_removed"] = code == 0
             if code != 0:
                 result["worktree_kept"] = out[-500:]
@@ -704,6 +743,8 @@ def main(argv: list[str] | None = None) -> int:
     job_dir = Path(args.job_dir).expanduser() if args.job_dir else payload_path.parent
     job_dir = job_dir.resolve()
 
+    # Stop sends TERM to the worker's group: end through `finally`, so the job's processes go too
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     result = execute_job(payload, job_dir)
     result_file = job_dir / (payload.get("worker", {}).get("result_file") or "result.json")
     _write_result(result, result_file)

@@ -148,6 +148,10 @@ class WorkerConfig:
     protected_branches: tuple[str, ...] = ("main",)
     detect_foreign_agents: bool = True
     block_on_foreign_agent: bool = False
+    stop_job_processes: bool = True
+    remove_job_containers: bool = True
+    job_process_grace_seconds: float = 10.0
+    wip_patch_max_bytes: int = 5_000_000
 
 
 @dataclass(frozen=True)
@@ -495,6 +499,10 @@ def _parse_worker(raw: dict[str, Any]) -> WorkerConfig:
         protected_branches=_str_tuple(raw.get("protected_branches", ["main"]), f"{where}.protected_branches"),
         detect_foreign_agents=_bool(raw, "detect_foreign_agents", where, True),
         block_on_foreign_agent=_bool(raw, "block_on_foreign_agent", where, False),
+        stop_job_processes=_bool(raw, "stop_job_processes", where, True),
+        remove_job_containers=_bool(raw, "remove_job_containers", where, True),
+        job_process_grace_seconds=_float(raw, "job_process_grace_seconds", where, 10.0),
+        wip_patch_max_bytes=_int(raw, "wip_patch_max_bytes", where, 5_000_000),
     )
 
 

@@ -43,6 +43,10 @@ Then tell the Chief of Staff what you want: "build a routine that reviews every 
 designs a routine with you; "add branch my-task to the loop" queues a branch. A routine runs
 only while its switch is on (Routines panel).
 
+A fix stopped by a provider error (capacity, rate or usage limit) keeps its unfinished work
+for the next attempt and does not use up the step's attempts; every process and container a
+job starts ends with the job. See the [user guide](docs/guides/user-guide.md).
+
 Run it as a service with [`deploy/systemd/tessallite-bot-web.service`](deploy/systemd/tessallite-bot-web.service)
 (see [deployment](docs/architecture/deployment.md)).
 

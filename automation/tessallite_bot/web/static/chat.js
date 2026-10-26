@@ -4,7 +4,7 @@
 // as a flow (Save, Change, Discard on its decision buttons).
 
 import { api, badge, decodeAnsi, el, esc, initTheme, openLogStream, shortTime } from './common.js';
-import { botAvatarMarkup, hydrateBotAvatars } from './avatars.js';
+import { botAvatarMarkup, hydrateBotAvatars, runtimeLine } from './avatars.js';
 import { currentProject, initProjectSelector } from './project-selector.js';
 import { renderMarkdown } from './markdown.js';
 import { renderFlow } from './flow.js';
@@ -40,6 +40,12 @@ async function loadChief() {
   document.querySelectorAll('[data-chief-name]').forEach(n => { n.textContent = chief.name; });
   document.querySelectorAll('[data-chief-role]').forEach(n => { n.textContent = chief.role; });
   document.querySelectorAll('[data-chief-avatar]').forEach(n => { n.innerHTML = botAvatarMarkup('chief', chief.avatar, chief.name); });
+  document.querySelectorAll('[data-chief-runtime]').forEach(n => { n.textContent = runtimeLine(chief); });
+  const tools = (chief.tools || []).map(t => t.label);
+  document.querySelectorAll('[data-chief-tools]').forEach(n => {
+    n.textContent = tools.length ? 'Tools: ' + tools.join(', ') : 'No tools enabled';
+    n.title = (chief.tools || []).map(t => t.label + ': ' + t.description).join('\n');
+  });
   document.getElementById('chatInput').placeholder = `Message ${chief.name}…`;
   hydrateBotAvatars(document);
 }
@@ -103,6 +109,7 @@ function showThinking(on) {
   if (on && !thinking) {
     thinking = el(`<div class="msg msg-bot msg-thinking">${byline()}<div class="text"><span class="typing"><i></i><i></i><i></i></span> Thinking…</div></div>`);
     log.appendChild(thinking);
+    hydrateBotAvatars(thinking);   // the Chief's own picture, not the fallback symbol
     scrollDown();
   } else if (!on && thinking) {
     thinking.remove();

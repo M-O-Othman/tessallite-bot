@@ -1,0 +1,90 @@
+"""A failed fix keeps its work for the next attempt; a job's processes end with the job."""
+from __future__ import annotations
+
+import base64
+import time
+from pathlib import Path
+
+from tessallite_bot import loop_adapters, scenario_runs
+from tessallite_bot.loop_driver import LoopDriver
+from tessallite_bot.tests.test_loop import LoopCase
+from tessallite_bot.tests import test_orchestrator
+from tessallite_bot.tests.test_orchestrator import ConfigDrivenTestCase, write_executable
+from tessallite_bot.worker import execute_job
+
+CAPACITY = "ERROR: Selected model is at capacity. Please try a different model."
+
+
+def _running(pid: int) -> bool:
+    """Alive and not a zombie waiting to be reaped."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().split()[2] != "Z"
+    except OSError:
+        return False
+
+
+class TestWorkerCarriesAndCleans(ConfigDrivenTestCase):
+    # the repository and payload of the worker guard tests (imported by module, so they do not run twice)
+    _make_repo = test_orchestrator.TestWorkerRepositoryGuards._make_repo
+    _base_payload = test_orchestrator.TestWorkerRepositoryGuards._payload
+
+    def _payload(self, repo: Path, plan_id: str, agent: str) -> dict:
+        payload = self._base_payload(repo, mode="code")
+        payload.update(plan_id=plan_id, writes=True, worktree_root=str(self.tmp / "worktrees"),
+                       create_worktree=True, cleanup_worktree=True)
+        payload["agent"]["command"] = agent
+        payload["worker"]["remove_job_containers"] = False
+        payload["worker"]["job_process_grace_seconds"] = 2
+        return payload
+
+    def test_failed_fix_saves_its_work_and_the_next_attempt_continues_it(self):
+        repo = self._make_repo("repo-carry", "https://example.invalid/mirror.git")
+        failing = write_executable(self.tmp / "failing-agent",
+                                   "#!/bin/sh\necho edited >> README.md\necho new > added.txt\n"
+                                   f"echo '{CAPACITY}' >&2\nexit 1\n")
+        first = execute_job(self._payload(repo, "T-1", str(failing)), self.tmp / "job-1")
+        self.assertEqual(first["state"], "FAILED")
+        self.assertEqual(sorted(first["wip"]["files"]), ["README.md", "added.txt"])
+        self.assertTrue(first["worktree_removed"])   # the work is in the patch, not the folder
+        self.assertEqual(loop_adapters.transient_error(first), CAPACITY)
+
+        patch = (self.tmp / "job-1" / first["wip"]["patch"]).read_bytes()
+        payload = self._payload(repo, "T-2", str(write_executable(self.tmp / "ok-agent", "#!/bin/sh\nexit 0\n")))
+        payload["cleanup_worktree"] = False
+        payload["resume"] = {"from_plan": "T-1", "base_sha": first["wip"]["base_sha"], "files": first["wip"]["files"],
+                             "patch_b64": base64.b64encode(patch).decode(), "note_applied": "carried: {files}",
+                             "note_unapplied": "not carried: {reason}"}
+        second = execute_job(payload, self.tmp / "job-2")
+        self.assertTrue(second["resume"]["applied"])
+        worktree = Path(second["worktree"])
+        self.assertEqual((worktree / "added.txt").read_text(), "new\n")
+        self.assertIn("carried: README.md, added.txt", (self.tmp / "job-2" / "prompt.txt").read_text())
+
+    def test_a_process_the_agent_detached_ends_with_the_job(self):
+        repo = self._make_repo("repo-sweep", "https://example.invalid/mirror.git")
+        pid_file = self.tmp / "orphan.pid"
+        agent = write_executable(self.tmp / "detaching-agent",
+                                 f"#!/bin/sh\nsetsid sleep 300 > /dev/null 2>&1 < /dev/null &\necho $! > {pid_file}\nexit 0\n")
+        result = execute_job(self._payload(repo, "T-3", str(agent)), self.tmp / "job-3")
+        pid = int(pid_file.read_text())
+        self.assertEqual([p["pid"] for p in result["cleanup"]["processes_stopped"]], [pid])
+        self.assertFalse(_running(pid))
+
+
+class TestProviderErrorRetry(LoopCase):
+    def test_a_provider_error_keeps_the_attempts_and_hands_the_work_on(self):
+        driver = LoopDriver(self.coordinator)
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        task = scenario_runs.claim(self.coordinator, "review")
+        saved = {"plan_id": "P-1", "patch": str(self.tmp / "wip.patch"), "base_sha": "a" * 40, "files": ["x"]}
+        driver._retry_transient(task, "agent exited with code 1", {"transient": CAPACITY, "wip": saved})
+        run = scenario_runs.list_runs(self.coordinator, "default")[0]
+        self.assertEqual(run["state"], "QUEUED")
+        self.assertEqual(run["context"]["resume_from"], saved)
+        self.assertNotIn(f"attempts:{task['event']}", run["context"])
+        self.assertGreater(driver._cooldown[task["run_id"]] - time.monotonic(),
+                           float(loop_adapters.settings()["retry_after_seconds"]))
+        # an ordinary failure does not carry the work on
+        driver._cooldown.clear()
+        driver._retry_or_fail(scenario_runs.claim(self.coordinator, "review"), "review timed out")
+        self.assertIsNone(scenario_runs.list_runs(self.coordinator, "default")[0]["context"]["resume_from"])

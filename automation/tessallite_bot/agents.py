@@ -32,7 +32,7 @@ try:  # package import
 except ImportError:  # standalone copy on a worker host
     from models import AgentConfig, AgentContext, ConfigError  # type: ignore
 
-__all__ = ["render", "build_argv", "run_agent", "AgentRun", "args_with_model"]
+__all__ = ["render", "build_argv", "run_agent", "AgentRun", "args_with_model", "harness_model"]
 
 
 def render(template: str, context: Mapping[str, str]) -> str:
@@ -63,6 +63,16 @@ def args_with_model(agent: AgentConfig, mode: str, model: str = "", effort: str 
         extra += [t.replace("{effort}", effort) for t in agent.effort_args]
     at = max(0, min(agent.model_position, len(args)))
     return args[:at] + extra + args[at:]
+
+
+def harness_model(agent: AgentConfig) -> str:
+    """The model a harness's own arguments name, found by its ``model_args`` flag; '' when none."""
+    template = list(agent.model_args)
+    if "{model}" not in template or template.index("{model}") == 0:
+        return ""
+    flag = template[template.index("{model}") - 1]
+    args = list(agent.args)
+    return args[args.index(flag) + 1] if flag in args[:-1] else ""
 
 
 def build_argv(agent: AgentConfig, context: AgentContext) -> list[str]:

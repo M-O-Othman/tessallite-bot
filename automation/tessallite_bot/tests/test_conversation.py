@@ -442,6 +442,14 @@ class TestChiefProfile(ConversationCase):
         self.assertIn("Your name is Cleo. Your role: Head of Delivery.", prompt)
         self.assertIn("Brief and direct", prompt)
 
+    def test_the_profile_says_where_the_chief_runs_and_with_what(self):
+        chief = TestClient(create_app(self.coordinator.config, self.coordinator)).get("/api/chief").json()
+        config = self.coordinator.config
+        self.assertTrue(chief["machine"])
+        self.assertEqual(chief["harness"], config.planner.agent)
+        self.assertEqual({t["label"] for t in chief["tools"]},
+                         {t.label for t in config.tools.values() if t.enabled})
+
     def test_no_bot_may_take_the_chief_of_staffs_id(self):
         text = self.coordinator.config.source.read_text()
         self.coordinator.config.source.write_text(text.replace("[operators.ada]", "[operators.chief]", 1))

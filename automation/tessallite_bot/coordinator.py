@@ -74,7 +74,7 @@ MIGRATIONS = {
 LIVE_LOG_BYTES = 400_000
 
 # Files the coordinator ships to a worker host for every job.
-WORKER_MODULES = ("worker.py", "agents.py", "models.py", "branches.py")
+WORKER_MODULES = ("worker.py", "agents.py", "models.py", "branches.py", "job_sweep.py", "wip_carry.py")
 
 
 def _now() -> str:
@@ -783,7 +783,13 @@ class Coordinator:
                 "protected_branches": list(self.config.worker.protected_branches),
                 "detect_foreign_agents": self.config.worker.detect_foreign_agents,
                 "block_on_foreign_agent": self.config.worker.block_on_foreign_agent,
+                "stop_job_processes": self.config.worker.stop_job_processes,
+                "remove_job_containers": self.config.worker.remove_job_containers,
+                "job_process_grace_seconds": self.config.worker.job_process_grace_seconds,
+                "wip_patch_max_bytes": self.config.worker.wip_patch_max_bytes,
             },
+            # an earlier attempt's unfinished work, left by the loop in the job folder
+            "resume": self._resume_work(plan, job),
             "agent": {
                 "name": agent.name,
                 "command": agent.command,
@@ -801,6 +807,15 @@ class Coordinator:
             "mode_allows_branch_creation": mode_cfg.allows_branch_creation,
             "mode_allows_main": mode_cfg.allows_main,
         }
+
+    def _resume_work(self, plan: PlanView, job: JobView) -> dict[str, Any] | None:
+        path = self.plan_dir(plan.id) / job.short_id / "resume.json"
+        if not path.is_file():
+            return None
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return None
 
     def _dispatch(self, plan: PlanView, job: JobView, machine: MachineConfig | None = None) -> str | None:
         """Dispatch one job; return an error message when it could not start."""
@@ -1124,6 +1139,15 @@ class Coordinator:
                 review_dir.mkdir(parents=True, exist_ok=True)
                 (review_dir / name).write_text(output_text, encoding="utf-8", errors="replace")
                 (local_dir / name).write_text(output_text, encoding="utf-8", errors="replace")
+        # a failed writing job's unfinished work, for the next attempt
+        wip = result.get("wip") or {}
+        if wip.get("patch"):
+            remote_patch = remote_dir / Path(wip["patch"]).name
+            code, encoded, _ = self._run_remote(
+                machine, f"base64 -w0 {shlex.quote(str(remote_patch))} 2>/dev/null"
+            )
+            if code == 0 and encoded.strip():
+                (local_dir / Path(wip["patch"]).name).write_bytes(base64.b64decode(encoded.strip()))
         # the agent's final message feeds the follow-up planning pass
         message = result.get("agent_message")
         if message:

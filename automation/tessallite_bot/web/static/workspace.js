@@ -1,7 +1,7 @@
 // Tessallite workspace: named Bot team, real work and evidence, one Chief of Staff chat.
 // This module never manufactures progress or dispatches work.
 import { api, esc } from './common.js';
-import { botAvatarMarkup, hydrateBotAvatars } from './avatars.js';
+import { botAvatarMarkup, hydrateBotAvatars, runtimeLine } from './avatars.js';
 import { currentProject } from './project-selector.js';
 import { renderMarkdown } from './markdown.js';
 import { renderNetwork } from './live-network.js';
@@ -64,9 +64,10 @@ function renderTeam(ops) {
     const labels=el('span','member-labels');
     const name=el('strong','member-name',bot.name);
     const role=el('span','member-role role-badge',bot.description||'Team member');
+    const runtime=el('span','runtime-line',runtimeLine(bot));
     const detail=el('span','member-update');
     detail.innerHTML=renderMarkdown(bot.activity||titleState(bot.status)).replace(/^<p>|<\/p>$/g,'');
-    labels.append(name,role,detail);
+    labels.append(name,role,runtime,detail);
     const dot=el('span','member-state-dot');
     dot.setAttribute('aria-hidden','true');
     button.append(portrait,labels,dot);
@@ -103,6 +104,7 @@ function renderFocus(bots) {
   appendFact(slot,'Status',titleState(bot.status));
   appendFact(slot,'Machine',bot.machine||'Unassigned');
   appendFact(slot,'Harness',bot.active_harness||bot.preferred_harness||'Unassigned');
+  appendFact(slot,'Model',bot.model?bot.model+(bot.effort?' ('+bot.effort+')':''):'Harness default');
   if(bot.current?.branch)appendFact(slot,'Branch',bot.current.branch);
   if(bot.personality)slot.appendChild(el('p','focus-personality',sentence(bot.personality,220)));
   const link=el('a','focus-edit','Edit Bot');

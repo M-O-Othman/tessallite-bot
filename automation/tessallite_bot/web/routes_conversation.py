@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import socket
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from .. import conversation, narrator, routines
+from ..operations import running_model
 from ..config import ConfigError
 from ..coordinator import Coordinator
 from . import chief_front
@@ -84,9 +86,18 @@ def get_suggestions() -> dict[str, Any]:
 
 @router.get("/chief")
 def get_chief(request: Request) -> dict[str, Any]:
-    """How the Chief of Staff is shown: name, role and fallback symbol (avatar via /api/bots/chief)."""
-    chief = _coordinator(request).config.chief
-    return {"id": "chief", "name": chief.display_name, "role": chief.role, "avatar": chief.avatar}
+    """How the Chief of Staff is shown (avatar via /api/bots/chief), and what it works with.
+
+    It runs inside this service, so its machine is this host; its harness is the planner's
+    agent; its tools are the enabled loop tools.
+    """
+    config = _coordinator(request).config
+    chief = config.chief
+    harness = config.planner.agent
+    tools = [{"label": t.label, "description": t.description} for t in config.tools.values() if t.enabled]
+    return {"id": "chief", "name": chief.display_name, "role": chief.role, "avatar": chief.avatar,
+            "machine": socket.gethostname(), "harness": harness,
+            "model": running_model(config, harness), "tools": tools}
 
 
 @router.get("/routines")

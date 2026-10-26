@@ -48,6 +48,8 @@ integration_review ──review──► chief_assesses_integration ──truste
 | Only the reviewed commit is merged, never with force; before the merge step is recorded, the integration branch is untrusted and its review queued; nothing merges into it until it is trusted at its current tip | `loop_git.merge_into`, `loop_driver` |
 | Trust is tied to the integration tip: a push outside the loop makes it untrusted and queues a review of what arrived; with no trusted starting point the owner is asked once (trust the current commit, or review it first) | `loop_driver._merge_allowed` |
 | A step that fails for a passing reason is retried after the pause, up to `max_attempts`; a branch that moved after its review goes back to review; adding a paused branch again resumes it, adding the integration branch starts at its review | `loop_driver._retry_or_fail`, `scenario_runs.restart`, `loop_enrol.enrol` |
+| A fixer stopped by a provider error (matched in the last lines of the agent's output) uses `max_transient_attempts`, not `max_attempts`, waits `transient_retry_after_seconds`, and the next attempt gets the saved `wip.patch` applied on the same start commit; any other failure or a success drops the saved work | `loop_adapters.transient_error`, `loop_driver._retry_transient`, `loop_adapters._hand_on`, `wip_carry` |
+| A job's processes end with the job: processes carrying its `TESSALLITE_BOT_JOB` marker are stopped, and containers it started that mount its own folder are removed, also on Stop | `job_sweep`, `worker._end_job_processes` |
 
 ## How a review reaches the code
 

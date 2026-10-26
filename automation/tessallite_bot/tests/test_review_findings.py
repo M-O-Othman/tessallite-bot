@@ -199,13 +199,24 @@ class TestWorktreeCleanup(WorkerCase):
         self.assertTrue(result["worktree_removed"])
         self.assertFalse(Path(result["worktree"]).exists())
 
-    def test_a_failed_jobs_worktree_is_kept(self):
+    def test_a_failed_jobs_work_is_saved_before_its_worktree_goes(self):
         repo = self._make_repo("repo-wt-fail", "https://example.invalid/mirror.git")
         agent = self.agent("failing", "open('half-done.txt', 'w').write('x')\nimport sys; sys.exit(3)\n")
         payload = self.payload_with_worktree(repo, agent)
         payload["writes"] = True
         result = execute_job(payload, self.tmp / "job-wt-fail")
         self.assertEqual(result["state"], "FAILED")
+        self.assertIn("half-done.txt", (self.tmp / "job-wt-fail" / result["wip"]["patch"]).read_text())
+        self.assertFalse(Path(result["worktree"]).exists())
+
+    def test_a_failed_jobs_worktree_is_kept_when_its_work_cannot_be_saved(self):
+        repo = self._make_repo("repo-wt-big", "https://example.invalid/mirror.git")
+        agent = self.agent("failing-big", "open('half-done.txt', 'w').write('x' * 100)\nimport sys; sys.exit(3)\n")
+        payload = self.payload_with_worktree(repo, agent)
+        payload["writes"] = True
+        payload["worker"]["wip_patch_max_bytes"] = 10
+        result = execute_job(payload, self.tmp / "job-wt-big")
+        self.assertIn("limit", result["wip"]["error"])
         self.assertTrue((Path(result["worktree"]) / "half-done.txt").is_file())
 
 

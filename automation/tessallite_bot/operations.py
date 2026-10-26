@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
 from . import events, narrator, scenario_runs, task_ledger
+from .agents import harness_model
 from .config import ConfigError
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -207,7 +208,7 @@ def _operators(coordinator, rows, index, unreachable, project: str | None = None
             "id": op.name, "name": op.display_name, "avatar": op.avatar, "configured": True,
             "description": op.description, "personality": op.personality, "machine": op.machine,
             "harnesses": list(cfg.operator_harnesses(op)), "preferred_harness": op.preferred_harness,
-            "rows": [],
+            "bot_model": op.model, "effort": op.effort, "rows": [],
         }
     for row in rows:
         job = row["view"]
@@ -232,6 +233,9 @@ def _operators(coordinator, rows, index, unreachable, project: str | None = None
             status=_operator_status(cards, is_unreachable),
             machine_reachable=not is_unreachable,
             active_harness=current["harness"] if current else group["preferred_harness"],
+        )
+        group.update(model=running_model(cfg, group["active_harness"], group.pop("bot_model", "")))
+        group.update(
             current=current,
             last_event=max((c["last_event"] for c in cards if c["last_event"]), key=lambda e: e["utc"], default=None),
             latest_sha=next((c["latest_sha"] for c in reversed(cards) if c["latest_sha"]), None),
@@ -247,6 +251,14 @@ def _operators(coordinator, rows, index, unreachable, project: str | None = None
     order = {"Working": 0, "Unknown": 1, "Waiting": 2, "Queued": 3, "Blocked": 4, "Completed": 5, "Idle": 6}
     out.sort(key=lambda g: (order.get(g["status"], 9), g["name"].lower()))
     return out
+
+
+def running_model(cfg, harness: str | None, chosen: str = "") -> str:
+    """The model a harness runs: the Bot's own choice, else the one its arguments name ('' = its default)."""
+    if chosen:
+        return chosen
+    agent = cfg.agents.get(harness or "")
+    return harness_model(agent) if agent else ""
 
 
 def _branches(coordinator, rows, index) -> list[dict[str, Any]]:

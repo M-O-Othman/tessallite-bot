@@ -71,9 +71,13 @@ configuration. It adds and updates; it never deletes anything, and running work 
 * **One Chief-of-Staff conversation** (centre): tell the Chief of Staff what needs doing,
   review its proposed workplan, and receive real task results. There are no separate Bot chats.
   The workspace shows human task titles and progress sentences by default, never database ids.
-* **Team roster** (left): persistent uploaded Bot avatars, names and one-line statuses.
-  Select a Bot to see its current machine, harness, branch and working personality on the right;
-  doing so does not start a conversation or launch a task.
+* **Team roster** (left): persistent uploaded Bot avatars, names and one-line statuses. Every
+  card names where the Bot runs, the harness it uses and its current model, for example
+  `linuxOX · codex · gpt-6.1-sol (xhigh)`; "harness default model" means the harness's arguments
+  name no model (add `model_args` to the harness so its model can be read). The Chief of Staff
+  card shows the same line (the host of this service, the planner's harness) and the tools it
+  has. Select a Bot to see its machine, harness, model, branch and working personality on the
+  right; doing so does not start a conversation or launch a task.
 * **Live work** (right): tasks, queue, attention items and events reported from the coordinator.
   The Automation link opens the routines, drawn as flows, and the reusable Tools. The large animated network is not
   the default screen. Work statuses reflect actual jobs and evidence rather than sample data.
@@ -130,6 +134,20 @@ The Chief of Staff and the review service remain tools, not fixer Bots. Their re
 activities appear in the live work panel; fixer Bots retain their personalities and avatars
 in the team roster. A step that fails to start waits `retry_after_seconds` (10 minutes by
 default) before it is tried again.
+
+A fixer that stops on a provider error (the model at capacity, a rate limit, a usage limit)
+did nothing wrong. Such a failure does not use one of the step's `max_attempts`: it waits
+`transient_retry_after_seconds` (30 minutes by default) and is retried up to
+`max_transient_attempts` times. Its unfinished work is saved as `wip.patch` in the job folder,
+and the next attempt starts with those changes applied, uncommitted, on any machine, as long
+as the branch has not moved. The patterns that mark a provider error are
+`transient_agent_errors` in `data/loop_prompts.toml`.
+
+When an agent ends, the worker stops every process it started, including ones it detached
+with `setsid`, and removes the Docker containers that started during the job and mount the
+job's own folder (`[worker] stop_job_processes`, `remove_job_containers`). A failed job's
+worktree is removed once its work is saved in `wip.patch`; it is kept only when the work
+could not be saved (for example larger than `[worker] wip_patch_max_bytes`).
 
 ## 2. The conversation with the Chief of Staff
 
