@@ -22,7 +22,7 @@ Inside Elkabeer:
 | `/root/.local/share/tessallite-bot` | database, plans, reports, decisions |
 | `/root/.local/share/caddy` | Caddy's certificates |
 | `/root/.local/state/elkabeer/*.log` | logs of sshd, the bot and Caddy |
-| `/root/.local/bin/GPT`, `/root/.local/bin/caddy` | the review bridge command and Caddy |
+| `/root/.local/bin/caddy` | Caddy (`GPT` and `gpt-signin` are in `/usr/local/bin` in every container) |
 
 Every container: `/root/work/checkouts/File-Commander` (the bot's clone of the sample) and
 `/root/work/worktrees` (one worktree per job). `/root` is each container's named volume, so
@@ -122,7 +122,7 @@ Staff). For the ChatGPT page see **GPT command and reviews** below.
 
 ## GPT command and reviews
 
-Every container has `/root/.local/bin/GPT` (same interface as the GPT command on linuxOX:
+Every container has `/usr/local/bin/GPT` (on every shell's PATH; `setup.sh` installs it again after a container is recreated) (same interface as the GPT command on linuxOX:
 `GPT [--new-chat] [--verbose] --out FILE "prompt"`). It drives the ChatGPT page through
 `/shared/repos/chatgpt-cli` (one shared folder and Python environment; each container keeps
 its own browser profile and its own ChatGPT sign-in). The browser runs headless with a user
@@ -144,7 +144,7 @@ Chrome, add `localhost:9222`, inspect the chatgpt.com page, sign in, then press 
 
 ```bash
 ssh -i ~/.ssh/oracle_vm_1.key opc@132.145.24.186 \
-  "sudo docker exec Elkabeer bash -c 'PATH=/root/.local/bin:\$PATH GPT --out /root/gpt-check.md \"Reply with READY\" && cat /root/gpt-check.md'"
+  "sudo docker exec Elkabeer bash -c 'GPT --out /root/gpt-check.md \"Reply with READY\" && cat /root/gpt-check.md'"
 ```
 
 The sample routine's review tool uses the `gpt` harness (GPT in Elkabeer). `codex_review`

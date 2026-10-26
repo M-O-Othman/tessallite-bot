@@ -22,7 +22,7 @@ done
 [ -n "$PROMPT" ] || usage
 # There is no display in the container: the browser runs headless. Each container has its
 # own browser profile (--session-id) because the chatgpt-cli folder is shared by all of them.
-# Sign-in: gpt-signin (once per container).
+# Sign-in: gpt-signin (once per container). Installed in /usr/local/bin by setup.sh.
 export HEADLESS="${HEADLESS:-true}"
 # A user agent that names this machine's platform; otherwise chatgpt.com shows Cloudflare's
 # challenge to the headless browser. gpt-signin signs in with the same one.

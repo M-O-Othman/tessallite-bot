@@ -141,9 +141,11 @@ for c in "$ELK" "${TEAM[@]}"; do
 done
 
 say "5a. the GPT command and its sign-in helper in every container"
+# /usr/local/bin is on the PATH of every shell (docker exec, SSH, the bot's workers). It is in
+# the container's own layer: run setup.sh again after a container is recreated.
 for c in "$ELK" "${TEAM[@]}"; do
-    docker exec -i "$c" bash -c 'mkdir -p /root/.local/bin && cat > /root/.local/bin/GPT && chmod 755 /root/.local/bin/GPT' < "$DEPLOY/GPT"
-    docker exec -i "$c" bash -c 'cat > /root/.local/bin/gpt-signin && chmod 755 /root/.local/bin/gpt-signin' < "$DEPLOY/gpt-signin"
+    docker exec -i "$c" bash -c 'cat > /usr/local/bin/GPT && chmod 755 /usr/local/bin/GPT && rm -f /root/.local/bin/GPT' < "$DEPLOY/GPT"
+    docker exec -i "$c" bash -c 'cat > /usr/local/bin/gpt-signin && chmod 755 /usr/local/bin/gpt-signin && rm -f /root/.local/bin/gpt-signin' < "$DEPLOY/gpt-signin"
 done
 
 say "5b. no agent attribution in commits"
