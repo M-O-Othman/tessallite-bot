@@ -41,7 +41,7 @@ export async function botAvatarUrl(id) {
   if (!id) return null;
   if (!botImages.has(id)) {
     botImages.set(id, fetch('/api/bots/' + encodeURIComponent(id) + '/avatar', {headers: headers()})
-      .then(async (response) => response.ok && response.headers.get('content-type')?.startsWith('image/png')
+      .then(async (response) => response.ok && /^image\/(png|jpeg)\b/.test(response.headers.get('content-type') || '')
         ? URL.createObjectURL(await response.blob()) : null)
       .catch(() => null));
   }

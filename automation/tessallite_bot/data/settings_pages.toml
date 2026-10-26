@@ -55,7 +55,7 @@ intro = "The one Chief of Staff you talk to. It plans, assigns work to Bots and 
   fields = [
     { key = "display_name", type = "text", label = "Name", help = "Shown in the team column and on every reply. Default: Chief of Staff." },
     { key = "role", type = "text", label = "Role", help = "For example: Head of Delivery." },
-    { key = "avatar", type = "select", label = "Fallback symbol", options_from = "avatars", help = "Upload a PNG on this page. This symbol is used until a PNG is uploaded." },
+    { key = "avatar", type = "select", label = "Fallback symbol", options_from = "avatars", help = "Upload a PNG or JPG picture on this page. This symbol is used until a picture is uploaded." },
     { key = "personality", type = "textarea", label = "Personality and attitude", help = "How it talks to you: direct, warm, sceptical, brief. Does not override facts or rules." },
     { key = "instructions", type = "textarea", label = "Standing instructions", help = "Permanent guidance, for example how to report or what to escalate." },
   ]
@@ -71,7 +71,7 @@ intro = "Your independent coding Bots. Give each Bot a permanent identity, machi
   title = "My Bots"
   fields = [
     { key = "display_name", type = "text", label = "Name" },
-    { key = "avatar", type = "select", label = "Fallback symbol", options_from = "avatars", help = "Upload a PNG on the Bot card. This symbol is used until a PNG is uploaded." },
+    { key = "avatar", type = "select", label = "Fallback symbol", options_from = "avatars", help = "Upload a PNG or JPG picture on the Bot card. This symbol is used until a picture is uploaded." },
     { key = "machine", type = "select", label = "Machine", options_from = "machines" },
     { key = "allowed_harnesses", type = "list", label = "Harnesses it may use", help = "Agent names installed on that machine. Empty means all of the machine's agents." },
     { key = "preferred_harness", type = "select", label = "Preferred harness", options_from = "agents" },

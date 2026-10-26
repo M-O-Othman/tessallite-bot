@@ -476,13 +476,15 @@ class TestUIConformance(unittest.TestCase):
 
     def test_console_carries_the_tessallite_bot_identity_not_the_tessallite_logo(self):
         # the product is Tessallite Bot (owner, 2026-10-25): its own mark, name and favicon
-        mark = self.client.get("/static/brand/bot-mark.svg")
-        self.assertEqual(mark.status_code, 200)
-        self.assertIn("Tessallite Bot", mark.text)
+        for asset in ("/static/brand/bot-icon.png", "/static/brand/favicon.png"):
+            served = self.client.get(asset)
+            self.assertEqual(served.status_code, 200, asset)
+            self.assertTrue(served.content.startswith(b"\x89PNG"), asset)
         for page in ("/", "/settings", "/setup", "/automation"):
             html = self.client.get(page).text
             self.assertIn('class="brand-title">Tessallite Bot<', html, page)
-            self.assertIn('href="/static/brand/bot-mark.svg"', html, page)
+            self.assertIn('src="/static/brand/bot-icon.png"', html, page)
+            self.assertIn('href="/static/brand/favicon.png"', html, page)
             self.assertNotIn("tessallite-logo", html, page)
 
     def test_brand_tokens_match_the_brand_package(self):
@@ -660,7 +662,7 @@ class TestOperatorExperienceMarkup(unittest.TestCase):
         self.assertNotIn("Technical references", js)  # no internal identifiers in the chat
         self.assertIn("Chief of Staff", js)
 
-    def test_uploaded_png_replaces_only_the_fallback_glyph(self):
+    def test_uploaded_picture_replaces_only_the_fallback_glyph(self):
         js = self.client.get("/static/avatars.js").text
         for glyph in ("compass", "prism", "orbit", "spark", "wave", "grid", "keystone", "delta"):
             self.assertIn(glyph + ":", js)
@@ -668,8 +670,9 @@ class TestOperatorExperienceMarkup(unittest.TestCase):
         self.assertIn("URL.createObjectURL", js)
         self.assertIn("botAvatarMarkup", js)
         settings = self.client.get("/static/settings.js").text
-        self.assertIn("Upload PNG", settings)
-        self.assertIn("Content-Type':'image/png'", settings)
+        self.assertIn("Upload picture", settings)
+        self.assertIn("accept='image/png,image/jpeg'", settings)   # PNG or JPG
+        self.assertIn("'Content-Type':file.type", settings)
 
 
 class TestWebAuthentication(unittest.TestCase):

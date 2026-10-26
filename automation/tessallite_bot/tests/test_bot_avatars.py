@@ -1,4 +1,4 @@
-"""Custom PNG Bot avatar lifecycle and authentication.
+"""Custom PNG and JPEG Bot avatar lifecycle and authentication.
 
 No external image libraries, and no image data is exposed without a valid API token.
 """
@@ -68,6 +68,25 @@ instructions = "Review carefully"
         self.assertEqual(self.client.delete(url, headers=self.auth).status_code, 200)
         self.assertFalse(stored.exists())
 
+    def test_jpeg_upload_replaces_png_and_is_served_as_jpeg(self):
+        url = "/api/bots/atlas/avatar"
+        folder = self.coordinator.config.source.parent / "bot-avatars"
+        jpeg = (b"\xff\xd8" + b"\xff\xc0\x00\x11\x08\x00\x20\x00\x30\x03"
+                + b"\x01\x22\x00\x02\x11\x01\x03\x11\x01" + b"\xff\xd9")
+        self.assertEqual(self.client.put(url, content=valid_sample_png(),
+                                         headers={**self.auth, "Content-Type": "image/png"}).status_code, 200)
+        put = self.client.put(url, content=jpeg, headers={**self.auth, "Content-Type": "image/jpeg"})
+        self.assertEqual(put.status_code, 200)
+        self.assertTrue((folder / "atlas.jpg").is_file())
+        self.assertFalse((folder / "atlas.png").exists())   # one picture per member
+        got = self.client.get(url, headers=self.auth)
+        self.assertEqual(got.headers["content-type"], "image/jpeg")
+        self.assertEqual(got.content, jpeg)
+        fake = self.client.put(url, content=b"\xff\xd8not a jpeg", headers={**self.auth, "Content-Type": "image/jpeg"})
+        self.assertEqual(fake.status_code, 400)
+        self.assertEqual(self.client.delete(url, headers=self.auth).status_code, 200)
+        self.assertFalse((folder / "atlas.jpg").exists())
+
     def test_deleting_bot_removes_its_uploaded_png(self):
         url = "/api/bots/atlas/avatar"
         uploaded = self.client.put(url, headers={**self.auth, "Content-Type":"image/png"}, content=valid_sample_png())
@@ -83,7 +102,8 @@ instructions = "Review carefully"
         good = valid_sample_png()
         for content, content_type, expected in [
             (b"<svg/>", "image/png", 400),
-            (good, "image/jpeg", 415),
+            (good, "image/gif", 415),     # an unsupported picture type
+            (good, "image/jpeg", 400),    # a PNG labelled as JPEG is not a valid JPEG
             (good[:-5], "image/png", 400),
             (b"\x00" * (2 * 1024 * 1024 + 1), "image/png", 413),
         ]:

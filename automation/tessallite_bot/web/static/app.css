@@ -1000,7 +1000,7 @@ a.net-detail-link { text-decoration: underline; }
 .switch input:disabled + .switch-track { opacity: 0.45; }
 
 /* ---------------------------------------------------------------- Tessallite Bot identity */
-.brand .brand-mark { height: 28px; width: 28px; border-radius: 8px; }
+.brand .brand-mark { height: 28px; width: 28px; object-fit: contain; }
 .brand-title { font-weight: 650; font-size: 16px; letter-spacing: 0.01em; color: var(--text); white-space: nowrap; }
 .chief-profile { text-decoration: none; color: inherit; position: relative; }
 .chief-profile:hover { border-color: var(--border-strong); }

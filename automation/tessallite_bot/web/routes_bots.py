@@ -1,4 +1,4 @@
-"""Private PNG identity images for configured Bots; no image data in TOML."""
+"""Private PNG or JPEG identity pictures for Bots and the Chief of Staff; no image data in TOML."""
 from __future__ import annotations
 
 import os
@@ -19,11 +19,47 @@ PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 BOT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 
 
-def _avatar_file(request: Request, bot_id: str) -> Path:
+# one picture per team member, stored as <id>.png or <id>.jpg
+FORMATS = {"image/png": ".png", "image/jpeg": ".jpg"}
+
+
+def avatar_files(config_source: Path, bot_id: str) -> dict[str, Path]:
+    """Every possible picture file of a member, by media type."""
+    folder = config_source.parent / "bot-avatars"
+    return {media: folder / f"{bot_id}{suffix}" for media, suffix in FORMATS.items()}
+
+
+def _avatar_files(request: Request, bot_id: str) -> dict[str, Path]:
     known = bot_id == CHIEF_ID or bot_id in request.app.state.coordinator.config.operators
     if not BOT_ID.fullmatch(bot_id) or not known:
         raise HTTPException(status_code=404, detail="Bot not found")
-    return request.app.state.coordinator.config.source.parent / "bot-avatars" / f"{bot_id}.png"
+    return avatar_files(request.app.state.coordinator.config.source, bot_id)
+
+
+def valid_jpeg(blob: bytes) -> bool:
+    """Validate JPEG framing and the frame size (1 to 2048 px) without trusting extensions."""
+    if not (blob.startswith(b"\xff\xd8") and blob.rstrip(b"\x00").endswith(b"\xff\xd9")):
+        return False
+    pos = 2
+    while pos + 4 <= len(blob):
+        if blob[pos] != 0xFF:
+            return False
+        marker = blob[pos + 1]
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            pos += 2
+            continue
+        length = struct.unpack_from(">H", blob, pos + 2)[0]
+        if length < 2 or pos + 2 + length > len(blob):
+            return False
+        if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+            if length < 7:
+                return False
+            height, width = struct.unpack_from(">HH", blob, pos + 5)
+            return 1 <= width <= 2048 and 1 <= height <= 2048
+        if marker == 0xDA:   # scan data before any frame header
+            return False
+        pos += 2 + length
+    return False
 
 
 def valid_png(blob: bytes) -> bool:
@@ -69,34 +105,36 @@ def valid_png(blob: bytes) -> bool:
 
 @router.get("/{bot_id}/avatar")
 async def get_avatar(bot_id: str, request: Request) -> FileResponse:
-    file = _avatar_file(request, bot_id)
-    if not file.is_file():
-        raise HTTPException(status_code=404, detail="Bot has no PNG avatar")
-    return FileResponse(file, media_type="image/png",
-                        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+    for media, file in _avatar_files(request, bot_id).items():
+        if file.is_file():
+            return FileResponse(file, media_type=media,
+                                headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+    raise HTTPException(status_code=404, detail="No picture uploaded")
 
 
 @router.put("/{bot_id}/avatar")
 async def put_avatar(bot_id: str, request: Request) -> dict:
-    file = _avatar_file(request, bot_id)
-    if request.headers.get("content-type", "").split(";")[0].lower().strip() != "image/png":
-        raise HTTPException(status_code=415, detail="Upload a PNG file")
+    files = _avatar_files(request, bot_id)
+    media = request.headers.get("content-type", "").split(";")[0].lower().strip()
+    if media not in FORMATS:
+        raise HTTPException(status_code=415, detail="Upload a PNG or JPG file")
     try:
         length = int(request.headers.get("content-length") or 0)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid content length") from None
     if length > MAX_AVATAR_BYTES:
-        raise HTTPException(status_code=413, detail="PNG must be 2 MB or smaller")
+        raise HTTPException(status_code=413, detail="The picture must be 2 MB or smaller")
     chunks = []
     size = 0
     async for chunk in request.stream():
         size += len(chunk)
         if size > MAX_AVATAR_BYTES:
-            raise HTTPException(status_code=413, detail="PNG must be 2 MB or smaller")
+            raise HTTPException(status_code=413, detail="The picture must be 2 MB or smaller")
         chunks.append(chunk)
     blob = b"".join(chunks)
-    if not valid_png(blob):
-        raise HTTPException(status_code=400, detail="Invalid PNG (maximum 2048 px per dimension)")
+    if not (valid_png(blob) if media == "image/png" else valid_jpeg(blob)):
+        raise HTTPException(status_code=400, detail="Invalid picture (PNG or JPG, at most 2048 px per side)")
+    file = files[media]
     folder = file.parent
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     temp_path = None
@@ -109,12 +147,14 @@ async def put_avatar(bot_id: str, request: Request) -> dict:
     finally:
         if temp_path and os.path.exists(temp_path):
             os.unlink(temp_path)
+    for other, path in files.items():   # one picture per member: drop the other format
+        if other != media:
+            path.unlink(missing_ok=True)
     return {"ok": True, "bot_id": bot_id}
 
 
 @router.delete("/{bot_id}/avatar")
 async def delete_avatar(bot_id: str, request: Request) -> dict:
-    file = _avatar_file(request, bot_id)
-    if file.exists():
-        file.unlink()
+    for file in _avatar_files(request, bot_id).values():
+        file.unlink(missing_ok=True)
     return {"ok": True, "bot_id": bot_id}

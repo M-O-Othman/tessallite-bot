@@ -4,8 +4,10 @@ __pycache__/
 *.sqlite3
 .venv/
 
-# Local, site-specific tessallite-bot configuration (never committed)
+# Local, site-specific configuration and runtime data (never committed). The live
+# configuration lives in ~/.config/tessallite-bot/ with its .env and bot-avatars/.
 automation/tessallite_bot/config.toml
+automation/tessallite_bot/bot-avatars/
 
 # Local test material: a real codebase used to exercise tessallite-bot (not part of
 # this repository's own source)

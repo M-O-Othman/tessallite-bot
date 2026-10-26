@@ -158,18 +158,18 @@ function decorateBotEntry(entry, id, values) {
   avatarControls(head.querySelector('.actions'), entry, id);
 }
 
-// Upload and remove a PNG avatar through the authenticated API (Bots and the Chief of Staff).
+// Upload and remove a PNG or JPG picture through the authenticated API (Bots and the Chief of Staff).
 function avatarControls(actions, scope, id) {
   const label=document.createElement('label');
   label.className='bot-avatar-upload';
-  label.textContent='Upload PNG';
-  label.title='Upload a custom PNG avatar (2 MB maximum)';
+  label.textContent='Upload picture';
+  label.title='Upload a PNG or JPG picture (2 MB maximum)';
   const input=document.createElement('input');
-  input.type='file'; input.accept='image/png'; input.setAttribute('aria-label','Upload PNG for '+id);
+  input.type='file'; input.accept='image/png,image/jpeg'; input.setAttribute('aria-label','Upload a picture for '+id);
   label.appendChild(input);
   actions.prepend(label);
   const remove=document.createElement('button');
-  remove.type='button'; remove.className='btn'; remove.textContent='Remove PNG';
+  remove.type='button'; remove.className='btn'; remove.textContent='Remove picture';
   actions.insertBefore(remove,label.nextSibling);
   const msg=scope.querySelector('[data-msg]');
   const refresh=()=>{
@@ -180,14 +180,14 @@ function avatarControls(actions, scope, id) {
   input.addEventListener('change', async()=>{
     const file=input.files && input.files[0];
     if(!file)return;
-    if(file.type!=='image/png'||file.size>2*1024*1024){notice(msg,false,'Choose a PNG file no larger than 2 MB.');input.value='';return;}
+    if(!['image/png','image/jpeg'].includes(file.type)||file.size>2*1024*1024){notice(msg,false,'Choose a PNG or JPG file no larger than 2 MB.');input.value='';return;}
     label.style.opacity='.6';
     try{
       const response=await fetch('/api/bots/'+encodeURIComponent(id)+'/avatar',{
-        method:'PUT',headers:headers({'Content-Type':'image/png'}),body:file
+        method:'PUT',headers:headers({'Content-Type':file.type}),body:file
       });
       if(!response.ok){const payload=await response.json().catch(()=>({}));throw Error(payload.detail||'Upload failed');}
-      refresh(); notice(msg,true,'PNG avatar updated.');
+      refresh(); notice(msg,true,'Picture updated.');
     }catch(err){notice(msg,false,err.message);}
     finally{label.style.opacity='';input.value='';}
   });
@@ -195,7 +195,7 @@ function avatarControls(actions, scope, id) {
     try {
       const response=await fetch('/api/bots/'+encodeURIComponent(id)+'/avatar',{method:'DELETE',headers:headers()});
       if(!response.ok)throw Error('Could not remove avatar');
-      refresh();notice(msg,true,'PNG removed. Fallback symbol restored.');
+      refresh();notice(msg,true,'Picture removed. Fallback symbol restored.');
     }catch(err){notice(msg,false,err.message);}
   });
 }
@@ -273,7 +273,7 @@ function renderCollection(section, container, openName) {
       return;
     }
     box.innerHTML = `<div class="entry"><form><div class="field"><label>${section.table === 'operators' ? 'Bot ID' : 'Name'}</label><input type="text" name="entry-name"></div>
-      ${section.table === 'operators' ? '<p class="help">Save the Bot, then upload its PNG directly on its profile card.</p>' : ''}
+      ${section.table === 'operators' ? '<p class="help">Save the Bot, then upload its picture (PNG or JPG) on its profile card.</p>' : ''}
       ${formHtml(section, {})}<div class="actions"><button class="btn btn-primary" type="submit">Add</button>
       <button class="btn" type="button" data-cancel>Cancel</button></div></form><div class="notice" data-msg hidden></div></div>`;
     const form = box.querySelector('form');
@@ -303,7 +303,7 @@ function renderSingle(section, container) {
     saveAndReload(`/api/settings/${section.table}`, 'PUT', body, node.querySelector('[data-msg]'), show);
   });
   if (section.table === 'chief') {
-    // the Chief of Staff's picture: the same PNG controls as a Bot's
+    // the Chief of Staff's picture: the same controls as a Bot's
     const head = el(`<div class="entry-head bot-profile-head"><span>${botAvatarMarkup('chief', values.avatar, values.display_name || 'Chief of Staff')}</span><div class="actions"></div></div>`);
     node.querySelector('h2').after(head);
     avatarControls(head.querySelector('.actions'), node, 'chief');

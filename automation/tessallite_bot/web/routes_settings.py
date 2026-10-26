@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from .. import config_store, saved_plans
 from ..config import ConfigError
 from ..config_sections import AVATARS
+from .routes_bots import avatar_files
 from ..coordinator import Coordinator
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -227,8 +228,8 @@ def delete_entry(table: str, name: str, request: Request) -> dict[str, Any]:
     if name not in (data.get(table) or {}):
         raise HTTPException(status_code=404, detail=f"[{table}.{name}] is not in the configuration")
     result = _save(request, config_store.replace_table(text, (table, name), None), f"delete-{table}-{name}")
-    # Delete an uploaded PNG when its Bot profile is deleted. Keep images outside TOML.
+    # Delete an uploaded picture when its Bot profile is deleted. Keep images outside TOML.
     if table == "operators" and NAME.fullmatch(name):
-        avatar = coordinator.config.source.parent / "bot-avatars" / f"{name}.png"
-        avatar.unlink(missing_ok=True)
+        for avatar in avatar_files(coordinator.config.source, name).values():
+            avatar.unlink(missing_ok=True)
     return result
