@@ -38,8 +38,13 @@ transient_agent_errors = [
   "rate limit (reached|exceeded)",
   "usage limit",
   "\\boverloaded",
+  "the chatgpt browser is busy",                 # another review held the shared browser past --lock-wait
+  "timeout waiting for chatgpt response",       # no answer within --answer-timeout
 ]
 transient_scan_lines = 12
+# a crash trace a tool prints while closing starts with one of these; the lines above it are
+# read as well as the last lines, so it cannot hide the real error above it
+teardown_trace_starts = ["Exception ignored in", "Traceback (most recent call last)"]
 transient_retry_after_seconds = 1800
 max_transient_attempts = 6
 # A step whose job never reached its machine (the task could not be delivered, the worker

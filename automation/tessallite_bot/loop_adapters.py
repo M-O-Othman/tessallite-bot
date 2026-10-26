@@ -231,7 +231,10 @@ def collect_review(coordinator: "Coordinator", plan_id: str,
     evidence: dict[str, Any] = {"plan_id": plan_id, "plan_state": plan.state if plan else "missing"}
     if not job or plan.state != "DONE" or not result:
         evidence["error"] = (result or {}).get("error") or "the review job did not finish"
-        if machine_error(evidence["error"]):
+        provider_error = transient_error(result or {})
+        if provider_error:
+            evidence["transient"] = provider_error   # a rate limit, not the review's fault
+        elif machine_error(evidence["error"]):
             evidence.update(transient=machine_error(evidence["error"]), machine_fault=True)
         return False, evidence, {}
     artifact = result.get("output_artifact")
@@ -314,7 +317,10 @@ def transient_error(result: dict[str, Any]) -> str:
     """The agent's provider-error line (capacity, rate or usage limit), or ''.
 
     Only the last lines of the agent's own output are read, so a test log that happens to
-    mention a status code earlier is not mistaken for one.
+    mention a status code earlier is not mistaken for one.  A crash trace the tool prints
+    while closing (Python's "Exception ignored in ..." and "Traceback" blocks) is not the
+    agent's output: the lines above it are read too, so it cannot push the real error out of
+    view (its own last lines are still read, in case the error is the trace's own message).
     """
     cfg = settings()
     patterns = [re.compile(p, re.IGNORECASE) for p in cfg.get("transient_agent_errors", [])]
@@ -322,7 +328,10 @@ def transient_error(result: dict[str, Any]) -> str:
     if not outputs or not patterns:
         return ""
     lines = [line.strip() for line in outputs[-1].splitlines() if line.strip()]
-    for line in reversed(lines[-int(cfg.get("transient_scan_lines", 12)):]):
+    starts = tuple(cfg.get("teardown_trace_starts", []))
+    cut = next((i for i, line in enumerate(lines) if starts and line.startswith(starts)), len(lines))
+    count = int(cfg.get("transient_scan_lines", 12))
+    for line in reversed(lines[:cut][-count:] + lines[-count:]):
         if any(p.search(line) for p in patterns):
             return line[:300]
     return ""

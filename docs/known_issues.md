@@ -1,3 +1,20 @@
+## FIXED: empty GPT reviews hid their reason (rate limit, busy browser, no answer within an hour)
+
+- 11 GPT reviews on 2026-10-26 ended "the agent produced no output". 7 were the morning's model
+  menu fault (fixed then). 1 (16:07) was ChatGPT's "Rate limit reached": a crash trace the tool
+  printed while closing pushed that line out of the 12 lines the loop reads, so it counted as an
+  attempt. 3 hit the 60-minute harness limit with nothing logged: the GPT wrapper waited without
+  limit for the shared browser lock and for the answer, and printed its progress only at the end.
+- Fixed: the loop reads the lines above a closing crash trace (`teardown_trace_starts`) and
+  recognises provider errors in failed reviews too (`loop_adapters.collect_review`); "the ChatGPT
+  browser is busy" and "Timeout waiting for ChatGPT response" are provider errors. chatgpt-cli:
+  the browser's transport is closed before the event loop ends (unverified: not reproducible
+  outside a real run), and a timeout is reported as one with the page's state instead of a
+  partial answer. `~/.local/bin/GPT`: `--answer-timeout` and `--lock-wait` (the bot passes 2700
+  and 600, under its 3600-second limit), progress shown live; `GPT-remote-review` and Cleo's
+  `GPT-linuxox` pass them on. Verified: a review while another held the browser ended after 30
+  seconds with "the ChatGPT browser is busy".
+
 ## OPEN: WSL on ALEX shuts its distro down when idle, killing running jobs
 
 - Found 2026-10-26 22:17: the integration fix on ALEX (P-20261026-114) was stopped after 3 minutes.

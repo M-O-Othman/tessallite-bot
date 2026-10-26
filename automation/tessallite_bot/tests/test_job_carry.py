@@ -89,6 +89,18 @@ class TestProviderErrorRetry(LoopCase):
         driver._retry_or_fail(scenario_runs.claim(self.coordinator, "review"), "review timed out")
         self.assertIsNone(scenario_runs.list_runs(self.coordinator, "default")[0]["context"]["resume_from"])
 
+    def test_a_rate_limit_above_a_teardown_trace_is_still_a_provider_error(self):
+        # the 16:07 review: ChatGPT's rate limit, then 14 lines of asyncio teardown noise
+        trace = ["Exception ignored in: <function BaseSubprocessTransport.__del__ at 0x7>",
+                 "Traceback (most recent call last):"] + [f'  File "x.py", line {i}, in f' for i in range(12)] + [
+                 "RuntimeError: Event loop is closed"]
+        output = "\n".join(["[chatgpt] select_model: final model='GPT-6'",
+                            "Error: Rate limit reached. Wait before trying again.", *trace])
+        result = {"commands": [{"argv": ["<agent>"], "output": output}]}
+        self.assertIn("Rate limit reached", loop_adapters.transient_error(result))
+        crash = {"commands": [{"argv": ["<agent>"], "output": "\n".join(trace)}]}
+        self.assertEqual(loop_adapters.transient_error(crash), "")   # a plain crash stays a failure
+
     def test_a_job_that_never_reached_its_machine_does_not_use_an_attempt(self):
         driver = LoopDriver(self.coordinator)
         run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
