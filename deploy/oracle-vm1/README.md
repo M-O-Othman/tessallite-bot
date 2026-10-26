@@ -151,6 +151,22 @@ The sample routine's review tool uses the `gpt` harness (GPT in Elkabeer). `code
 (a GPT model through the Codex sign-in, no browser) is the alternative: set
 `agent = "codex_review"` in `[tools.gpt_review]` and restart the bot.
 
+## The Tessallite loop
+
+`tessallite_loop` (project `tessallite`, integration branch `integration-work`) is configured
+as on linuxOX and starts switched off. Every container has
+`/root/work/checkouts/tessallite-workspace`; its objects come from the bare store
+`/shared/repos/tessallite-workspace.git` (never delete or prune it). Reviews use GPT in
+Elkabeer and read the GitHub mirror (`review_by = "repository"`), so Elkabeer must be signed
+in to ChatGPT (`gpt-signin`) with the ChatGPT account that has the GitHub connection.
+
+The project's instructions ask fixers to run `bash scripts/run-like-ci.sh <job>`, which needs
+Docker; the team containers have no Docker, so a fixer cannot pass that rule here.
+
+Move the loop here from linuxOX: switch `tessallite_loop` off on linuxOX's Routines panel,
+wait until nothing of it is running there, then switch it on here. Never run it on both:
+both would merge into `integration-work`.
+
 ## Add a team container
 
 1. In `/opt/agents/compose.yaml`, copy the `faza3` service with a new name, container name,
