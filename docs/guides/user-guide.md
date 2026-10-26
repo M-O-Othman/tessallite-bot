@@ -275,7 +275,11 @@ A Windows machine reached through SSH runs commands in WSL (`remote_shell = "win
 WSL stops the processes an SSH session started once the session ends, so such a machine needs
 `worker_launch = "systemd-user"` (Settings, Machines: How jobs are started): each job then runs
 as a systemd user unit and outlives the session. WSL must run systemd (`[boot] systemd=true`
-in `/etc/wsl.conf`).
+in `/etc/wsl.conf`). WSL also stops the whole distro when it thinks it is idle, and services
+inside it do not count; so while such a machine has jobs, the coordinator holds one SSH
+session open to it (`keep_awake`, Settings, Machines: "Keep it awake while jobs run"; on by
+default for windows-wsl machines) and closes it when the last job ends. A dropped session is
+reopened on the next scheduler pass; the jobs themselves do not depend on it.
 
 ## 5. Saved plans (recurring workflows)
 

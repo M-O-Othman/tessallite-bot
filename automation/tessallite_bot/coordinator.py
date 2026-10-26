@@ -29,6 +29,7 @@ from . import conversation, events, fleet, notify, roles, routines, saved_plans,
 from .agents import args_with_model
 from .branches import protected_set, protected_write_allowed, render_branch_name
 from .config import Config, ConfigError, MachineConfig
+from .machine_awake import KeepAwake
 from .planner import PlanInterpretation, PlannedJob, interpret_plan, validate_jobs
 
 __all__ = ["Coordinator", "JobView", "PlanView"]
@@ -201,6 +202,7 @@ class Coordinator:
     def __init__(self, config: Config) -> None:
         self.config = config
         self._init_state()
+        self.awake = KeepAwake(self._ssh_argv)
 
     # -- state -----------------------------------------------------------
     def _init_state(self) -> None:
@@ -228,6 +230,7 @@ class Coordinator:
         self.db.commit()
 
     def close(self) -> None:
+        self.awake.close()
         self.db.close()
 
     # -- plans -----------------------------------------------------------
@@ -967,6 +970,8 @@ class Coordinator:
                     changed += self._maybe_follow_up(plan)
                     if self._sync_plan_state(plan):
                         changed += 1
+                busy = {row["machine"] for row in self.db.execute("SELECT machine FROM jobs WHERE state = 'RUNNING'")}
+                self.awake.update(self.config, busy)
             # saved plans on a schedule; planning may take a while, so this runs
             # outside the state lock (create_plan takes it itself)
             try:

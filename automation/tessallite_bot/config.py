@@ -117,6 +117,9 @@ class MachineConfig:
     # "systemd-user" (a transient systemd --user unit), needed where the session's end stops its
     # processes (WSL on Windows)
     worker_launch: str = "setsid"
+    # hold an SSH session open while jobs run there (machine_awake): WSL stops a distro it
+    # considers idle, services inside do not count.  Default: on for windows-wsl machines.
+    keep_awake: bool = False
 
 
 @dataclass(frozen=True)
@@ -524,6 +527,7 @@ def _parse_machines(raw: dict[str, Any]) -> dict[str, MachineConfig]:
             checkouts={str(k): str(v) for k, v in (body.get("checkouts") or {}).items()},
             remote_shell=_remote_shell(body, where),
             worker_launch=_worker_launch(body, where),
+            keep_awake=_bool(body, "keep_awake", where, _remote_shell(body, where) == "windows-wsl"),
         )
     return machines
 

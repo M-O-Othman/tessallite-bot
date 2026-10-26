@@ -595,3 +595,30 @@ class TestWslLaunchFailure(ConversationCase):
         with mock.patch("subprocess.run", return_value=other) as run:
             self.coordinator._run_remote(machine, "false")
         self.assertEqual(run.call_count, 1)   # any other failure is not repeated
+
+
+class TestKeepAwake(ConversationCase):
+    def test_a_wsl_machine_with_work_is_held_awake_and_released_after(self):
+        import dataclasses
+        from unittest import mock
+        config = self.coordinator.config
+        alex = dataclasses.replace(config.machines["localtest"], name="alex", local=False, ssh="alex",
+                                   remote_shell="windows-wsl", keep_awake=True)
+        config = dataclasses.replace(config, machines={**config.machines, "alex": alex})
+        sessions = []
+        def popen(argv, **kw):
+            session = mock.Mock(argv=argv)
+            session.poll.return_value = None   # running
+            sessions.append(session)
+            return session
+        with mock.patch("subprocess.Popen", side_effect=popen):
+            self.coordinator.awake.update(config, {"alex", "localtest"})
+            self.coordinator.awake.update(config, {"alex"})       # still working: the same session
+            self.assertEqual(len(sessions), 1)                    # localtest is local: none for it
+            self.assertEqual(self.coordinator.awake.awake(), ["alex"])
+            sessions[0].poll.return_value = 1                     # the session dropped
+            self.coordinator.awake.update(config, {"alex"})
+            self.assertEqual(len(sessions), 2)                    # reopened
+            self.coordinator.awake.update(config, set())          # no work left
+            sessions[1].terminate.assert_called_once()
+            self.assertEqual(self.coordinator.awake.awake(), [])

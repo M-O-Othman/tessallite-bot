@@ -365,6 +365,7 @@ local = false
 # ssh_user = "mothm"
 # remote_shell = "windows-wsl"
 # worker_launch = "systemd-user"
+# keep_awake = true              # default for windows-wsl: a session is held open while jobs run
 
 # --------------------------------------------------------------------------
 # [aliases] — the words the user uses for the machines above
