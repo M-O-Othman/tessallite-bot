@@ -119,3 +119,14 @@
 - Found 2026-10-26: `tests/test_chat.py::TestPlanCards::test_plan_card_endpoint_reflects_progress`
   failed once in a full run and passed alone on the same code. It depends on timing or on state
   left by an earlier test; not investigated yet.
+
+## FIXED (deployed 2026-10-26 09:24): a timed-out GPT review kept the ChatGPT browser busy
+
+- Found 2026-10-26: P-20261026-041 (review of `issue-group-22-DRILL-REST`) produced nothing in
+  60 minutes. The worker's timeout killed only `GPT-linuxox` on Cleo; its `ssh` child lived on,
+  so the SSH session to linuxOX stayed open and `GPT-remote-review`'s watchdog (it stops the
+  browser run when the session ends) never fired. The next review (P-20261026-045,
+  integration-work) waited behind it. The leftover run was stopped by hand at 09:28.
+- Fixed by the job marker sweep (`job_sweep`): the `ssh` client carries the job marker and is
+  stopped when the job ends, which ends the session and the remote run.
+- OPEN: why ChatGPT gave no answer within 60 minutes is not known; the run printed nothing.
