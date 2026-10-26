@@ -232,6 +232,14 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
     if not pushed or pushed == reviewed:
         evidence["error"] = "the fixer finished without pushing a new commit to the branch"
         return False, evidence, {}
+    if reviewed and not loop_git.is_ancestor(repo, reviewed, pushed):
+        evidence["error"] = ("the branch was rewritten (the reviewed commit is no longer in its history); "
+                             "a fix must build on the reviewed commit, never force-push")
+        return False, evidence, {}
+    if result.get("end_sha") and result["end_sha"] != pushed:
+        evidence["error"] = ("the branch tip is not the commit the fixer finished on; "
+                             "someone else may have pushed during the fix")
+        return False, evidence, {}
     evidence.update({"previous_sha": reviewed, "pushed_sha": pushed})
     # the earlier review described the old SHA; the next review must start fresh
     return True, evidence, {"head_sha": pushed, "report_path": None, "counts": None}

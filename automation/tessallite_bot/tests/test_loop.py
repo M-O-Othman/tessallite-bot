@@ -203,6 +203,20 @@ class LoopCase(unittest.TestCase):
 
 
 class TestConfiguration(LoopCase):
+    def test_a_routine_may_cap_its_fixers_LOOP_10(self):
+        text = self.coordinator.config.source.read_text().replace(
+            'integration_branch = "loop-integration"', 'integration_branch = "loop-integration"\nmax_fixers = 1', 1)
+        self.coordinator.config.source.write_text(text)
+        config = load_config(self.coordinator.config.source)
+        self.assertEqual(config.scenarios["loop"].max_fixers, 1)
+        driver = loop_driver.LoopDriver(self.coordinator)
+        self.coordinator.config = config
+        driver._inflight[1] = {"bot": "ada", "scenario": "loop"}
+        self.assertIsNone(driver._free_bot("default", "loop"))          # the cap is reached
+        self.coordinator.config.source.write_text(text.replace("max_fixers = 1", "max_fixers = 0"))
+        with self.assertRaises(ConfigError):
+            load_config(self.coordinator.config.source)
+
     def test_a_step_must_declare_the_outcomes_its_adapter_reports(self):
         text = self.coordinator.config.source.read_text().replace('reported = "assess"\n', "", 1)
         self.coordinator.config.source.write_text(text, encoding="utf-8")
@@ -416,6 +430,61 @@ class TestSoftwareMerge(LoopCase):
         # the integration branch is reviewed from its last reviewed point only
         self.assertEqual(loop_git.review_base(str(self.repo), "main", head, since=integration_tip), integration_tip)
         self.assertEqual(loop_git.review_base(str(self.repo), "main", integration_tip, since="0" * 40), main)
+
+    def _commit(self, cwd: Path, name: str, branch: str | None = None) -> str:
+        if branch:
+            _git("checkout", branch, cwd=cwd)
+        (cwd / name).write_text(name + "\n")
+        _git("add", ".", cwd=cwd)
+        _git("commit", "-m", name, cwd=cwd)
+        return _git("rev-parse", "HEAD", cwd=cwd)
+
+    def _collect(self, end_sha: str | None):
+        job = SimpleNamespace(operator="ada")
+        plan = SimpleNamespace(state="DONE", jobs=[job])
+        task = {"project": "default", "branch": "task-one", "context": {"head_sha": self.sha}}
+        with mock.patch.object(self.coordinator, "plan", lambda _id: plan), \
+                mock.patch.object(self.coordinator, "job_result", lambda _j: {"end_sha": end_sha}), \
+                mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)):
+            return loop_adapters.collect_fix(self.coordinator, "P-1", task)
+
+    def test_a_fix_must_fast_forward_the_reviewed_commit_and_be_the_fixers_own_LOOP_6(self):
+        fixed = self._commit(self.repo, "fix.txt", "task-one")
+        _git("push", "origin", "task-one", cwd=self.repo)
+        ok, evidence, _ = self._collect(fixed)
+        self.assertTrue(ok, evidence)
+        self.assertFalse(self._collect("f" * 40)[0])          # someone else's commit is the tip
+        # a rewrite: the reviewed commit is no longer in the branch history
+        _git("checkout", "-B", "rewritten", "main", cwd=self.repo)
+        rewritten = self._commit(self.repo, "other.txt")
+        _git("push", "--force", "origin", "rewritten:task-one", cwd=self.repo)
+        ok, evidence, _ = self._collect(rewritten)
+        self.assertFalse(ok)
+        self.assertIn("rewritten", evidence["error"])
+
+    def test_only_the_jobs_own_pushes_are_its_pushes_LOOP_4(self):
+        from tessallite_bot import worker
+        start = _git("rev-parse", "HEAD", cwd=self.repo)
+        own = self._commit(self.repo, "own.txt")
+        self.assertTrue(worker._made_by_job(str(self.repo), own, start))
+        other = self.tmp / "other-clone"
+        _git("clone", str(self.tmp / "origin.git"), str(other))
+        for key, value in (("user.email", "o@example.invalid"), ("user.name", "Other")):
+            _git("config", key, value, cwd=other)
+        foreign = self._commit(other, "foreign.txt", "main")
+        _git("push", "origin", "main", cwd=other)
+        self.assertFalse(worker._made_by_job(str(self.repo), foreign, start))   # never fetched here
+
+    def test_a_branch_left_in_an_old_worktree_is_freed_for_the_next_job_LOOP_5(self):
+        from tessallite_bot import worker
+        _git("checkout", "main", cwd=self.repo)
+        leftover = self.tmp / "wt-old"
+        _git("worktree", "add", str(leftover), "task-one", cwd=self.repo)
+        fresh = self.tmp / "wt-new"
+        self.assertEqual(worker._free_branch(str(self.repo), "task-one", str(fresh)), (True, ""))
+        _git("worktree", "add", "-B", "task-one", str(fresh), "origin/task-one", cwd=self.repo)
+        self.assertEqual(_git("rev-parse", "HEAD", cwd=fresh), self.sha)
+        self.assertTrue((leftover / "b.txt").exists())        # the old files are kept
 
     def test_review_diff_is_the_branch_change_and_a_too_large_change_is_refused(self):
         _git("fetch", "origin", cwd=self.repo)

@@ -130,6 +130,31 @@ def _requested_revisions(repo: str, text: str) -> list[dict[str, Any]]:
     return found
 
 
+def _made_by_job(repo: str, sha: str | None, start_sha: str | None) -> bool:
+    """A pushed commit is this job's own when it exists in the job's checkout and grows from
+    the job's start: someone else's push during the job was never fetched here."""
+    if not sha or _git(repo, "cat-file", "-e", f"{sha}^{{commit}}")[0] != 0:
+        return False
+    return not start_sha or _git(repo, "merge-base", "--is-ancestor", start_sha, sha)[0] == 0
+
+
+def _free_branch(repo: str, branch: str, keep: str) -> tuple[bool, str]:
+    """Detach any other worktree that still holds ``branch`` (left by an earlier job), so a
+    new job can take it; the old files stay for inspection."""
+    code, listing = _git(repo, "worktree", "list", "--porcelain")
+    if code != 0:
+        return False, listing
+    path = None
+    for line in listing.splitlines():
+        if line.startswith("worktree "):
+            path = line[len("worktree "):]
+        elif line == f"branch refs/heads/{branch}" and path and Path(path) != Path(keep):
+            code, out = _git(path, "checkout", "--detach")
+            if code != 0:
+                return False, f"branch {branch} is held by {path}: {out}"
+    return True, ""
+
+
 def _remote_refs(repo: str) -> dict[str, str]:
     """Every remote branch and the commit it points at (best effort)."""
     try:
@@ -366,8 +391,21 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
                 base = branch_policy.get("base_ref") or sha
                 wt_args = ["worktree", "add", "-b", wanted_branch, workdir, base]
             elif wanted_branch:
-                # attached, so the agent's commits move the named branch
-                wt_args = ["worktree", "add", workdir, wanted_branch]
+                # attached, so the agent's commits move the named branch; start from the
+                # remote tip (fetched now), never from a stale local copy
+                fetch_args = ["fetch", "origin", f"+refs/heads/{wanted_branch}:refs/remotes/origin/{wanted_branch}"]
+                code, fetch_out = _git(repo, *fetch_args)
+                record(["git", "-C", repo, *fetch_args], code, fetch_out)
+                if code != 0:
+                    result["state"] = "BLOCKED"
+                    result["error"] = f"cannot fetch branch {wanted_branch}: {fetch_out}"
+                    return result
+                freed, why = _free_branch(repo, wanted_branch, workdir)
+                if not freed:
+                    result["state"] = "BLOCKED"
+                    result["error"] = why
+                    return result
+                wt_args = ["worktree", "add", "-B", wanted_branch, workdir, f"origin/{wanted_branch}"]
             else:
                 wt_args = ["worktree", "add", "--detach", workdir, sha]
             code, wt_out = _git(repo, *wt_args)
@@ -537,12 +575,20 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         policy["protected_changed"] = protected_changed
 
         remotes_after = _remote_refs(repo)
-        pushed = sorted(
-            name
-            for name in set(remotes_after)
-            if remotes_before.get(name) != remotes_after.get(name)
-        )
+        if remotes_before and remotes_after:
+            pushed = sorted(
+                name
+                for name in set(remotes_after)
+                if remotes_before.get(name) != remotes_after.get(name)
+            )
+        else:
+            pushed = []   # a failed lookup is unknown, never "every branch moved"
+            policy["pushed_refs_unknown"] = True
         policy["pushed_refs"] = pushed
+        # only pushes this job made can be its violation; others' pushes during a long
+        # review or fix are not
+        pushed_by_job = [b for b in pushed if _made_by_job(workdir, remotes_after.get(b), result.get("start_sha"))]
+        policy["pushed_by_job"] = pushed_by_job
 
         mode_allows_branch_creation = bool(payload.get("mode_allows_branch_creation"))
 
@@ -588,7 +634,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             )
         pushed_protected = [
             b
-            for b in pushed
+            for b in pushed_by_job
             if is_protected(b, protected)
             and not (
                 writes

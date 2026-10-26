@@ -167,9 +167,16 @@ class LoopDriver:
             return False
         return scenario_runs.trust(self.coordinator, scenario.name, candidate["project"], target)["trusted"]
 
-    def _free_bot(self, project: str) -> str | None:
+    def _free_bot(self, project: str, scenario: str | None = None) -> str | None:
         config = self.coordinator.config
         busy = self.busy_bots()
+        definition = config.scenarios.get(scenario or "")
+        if definition and definition.max_fixers:
+            with self._mutex:
+                fixing = sum(1 for t in self._inflight.values()
+                             if t.get("bot") and t.get("scenario") == scenario)
+            if fixing >= definition.max_fixers:
+                return None
         eligible = [
             name for name, op in sorted(config.operators.items())
             if name not in busy and op.machine in config.machines
@@ -204,7 +211,7 @@ class LoopDriver:
             if adapter == "git_merge":
                 return self._merge_allowed(candidate)
             if adapter == "fixer_bot":
-                return self._free_bot(candidate["project"]) is not None
+                return self._free_bot(candidate["project"], candidate.get("scenario")) is not None
             return True
         return accept
 
@@ -222,7 +229,7 @@ class LoopDriver:
                 self._track_plan(task, plan_id, facts)
                 self._activity(task, f"review started as plan {plan_id}", plan_id=plan_id)
             elif adapter == "fixer_bot":
-                bot = self._free_bot(task["project"])
+                bot = self._free_bot(task["project"], task["scenario"])
                 if bot is None:
                     self._release(task, "no free fixer Bot")
                     return

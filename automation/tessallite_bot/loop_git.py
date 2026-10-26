@@ -13,7 +13,7 @@ from .branches import is_protected, protected_set, sanitize_ref
 from .config import Config
 from .models import ConfigError
 
-__all__ = ["local_checkout", "fetch", "remote_sha", "review_base", "review_diff", "merge_into", "copy_branch"]
+__all__ = ["local_checkout", "fetch", "remote_sha", "is_ancestor", "review_base", "review_diff", "merge_into", "copy_branch"]
 
 
 def _git(repo: str, *args: str) -> tuple[int, str]:
@@ -47,7 +47,7 @@ def remote_sha(repo: str, branch: str) -> str | None:
     return out if code == 0 and len(out) == 40 else None
 
 
-def _is_ancestor(repo: str, older: str, newer: str) -> bool:
+def is_ancestor(repo: str, older: str, newer: str) -> bool:
     return _git(repo, "merge-base", "--is-ancestor", older, newer)[0] == 0
 
 
@@ -61,7 +61,7 @@ def review_base(repo: str, base_branch: str, head_sha: str, *, also: str | None 
     branch): a group branch that took the integration branch in is measured from there, so
     its review covers its own work, not everything already integrated.
     """
-    if since and since != head_sha and _is_ancestor(repo, since, head_sha):
+    if since and since != head_sha and is_ancestor(repo, since, head_sha):
         return since
     forks = []
     for branch in filter(None, (base_branch, also)):
@@ -73,7 +73,7 @@ def review_base(repo: str, base_branch: str, head_sha: str, *, also: str | None 
         forks.append(_must(repo, "merge-base", ref, head_sha))
     base_sha = forks[0]
     for fork in forks[1:]:
-        if fork != base_sha and _is_ancestor(repo, base_sha, fork):
+        if fork != base_sha and is_ancestor(repo, base_sha, fork):
             base_sha = fork   # the later fork point
     if base_sha == head_sha:
         raise ConfigError(f"commit {head_sha[:12]} adds nothing relative to {base_branch}"

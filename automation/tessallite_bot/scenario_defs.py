@@ -35,6 +35,7 @@ class ScenarioDefinition:
     description: str = ""
     integration_branch: str | None = None
     policy: "ScenarioPolicy | None" = None
+    max_fixers: int | None = None   # Bots fixing at once for this routine; None = every free Bot
 
 
 @dataclass(frozen=True)
@@ -136,6 +137,7 @@ def parse_scenarios(raw: dict[str, Any]) -> dict[str, ScenarioDefinition]:
             description=str(node.get("description") or ""),
             integration_branch=integration,
             policy=policy,
+            max_fixers=_max_fixers(node, where),
         )
     return definitions
 
@@ -218,3 +220,12 @@ def describe_scenario(scenario: ScenarioDefinition) -> dict[str, Any]:
             for step in scenario.steps.values()
         ],
     }
+
+
+def _max_fixers(node: dict, where: str) -> int | None:
+    value = node.get("max_fixers")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ConfigError(f"[{where}].max_fixers must be a whole number of at least 1")
+    return value
