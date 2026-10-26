@@ -35,7 +35,7 @@ rep". The owner said "vm2"; the prepared containers are on Oracle VM 1
 
 | Lane | Status | Evidence |
 |---|---|---|
-| T1 Tessallite loop on VM 1 | DONE, switched off | tessallite-agents given write on tessallite-workspace; checkouts in all six containers (objects from `/shared/repos/tessallite-workspace.git`); `[repositories.tessallite]`, `tessallite_review` (agent `gpt`), `tessallite_loop` copied from linuxOX; probe 6/6; Routines: `tessallite_loop` off. Runs after (1) Elkabeer is signed in to ChatGPT and (2) the linuxOX loop is switched off. Test rule replaced on VM 1 (owner: "replace"): smallest proving test in disposable containers on Deploy, no run-like-ci |
+| T1 Tessallite loop on VM 1 | DONE, switched off | tessallite-agents given write on tessallite-workspace; checkouts in all six containers (objects from `/shared/repos/tessallite-workspace.git`); `[repositories.tessallite]`, `tessallite_review` (agent `gpt`), `tessallite_loop` copied from linuxOX; probe 6/6; Routines: `tessallite_loop` off. Runs after the linuxOX loop is switched off. Test rule replaced on VM 1 (owner: "replace"): smallest proving test in disposable containers on Deploy, no run-like-ci |
 
 
 ## Feasibility: a deploy container with Docker in Docker (owner, 2026-10-26)
@@ -66,3 +66,12 @@ container (five privileged containers, about 1.75 GB of images each). Disk and m
 | Lane | Status | Evidence |
 |---|---|---|
 | D1 Deploy container | DONE (2026-10-26) | Boot volume 47 -> 100 GB (`/` 83 GB, 62 GB free). Deploy: privileged `docker:27.5.1-dind`, `tcp://deploy:2375` on the compose network only; team containers have the Docker CLI (context `deploy`) and work under `/shared/work/<Name>`; a container started from Faza3 ran in Deploy. Test containers are disposable (`deploy-start.sh`): after `docker compose restart deploy` a running and an exited test container were gone, images kept. `run-like-ci.sh` names its containers per machine (tessallite-workspace 2e1b867d7). No CI runs on VM 1 |
+
+## Reviews through Codex (owner, 2026-10-26: "this is too complex, take a step back and find a simple approach")
+
+The ChatGPT page sign-in through a remote browser was too complex (Google refused the remote
+browser). Reviews on VM 1 now run through Codex (`codex_review`), which every team container
+is already signed in to: both review tools use it and both projects use `review_by = "diff"`.
+The GPT command and `gpt-signin` stay installed, unused. Proven in the sample run earlier
+(reviews on Faza3 through `codex_review`).
+

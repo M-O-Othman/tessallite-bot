@@ -8,8 +8,8 @@ is `/opt/agents`.
 
 | Container | Runs | Reached as |
 |---|---|---|
-| Elkabeer (3 GB, 2 CPU) | `tessallite-bot web` on 127.0.0.1:8123, Caddy on 80/443, the GPT review bridge, the Chief of Staff harness (codex), the controller's sample checkout | https://automation.tessallite.io ; SSH on VM loopback 2200 |
-| Faza3, Hazal2om, Hagras, Jonny, Hadeya (1.5 GB, 1 CPU) | one fixer Bot each (codex, claude); checkouts and worktrees in `/shared/work/<Name>`; the Docker CLI, pointed at Deploy | from Elkabeer: `ssh faza3` (and so on) on the compose network; SSH on VM loopback 2201-2205 |
+| Elkabeer (3 GB, 2 CPU) | `tessallite-bot web` on 127.0.0.1:8123, Caddy on 80/443, the Chief of Staff harness (codex), the controller's checkouts | https://automation.tessallite.io ; SSH on VM loopback 2200 |
+| Faza3, Hazal2om, Hagras, Jonny, Hadeya (1.5 GB, 1 CPU) | one fixer Bot each (codex, claude) and the reviews (Codex); checkouts and worktrees in `/shared/work/<Name>`; the Docker CLI, pointed at Deploy | from Elkabeer: `ssh faza3` (and so on) on the compose network; SSH on VM loopback 2201-2205 |
 | Deploy (4 GB, 2 CPU, privileged) | the team's Docker daemon (Docker in Docker, `docker:27.5.1-dind`), images in the `deploy-docker` volume | `tcp://deploy:2375` on the compose network only; no published port |
 
 Inside Elkabeer:
@@ -141,47 +141,28 @@ ssh -i ~/.ssh/oracle_vm_1.key -t opc@132.145.24.186 sudo docker exec -it Faza3 c
 ```
 
 Repeat for Hazal2om, Hagras, Jonny, Hadeya and Elkabeer (Elkabeer's codex runs the Chief of
-Staff). For the ChatGPT page see **GPT command and reviews** below.
+Staff).
 
-## GPT command and reviews
+## Reviews
 
-Every container has `/usr/local/bin/GPT` (on every shell's PATH; `setup.sh` installs it again after a container is recreated) (same interface as the GPT command on linuxOX:
-`GPT [--new-chat] [--verbose] --out FILE "prompt"`). It drives the ChatGPT page through
-`/shared/repos/chatgpt-cli` (one shared folder and Python environment; each container keeps
-its own browser profile and its own ChatGPT sign-in). The browser runs headless with a user
-agent that names the machine's platform; without it chatgpt.com answers this VM with
-Cloudflare's challenge.
+Reviews on VM 1 run through Codex (`codex_review`: a GPT model through the Codex sign-in the
+team containers already have; no browser and no extra sign-in). Both projects send the
+change in the review prompt (`review_by = "diff"`); a change larger than `max_diff_chars`
+(`data/loop_prompts.toml`) blocks the review step.
 
-Until a container is signed in, GPT stops with `Cookie extraction failed: Chrome cookie
-database not found at /root/.config/google-chrome/Default/Cookies`.
-
-Sign a container in (the owner, once per container; Elkabeer first, it runs the reviews):
-
-```bash
-ssh -i ~/.ssh/oracle_vm_1.key -t opc@132.145.24.186 sudo docker exec -it Elkabeer gpt-signin
-```
-
-It prints the tunnel command and the steps: open `chrome://inspect/#devices` in your own
-Chrome, add `localhost:9222`, inspect the chatgpt.com page, sign in, then press Enter in the
-`gpt-signin` session. Check it with:
-
-```bash
-ssh -i ~/.ssh/oracle_vm_1.key opc@132.145.24.186 \
-  "sudo docker exec Elkabeer bash -c 'GPT --out /root/gpt-check.md \"Reply with READY\" && cat /root/gpt-check.md'"
-```
-
-The sample routine's review tool uses the `gpt` harness (GPT in Elkabeer). `codex_review`
-(a GPT model through the Codex sign-in, no browser) is the alternative: set
-`agent = "codex_review"` in `[tools.gpt_review]` and restart the bot.
+The ChatGPT page route (`GPT` and `gpt-signin` in `/usr/local/bin`, through
+`/shared/repos/chatgpt-cli`) is installed but not used: it needs a ChatGPT sign-in in each
+container through a remote browser. To use it, run `gpt-signin` in Elkabeer, sign in with
+the ChatGPT email login (not Google: Google refuses the remote browser), and set
+`agent = "gpt"` in the review tools.
 
 ## The Tessallite loop
 
 `tessallite_loop` (project `tessallite`, integration branch `integration-work`) is configured
-as on linuxOX and starts switched off. Every container has
-`/root/work/checkouts/tessallite-workspace`; its objects come from the bare store
-`/shared/repos/tessallite-workspace.git` (never delete or prune it). Reviews use GPT in
-Elkabeer and read the GitHub mirror (`review_by = "repository"`), so Elkabeer must be signed
-in to ChatGPT (`gpt-signin`) with the ChatGPT account that has the GitHub connection.
+as on linuxOX and starts switched off. Every container has a tessallite-workspace checkout;
+its objects come from the bare store
+`/shared/repos/tessallite-workspace.git` (never delete or prune it). Reviews run through Codex
+with the change in the prompt (see **Reviews**).
 
 No CI runs here: on VM 1 the project's fixer rules (`[repositories.tessallite].instructions`)
 replace `run-like-ci.sh` with the smallest test that proves the fix, run in disposable
