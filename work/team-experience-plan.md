@@ -85,8 +85,8 @@ Source: [`work/reviews/deep-review-2026-10-26.md`](reviews/deep-review-2026-10-2
 | L2 Fixer workspace and acceptance | LOOP-4, LOOP-5, LOOP-6, LOOP-10 | DONE (live config: Claude fixer may run run-like-ci.sh; tessallite has no fixer cap, three fixers work at once) |
 | L3 Integration trust and recovery | LOOP-3, LOOP-7, LOOP-8, LOOP-9, LOOP-11, LOOP-12 | DONE (LOOP-11 HTTP claim/complete moves to L5) |
 | L4 Front door safety | CHIEF-1..7, DEAD-2 | TODO |
-| L5 Web security and API surface | SEC-1..3, ARCH-1 (remove claim/complete/tick endpoints, recommended) | TODO |
-| L6 Scheduler in watch | DOC-2 | TODO |
+| L5 Web security and API surface | SEC-1..3, ARCH-1 (remove claim/complete/tick endpoints, recommended) | DONE (no network bind without a token; query token only on the log stream; constant-time compare; CORS off by default and outside auth; SSH names validated, `--` before the target; claim/complete/tick removed; `test_service_safety.py`, `test_web.py`, `test_feature_map.py`) |
+| L6 Scheduler in watch | DOC-2 | DONE (`scheduler.run_pass` shared by the web timer and `watch`; `test_service_safety.py`) |
 | L7 Legacy removal | DEAD-1, DEAD-3, DEAD-5, DEAD-6, TEST-1 | TODO |
 | L8 UI polish | UI-1..4 | TODO |
 | L9 Documentation and packaging | DOC-1, DOC-3..7, PKG-1..3, HYG-1..2 | TODO |

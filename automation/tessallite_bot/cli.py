@@ -242,14 +242,18 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "watch":
+            from . import scheduler
+            from .loop_driver import LoopDriver
+
             if args.once:
-                coordinator.tick()
+                scheduler.run_pass(coordinator, LoopDriver(coordinator))
                 for plan in coordinator.plans():
                     _print_status(plan)
                 return 0
-            print("coordinator running; Ctrl-C to stop")
+            print("scheduler running (jobs, routines, conversation lines); Ctrl-C to stop")
             try:
-                coordinator.run_forever()
+                scheduler.run_forever(coordinator, LoopDriver(coordinator),
+                                      config.dispatch.poll_interval_seconds)
             except KeyboardInterrupt:  # pragma: no cover
                 print("stopped")
             return 0
