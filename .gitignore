@@ -15,3 +15,8 @@ sample-project/
 
 # Secrets for the web token and webhook URLs (never committed)
 .env
+
+# Packaging and build output
+*.egg-info/
+build/
+dist/
