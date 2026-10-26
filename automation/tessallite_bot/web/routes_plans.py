@@ -220,6 +220,8 @@ def run_preview(coordinator: Coordinator, text: str, project: str | None = None)
             "repository": j.repository,
             "needs_approval": j.needs_approval,
             "operator": j.operator,
+            "operator_name": (coordinator.config.operators[j.operator].display_name
+                              if j.operator in coordinator.config.operators else j.operator),
             "purpose": j.purpose,
             # the text named another project: dispatch must be a conscious choice
             "outside_project": bool(project and j.repository and j.repository != project),

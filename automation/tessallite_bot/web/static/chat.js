@@ -558,7 +558,7 @@ const CARDS = {
     const steps = p.jobs.map((j, i) => {
       const firstLine = (j.instructions || '').split('\n').find(s => s.trim()) || 'Perform the assigned task';
       const target = j.branch || (j.branch_rule === 'dynamic' ? 'a new branch' : '');
-      const worker = j.operator || j.agent || 'Assigned tool';
+      const worker = j.operator_name || j.operator || j.agent || 'Assigned tool';
       const route = 'Assigned to ' + worker +
         (j.agent && j.operator ? ' using ' + j.agent : '') +
         (j.machine && j.machine !== 'any' ? ' on ' + j.machine : '') +
