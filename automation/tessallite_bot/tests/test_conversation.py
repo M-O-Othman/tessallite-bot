@@ -258,5 +258,29 @@ class TestBotModels(ConversationCase):
         self.assertIn("does not take a model", self.entries()[-1]["text"])
 
 
+class TestPortSettings(ConversationCase):
+    def test_a_windows_wsl_machine_receives_commands_encoded_for_wsl_bash(self):
+        import base64, dataclasses
+        machine = dataclasses.replace(self.coordinator.config.machines["localtest"], local=False,
+                                      ssh="alex", ssh_user="mothm", remote_shell="windows-wsl")
+        argv = self.coordinator._ssh_argv(machine, "mkdir -p '/a b' && cat > '/a b/x'")
+        self.assertEqual(argv[-2], "mothm@alex")
+        encoded = argv[-1].split("echo ", 1)[1].split(" |", 1)[0]
+        self.assertTrue(argv[-1].startswith('bash -lc "source <(echo '))
+        self.assertEqual(base64.b64decode(encoded).decode(), "mkdir -p '/a b' && cat > '/a b/x'")
+        posix = dataclasses.replace(machine, remote_shell="posix")
+        self.assertEqual(self.coordinator._ssh_argv(posix, "ls")[-1], "ls")
+
+    def test_a_review_tool_may_name_its_harness_which_must_exist(self):
+        source = self.coordinator.config.source
+        text = source.read_text().replace('adapter = "gpt_bridge"\n', 'adapter = "gpt_bridge"\nagent = "nope"\n', 1)
+        source.write_text(text)
+        with self.assertRaises(Exception) as refused:
+            load_config(source)
+        self.assertIn("unconfigured harness", str(refused.exception))
+        source.write_text(text.replace('agent = "nope"', 'agent = "fakeagent"', 1))
+        self.assertEqual(load_config(source).tools["review"].agent, "fakeagent")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -144,14 +144,17 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
     if cfg.get("review_by", "diff") == "repository":
         # the reviewer reads the exact commit in the hosted repository: no size limit
         base = loop_git.review_base(repo, repository.base_branch, head)
-        text = _render("review_repository", hosted=hosted_name(repository.remote_url), branch=task["branch"],
+        hosted = repository.review_repository or hosted_name(repository.remote_url)
+        text = _render("review_repository", hosted=hosted, branch=task["branch"],
                        base_branch=repository.base_branch, head_sha=head, base_sha=base,
                        task=task["task"], severities=severities)
     else:
         base, diff = loop_git.review_diff(repo, repository.base_branch, head, int(cfg["max_diff_chars"]))
         text = _render("review", repository=task["project"], branch=task["branch"], head_sha=head,
                        base_sha=base, task=task["task"], severities=severities, diff=diff)
-    job = {"id": "J1", "machine": "any", "agent": cfg["review_agent"], "mode": cfg["review_mode"],
+    tool = coordinator.config.tools.get(task["tool"])
+    job = {"id": "J1", "machine": "any", "agent": (tool.agent if tool and tool.agent else cfg["review_agent"]),
+           "mode": cfg["review_mode"],
            "repository": task["project"], "instructions": text, "purpose": "review"}
     return _start_plan(coordinator, task["project"], text, job), {"head_sha": head, "base_sha": base}
 
@@ -162,8 +165,10 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
     policy = coordinator.config.scenarios[task["scenario"]].policy
     blocking = "/".join(policy.blocking_severities) if policy and policy.blocking_severities else "reported"
     report = _report_text(task["context"])
+    rules = coordinator.config.repository(task["project"]).instructions.strip()
     text = _render("fix", bot=operator.display_name, branch=task["branch"], repository=task["project"],
-                   task=task["task"], blocking=blocking, report=report)
+                   task=task["task"], blocking=blocking, report=report,
+                   project_rules=rules or "None beyond the repository's own instructions.")
     job = {"id": "J1", "operator": bot, "mode": cfg["fix_mode"], "branch": task["branch"],
            "branch_rule": "fixed", "repository": task["project"], "instructions": text, "purpose": "fix"}
     return _start_plan(coordinator, task["project"], text, job)

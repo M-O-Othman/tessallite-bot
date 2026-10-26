@@ -110,6 +110,9 @@ class MachineConfig:
     capabilities: tuple[str, ...] = ()
     max_jobs: int | None = None
     checkouts: dict[str, str] = field(default_factory=dict)
+    # how remote commands reach the host's shell: "posix" (sent as they are) or
+    # "windows-wsl" (a Windows host whose SSH opens cmd.exe; commands run in WSL bash)
+    remote_shell: str = "posix"
 
 
 @dataclass(frozen=True)
@@ -429,6 +432,13 @@ def _parse_agents(raw: dict[str, Any]) -> dict[str, AgentConfig]:
     return agents
 
 
+def _remote_shell(body: dict[str, Any], where: str) -> str:
+    value = str(body.get("remote_shell") or "posix")
+    if value not in {"posix", "windows-wsl"}:
+        raise ConfigError(f"[{where}].remote_shell must be posix or windows-wsl, got {value!r}")
+    return value
+
+
 def _parse_modes(raw: dict[str, Any]) -> dict[str, ModeConfig]:
     modes: dict[str, ModeConfig] = {}
     for name, body in raw.items():
@@ -470,6 +480,7 @@ def _parse_machines(raw: dict[str, Any]) -> dict[str, MachineConfig]:
             capabilities=_str_tuple(body.get("capabilities"), f"{where}.capabilities"),
             max_jobs=_int(body, "max_jobs", where, None),
             checkouts={str(k): str(v) for k, v in (body.get("checkouts") or {}).items()},
+            remote_shell=_remote_shell(body, where),
         )
     return machines
 
@@ -779,6 +790,9 @@ def _cross_validate_fleet(config: Config) -> None:
                     f"[machines.{machine.name}].checkouts names unconfigured repository "
                     f"{repo_name!r}"
                 )
+    for tool in config.tools.values():
+        if tool.agent and tool.agent not in config.agents:
+            raise ConfigError(f"[tools.{tool.name}].agent names unconfigured harness {tool.agent!r}")
     for operator in config.operators.values():
         where = f"[operators.{operator.name}]"
         machine = config.machines.get(operator.machine)

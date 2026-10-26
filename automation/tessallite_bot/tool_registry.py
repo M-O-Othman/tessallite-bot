@@ -46,6 +46,7 @@ class ToolDefinition:
     parameters: dict[str, ToolParameter]
     projects: tuple[str, ...] = ()
     # Empty projects = usable in all projects, subject to the caller's own scope.
+    agent: str = ""   # the harness an agent-run tool (a review) uses; empty = the loop default
 
 def _error(where: str, message: str) -> ConfigError:
     return ConfigError(f"[{where}] {message}")
@@ -100,14 +101,18 @@ def parse_tools(raw: dict[str, Any]) -> dict[str, ToolDefinition]:
             if choices and kind != "string":
                 raise _error(ref, "choices can only constrain string parameters")
             fields[key] = ToolParameter(kind, desc, required, tuple(choices))
+        agent = node.get("agent", "")
+        if not isinstance(agent, str):
+            raise _error(where, "agent must be a harness name")
         result[name] = ToolDefinition(name, label, description, adapter, enabled,
-                                      fields, tuple(projects))
+                                      fields, tuple(projects), agent.strip())
     return result
 
 def describe_tool(tool: ToolDefinition) -> dict[str, Any]:
     return {
         "id": tool.name, "label": tool.label, "description": tool.description,
         "adapter": tool.adapter, "enabled": tool.enabled, "projects": list(tool.projects),
+        "agent": tool.agent,
         "adapter_connected": tool.adapter in CONNECTED_ADAPTERS,
         "parameters": {
             name: {"type": spec.type, "description": spec.description,

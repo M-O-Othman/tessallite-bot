@@ -11,6 +11,7 @@ templates, limits, timeouts, policy — comes from the configuration file.
 
 from __future__ import annotations
 
+import base64
 import json
 import shlex
 import sqlite3
@@ -623,6 +624,11 @@ class Coordinator:
             ]
         )
         argv.append(target)
+        if machine.remote_shell == "windows-wsl":
+            # cmd.exe would mangle POSIX syntax: deliver the command encoded, run it in WSL
+            # bash byte for byte; stdin and the exit code pass through unchanged
+            encoded = base64.b64encode(remote_command.encode("utf-8")).decode("ascii")
+            remote_command = f'bash -lc "source <(echo {encoded} | base64 -d)"'
         argv.append(remote_command)
         return argv
 

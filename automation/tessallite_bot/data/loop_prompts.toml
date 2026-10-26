@@ -2,7 +2,7 @@
 #
 # This is content, not code.  Placeholders in braces are filled by the driver:
 #   {scenario} {repository} {branch} {task} {head_sha} {base_sha} {diff}
-#   {hosted} {base_branch}
+#   {hosted} {base_branch} {project_rules}
 #   {report} {severities} {blocking} {outcomes} {rules} {bot}
 #   {integration_note}
 # Which outcomes are allowed, and the rules a decision must keep, come from the
@@ -112,6 +112,9 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
 4. Run your own deep review of your changes and address what it finds.  Run the tests.
 5. Commit with a clear message, then push: git push origin {branch}
    Never force-push.  Never commit to, merge into or push any other branch.
+
+Project rules:
+{project_rules}
 
 Review report:
 <<<

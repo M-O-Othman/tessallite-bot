@@ -111,6 +111,11 @@ class RepositoryConfig:
     # the project's own local deployment and CI commands, for plans to refer to
     ci_command: str = ""
     deploy_command: str = ""
+    # the hosted copy a reviewer reads ("owner/name" on GitHub) when the remote itself is
+    # not reachable by the reviewer; empty = derived from remote_url
+    review_repository: str = ""
+    # rules every fixer on this project receives (tests to run, where to push, scratch space)
+    instructions: str = ""
 
     @property
     def label(self) -> str:
@@ -249,6 +254,8 @@ def parse_repositories(raw: dict[str, Any]) -> dict[str, RepositoryConfig]:
             display_name=str(body.get("display_name", "")),
             ci_command=str(body.get("ci_command", "")),
             deploy_command=str(body.get("deploy_command", "")),
+            review_repository=str(body.get("review_repository", "")).strip(),
+            instructions=str(body.get("instructions", "")),
         )
     return repositories
 
