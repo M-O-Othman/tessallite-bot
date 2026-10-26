@@ -145,10 +145,13 @@ model_args = ["-m", "{model}"]
 effort_args = ["-c", "model_reasoning_effort={effort}"]
 model_position = 1
 
+# Codex's own sandbox cannot start in these containers (no user namespaces in Docker), so
+# Codex runs without it; the container is the boundary. Read jobs stay read-only through the
+# worker's branch checks and the prompt, not through Codex.
 [agents.codex.sandbox_by_mode]
-read = "read-only"
-code = "workspace-write"
-"main-write" = "workspace-write"
+read = "danger-full-access"
+code = "danger-full-access"
+"main-write" = "danger-full-access"
 
 [agents.claude]
 command = "claude"

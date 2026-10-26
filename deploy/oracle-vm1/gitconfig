@@ -1,0 +1,8 @@
+# /opt/agents/gitconfig, mounted read-only as /etc/gitconfig in every container (setup.sh keeps it).
+[credential]
+	# read-only: the file is mounted read-only, so git only looks the credential up
+	helper = "!f() { test \"$1\" = get && exec git credential-store --file=/etc/git-credentials get; }; f"
+[safe]
+	directory = *
+[init]
+	defaultBranch = main

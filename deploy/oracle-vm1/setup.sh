@@ -6,8 +6,8 @@
 #
 # Every step checks before it acts, so running it again only updates what changed:
 #   1. Elkabeer: clone or fast-forward /root/tessallite-bot from git.tessallite.io
-#   2. copy this folder's runtime files to /opt/agents/elkabeer and compose.override.yaml
-#      to /opt/agents (backups of changed files: <file>.bak-<time>)
+#   2. copy this folder's runtime files to /opt/agents/elkabeer, compose.override.yaml and
+#      gitconfig to /opt/agents (backups of changed files: <file>.bak-<time>)
 #   3. Elkabeer: Python environment for the bot, Caddy, the GPT bridge environment
 #   4. Elkabeer: SSH key for the team containers (public half in /opt/agents/authorized_keys)
 #   5. every container: the sample checkout and the worktree folder
@@ -65,6 +65,12 @@ for f in Caddyfile ssh-team.conf GPT config.template.toml setup.sh README.md; do
     place "$SRC/$f" "$DEPLOY/$f" 644
 done
 place "$SRC/compose.override.yaml" "$AGENTS/compose.override.yaml" 644
+# gitconfig is bind-mounted as a single file: rewrite it in place so the containers see it.
+if ! cmp -s "$SRC/gitconfig" "$AGENTS/gitconfig"; then
+    cp -p "$AGENTS/gitconfig" "$AGENTS/gitconfig.bak-$STAMP"
+    cat "$SRC/gitconfig" > "$AGENTS/gitconfig"
+    echo "   updated $AGENTS/gitconfig (Git only reads the read-only credential file)"
+fi
 rm -rf "$SRC"
 
 say "3. Python environment, Caddy and the GPT bridge in $ELK"
@@ -118,6 +124,23 @@ for c in "$ELK" "${TEAM[@]}"; do
       echo \"   $c: \$(git -C /root/work/checkouts/File-Commander rev-parse --short HEAD)\""
 done
 
+say "5b. no agent attribution in commits"
+# Claude Code adds a Co-Authored-By trailer unless its settings turn it off; Codex adds none
+# for this account. Commits made by the team carry only the container's Git identity.
+for c in "$ELK" "${TEAM[@]}"; do
+    in_c "$c" "python3 - <<'PY'
+import json, pathlib
+p = pathlib.Path('/root/.claude/settings.json')
+data = json.loads(p.read_text()) if p.is_file() and p.read_text().strip() else {}
+want = {'attribution': {'commit': '', 'pr': ''}, 'includeCoAuthoredBy': False}
+if any(data.get(k) != v for k, v in want.items()):
+    data.update(want)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, indent=2) + '\\n')
+    print('   $c: Claude Code attribution off')
+PY"
+done
+
 say "6. configuration and token in $ELK"
 in_c "$ELK" "set -e
   mkdir -p /root/.config/tessallite-bot; chmod 700 /root/.config/tessallite-bot
@@ -145,7 +168,7 @@ fi
 
 say "8. waiting for the bot"
 for _ in $(seq 1 60); do
-    if docker exec "$ELK" curl -fsS -o /dev/null http://127.0.0.1:8123/; then
+    if docker exec "$ELK" curl -fs -o /dev/null http://127.0.0.1:8123/; then
         echo "   the bot answers on 127.0.0.1:8123 in $ELK"; return 0
     fi
     sleep 2
