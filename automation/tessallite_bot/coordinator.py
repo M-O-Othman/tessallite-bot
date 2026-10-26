@@ -164,6 +164,17 @@ def remote_command_for(remote_shell: str, command: str) -> str:
     return command
 
 
+# what wsl.exe prints (UTF-16, on stdout) when it cannot reach WSL; it fails before running anything
+WSL_LAUNCH_FAILURE = "A connection attempt failed because the connected party did not properly respond"
+
+
+def _text(raw: bytes) -> str:
+    """Command output as text; Windows tools such as wsl.exe write UTF-16."""
+    if raw.count(b"\x00") > len(raw) // 4:
+        return raw.decode("utf-16-le", "replace")
+    return raw.decode("utf-8", "replace")
+
+
 def _start_command(machine: MachineConfig, folder: str, unit: str) -> str:
     """Start the worker in ``folder`` so it outlives the SSH session; prints the worker's pid.
 
@@ -673,24 +684,28 @@ class Coordinator:
             argv = ["/bin/sh", "-c", remote_command]
         else:
             argv = self._ssh_argv(machine, remote_command)
-        try:
-            completed = subprocess.run(
-                argv,
-                input=stdin_data,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=timeout or self.config.dispatch.remote_command_timeout,
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            return 124, "", "remote command timed out"
-        except FileNotFoundError as exc:
-            return 127, "", f"cannot reach machine {machine.name!r}: {exc}"
-        return (
-            completed.returncode,
-            completed.stdout.decode("utf-8", "replace"),
-            completed.stderr.decode("utf-8", "replace"),
-        )
+        retries = self.config.dispatch.wsl_launch_retries if machine.remote_shell == "windows-wsl" else 0
+        for attempt in range(retries + 1):
+            try:
+                completed = subprocess.run(
+                    argv,
+                    input=stdin_data,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    timeout=timeout or self.config.dispatch.remote_command_timeout,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                return 124, "", "remote command timed out"
+            except FileNotFoundError as exc:
+                return 127, "", f"cannot reach machine {machine.name!r}: {exc}"
+            out, err = _text(completed.stdout), _text(completed.stderr)
+            # wsl.exe could not reach WSL: nothing ran there, so sending it again is safe
+            if completed.returncode == 0 or WSL_LAUNCH_FAILURE not in out + err or attempt == retries:
+                break
+        if completed.returncode != 0 and not err.strip():
+            err = out   # Windows tools print their errors on stdout
+        return completed.returncode, out, err
 
     def _put_remote_file(
         self, machine: MachineConfig, remote_path: str, content: bytes

@@ -569,3 +569,27 @@ class TestProjectIsolation(ConversationCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWslLaunchFailure(ConversationCase):
+    def test_a_wsl_launch_failure_is_sent_again_and_windows_errors_are_readable(self):
+        import dataclasses, subprocess
+        from unittest import mock
+        from tessallite_bot.coordinator import WSL_LAUNCH_FAILURE
+        machine = dataclasses.replace(self.coordinator.config.machines["localtest"], local=False,
+                                      ssh="alex", ssh_user="mothm", remote_shell="windows-wsl")
+        failed = subprocess.CompletedProcess([], 1, (WSL_LAUNCH_FAILURE + ".\r\n").encode("utf-16-le"), b"")
+        done = subprocess.CompletedProcess([], 0, b"ok\n", b"")
+        with mock.patch("subprocess.run", side_effect=[failed, done]) as run:
+            self.assertEqual(self.coordinator._run_remote(machine, "true", b"payload"), (0, "ok\n", ""))
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args.kwargs["input"], b"payload")   # sent again unchanged
+        retries = self.coordinator.config.dispatch.wsl_launch_retries
+        with mock.patch("subprocess.run", return_value=failed) as run:
+            code, _, err = self.coordinator._run_remote(machine, "true")
+        self.assertEqual((code, run.call_count), (1, retries + 1))
+        self.assertIn(WSL_LAUNCH_FAILURE, err)   # readable, on stderr, not empty
+        other = subprocess.CompletedProcess([], 1, b"", b"No such file")
+        with mock.patch("subprocess.run", return_value=other) as run:
+            self.coordinator._run_remote(machine, "false")
+        self.assertEqual(run.call_count, 1)   # any other failure is not repeated

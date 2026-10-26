@@ -171,6 +171,9 @@ class DispatchConfig:
     remote_command_timeout: int
     result_poll_seconds: float
     harness_defaults_refresh_seconds: float = 600.0
+    # a Windows host's wsl.exe sometimes fails to reach WSL before running anything; the command
+    # is then sent again, at most this many more times
+    wsl_launch_retries: int = 2
 
 
 @dataclass(frozen=True)
@@ -648,6 +651,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         max_jobs_per_machine=_int(dispatch_raw, "max_jobs_per_machine", "dispatch", 1) or 1,
         ssh_connect_timeout=_int(dispatch_raw, "ssh_connect_timeout", "dispatch", 15) or 15,
         remote_command_timeout=_int(dispatch_raw, "remote_command_timeout", "dispatch", 120) or 120,
+        wsl_launch_retries=_int(dispatch_raw, "wsl_launch_retries", "dispatch", 2),
         result_poll_seconds=_float(dispatch_raw, "result_poll_seconds", "dispatch", 5.0),
         harness_defaults_refresh_seconds=_float(dispatch_raw, "harness_defaults_refresh_seconds", "dispatch", 600.0),
     )

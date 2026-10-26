@@ -1,3 +1,22 @@
+## OPEN: commands to ALEX fail intermittently: wsl.exe cannot reach WSL
+
+- Found 2026-10-26 20:18, the first fix sent to ALEX after the systemd-user launch fix
+  (P-20261026-104, issue-group-13-EVIDENCE): "cannot deliver payload to alex:" with no reason;
+  one of the branch's three attempts used. ALEX switched off again.
+- Cause found: Windows' `wsl.exe` sometimes cannot reach WSL and, after about 30 s, prints "A
+  connection attempt failed because the connected party did not properly respond" in UTF-16 on
+  stdout, before anything runs in WSL. The bot read stderr only, as UTF-8, so the reason was
+  empty. Measured: 2 of 20 delivery cycles failed; with retries, 6 of 20 needed one and 1 of 20
+  still failed after three tries, some commands taking 2 minutes.
+- ALEX at the time: Windows 2.8 GB free of 32 GB, the WSL VM using 9.5 GB, load average 5.6,
+  8 containers and another Claude Code session running. No leaked wsl.exe processes from the bot.
+- Done: `coordinator._run_remote` sends a command again when wsl.exe reports this failure
+  (nothing ran, so it is safe; `[dispatch] wsl_launch_retries`, 2) and reads Windows output as
+  UTF-16 and from stdout, so the reason is shown.
+- Open (owner's machine): either free memory on ALEX, or run an SSH server inside WSL (own
+  port, mirrored networking) so commands reach Linux without wsl.exe at all. ALEX stays off until
+  one of them is done and a 20-cycle delivery test passes.
+
 ## FIXED: the Chief's model card put a model on the wrong harness, and said "done" before the owner confirmed
 
 - Owner, 2026-10-26: "Switch Hazal20m to claude-opus-5-5 (harness Claude)". The `set_bot_model`
