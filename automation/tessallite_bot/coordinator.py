@@ -25,7 +25,7 @@ from typing import Any, Iterable
 
 import fcntl
 
-from . import conversation, events, fleet, issue_hub, notify, roles, routines, saved_plans, schedules, scenario_runs, task_ledger
+from . import config_watch, service_state, conversation, events, fleet, issue_hub, notify, roles, routines, saved_plans, schedules, scenario_runs, task_ledger
 from .agents import args_with_model
 from .branches import protected_set, protected_write_allowed, render_branch_name
 from .config import Config, ConfigError, MachineConfig
@@ -201,6 +201,7 @@ def _start_command(machine: MachineConfig, folder: str, unit: str) -> str:
 class Coordinator:
     def __init__(self, config: Config) -> None:
         self.config = config
+        self._config_print = config_watch.fingerprint(config.source)   # reloaded when it changes
         self._init_state()
         self.awake = KeepAwake(self._ssh_argv)
 
@@ -1216,6 +1217,8 @@ class Coordinator:
                 self._event("review_artifact_saved", job, plan.id, artifact=str(saved), bytes=saved.stat().st_size)
 
     def _dispatch_ready(self, plan: PlanView) -> int:
+        if service_state.drain_mode(self.config):
+            return 0   # a clean stop or pause: running jobs finish, nothing new starts
         changed = 0
         allowed = (self.constraints(plan.id) or {}).get("machines") or None
         for job in plan.jobs:

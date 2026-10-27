@@ -11,7 +11,7 @@ import re
 import threading
 from typing import TYPE_CHECKING, Any
 
-from .. import config_store, conversation, loop_enrol, loop_git, loop_questions, routine_design, routines, scenario_runs, team_names
+from .. import config_store, config_watch, service_state, conversation, loop_enrol, loop_git, loop_questions, routine_design, routines, scenario_runs, team_names
 from ..config import ConfigError
 from ..config_sections import model_value
 from . import chat
@@ -294,6 +294,44 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
             _question_card(coordinator, project, action)
         elif kind == "set_bot_roles":
             _roles_card(coordinator, project, action)
+        elif kind == "reload_settings":
+            _reload(coordinator, project)
+        elif kind == "pause_work":
+            _pause_card(coordinator, project, action.get("restart") is True)
+        elif kind == "resume_work":
+            _resume(coordinator, project)
+
+
+def _pause_card(coordinator: "Coordinator", project: str | None, restart: bool) -> None:
+    """A clean stop: nothing new starts, running work finishes; then a restart or a pause."""
+    from .chief_front import _prompts   # data/chief_prompts.toml [service]
+
+    texts = _prompts()["service"]
+    mode = "restart" if restart else "pause"
+    say(coordinator, project, "decision", texts[f"ask_{mode}"],
+        decision={"options": [
+            {"id": "yes", "label": texts[f"button_{mode}"], "action": {"type": "drain_service", "mode": mode}},
+            {"id": "no", "label": "Not now", "action": {"type": "none"}},
+        ]})
+
+
+def _resume(coordinator: "Coordinator", project: str | None) -> None:
+    from .chief_front import _prompts   # data/chief_prompts.toml [service]
+
+    done = service_state.apply(coordinator, "resume", None, by="owner")
+    say(coordinator, project, "chief", _prompts()["service"]["resumed" if done else "not_paused"])
+
+
+def _reload(coordinator: "Coordinator", project: str | None) -> None:
+    """Read the settings file again now (the owner asked); nothing changes when it is invalid."""
+    from .chief_front import _prompts   # data/chief_prompts.toml [reload]
+
+    texts = _prompts()["reload"]
+    outcome = config_watch.refresh(coordinator, force=True)
+    if outcome.startswith("invalid"):
+        say(coordinator, project, "chief", texts["invalid"].format(reason=outcome.split(": ", 1)[-1]))
+    else:
+        say(coordinator, project, "chief", texts["done"])
 
 
 def _question_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
@@ -316,6 +354,7 @@ def _question_card(coordinator: "Coordinator", project: str | None, action: dict
 
 
 def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    config_watch.refresh(coordinator)   # act on the settings as they are in the file now
     kind = action.get("type")
     if kind == "prepare_branch":
         created = loop_git.copy_branch(coordinator.config, project, action["from"], action["branch"])
@@ -352,6 +391,11 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
         threading.Thread(target=respond, daemon=True, kwargs={"source": "answer"}, args=(
             coordinator, project,
             f"On **{run['subject']}** the owner answered the fixer's question: {action['answer']}")).start()
+    elif kind == "drain_service":
+        from .chief_front import _prompts   # data/chief_prompts.toml [service]
+
+        service_state.apply(coordinator, "drain", str(action["mode"]), by="owner")
+        say(coordinator, project, "chief", _prompts()["service"][f"done_{action['mode']}"])
     elif kind == "set_bot_roles":
         _save_bot_roles(coordinator, action["bot"], list(action["roles"]))
         bot = coordinator.config.operators[action["bot"]]

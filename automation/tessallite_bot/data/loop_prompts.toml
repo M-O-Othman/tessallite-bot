@@ -56,6 +56,13 @@ retry_at_formats = ["%b %d, %Y %I:%M %p", "%B %d, %Y %I:%M %p", "%Y-%m-%d %H:%M"
 teardown_trace_starts = ["Exception ignored in", "Traceback (most recent call last)"]
 transient_retry_after_seconds = 1800
 max_transient_attempts = 6
+# A harness refused for a provider reason is not used on that machine until the time the
+# provider named, or for provider_limit_hold_seconds when it named none (harness_limits.py).
+# Meanwhile a fix goes to the Bot's next allowed harness and is offered again after
+# harness_switch_retry_seconds, without using an attempt; the Chief of Staff moves to
+# [planner] fallback_agents.  When every harness is limited, the step waits as above.
+provider_limit_hold_seconds = 1800
+harness_switch_retry_seconds = 60
 # A step whose job never reached its machine (the task could not be delivered, the worker
 # could not be started, the machine did not answer) is the machine's fault, not the step's:
 # it counts against max_transient_attempts too, and the step is offered again after

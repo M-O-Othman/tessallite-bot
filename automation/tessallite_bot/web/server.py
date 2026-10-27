@@ -55,16 +55,23 @@ def run_web_server(
         print(f"  Network Host  : http://{hostname}:{chosen_port}")
     auth_status = "Enabled (Token required)" if config.web.token else "Open (Local Network / No Token)"
     print(f"  Authentication: {auth_status}")
+    if config.ignored_sections:
+        print(f"  Not read      : {', '.join(config.ignored_sections)} (no effect; see Settings)")
     print("=" * 64)
 
     logging.getLogger("uvicorn.access").addFilter(RedactToken())
-    uvicorn.run(
+    server = uvicorn.Server(uvicorn.Config(
         app,
         host=chosen_host,
         port=chosen_port,
         log_level="info",
         access_log=True,
-    )
+    ))
+    app.state.server = server   # a clean restart ends it from inside (no signal: see app.py)
+    server.run()
+    if app.state.exit_status:
+        # a clean restart (tessallite-bot service drain --restart): the supervisor starts it again
+        raise SystemExit(app.state.exit_status)
 
 
 def run_setup_server(config_path, reason: str, host: str | None, port: int | None, argv: list[str]) -> None:

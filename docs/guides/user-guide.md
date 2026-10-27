@@ -34,6 +34,24 @@ A network address (such as `0.0.0.0`) needs a token; without one the server does
 If the server has a token, open the gear (Settings) and paste it under **This browser**; it is
 kept in your browser only.
 
+### Stop, pause and restart cleanly
+
+Never kill the service to restart it: a drain starts nothing new (no job, no routine step), lets
+the work already running finish and be collected, then restarts or stays paused.
+
+```bash
+./tessallite_bot/bin/tessallite-bot service status            # drain state, running and checkout code, jobs running
+./tessallite_bot/bin/tessallite-bot service drain --restart   # finish running work, then restart with the code now checked out
+./tessallite_bot/bin/tessallite-bot service drain --pause     # finish running work, then stay idle (also after a restart)
+./tessallite_bot/bin/tessallite-bot service resume            # take on new work again
+```
+
+In the conversation, ask the Chief of Staff to pause, restart or resume the team; pausing and
+restarting wait for your button. The same is `GET`/`POST /api/service`. A restart ends the
+service with exit status 75, which its supervisor (systemd `Restart=on-failure`, or a container's
+entry loop) treats as "start again". The service records the commit it runs, so `service
+status` says when new code is waiting. Settings changes never need a restart (section 6).
+
 ## 1a. First run and the Setup Wizard
 
 With no configuration yet, `tessallite-bot web` opens the **Setup Wizard** at
@@ -282,6 +300,18 @@ A run whose fix ran out of time on its last attempt stops with that attempt's sa
 again, tell the Chief of Staff `add branch <name> to the loop`: the run resumes at the fix step
 with fresh attempts and the saved work applied, instead of starting over with a review.
 
+A harness refused for a provider reason is not used on that machine until the limit ends (the
+time the provider names, else `provider_limit_hold_seconds`). Meanwhile:
+
+- a fix goes to the Bot's next harness in its `allowed_harnesses` (for example Claude when Codex
+  is out of usage), and the step is offered again after `harness_switch_retry_seconds` without
+  using an attempt; a Bot with a free harness is chosen before one without. A Bot that allows one
+  harness keeps it;
+- the Chief of Staff's calls (decisions, answers to fixers, the conversation, plan reading) go
+  to `[planner] fallback_agents`, in order, and the refused call is asked again there.
+
+Only when every harness is limited does a step wait for the limit, as below.
+
 A provider error that says when the limit ends (Codex: "You've hit your usage limit ... try
 again at Nov 2nd, 2026 6:04 AM.") holds the run until that time instead of retrying every 30
 minutes, and does not use a retry; the hold is kept on the run, so a restart does not try earlier.
@@ -453,7 +483,19 @@ and shows the reason. A save that sends a setting its page does not list is refu
 the setting) rather than reported as saved; edit such settings on **Advanced**. The project
 page lists the project rules every fixer receives, the hosted copy reviewers read and how
 reviews reach the code. The previous file is backed up first. Comments outside the table you
-edit are kept.
+edit are kept. With `[paths] config_backup_mirror`, every backup and the settings in use are also
+copied to that folder (for example on the host of a container), so they survive the loss of the
+state folder.
+
+A change made to the file any other way (a restored backup, an edit by hand) is read before the
+service's next step: the file's time and size are checked on every pass and before every action
+of the Chief of Staff, and a changed file is loaded through the same checks. A file that does not
+load is not applied: the settings in use stay, and the reason is recorded once. Ask the Chief of
+Staff to reload the settings to do it at once.
+
+A section in the file that the program does not read (left over from an older version, or
+misspelt) has no effect. Every Settings page names such sections in a notice, and the service
+lists them when it starts; remove them under **Advanced**.
 
 ## 7. Secrets
 

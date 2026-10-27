@@ -9,7 +9,7 @@ import json
 import uuid
 from typing import Any
 
-from .agents import run_agent
+from . import harness_limits
 from .config import Config
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
@@ -27,15 +27,13 @@ def propose_parameters(
     folder.mkdir(parents=True, exist_ok=False, mode=0o700)
     prompt_file = folder / "prompt.txt"
     prompt_file.write_text(prompt, encoding="utf-8")
-    agent = config.agent(config.planner.agent)
-    execution = AgentContext(
+    _, result = harness_limits.run_chief(config, lambda agent: AgentContext(
         repo=str(folder), mode="read", plan_id="tool-parameters",
         job_id=tool.name, prompt_file=str(prompt_file),
         message_file=str(folder / "message.txt"),
         log_file=str(folder / "planner.log"), plan_file=str(prompt_file),
         sandbox=agent.sandbox_by_mode.get("read", ""),
-    )
-    result = run_agent(agent, execution, cwd=str(folder))
+    ), cwd=str(folder))
     if result.exit_code != 0 or result.timed_out:
         raise ConfigError(f"Chief of Staff could not determine {tool.name} inputs (exit {result.exit_code})")
     try:

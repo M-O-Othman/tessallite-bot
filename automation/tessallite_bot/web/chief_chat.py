@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..agents import run_agent
+from .. import harness_limits
 from ..loop_adapters import ProviderError, _provider_line, severity_counts
 from ..models import AgentContext
 from ..operations import job_project, summary as operations_summary
@@ -135,7 +135,6 @@ def ask_model(coordinator: "Coordinator", prompt: str) -> str | None:
     A refusal for a provider reason (a usage or rate limit) raises ProviderError with the
     provider's own line, so the owner is told why and until when, not "try again"."""
     config = coordinator.config
-    agent = config.agent(config.planner.agent)
     parent = config.paths.local_work_dir / "chief-questions"
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
@@ -144,13 +143,12 @@ def ask_model(coordinator: "Coordinator", prompt: str) -> str | None:
             folder.chmod(0o700)
             prompt_file = folder / "question.txt"
             prompt_file.write_text(prompt, encoding="utf-8")
-            context = AgentContext(
+            _, response = harness_limits.run_chief(config, lambda agent: AgentContext(
                 repo=str(folder), mode="read", plan_id="question", job_id="chief",
                 prompt_file=str(prompt_file), message_file=str(folder / "answer.txt"),
                 log_file=str(folder / "agent.log"), plan_file=str(prompt_file),
                 sandbox=agent.sandbox_by_mode.get("read", ""),
-            )
-            response = run_agent(agent, context, cwd=str(folder))
+            ), cwd=str(folder))
             if response.exit_code or response.timed_out or not response.message.strip():
                 log = folder / "agent.log"
                 line = _provider_line(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "")

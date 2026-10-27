@@ -128,6 +128,7 @@ intro = "Coding harness commands installed on your machines and assigned to Bots
   title = "Chief of Staff"
   fields = [
     { key = "agent", type = "select", label = "Chief of Staff harness", options_from = "agents" },
+    { key = "fallback_agents", type = "list", label = "Harnesses when it is limited", help = "Used in this order when the Chief of Staff's harness is refused for a usage or rate limit, until the limit ends." },
     { key = "max_passes", type = "int", label = "Planning passes" },
     { key = "timeout_seconds", type = "int", label = "Timeout (seconds)" },
     { key = "follow_up_requires_dependency", type = "bool", label = "Follow-up pass only for plans with dependencies" },
@@ -331,6 +332,7 @@ intro = "Scheduling, validation, worker safeguards, the chat page and the web se
     { key = "database", type = "text", label = "Database file" },
     { key = "plans_dir", type = "text", label = "Plans folder" },
     { key = "local_work_dir", type = "text", label = "Work folder" },
+    { key = "config_backup_mirror", type = "text", label = "Second copy of settings backups", help = "A folder outside this machine's state (for example on the host of a container): every settings backup and the settings in use are copied there. Empty: backups stay in the state folder only." },
   ]
 
 [[pages]]

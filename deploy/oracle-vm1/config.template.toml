@@ -16,6 +16,8 @@ state_root     = "/root/.local/share/tessallite-bot"
 database       = "/root/.local/share/tessallite-bot/state.sqlite3"
 plans_dir      = "/root/.local/share/tessallite-bot/plans"
 local_work_dir = "/root/.local/share/tessallite-bot/work"
+# every settings backup, and the settings in use, also on the VM: /opt/agents/elkabeer-config
+config_backup_mirror = "/root/config-host"
 
 [git]
 repository = "tessallite/File-Commander"
@@ -31,6 +33,8 @@ allow_dirty_worktree = false
 # Elkabeer itself.
 [planner]
 agent = "codex"
+# when Codex is refused for a usage limit, the Chief of Staff answers with Claude until it ends
+fallback_agents = ["claude"]
 max_passes = 2
 follow_up_requires_dependency = true
 timeout_seconds = 900
@@ -358,8 +362,9 @@ protected_branches = ["main", "lite-version"]
 allow_protected_writes = []
 base_branch = "main"
 branch_pattern = "bot/{plan_id}-{task}"
-# the repository is private: the reviewer cannot open it, so the change goes in the prompt
-review_by = "diff"
+# GPT reads the change in the private GitHub mirror (Forgejo push mirror, every branch)
+review_by = "repository"
+review_repository = "M-O-Othman/File-Commander-mirror"
 instructions = """
 Push with `git push origin HEAD:<branch>` to git.tessallite.io; never force-push.
 Keep temporary files in a folder next to your worktree (../scratch), never in /tmp.

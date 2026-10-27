@@ -21,8 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import issue_hub, loop_git, scenario_runs
-from .agents import run_agent
+from . import harness_limits, issue_hub, loop_git, scenario_runs
 from .content import load_toml
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
@@ -237,7 +236,9 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
         text += "\n" + _render("fix_answer", question=answered.get("question", ""),
                                answer=answered.get("answer", ""), by=by)
     job = {"id": "J1", "operator": bot, "mode": cfg["fix_mode"], "branch": task["branch"],
-           "branch_rule": "fixed", "repository": task["project"], "instructions": text, "purpose": "fix"}
+           "branch_rule": "fixed", "repository": task["project"], "instructions": text, "purpose": "fix",
+           # the Bot's first harness that no provider limit holds on its machine
+           "agent": harness_limits.bot_harness(coordinator.config, operator)}
     # held across both steps, so the job cannot be dispatched before its resume file exists
     with coordinator._lock:
         plan_id = _start_plan(coordinator, task["project"], text, job)
@@ -349,6 +350,11 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
         if provider_error:
             evidence["transient"] = provider_error
             evidence["retry_at"] = _iso(retry_at(provider_error))
+            if job:
+                # that harness is not used on that machine until the limit ends
+                harness_limits.note(coordinator.config, job.machine, job.agent, provider_error,
+                                    retry_at(provider_error))
+                evidence["harness"] = job.agent
         elif machine_error(evidence["error"]):
             evidence.update(transient=machine_error(evidence["error"]), machine_fault=True)
         if (result or {}).get("error") == "agent timed out":
@@ -493,8 +499,7 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
     folder = config.paths.local_work_dir / "decisions" / uuid.uuid4().hex
     folder.mkdir(parents=True, mode=0o700)
     (folder / "prompt.txt").write_text(prompt, encoding="utf-8")
-    agent = config.agent(config.planner.agent)
-    run = run_agent(agent, AgentContext(
+    _, run = harness_limits.run_chief(config, lambda agent: AgentContext(
         repo=str(folder), mode="read", plan_id="decision", job_id=task["scenario"],
         prompt_file=str(folder / "prompt.txt"), message_file=str(folder / "message.txt"),
         log_file=str(folder / "agent.log"), plan_file=str(folder / "prompt.txt"),

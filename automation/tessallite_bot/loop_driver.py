@@ -31,7 +31,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, events, loop_adapters, loop_git, loop_questions, merge_batch, roles, scenario_runs, team_names
+from . import conversation, events, harness_limits, loop_adapters, service_state, loop_git, loop_questions, merge_batch, roles, scenario_runs, team_names
 from .models import ConfigError
 from .tool_registry import ADAPTER_OUTCOMES
 
@@ -72,6 +72,8 @@ class LoopDriver:
                 scenario_runs.adopt_definition(self.coordinator, scenario)
         changed = self._poll()
         self._close_merge_batches()
+        if service_state.drain_mode(self.coordinator.config):
+            return changed   # a clean stop or pause: steps under way finish, none starts
         changed += self._start_new()
         return changed
 
@@ -295,7 +297,17 @@ class LoopDriver:
         ]
         if not eligible:
             return None
-        return min(eligible, key=lambda name: self._bot_turns.get(name, 0))
+        # a Bot with a harness no provider limit holds comes first, then the round-robin order
+        return min(eligible, key=lambda name: (
+            not harness_limits.has_free_harness(config, config.operators[name]), self._bot_turns.get(name, 0)))
+
+    def _fixer_has_free_harness(self, task: dict[str, Any]) -> bool:
+        config = self.coordinator.config
+        return any(
+            roles.can_fix(config, op) and op.machine in config.machines and config.machines[op.machine].enabled
+            and config.checkout(config.machines[op.machine], task["project"])
+            and harness_limits.has_free_harness(config, op)
+            for op in config.operators.values())
 
     def _start_new(self) -> int:
         started = 0
@@ -490,6 +502,18 @@ class LoopDriver:
         cfg = loop_adapters.settings()
         key = f"transient:{task['event']}"
         kind = "machine error" if evidence.get("machine_fault") else "provider error"
+        if (evidence.get("harness") and not evidence.get("machine_fault")
+                and self._adapter(task["tool"]) == "fixer_bot" and self._fixer_has_free_harness(task)):
+            # another harness is free: no wait for the limit, and no attempt used
+            try:
+                scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
+                                     {"resume_from": evidence.get("wip")})
+            except ConfigError:
+                return
+            self._release(task, f"{kind}: {evidence['transient']}; {evidence['harness']} is limited, "
+                                "trying again on another harness",
+                          pause=float(cfg.get("harness_switch_retry_seconds", 60)))
+            return
         until = evidence.get("retry_at")
         if until and datetime.fromisoformat(until) > datetime.now(timezone.utc):
             # the provider named when its limit ends: wait for it, without using a retry; the

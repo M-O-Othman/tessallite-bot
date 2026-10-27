@@ -49,6 +49,9 @@ allow_dirty_worktree = false
 [planner]
 # Which configured agent interprets the workplan.
 agent = "codex"
+# When that agent is refused for a usage or rate limit, the Chief of Staff uses these, in
+# order, until the limit ends (the time the provider names).  Empty: it waits for the limit.
+fallback_agents = ["claude"]
 
 # How many interpretation passes a plan may use (1 = one pass; 2 allows one
 # follow-up pass once a dependency has produced real results).

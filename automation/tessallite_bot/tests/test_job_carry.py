@@ -5,7 +5,7 @@ import base64
 import time
 from pathlib import Path
 
-from tessallite_bot import loop_adapters, scenario_runs
+from tessallite_bot import harness_limits, loop_adapters, scenario_runs
 from tessallite_bot.loop_driver import LoopDriver
 from tessallite_bot.tests.test_loop import LoopCase
 from tessallite_bot.tests import test_orchestrator
@@ -263,7 +263,7 @@ class TestProviderLimitWithAResetTime(LoopCase):
             Path(context.log_file).write_text("[stderr] hook: SessionStart\n[stderr] " + USAGE_LIMIT + "\n")
             return SimpleNamespace(exit_code=1, timed_out=False, message="")
 
-        with mock.patch.object(loop_adapters, "run_agent", refused):
+        with mock.patch.object(harness_limits, "run_agent", refused):
             with self.assertRaises(loop_adapters.ProviderError) as caught:
                 loop_adapters.decide(self.coordinator, task)
         self.assertIn("usage limit", caught.exception.line)

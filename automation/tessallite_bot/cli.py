@@ -99,6 +99,17 @@ def build_parser() -> argparse.ArgumentParser:
                                           "routine run in the project's issue tracker")
     hub.add_argument("--project", default=None, help="only this project")
 
+    service = sub.add_parser(
+        "service", help="clean stop, pause and resume of the running service (no kill)")
+    service.add_argument("action", choices=["status", "drain", "resume"],
+                         help="status: what runs and which code; drain: start nothing new and let "
+                              "running work finish; resume: work normally again")
+    how = service.add_mutually_exclusive_group()
+    how.add_argument("--restart", action="store_true",
+                     help="with drain: restart once nothing runs (picks up new code)")
+    how.add_argument("--pause", action="store_true",
+                     help="with drain: stay idle, also across restarts, until resume")
+
     web = sub.add_parser(
         "web",
         help="start the web dashboard and REST API server",
@@ -297,6 +308,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(line)
             return 0
 
+        if args.command == "service":
+            return _service(coordinator, args)
+
         if args.command == "web":
             from .web import run_web_server
 
@@ -310,6 +324,28 @@ def main(argv: list[str] | None = None) -> int:
         return 130
     finally:
         coordinator.close()
+    return 0
+
+
+def _service(coordinator: Coordinator, args: argparse.Namespace) -> int:
+    """The running service reads the request on its next pass (service_state)."""
+    from . import service_state
+
+    if args.action == "drain":
+        if not (args.restart or args.pause):
+            print("tessallite-bot: say --restart or --pause", file=sys.stderr)
+            return 2
+        mode = "restart" if args.restart else "pause"
+        service_state.apply(coordinator, "drain", mode, by="command line")
+        print(f"drain requested ({mode}): nothing new starts; running work finishes"
+              + ("; the service then restarts" if mode == "restart" else "; resume to work again"))
+    elif args.action == "resume":
+        done = service_state.apply(coordinator, "resume", None, by="command line")
+        print("resumed: new work starts again" if done else "the service was not drained or paused")
+    state = service_state.status(coordinator)
+    print(f"drain: {state['drain'] or 'none'}; running code {state['running_sha'][:12] or 'unknown'}, "
+          f"checkout {state['checkout_sha'][:12] or 'unknown'}{' (new code waiting)' if state['new_code'] else ''}; "
+          f"jobs running: {state['work']['jobs']}")
     return 0
 
 

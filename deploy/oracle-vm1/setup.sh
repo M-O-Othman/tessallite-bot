@@ -14,10 +14,13 @@
 #      skills (skills/ in tessallite-bot) and the worktree folder (team
 #      containers under /shared/work/<Name>); the team's Docker CLI points at Deploy; the
 #      Issue Hub command (issue) and its link to the shared Hub configuration
-#   6. Elkabeer: configuration from config.template.toml and the token .env, when missing
+#   6. Elkabeer: configuration, when missing, from the copy on the VM (/opt/agents/elkabeer-config)
+#      or else config.template.toml; the token .env
 #   7. the VM firewall opens 80 and 443; Elkabeer is recreated only when its compose
 #      definition changed
 #   8. waits until the bot answers on Elkabeer's loopback
+#   9. when the bot runs older code than the checkout, asks it for a clean restart (it finishes
+#      its running work, starts nothing new, then restarts by itself)
 # Secrets are never printed. The token is read from stdin only when no .env exists yet.
 set -euo pipefail
 
@@ -231,8 +234,14 @@ say "6. configuration and token in $ELK"
 in_c "$ELK" "set -e
   mkdir -p /root/.config/tessallite-bot; chmod 700 /root/.config/tessallite-bot
   if [ ! -f /root/.config/tessallite-bot/config.toml ]; then
-    cp /root/tessallite-bot/deploy/oracle-vm1/config.template.toml /root/.config/tessallite-bot/config.toml
-    echo '   configuration created from the template'
+    if [ -s /root/config-host/config-current.toml ]; then
+      # the copy on the VM of the settings last in use (config_backup_mirror)
+      install -m 600 /root/config-host/config-current.toml /root/.config/tessallite-bot/config.toml
+      echo '   configuration restored from /opt/agents/elkabeer-config (the settings last in use)'
+    else
+      cp /root/tessallite-bot/deploy/oracle-vm1/config.template.toml /root/.config/tessallite-bot/config.toml
+      echo '   configuration created from the template'
+    fi
   fi"
 if [ -n "$TOKEN" ]; then
     printf 'TESSALLITE_BOT_WEB_TOKEN=%s\n' "$TOKEN" | docker exec -i "$ELK" bash -c \
@@ -250,12 +259,39 @@ if systemctl is-active -q firewalld; then
     [ $changed = 0 ] || firewall-cmd -q --reload
     echo "   firewalld: $(firewall-cmd --list-services)"
 fi
+install -d -m 700 "$AGENTS/elkabeer-config"   # the host copy of the settings (compose.override.yaml)
+before=$(docker inspect -f '{{.Id}}' "$ELK" 2>/dev/null || true)
 (cd "$AGENTS" && docker compose up -d elkabeer deploy)
+if [ "$before" != "$(docker inspect -f '{{.Id}}' "$ELK")" ]; then
+    echo "   $ELK was recreated: its /usr/local/bin is new; run setup.sh again to reinstall GPT and issue"
+fi
+
+# 9. the bot runs the code it was started with: when the checkout has moved on, ask for a clean
+# restart (nothing new starts, running work finishes, then it restarts by itself; no kill)
+restart_for_new_code() {
+    say "9. new code: a clean restart"
+    in_c "$ELK" "set -e
+      set -a; . /root/.config/tessallite-bot/.env; set +a
+      running=\$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(\"sha\",\"\"))' \
+                /root/.local/share/tessallite-bot/running.json 2>/dev/null || true)
+      checkout=\$(git -C /root/tessallite-bot rev-parse HEAD)
+      bot() { cd /root/tessallite-bot/automation && /root/.venvs/tessallite-bot/bin/python -m tessallite_bot \"\$@\"; }
+      if [ -z \"\$running\" ]; then
+        echo '   the running bot does not record its code yet: restart it once by hand (README, Restart)'
+      elif [ \"\$running\" = \"\$checkout\" ]; then
+        echo \"   the bot runs the checkout's code (\${checkout:0:12})\"
+      else
+        echo \"   the bot runs \${running:0:12}, the checkout is \${checkout:0:12}\"
+        bot service drain --restart | sed 's/^/   /'
+      fi"
+}
 
 say "8. waiting for the bot"
 for _ in $(seq 1 60); do
     if docker exec "$ELK" curl -fs -o /dev/null http://127.0.0.1:8123/; then
-        echo "   the bot answers on 127.0.0.1:8123 in $ELK"; return 0
+        echo "   the bot answers on 127.0.0.1:8123 in $ELK"
+        restart_for_new_code
+        return 0
     fi
     sleep 2
 done

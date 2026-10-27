@@ -2,10 +2,9 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 from unittest import mock
 
-from tessallite_bot import conversation, loop_adapters, loop_questions, scenario_runs
+from tessallite_bot import conversation, harness_limits, loop_adapters, loop_questions, scenario_runs
 from tessallite_bot.agents import AgentRun
 from tessallite_bot.loop_driver import LoopDriver
 from tessallite_bot.tests.test_loop import LoopCase
@@ -88,7 +87,7 @@ class TestChiefRule(LoopCase):
         run = AgentRun(argv=[], exit_code=0, stdout=message, stderr="", message=message, timed_out=False)
         task = {"project": "default", "branch": "demo", "context": {}}
         with mock.patch.object(loop_questions.loop_git, "local_checkout", return_value=str(self.tmp)), \
-                mock.patch.object(loop_questions, "run_agent", return_value=run):
+                mock.patch.object(harness_limits, "run_agent", return_value=run):
             return loop_questions.ask_chief(self.coordinator, task, "Ada", QUESTION)
 
     def test_a_confident_answer_that_changes_nothing_needs_no_owner(self):

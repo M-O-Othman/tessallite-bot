@@ -13,7 +13,7 @@ from unittest import mock
 
 from starlette.testclient import TestClient
 
-from tessallite_bot import conversation, events, narrator, routines, scenario_runs, team_names
+from tessallite_bot import conversation, events, harness_limits, narrator, routines, scenario_runs, team_names
 from tessallite_bot.config import load_config
 from tessallite_bot.models import ConfigError
 from tessallite_bot.coordinator import Coordinator
@@ -359,14 +359,13 @@ class TestFrontDoorSafety(ConversationCase):
 
     def test_a_usage_limit_is_told_with_its_reset_time_not_try_again(self):
         from types import SimpleNamespace
-        from tessallite_bot.web import chief_chat
         line = "ERROR: You've hit your usage limit. Visit the settings or try again at Nov 2nd, 2026 6:04 AM."
 
         def refused(agent, context, cwd):
             Path(context.log_file).write_text("[stderr] " + line + "\n", encoding="utf-8")
             return SimpleNamespace(exit_code=1, timed_out=False, message="")
 
-        with mock.patch.object(chief_chat, "run_agent", side_effect=refused):
+        with mock.patch.object(harness_limits, "run_agent", side_effect=refused):
             chief_front.submit(self.coordinator, "default", "retry enhancement", background=False)
         reply = self.entries()[-1]["text"]
         self.assertIn("unavailable until 02 Nov 2026 06:04", reply)
@@ -375,8 +374,7 @@ class TestFrontDoorSafety(ConversationCase):
 
     def test_an_ordinary_model_failure_still_says_try_again(self):
         from types import SimpleNamespace
-        from tessallite_bot.web import chief_chat
-        with mock.patch.object(chief_chat, "run_agent",
+        with mock.patch.object(harness_limits, "run_agent",
                                return_value=SimpleNamespace(exit_code=1, timed_out=False, message="")):
             chief_front.submit(self.coordinator, "default", "how are we doing?", background=False)
         self.assertIn("Send it again in a moment", self.entries()[-1]["text"])

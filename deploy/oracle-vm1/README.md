@@ -31,8 +31,11 @@ Elkabeer: `/root/work/checkouts/<repository>` and `/root/work/worktrees`. Team c
 all of this survives a container being recreated.
 
 On the VM: `/opt/agents/compose.override.yaml` (Elkabeer's command, ports 80/443, the
-read-only mount of `/opt/agents/elkabeer`) and `/opt/agents/elkabeer/` (the files of this
-folder).
+read-only mount of `/opt/agents/elkabeer`), `/opt/agents/elkabeer/` (the files of this
+folder) and `/opt/agents/elkabeer-config/` (root only): a copy of every settings backup
+(`backups/`) and of the settings in use (`config-current.toml`), mounted into Elkabeer only
+(`[paths] config_backup_mirror`). When Elkabeer's volume is lost, `setup.sh` restores the
+settings from it; the token `.env` is not copied there.
 
 ## Supervision
 
@@ -97,6 +100,22 @@ overwrites `config.toml` or `.env` once they exist.
 
 ## Restart
 
+Restart the bot cleanly: nothing new starts, the jobs and routine steps already running finish,
+then the bot restarts by itself and carries on where it was. `setup.sh` does this on its own
+when the checkout has newer code than the bot runs (step 9). In the conversation, ask the Chief
+of Staff to restart or pause the team.
+
+```bash
+BOT='set -a; . /root/.config/tessallite-bot/.env; set +a; cd /root/tessallite-bot/automation; /root/.venvs/tessallite-bot/bin/python -m tessallite_bot'
+$VM "sudo docker exec Elkabeer bash -c '$BOT service status'"            # drain state, running and checkout code, jobs running
+$VM "sudo docker exec Elkabeer bash -c '$BOT service drain --restart'"   # finish running work, then restart
+$VM "sudo docker exec Elkabeer bash -c '$BOT service drain --pause'"     # finish running work, then stay idle
+$VM "sudo docker exec Elkabeer bash -c '$BOT service resume'"            # take on new work again
+```
+
+Only when the bot does not respond (a running job is then left to its own process and collected
+after the restart):
+
 ```bash
 $VM sudo docker exec Elkabeer pkill -f 'tessallite_bot web'   # the bot is back within 5 s
 $VM sudo docker exec Elkabeer pkill -x caddy                   # Caddy, the same way
@@ -109,12 +128,14 @@ $VM sudo docker exec Elkabeer tail -f /root/.local/state/elkabeer/tessallite-bot
 ```bash
 $VM sudo docker exec Elkabeer git -C /root/tessallite-bot log --oneline -5
 $VM sudo docker exec Elkabeer git -C /root/tessallite-bot checkout <commit>   # detached
-$VM sudo docker exec Elkabeer pkill -f 'tessallite_bot web'
+$VM "sudo docker exec Elkabeer bash -c '$BOT service drain --restart'"   # restarts when idle
 ```
 
 Return to the current code with `git -C /root/tessallite-bot checkout main` and run
-`setup.sh`. A configuration change made from the pages keeps a backup next to
-`config.toml`; copy the backup back and restart the bot. To undo the deployment's compose
+`setup.sh`. Every settings change keeps a backup, in `/root/.local/share/tessallite-bot/backups`
+and on the VM in `/opt/agents/elkabeer-config/backups`. To go back to one, copy it over
+`/root/.config/tessallite-bot/config.toml` in Elkabeer: the bot reads the changed file before
+its next step (or ask the Chief of Staff to reload the settings); no restart is needed. To undo the deployment's compose
 change, remove `/opt/agents/compose.override.yaml` and run
 `cd /opt/agents && sudo docker compose up -d elkabeer`.
 
@@ -171,6 +192,19 @@ Sign in (or again, when GPT reports "Not logged in"):
 
 `/opt/agents/browser.env` (root only) holds that user and password for the Browser container.
 `codex_review` (GPT through the Codex sign-in) is the fallback reviewer.
+
+Every project's review reads the exact commit in a private GitHub mirror, never a pasted diff,
+so a review has no size limit:
+
+| Project | Repository on git.tessallite.io | GitHub mirror |
+|---|---|---|
+| `sample` | `tessallite/File-Commander` | `M-O-Othman/File-Commander-mirror` |
+| `tessallite` | `tessallite/tessallite-workspace` | `M-O-Othman/tessallite-workspace-mirror` |
+| `tessallite_bot` | `tessallite/tessallite-bot` | `M-O-Othman/tessallite-bot` |
+
+Forgejo push-mirrors every branch on each commit. Never push to a mirror by hand. After a mirror
+is added or edited in Forgejo, remove the `fetch = +refs/*:refs/*` line Forgejo writes into the
+repository's git config for it: with that line a sync deletes branches on both sides.
 
 ## The Tessallite loop
 

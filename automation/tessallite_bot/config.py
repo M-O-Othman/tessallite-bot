@@ -139,6 +139,8 @@ class PlannerConfig:
     timeout_seconds: int
     extra_instructions: str
     follow_up_requires_dependency: bool = True
+    # harnesses the Chief of Staff moves to when ``agent`` is refused for a provider reason
+    fallback_agents: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -194,6 +196,9 @@ class PathsConfig:
     database: Path
     plans_dir: Path
     local_work_dir: Path
+    # a second folder (on the host, outside the container) that keeps every settings backup
+    # and the settings in use (config_store.mirror); None: backups stay in the state folder
+    config_backup_mirror: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -205,6 +210,15 @@ class WebConfig:
     cors_origins: tuple[str, ...] = ()
     background_tick: bool = True
     background_tick_interval_seconds: float = 5.0
+
+
+# Every top-level section load_config reads.  Any other one stays in the file with no effect; it
+# is listed (Config.ignored_sections) rather than refused, so an old file still starts.
+KNOWN_SECTIONS = frozenset({
+    "actions", "agents", "aliases", "chat", "chief", "dispatch", "git", "machines", "modes",
+    "notifications", "operators", "paths", "planner", "plans", "repositories", "roles",
+    "scenarios", "schedules", "tools", "validation", "web", "worker",
+})
 
 
 @dataclass(frozen=True)
@@ -233,6 +247,8 @@ class Config:
     # the action catalogue and the roles (data/roles.toml with the file's [actions] and [roles])
     actions: dict[str, str] = field(default_factory=lambda: parse_roles(None, None)[0])
     roles: dict[str, RoleConfig] = field(default_factory=lambda: parse_roles(None, None)[1])
+    # top-level sections in the file that the program does not read (shown on the Settings page)
+    ignored_sections: tuple[str, ...] = ()
 
     # -- lookups ----------------------------------------------------------
     def agent(self, name: str) -> AgentConfig:
@@ -561,6 +577,7 @@ def _parse_paths(raw: dict[str, Any]) -> PathsConfig:
         database=_expand(_str(raw, "database", "paths", str(state_root / "state.sqlite3"))),
         plans_dir=_expand(_str(raw, "plans_dir", "paths", str(state_root / "plans"))),
         local_work_dir=_expand(_str(raw, "local_work_dir", "paths", str(state_root / "work"))),
+        config_backup_mirror=_expand(mirror) if (mirror := _str(raw, "config_backup_mirror", "paths", "")) else None,
     )
 
 
@@ -661,6 +678,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         follow_up_requires_dependency=_bool(
             planner_raw, "follow_up_requires_dependency", "planner", True
         ),
+        fallback_agents=_str_tuple(planner_raw.get("fallback_agents"), "planner.fallback_agents"),
     )
 
     dispatch = DispatchConfig(
@@ -728,6 +746,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         tools=parse_tools(raw.get("tools") or {}),
         actions=actions,
         roles=role_table,
+        ignored_sections=tuple(sorted(set(raw) - KNOWN_SECTIONS)),
     )
 
     _cross_validate(config)
@@ -767,6 +786,11 @@ def _cross_validate(config: Config) -> None:
         raise ConfigError(
             f"[planner].agent = {config.planner.agent!r} is not a configured agent "
             f"({', '.join(sorted(config.agents))})"
+        )
+    stray = [a for a in config.planner.fallback_agents if a not in config.agents]
+    if stray:
+        raise ConfigError(
+            f"[planner].fallback_agents names unconfigured agents: {', '.join(stray)}"
         )
     if not config.validation.allowed_modes:
         raise ConfigError("[validation].allowed_modes must list at least one mode")

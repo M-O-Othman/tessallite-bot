@@ -10,7 +10,7 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
-from . import narrator, watch
+from . import config_watch, narrator, watch
 
 if TYPE_CHECKING:
     from .coordinator import Coordinator
@@ -23,7 +23,8 @@ LOG = logging.getLogger("tessallite_bot.scheduler")
 
 def run_pass(coordinator: "Coordinator", loop: "LoopDriver") -> None:
     """One pass; a failing part is logged and never stops the others."""
-    for name, step in (("coordinator", coordinator.tick), ("routines", loop.tick),
+    for name, step in (("settings", lambda: config_watch.refresh(coordinator)),
+                       ("coordinator", coordinator.tick), ("routines", loop.tick),
                        ("narration", lambda: narrator.narrate(coordinator)),
                        ("watch", lambda: watch.maybe_start(coordinator))):
         try:

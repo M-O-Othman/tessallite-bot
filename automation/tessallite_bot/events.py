@@ -55,6 +55,11 @@ EVENT_KINDS = (
     "work_task_changed",
     "hub_findings_registered",
     "hub_registration_failed",
+    "config_reloaded",
+    "config_reload_failed",
+    "service_restart",
+    "service_drain",
+    "service_resumed",
 )
 
 

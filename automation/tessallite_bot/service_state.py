@@ -1,0 +1,157 @@
+"""A clean stop and resume of the service, instead of killing it.
+
+``drain`` asks the running service to start nothing new (no job is dispatched, no routine step
+starts) while the work already running finishes and is collected.  Then:
+
+* ``restart``: once nothing runs, the web service exits with ``RESTART_STATUS``; its supervisor
+  (systemd ``Restart=on-failure``, or the container's entry loop) starts it again, with the code
+  now in the checkout.  The request is cleared on that exit, and at start in case the service
+  was stopped some other way.
+* ``pause``: the service stays idle, also across restarts, until ``resume``.
+
+The request is a small file in the state folder, so the command needs no token and works while
+the web page is unreachable; the service reads it on every pass.  The service also records the
+commit it runs (``running.json``), so a deployment can tell whether it runs old code.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from . import events
+
+if TYPE_CHECKING:
+    from .config import Config
+    from .coordinator import Coordinator
+
+__all__ = ["RESTART_STATUS", "MODES", "apply", "request", "resume", "drain_mode", "record_running",
+           "running", "code_sha", "work_in_progress", "status"]
+
+RESTART_STATUS = 75          # EX_TEMPFAIL: a failure to systemd, so Restart=on-failure starts it again
+MODES = ("restart", "pause")
+CODE_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _drain_file(config: "Config") -> Path:
+    return config.paths.state_root / "drain.json"
+
+
+def _running_file(config: "Config") -> Path:
+    return config.paths.state_root / "running.json"
+
+
+def _write(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    os.replace(temp, path)
+
+
+def _read(path: Path) -> dict[str, Any] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def request(config: "Config", mode: str, by: str) -> dict[str, Any]:
+    if mode not in MODES:
+        raise ValueError(f"mode must be one of {', '.join(MODES)}")
+    data = {"mode": mode, "since": datetime.now(timezone.utc).isoformat(), "by": by}
+    _write(_drain_file(config), data)
+    return data
+
+
+def resume(config: "Config") -> bool:
+    """Clear a drain or pause; True when there was one."""
+    try:
+        _drain_file(config).unlink()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def drain_mode(config: "Config") -> str | None:
+    """"restart", "pause", or None when the service works normally."""
+    data = _read(_drain_file(config)) or {}
+    mode = data.get("mode")
+    return mode if mode in MODES else None
+
+
+def code_sha(root: Path = CODE_ROOT) -> str:
+    try:
+        out = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True,
+                             text=True, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def record_running(config: "Config") -> dict[str, Any]:
+    """At start: which commit this service runs; a restart request is now fulfilled."""
+    if drain_mode(config) == "restart":
+        resume(config)
+    data = {"sha": code_sha(), "pid": os.getpid(), "started_utc": datetime.now(timezone.utc).isoformat()}
+    _write(_running_file(config), data)
+    return data
+
+
+def running(config: "Config") -> dict[str, Any] | None:
+    return _read(_running_file(config))
+
+
+def work_in_progress(coordinator: "Coordinator", loop: Any) -> dict[str, int]:
+    """Jobs running on the machines, and routine steps under way in this service."""
+    with coordinator._lock:
+        jobs = coordinator.db.execute("SELECT COUNT(*) FROM jobs WHERE state = 'RUNNING'").fetchone()[0]
+    steps = len(getattr(loop, "_inflight", {}) or {})
+    return {"jobs": int(jobs), "steps": steps}
+
+
+def ready_to_restart(coordinator: "Coordinator", loop: Any) -> bool:
+    """A restart was asked and nothing runs any more: record it and say so."""
+    if drain_mode(coordinator.config) != "restart":
+        return False
+    if any(work_in_progress(coordinator, loop).values()):
+        return False
+    resume(coordinator.config)
+    with coordinator._lock:
+        events.record(coordinator.db, "service_restart", sha=(running(coordinator.config) or {}).get("sha", ""))
+        coordinator.db.commit()
+    return True
+
+
+def apply(coordinator: "Coordinator", action: str, mode: str | None, by: str) -> bool:
+    """"drain" (with mode "restart" or "pause") or "resume"; recorded as an event.  False when a
+    resume finds nothing drained or paused."""
+    if action == "drain":
+        request(coordinator.config, mode or "", by=by)
+        kind, detail = "service_drain", {"mode": mode, "by": by}
+    elif action == "resume":
+        if not resume(coordinator.config):
+            return False
+        kind, detail = "service_resumed", {"by": by}
+    else:
+        raise ValueError("action must be drain or resume")
+    with coordinator._lock:
+        events.record(coordinator.db, kind, **detail)
+        coordinator.db.commit()
+    return True
+
+
+def status(coordinator: "Coordinator", loop: Any = None) -> dict[str, Any]:
+    config = coordinator.config
+    data = _read(_drain_file(config)) or {}
+    current = running(config) or {}
+    checkout = code_sha()
+    return {
+        "drain": data.get("mode"), "drain_since": data.get("since"), "drain_by": data.get("by"),
+        "running_sha": current.get("sha", ""), "checkout_sha": checkout,
+        "new_code": bool(current.get("sha") and checkout and current.get("sha") != checkout),
+        "work": work_in_progress(coordinator, loop),
+    }

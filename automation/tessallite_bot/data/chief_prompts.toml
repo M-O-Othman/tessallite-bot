@@ -68,6 +68,17 @@ actions = """
     Change which roles a Bot holds (the whole new list, from the roles in your guidance). Only
     a Bot with a role that addresses findings (Fixer) is given a routine's fixes. The owner
     confirms with a button.
+{"type": "pause_work", "restart": false}
+    Stop the team cleanly: nothing new starts (no job, no routine step), and work already
+    running finishes. With "restart": true the service then restarts by itself (to run new
+    code); otherwise everything stays paused until resume_work. The owner confirms with a
+    button. Never needed for a settings change: those apply without a restart.
+{"type": "resume_work"}
+    Let new work start again after a pause.
+{"type": "reload_settings"}
+    Read the settings file again now, when the owner says it was changed outside the console
+    (a restored backup, an edit by hand). Changes are also picked up on their own before each
+    step; this does it at once. An invalid file is not applied, and you are told why.
 {"type": "switch_routine", "routine": "<routine id>", "on": true|false}
     Turn a routine on or off. The owner confirms with a button.
 {"type": "run_plan", "text": "<the owner's instruction, verbatim>", "understood": "<what you told the owner the team will do: the tool or model, the branch, the scope; empty if you restated nothing>"}
@@ -139,3 +150,20 @@ until_unknown = "the provider's limit is lifted"
 [suggestions]
 ask = ["How are we doing?", "What needs my attention?", "What did we finish today?", "Who is working on what?"]
 edit = ["Add branch  to the loop", "Build a routine that "]
+
+# What the Chief of Staff says after reload_settings.  {reason}: why the file was not applied.
+[reload]
+done = "I read the settings file again; what it says now is in use."
+invalid = "The settings file has an error, so I kept the settings in use: {reason}"
+
+# A clean stop (pause_work) and resume_work.
+[service]
+ask_pause = "Pause the team? Nothing new starts; the work already running finishes. Everything stays paused until you say to resume."
+ask_restart = "Restart the service cleanly? Nothing new starts; once the running work has finished, the service restarts and carries on where it was."
+button_pause = "Pause"
+button_restart = "Restart when idle"
+done_pause = "Paused: nothing new starts, and the running work finishes. Say resume when the team should carry on."
+done_restart = "Nothing new starts now. The service restarts as soon as the running work has finished, and carries on where it was."
+resumed = "Resumed: the team takes on new work again."
+not_paused = "The team was not paused; it is working normally."
+

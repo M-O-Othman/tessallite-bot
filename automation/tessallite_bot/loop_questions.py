@@ -13,8 +13,7 @@ import json
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, events, loop_adapters, loop_git, scenario_runs
-from .agents import run_agent
+from . import conversation, events, harness_limits, loop_adapters, loop_git, scenario_runs
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
 
@@ -42,8 +41,7 @@ def ask_chief(coordinator: "Coordinator", task: dict[str, Any], bot_name: str, q
     folder = config.paths.local_work_dir / "fixer-questions" / uuid.uuid4().hex
     folder.mkdir(parents=True, mode=0o700)
     (folder / "prompt.txt").write_text(prompt, encoding="utf-8")
-    agent = config.agent(config.planner.agent)
-    run = run_agent(agent, AgentContext(
+    _, run = harness_limits.run_chief(config, lambda agent: AgentContext(
         repo=repo, mode="read", plan_id="fixer-question", job_id=task["branch"],
         prompt_file=str(folder / "prompt.txt"), message_file=str(folder / "message.txt"),
         log_file=str(folder / "agent.log"), plan_file=str(folder / "prompt.txt"),

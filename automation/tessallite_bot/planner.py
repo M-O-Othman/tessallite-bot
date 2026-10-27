@@ -15,7 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .agents import AgentContext, run_agent
+from . import harness_limits
+from .agents import AgentContext
 from .branches import protected_set, protected_write_allowed
 from .config import Config, ConfigError
 from .config_sections import JOB_PURPOSES
@@ -483,7 +484,6 @@ def interpret_plan(
     default_repository: str | None = None,
 ) -> PlanInterpretation:
     """Run one planning pass and return validated jobs."""
-    agent = config.agent(config.planner.agent)
     work_dir.mkdir(parents=True, exist_ok=True)
     prompt_file = work_dir / "planner-prompt.txt"
     message_file = work_dir / "planner-message.txt"
@@ -494,7 +494,7 @@ def interpret_plan(
     )
     prompt_file.write_text(prompt, encoding="utf-8")
 
-    context = AgentContext(
+    agent, run = harness_limits.run_chief(config, lambda agent: AgentContext(
         repo=str(work_dir),
         mode="read",
         plan_id="plan",
@@ -504,9 +504,7 @@ def interpret_plan(
         log_file=str(log_file),
         plan_file=str(prompt_file),
         sandbox=agent.sandbox_by_mode.get("read", ""),
-    )
-
-    run = run_agent(agent, context, cwd=str(work_dir))
+    ), cwd=str(work_dir))
     if run.exit_code != 0:
         return PlanInterpretation(
             jobs=[],

@@ -15,6 +15,10 @@ conversation, a facts snapshot and the action catalogue, and returns
                      Save writes it, Change asks what to change, Discard drops it
 * ``ask_owner``      becomes a question card; the button sends its option's words as the
                      owner's reply
+* ``pause_work``     becomes a decision card; the owner's button drains the service (nothing new
+                     starts, running work finishes), then it restarts or stays paused
+* ``resume_work``    runs at once: new work starts again
+* ``reload_settings`` runs at once: the settings file is read again
 
 If the model is unavailable or its answer cannot be read, a read-only status answer from
 the records is given instead, so the owner never meets a dead end.  Model, Git and planner
@@ -31,7 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import conversation, roles, routine_design, routines, team_names
+from .. import config_watch, conversation, roles, routine_design, routines, team_names
 from ..config import ConfigError
 from ..loop_adapters import ProviderError, retry_at
 from ..content import load_toml
@@ -189,6 +193,7 @@ def respond(coordinator: "Coordinator", project: str | None, message: str, sourc
     question (``source="answer"``); slow: calls the model."""
     owner = source == "owner"
     try:
+        config_watch.refresh(coordinator)   # a settings file changed outside the service is read first
         with coordinator._lock:
             prompt = _prompt(coordinator, project, message, source)
         try:

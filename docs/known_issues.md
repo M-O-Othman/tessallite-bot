@@ -1,11 +1,33 @@
-## OPEN: a settings section the program does not read is accepted without a word
+## FIXED: a settings section the program does not read was accepted without a word
 
 `config.load` reads only the sections it knows and ignores any other top-level table, so a
-leftover or misspelt section stays in the file looking as if it had effect. Found 27 Oct while
-writing docs/architecture/configuration.md: the live file still has a `[gpt]` table (command,
-args, prompt_via, timeout) that nothing has read since review harnesses moved to
-`[agents.<id>]`. Refusing unknown sections would stop the service on such files, so the
-change needs the owner's decision (refuse, or warn on the Settings page).
+leftover or misspelt section stayed in the file looking as if it had effect (the live file has a
+`[gpt]` table nothing has read since review harnesses moved to `[agents.<id>]`). Owner, 27 Oct:
+warn. Fix: `Config.ignored_sections` (against `config.KNOWN_SECTIONS`); every Settings page shows
+them in a notice, `/api/settings` returns them and the service prints them at start.
+
+## FIXED: a settings file changed outside the service waited for a restart
+
+Only a save through the service applied at once; a restored backup or an edit by hand needed a
+restart, and VM 1's restarts were done by killing the process. Fix: `config_watch.refresh` before
+every scheduler pass and every Chief of Staff action (modification time and size); an invalid
+file keeps the running settings and is recorded once; the Chief of Staff's `reload_settings`.
+
+## FIXED: a usage limit on one harness stopped the whole team for days
+
+VM 1's Bots and its Chief of Staff all used one Codex account; from 27 Oct it was out of usage
+until 2 Nov, and every fix and decision waited, although the Bots allow Claude too. Fix:
+`harness_limits.py` records a refused harness per machine until the provider's time; fixes move
+to the Bot's next allowed harness and the Chief of Staff to `[planner] fallback_agents`.
+
+## FIXED: restarting the service meant killing it
+
+A deployment pulled new code but kept running the old one until someone killed the process, and
+only while no job ran. Fix: `service_state.py` (drain, pause, resume; the service records the
+commit it runs), `tessallite-bot service`, `/api/service`, the Chief of Staff's `pause_work` and
+`resume_work`; VM 1's `setup.sh` asks for a clean restart when the checkout moved on. The restart
+ends uvicorn from inside, not by a signal: a SIGTERM exit (status 143) is not restarted by
+systemd's `Restart=on-failure`.
 
 ## FIXED: the VM 1 configuration template no longer loaded
 

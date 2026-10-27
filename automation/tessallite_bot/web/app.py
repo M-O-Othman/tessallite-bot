@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import logging
+import os
+import signal
 import contextlib
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -16,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 
 from ..config import Config
 from ..coordinator import Coordinator
-from .. import scheduler
+from .. import config_store, scheduler, service_state
 from ..loop_driver import LoopDriver
 from .routes_bots import router as bots_router
 from .routes_chat import router as chat_router
@@ -48,6 +51,16 @@ async def start_background_scheduler(app: FastAPI) -> None:
         while True:
             await asyncio.sleep(interval)
             await asyncio.to_thread(scheduler.run_pass, coordinator, app.state.loop)
+            if await asyncio.to_thread(service_state.ready_to_restart, coordinator, app.state.loop):
+                # a clean restart: nothing runs any more; the supervisor starts the service again
+                # the server ends from inside: a signal would end the process as killed by it, which
+                # systemd's Restart=on-failure does not restart
+                app.state.exit_status = service_state.RESTART_STATUS
+                if app.state.server is not None:
+                    app.state.server.should_exit = True
+                else:   # pragma: no cover - served by something other than run_web_server
+                    os.kill(os.getpid(), signal.SIGTERM)
+                return
     except asyncio.CancelledError:  # pragma: no cover - shutdown path
         raise
 
@@ -60,6 +73,10 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         task = None
+        service_state.record_running(application.state.coordinator.config)
+        problem = config_store.mirror(application.state.coordinator.config)   # the host copy is current
+        if problem:
+            logging.getLogger(__name__).warning(problem)
         if application.state.coordinator.config.web.background_tick:
             task = asyncio.create_task(start_background_scheduler(application))
         try:
@@ -79,6 +96,8 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
     app.state.coordinator = coordinator
     app.state.loop = LoopDriver(coordinator)
     app.state.chief_in_background = True  # tests answer inline
+    app.state.exit_status = 0              # RESTART_STATUS after a clean restart (service_state)
+    app.state.server = None                # the uvicorn server, when run_web_server serves the app
 
     require_revalidation(app)
 

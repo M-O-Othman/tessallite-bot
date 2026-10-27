@@ -18,6 +18,7 @@ booleans, numbers, lists of those, and nested tables).
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import tempfile
@@ -27,6 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from . import config_watch
 from .config import Config, ConfigError, load_config
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -41,7 +43,10 @@ __all__ = [
     "save_text",
     "validate_text",
     "backups_dir",
+    "mirror",
 ]
+
+LOG = logging.getLogger(__name__)
 
 _BARE_KEY = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -192,6 +197,33 @@ def backups_dir(config: Config) -> Path:
     return config.paths.state_root / "backups"
 
 
+MIRROR_CURRENT = "config-current.toml"
+
+
+def mirror(config: Config, backup: Path | None = None) -> str | None:
+    """Copy a backup, and the settings in use, to ``[paths] config_backup_mirror``.
+
+    The second copy survives the loss of the state folder (a container's volume).  It never
+    stops a save: a failure is returned (and logged by the caller), not raised.
+    """
+    folder = config.paths.config_backup_mirror
+    if folder is None:
+        return None
+    try:
+        (folder / "backups").mkdir(parents=True, exist_ok=True, mode=0o700)
+        if backup is not None and backup.is_file():
+            target = folder / "backups" / backup.name
+            target.write_bytes(backup.read_bytes())
+            os.chmod(target, 0o600)
+        temp = folder / (MIRROR_CURRENT + ".tmp")
+        temp.write_bytes(config.source.read_bytes())
+        os.chmod(temp, 0o600)
+        os.replace(temp, folder / MIRROR_CURRENT)
+    except OSError as exc:
+        return f"the settings backup could not be copied to {folder}: {exc}"
+    return None
+
+
 def validate_text(text: str, source: Path) -> Config:
     """Load ``text`` as the configuration would be loaded, without saving it."""
     with tempfile.NamedTemporaryFile(
@@ -234,4 +266,8 @@ def save_text(coordinator: "Coordinator", text: str, label: str = "") -> dict[st
         os.chmod(temp, mode)
         os.replace(temp, source)
         coordinator.config = load_config(source)
+        config_watch.remember(coordinator)
+        problem = mirror(coordinator.config, backup)
+        if problem:
+            LOG.warning(problem)
         return {"backup": str(backup) if backup else None, "config": coordinator.config}

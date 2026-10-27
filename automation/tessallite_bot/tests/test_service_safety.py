@@ -32,14 +32,15 @@ class Case(unittest.TestCase):
 class TestExposure(Case):
     def test_network_bind_without_a_token_is_refused(self):
         cfg = self.config_with()
-        with mock.patch.object(server.uvicorn, "run") as run:
+        with mock.patch.object(server.uvicorn.Server, "run") as run:
             with self.assertRaises(SystemExit) as stop:
                 server.run_web_server(cfg, host="0.0.0.0")
             run.assert_not_called()
         self.assertIn("token", str(stop.exception))
 
     def test_loopback_without_a_token_and_network_with_one_are_served(self):
-        with mock.patch.object(server.uvicorn, "run") as run:
+        # served through uvicorn.Server, so a clean restart can end it from inside (service_state)
+        with mock.patch.object(server.uvicorn.Server, "run") as run:
             server.run_web_server(self.config_with(), host="127.0.0.1")
             server.run_web_server(self.config_with(token="t-123"), host="0.0.0.0")
         self.assertEqual(run.call_count, 2)

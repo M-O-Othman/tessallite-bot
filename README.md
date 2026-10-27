@@ -57,11 +57,15 @@ is read, and the fixer is given the record IDs (`issue_hub_project` on the proje
 `tessallite-bot hub-sync` registers findings missed while the Hub was down).
 
 A fix stopped by a provider error (capacity, rate or usage limit) keeps its unfinished work
-for the next attempt and does not use up the step's attempts; every process and container a
-job starts ends with the job. See the [user guide](docs/guides/user-guide.md).
+for the next attempt and does not use up the step's attempts; a harness out of usage is left
+until its limit ends, and the Bot (or the Chief of Staff, `[planner] fallback_agents`) carries on
+with its next allowed harness. Every process and container a job starts ends with the job. See
+the [user guide](docs/guides/user-guide.md).
 
 Run it as a service with [`deploy/systemd/tessallite-bot-web.service`](deploy/systemd/tessallite-bot-web.service)
-(see [deployment](docs/architecture/deployment.md)).
+(see [deployment](docs/architecture/deployment.md)). Restart it with
+`tessallite-bot service drain --restart` (running work finishes first; nothing is killed), pause
+it with `--pause` and `service resume`. A changed settings file is read without a restart.
 
 ## Tests
 
