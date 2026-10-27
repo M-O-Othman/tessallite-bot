@@ -105,7 +105,8 @@ def finished_work(coordinator: "Coordinator", project: str | None, limit: int, r
         policy = result.get("policy") or {}
         before, after = policy.get("branches_before") or {}, policy.get("branches_after") or {}
         out.append({
-            "bot": bot_name(config, job.operator or result.get("bot_id"), gone),
+            # a job without a Bot (a tool such as the GPT review) is named by its harness
+            "bot": bot_name(config, job.operator or result.get("bot_id"), gone) or job.agent,
             "purpose": job.purpose, "state": job.state, "finished_utc": row["finished_utc"][:16],
             "report": str(result.get("agent_message") or result.get("error") or "")[:report_chars],
             "pushed": [{"branch": branch, "commit": sha[:12]} for branch, sha in after.items()

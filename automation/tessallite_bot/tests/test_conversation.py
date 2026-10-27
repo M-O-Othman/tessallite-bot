@@ -615,6 +615,11 @@ class TestFinishedWork(ConversationCase):
         self.assertEqual([w["report"] for w in finished_work(self.coordinator, "default", 1, 100)], ["newer"])
         self.assertEqual(finished_work(self.coordinator, "another-project", 8, 100), [])
 
+    def test_a_job_without_a_bot_is_named_by_its_harness(self):
+        from tessallite_bot.web.chief_chat import finished_work
+        self.finished_job("P-1:J1", {"agent_message": "10 findings"}, operator=None)
+        self.assertEqual(finished_work(self.coordinator, "default", 8, 100)[0]["bot"], "fakeagent")
+
 
 class TestWslLaunchFailure(ConversationCase):
     def test_a_wsl_launch_failure_is_sent_again_and_windows_errors_are_readable(self):
