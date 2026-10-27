@@ -184,9 +184,12 @@ the reason; **Discard changes** goes back to the saved routine.
    CRITICAL and HIGH findings stop it, and the next converged branch merges while MEDIUM and LOW
    findings remain; with `trusted` among `clean_outcomes`, any finding stops it.
    Each integration review covers only what arrived since the previous one: the merge it
-   follows, or, after a fix round, the fixer's commits. The reviewer gets the previous report
+   follows, or, after a fix round, the fixer's commits.
+6. A branch's first review covers all its own work; after a fix round, a branch (the integration
+   branch too) is reviewed for the fixer's commits only. The reviewer gets the previous report
    with it and reports again any of its findings that the fix did not remove, so reviews stay
-   small and do not hit the review size limit (`max_diff_chars`).
+   small and a pasted diff stays within `max_diff_chars`. A step that succeeds has all its
+   attempts again the next time the run reaches it.
 
 **Findings go to the issue tracker when the review is read.** When a project names its Issue
 Hub project (`issue_hub_project`, and `issue_hub_repository` when it differs; Settings,

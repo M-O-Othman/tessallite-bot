@@ -503,3 +503,44 @@ registers what was missed. Configured per project (`issue_hub_project`).
   where it paused" (`data/narration.toml`). Guard:
   `test_a_resumed_run_continues_where_it_paused_not_at_a_new_review`. Tier: T0.
 
+## FIXED (2026-10-27): a branch's re-review grew until it hit the review size limit
+
+- After Faza3's second fix round, the re-review of `enhancement` (run #7 on VM 1) was refused:
+  153,509 characters against `max_diff_chars` 90,000. Every review of a branch measured the
+  whole branch from `main`, so each fix round made the next review larger.
+- Fixed: `loop_adapters.collect_fix()` records the reviewed commit for every run, and
+  `start_review()` measures a branch from it after a fix round, with the previous report
+  (`earlier_review`). The first review still covers the whole branch. Guard:
+  `tests/test_loop.py` `test_after_a_fix_a_branch_review_covers_the_fix_and_its_first_review_the_whole_branch`.
+  Tier: T2. On VM 1 the tessallite-bot project also reviews from its private GitHub mirror now,
+  so a large first review is not refused either.
+
+## FIXED (2026-10-27): a step's failed attempts outlived the step's success
+
+- Run #7's review lost an attempt at 01:59 (the false protected-branch stop), succeeded at
+  02:30, and at the next cycle was on "attempt 2 of 3": `attempts:<step>` was cleared only when
+  a blocked run was re-added. Fixed: `scenario_runs.complete()` clears the completed step's
+  attempts. Guard: `test_a_step_that_succeeds_has_all_its_attempts_the_next_time` (fails
+  without the fix). Tier: T1.
+
+## FIXED (2026-10-27): the Chief offered a settings change it cannot make
+
+- The Chief offered to "raise the limit" on the owner's "proceed", then turned it into a plan
+  of read-only jobs that changed nothing. Fixed: its instructions (`data/chief_prompts.toml`)
+  allow only changes its actions make, say plainly when it cannot, and forbid a run_plan that
+  changes the bot itself. Guard: none automated (model instruction).
+
+## FIXED (2026-10-27): a GPT review job was refused for the only machine that has GPT
+
+- In that plan the GPT review job was BLOCKED: "the workplan does not mention machine
+  'elkabeer'". `require_plan_mentions_machine` refused the only machine with the GPT agent.
+  Fixed: `planner.validate_jobs` accepts an unnamed machine when it is the only enabled one with
+  the job's agent and checkout. Guard: `tests/test_review_findings.py`
+  `test_the_only_machine_with_the_requested_tool_needs_no_mention`. Tier: T1.
+
+## FIXED (2026-10-27): "A task on any is waiting for your approval"
+
+- A job not yet placed on a machine was told as on a machine called "any". Fixed: it reads
+  "any machine" (`[words] any_machine` in `data/narration.toml`). Guard:
+  `test_a_job_not_yet_placed_is_told_as_on_any_machine`. Tier: T0.
+

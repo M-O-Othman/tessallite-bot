@@ -122,6 +122,13 @@ class TestNarrator(ConversationCase):
         self.assertIn("**demo-1** continues", self.entries()[-1]["text"])
         self.assertNotIn("review is queued", self.entries()[-1]["text"])
 
+    def test_a_job_not_yet_placed_is_told_as_on_any_machine(self):
+        narrator.narrate(self.coordinator)
+        events.record(self.db, "approval_required", machine="any", plan_id="P-1", mode="read")
+        self.db.commit()
+        narrator.narrate(self.coordinator)
+        self.assertEqual(self.entries()[-1]["text"], "A task on any machine is waiting for your approval")
+
     def test_a_repeated_sentence_is_written_once(self):
         narrator.narrate(self.coordinator)
         for _ in range(3):

@@ -42,6 +42,7 @@
 "job_blocked" = "A task on {machine} is blocked: {reason}"
 
 [words]
+any_machine = "any machine"
 no_findings = "no findings"
 routine_fallback = "loop"
 integration_fallback = "the integration branch"

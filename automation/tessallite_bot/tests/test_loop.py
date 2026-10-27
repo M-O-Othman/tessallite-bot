@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 
 import shutil
 import subprocess
@@ -227,6 +228,17 @@ class TestConfiguration(LoopCase):
         self.assertEqual(driver._free_bot("default", "loop"), "bo")
         driver._inflight[1] = {"bot": "bo", "scenario": "loop"}
         self.assertIsNone(driver._free_bot("default", "loop"), "a reviewer never takes a fix")
+
+    def test_a_step_that_succeeds_has_all_its_attempts_the_next_time(self):
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "task-attempts", sha=SHA)
+        event = run["event"]
+        self.coordinator.db.execute("UPDATE scenario_runs SET context_json = ? WHERE id = ?",
+                                    (json.dumps({f"attempts:{event}": 2}), run["id"]))
+        self.coordinator.db.commit()
+        task = scenario_runs.claim(self.coordinator, "review")
+        scenario_runs.complete(self.coordinator, task["run_id"], task["claim_token"], "reported",
+                               {"plan_id": "P-1", "report": "r", "counts": {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 0, "LOW": 0}})
+        self.assertNotIn(f"attempts:{event}", scenario_runs.get(self.coordinator, run["id"])["context"])
 
     def test_a_step_must_declare_the_outcomes_its_adapter_reports(self):
         text = self.coordinator.config.source.read_text().replace('reported = "assess"\n', "", 1)
@@ -565,11 +577,29 @@ class TestSoftwareMerge(LoopCase):
         self.assertNotIn("+integrated.txt", sent["text"], "the reviewed change is not reviewed again")
         self.assertIn("Earlier finding", sent["text"])
 
-    def test_a_branch_fix_keeps_measuring_the_whole_branch(self):
+    def test_after_a_fix_a_branch_review_covers_the_fix_and_its_first_review_the_whole_branch(self):
         fixed = self._commit(self.repo, "fix.txt", "task-one")
         _git("push", "origin", "task-one", cwd=self.repo)
         _, _, facts = self._collect(fixed)
-        self.assertNotIn("review_base", facts)
+        self.assertEqual(facts["review_base"], self.sha)
+        repository = SimpleNamespace(base_branch="main", review_by="diff", review_repository="", remote_url="")
+        sent = {}
+
+        def review(context):
+            task = {"project": "default", "branch": "task-one", "scenario": "loop", "tool": "review",
+                    "task": "Review", "context": context}
+            with mock.patch.object(type(self.config), "repository", lambda _self, name: repository), \
+                    mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)), \
+                    mock.patch.object(loop_adapters, "_start_plan",
+                                      lambda coordinator, project, text, job: sent.update(text=text) or "P"):
+                loop_adapters.start_review(self.coordinator, task)
+            return sent["text"]
+
+        first = review({})
+        self.assertIn("+task", first)                   # b.txt: the branch's own work
+        again = review({"review_base": facts["review_base"]})
+        self.assertIn("+fix.txt", again)
+        self.assertNotIn("+task", again, "the reviewed work is not reviewed again")
 
     def test_a_project_review_mode_must_be_known(self):
         from tessallite_bot.config_sections import parse_repositories

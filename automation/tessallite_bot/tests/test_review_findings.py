@@ -234,6 +234,15 @@ class TestMachineAliases(ConfigDrivenTestCase):
         _, problems = validate_jobs(config, {"jobs": [job("J1")]}, "Read the issues somewhere.")
         self.assertTrue(any("does not mention machine" in p for p in problems))
 
+    def test_the_only_machine_with_the_requested_tool_needs_no_mention(self):
+        # "ask GPT to review": GPT runs on one machine only, so choosing it assumes nothing
+        text = self.config_path.read_text()
+        beta = text.index("[machines.beta]")
+        self.config_path.write_text(text[:beta] + text[beta:].replace("enabled = true", "enabled = false", 1))
+        jobs, problems = validate_jobs(self.load(), {"jobs": [job("J1")]}, "Read the issues somewhere.")
+        self.assertEqual(problems, [])
+        self.assertEqual(jobs[0].machine, "alpha")
+
 
 class TestReviewTarget(WorkerCase):
     """TB-09: a review records the commits it was asked about, verified."""

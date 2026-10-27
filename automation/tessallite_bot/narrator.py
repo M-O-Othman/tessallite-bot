@@ -109,7 +109,8 @@ def sentence(coordinator: "Coordinator", event: dict[str, Any],
     evidence = _history(coordinator, detail.get("run_id")) if kind == "scenario_outcome" else {}
     values = {
         "branch": event.get("branch") or "",
-        "machine": event.get("machine") or detail.get("machine") or "",
+        # a job not yet placed ("any") is told as such, not as a machine called "any"
+        "machine": {"any": words["any_machine"]}.get(m := event.get("machine") or detail.get("machine") or "", m),
         # stored in the conversation: the Bot by id, named when the line is read (team_names.render)
         "bot": _token(coordinator, event.get("operator") or evidence.get("bot")) or words["bot_fallback"],
         "routine": (str(detail.get("scenario") or "").replace("_", " ") or words["routine_fallback"]),

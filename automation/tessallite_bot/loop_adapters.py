@@ -149,14 +149,14 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
     policy = coordinator.config.scenarios[task["scenario"]].policy
     severities = ", ".join((policy.blocking_severities + policy.minor_severities) if policy else ALL_SEVERITIES) or "LOW"
     integration = coordinator.config.scenarios[task["scenario"]].integration_branch
-    earlier = ""
     if integration and task["branch"] == integration:
         # the integration branch: only what arrived since its last reviewed or trusted point
         trust = scenario_runs.trust(coordinator, task["scenario"], task["project"], integration)
         base_args = {"since": task["context"].get("review_base") or trust.get("sha")}
-        earlier = _earlier_review(task["context"], cfg)
     else:
-        base_args = {"also": integration}
+        # a branch: all its own work first; after a fix round only the fix (review_base)
+        base_args = {"also": integration, "since": task["context"].get("review_base")}
+    earlier = _earlier_review(task["context"], cfg)
     if (repository.review_by or cfg.get("review_by", "diff")) == "repository":
         # the reviewer reads the exact commit in the hosted repository: no size limit
         base = loop_git.review_base(repo, repository.base_branch, head, **base_args)
@@ -177,8 +177,8 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
 
 
 def _earlier_review(context: dict[str, Any], cfg: dict[str, Any]) -> str:
-    """After a fix round the integration branch is reviewed from the commit reviewed before
-    (``review_base``), so the reviewer gets that review's report to check its findings are gone."""
+    """After a fix round a branch is reviewed from the commit reviewed before (``review_base``),
+    so the reviewer gets that review's report to check its findings are gone."""
     path = context.get("previous_report")
     if not path or not Path(path).is_file():
         return ""
@@ -336,9 +336,9 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
     facts = {"head_sha": pushed, "report_path": None, "counts": None, "resume_from": None,
              "fixer_question": None, "fixer_answer": None,
              "cycles": int(task["context"].get("cycles", 0)) + 1}
-    if task["context"].get("integration") and reviewed:
-        # the integration branch's next review covers the fix only, with the report it answers;
-        # measuring from the first point every round made each review larger than the last
+    if reviewed:
+        # the next review covers the fix only, with the report it answers; measuring the whole
+        # branch again every round made each review larger than the last
         facts.update(review_base=reviewed, previous_report=task["context"].get("report_path"))
     return True, evidence, facts
 

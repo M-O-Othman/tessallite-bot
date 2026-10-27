@@ -359,6 +359,9 @@ def validate_jobs(
                     for op in config.operators.values()
                     if op.machine == machine.name
                 )
+                # or the plan asks for a tool only this machine has ("GPT review"): no assumption
+                and [m.name for m in config.enabled_machines() if agent_name in m.agents
+                     and (repository is None or config.checkout(m, repository.name))] != [machine.name]
             ):
                 job_problems.append(
                     f"the workplan does not mention machine {machine.name!r}; refusing to "

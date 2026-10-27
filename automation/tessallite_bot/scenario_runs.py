@@ -328,6 +328,9 @@ def complete(
                     f"cannot accept outcome {outcome!r}: evidence {rule!r} is absent or failing"
                 )
         merged_context = json.loads(run["context_json"])
+        # the step is done: its passing failures are spent, so the next time the run reaches it
+        # (the next cycle) it has all its attempts; a failure that ends the step re-records them
+        merged_context.pop(f"attempts:{run['event']}", None)
         merged_context.update(context_patch or {})
         if len(json.dumps(merged_context)) > 64_000:
             raise ConfigError("scenario context must stay smaller than 64 KB")

@@ -15,8 +15,8 @@ review_agent = "gpt"
 review_mode = "read"
 fix_mode = "code"
 max_diff_chars = 90000
-# After a fix round the integration branch is reviewed from the commit reviewed before; the
-# earlier review's report goes with it, up to this many characters.
+# After a fix round a branch (the integration branch too) is reviewed from the commit reviewed
+# before; the earlier review's report goes with it, up to this many characters.
 earlier_report_chars = 20000
 # "repository": the reviewer opens the exact commit in the hosted GitHub repository
 # (no size limit; the reviewer's GitHub connection must reach the repository).
@@ -232,7 +232,7 @@ REVIEW_SEVERITIES: CRITICAL=<n> HIGH=<n> MEDIUM=<n> LOW=<n>
 REVIEW_SHA: {head_sha}
 """
 
-# Added to an integration review after a fix round ({earlier} above).
+# Added to a review after a fix round ({earlier} above).
 earlier_review = """
 This review covers only the commits since the previous review of this branch (commit
 {previous_sha}). That review's report is below. Check that every finding in it is fixed at
