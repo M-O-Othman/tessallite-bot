@@ -636,31 +636,29 @@ registers what was missed. Configured per project (`issue_hub_project`).
   `test_a_job_not_yet_placed_is_told_as_on_any_machine`. Tier: T0.
 
 
-## OPEN: tessallite-bot's `enhancement` and `bot-integration` branches were deleted from git.tessallite.io
+## FIXED (2026-10-27): the GitHub push mirror deleted tessallite-bot's loop branches on git.tessallite.io
 
-- Between 03:09 and 03:26 UTC on 27 Oct both branches disappeared from git.tessallite.io (and
-  then from the GitHub mirror, which copies it). Only `main` remained. Forgejo recorded no
-  branch deletion, and its branch table still listed both branches, so the refs were removed by
-  a git push that deleted them (for example `git push --mirror` or `--prune` from a clone that
-  had only `main`), not through the web page. The only pushes in that window were the other
-  session's pushes to `main` (4b3ae51 at 03:23). No tessallite-bot code or VM 1 script pushes
-  with `--mirror`, `--prune` or a deletion.
-- Effect: run #7's fix on VM 1 could not fetch `enhancement` and the run blocked after its
-  last attempt (03:28). Faza3's commits were kept in the server's object store.
-- Restored 03:3x: `enhancement` at 2a4058b and `bot-integration` at 76cd18b, exactly as before.
-- Forgejo's log shows only ordinary pushes to `main` from the owner's network in that window
-  (03:20:53, 03:23:30) and no deletion; a later push by the same session (03:31:58) left the
-  restored branches in place.
-- Found on the way: the GitHub push mirror's git remote still pushed `main` only (Forgejo keeps
-  the branch filter in the repository's git config as well as its database), and an orphaned
-  older mirror remote (with credentials in its URL and a `+refs/*:refs/*` fetch) was still
-  configured. Both corrected on the server (backup next to the Forgejo data); GitHub now has all
-  three branches, which the GPT review needs.
-- Guard (applied 27 Oct): Forgejo branch protection on `bot-integration` and `enhancement`:
-  they cannot be deleted or force-pushed; ordinary pushes by every account with write access
-  (the fixers, the loop's merge) stay allowed. A new loop branch needs its own rule.
-- Open: who or what removed the branches.
-
+- Between 03:09 and 03:26 UTC on 27 Oct `enhancement` and `bot-integration` vanished from
+  git.tessallite.io and GitHub (not the first time). Forgejo recorded no deletion and still
+  listed both branches. Run #7 on VM 1 blocked because its fix could not fetch the branch.
+- Root cause, reproduced in a sandbox with the server's exact remote settings: Forgejo's push
+  mirror remote had `fetch = +refs/*:refs/*` and `mirror = true`, and the mirror's branch
+  filter (`main`) limited its push refspec. A sync runs `git push --force --mirror`, which
+  deletes every GitHub branch outside the filter; because of the fetch refspec, git then
+  "updates the tracking refs", which are the server's own branches, and deletes them too.
+  No receive hook runs, so Forgejo's branch table and branch protection never see it.
+- Trigger this time: at 03:08 `enhancement` and `bot-integration` were pushed to GitHub by hand
+  (for the GPT review) while the filter was still `main`; the sync after the 03:20 push removed
+  them on both sides. Earlier losses fit the same pattern (an old all-branches mirror remote put
+  branches on GitHub; the `main`-only mirror then removed them everywhere).
+- Fixed on the server (backups in /var/lib/forgejo/mirror-config-backups-20261027): every push
+  mirror (tessallite-bot, tessallite-workspace, chatgpt-cli, tessallite-issue-hub) pushes all
+  branches and tags, and its `fetch` line is removed, so a mirror push can never change the
+  server's branches even if a filter is set again. The orphaned old tessallite-bot mirror
+  remote was removed. Branches restored at their last commits; Forgejo protection on
+  `bot-integration` and `enhancement` stays, but it does not stop this kind of deletion.
+- Watch: editing a push mirror in Forgejo's settings may write the `fetch` line again; check
+  `git config --get-regexp remote` in the repository afterwards.
 ## FIXED (2026-10-27): the watch left the Chief guessing where a blocked run's branch was
 
 - At 04:10 the watch reported run #7 (blocked: "couldn't find remote ref enhancement") and the
