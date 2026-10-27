@@ -252,9 +252,20 @@ def _records_note(coordinator: "Coordinator", task: dict[str, Any]) -> str:
     cfg = settings()["issue_hub"]
     records = task["context"].get("hub_records") or {}
     if not records:
-        return cfg["fix_no_records"].strip()
-    lines = "\n".join(f"- {number}: {issue}" for number, issue in sorted(records.items(), key=lambda r: int(r[0][1:])))
-    return cfg["fix_records"].strip().format(records=lines)
+        note = cfg["fix_no_records"].strip()
+    else:
+        lines = "\n".join(f"- {number}: {issue}" for number, issue in sorted(records.items(), key=lambda r: int(r[0][1:])))
+        note = cfg["fix_records"].strip().format(records=lines)
+    report_path = task["context"].get("report_path")
+    report = Path(report_path).read_text(encoding="utf-8", errors="replace") if report_path and Path(report_path).is_file() else ""
+    conflict = task["context"].get("merge_conflict") or {}
+    nearby = issue_hub.open_records(coordinator, task["project"], task["branch"], report,
+                                    skip=set(records.values()), extra_files=conflict.get("files") or [])
+    if nearby:
+        listed = "\n".join(f"- {r['issue_id']} [{r['severity']}] {r['refs'] or '-'}: {r['title']}"
+                           + ("" if r["own"] else f" (from {r['branch']})") for r in nearby)
+        note += "\n\n" + cfg["fix_nearby"].strip().format(records=listed)
+    return note
 
 
 def _hand_on(coordinator: "Coordinator", plan_id: str, saved: dict[str, Any] | None, cfg: dict[str, Any]) -> None:

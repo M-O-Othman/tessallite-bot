@@ -243,3 +243,36 @@ class TestBatchWaitsForADecision(LoopCase):
                 self.coordinator.db.commit()
             driver._close_merge_batches()
         self.assertIsNone(merge_batch.open_batch(self.coordinator, scenario, "default"))
+
+
+class TestIntegrationMinorFindings(LoopCase):
+    def setUp(self):
+        super().setUp()
+        source = self.coordinator.config.source
+        text = source.read_text()
+        text = text.replace('trust_outcomes = ["trusted", "waived"]',
+                            'trust_outcomes = ["trusted", "waived", "trusted_with_findings"]', 1)
+        text = text.replace('[scenarios.loop.steps.integration_assess.outcomes]\n',
+                            '[scenarios.loop.steps.integration_assess.outcomes]\n'
+                            'trusted_with_findings = "integration_fix"\n', 1)
+        source.write_text(text)
+        self.coordinator.config = load_config(source)
+
+    def test_minor_findings_go_to_a_fixer_while_trusted_and_stop_after_the_cap(self):
+        from tessallite_bot import loop_driver
+        driver = loop_driver.LoopDriver(self.coordinator)
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "loop-integration", sha=SHA,
+                                    start_event="integration_assess", context={"head_sha": SHA})
+        task = scenario_runs.claim(self.coordinator, "chief")
+        minor = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 2, "LOW": 0}
+        self.assertEqual(driver._with_findings(task, "trusted", minor),
+                         ("trusted_with_findings", {"minor_fix_rounds": 1}))
+        self.assertEqual(driver._with_findings(task, "trusted", dict.fromkeys(minor, 0)), ("trusted", {}))
+        task["context"]["minor_fix_rounds"] = 2   # the cap is reached: trusted, done
+        self.assertEqual(driver._with_findings(task, "trusted", minor), ("trusted", {}))
+        del task["context"]["minor_fix_rounds"]
+        outcome, extra = driver._with_findings(task, "trusted", minor)
+        driver._finish(task, outcome, {"reason": "ok"}, extra, literal=True)
+        state = scenario_runs.get(self.coordinator, run["id"])
+        self.assertEqual(state["event"], "integration_fix")
+        self.assertTrue(scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")["trusted"])

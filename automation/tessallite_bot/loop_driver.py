@@ -447,6 +447,23 @@ class LoopDriver:
         every = max(1, int(loop_adapters.settings().get("priority_reset_after_cycles", 5)))
         return int(context.get("cycles", 0) or 0) % every
 
+    def _with_findings(self, task: dict[str, Any], outcome: str, counts: dict[str, int]) -> tuple[str, dict[str, Any]]:
+        """A trust decision that leaves MEDIUM/LOW findings becomes "<outcome>_with_findings" when the
+        step declares it (the owner: they do not block merges, but are fixed while the branch is
+        trusted), at most max_minor_fix_rounds times per run, so reviews that keep finding new minor
+        findings cannot hold it for ever."""
+        cfg = loop_adapters.settings()
+        scenario = self.coordinator.config.scenarios[task["scenario"]]
+        policy = scenario.policy
+        variant = f"{outcome}{cfg.get('with_findings_suffix', '_with_findings')}"
+        rounds = int((task.get("context") or {}).get("minor_fix_rounds", 0))
+        minor = sum(int(counts.get(s, 0) or 0) for s in (policy.minor_severities if policy else ()))
+        if (policy is None or outcome not in policy.trust_outcomes or not minor
+                or variant not in (task.get("outcomes") or {})
+                or rounds >= int(cfg.get("max_minor_fix_rounds", 2))):
+            return outcome, {}
+        return variant, {"minor_fix_rounds": rounds + 1}
+
     def _decide_by_policy(self, task: dict[str, Any], why: str) -> bool:
         """The Chief of Staff's model is unavailable: apply the routine's rules when they leave
         one outcome (data/loop_prompts.toml policy_decides_when_chief_unavailable)."""
@@ -464,7 +481,8 @@ class LoopDriver:
                   f"{why[:200]}")
         evidence = {"decision": outcome, "final": outcome, "reason": reason, "counts": counts,
                     "decided_by": "policy"}
-        self._finish(task, outcome, evidence, {"decision": evidence, "hold_until": None}, literal=True)
+        outcome, extra = self._with_findings(task, outcome, counts)
+        self._finish(task, outcome, evidence, {"decision": evidence, "hold_until": None, **extra}, literal=True)
         return True
 
     def _retry_transient(self, task: dict[str, Any], reason: str, evidence: dict[str, Any]) -> None:
@@ -550,7 +568,8 @@ class LoopDriver:
         try:
             if adapter == "chief_of_staff":
                 outcome, evidence = loop_adapters.decide(self.coordinator, task)
-                self._finish(task, outcome, evidence, {"decision": evidence}, literal=True)
+                outcome, extra = self._with_findings(task, outcome, evidence.get("counts") or {})
+                self._finish(task, outcome, evidence, {"decision": evidence, **extra}, literal=True)
             else:
                 evidence = loop_adapters.merge(self.coordinator, task)
                 # untrust the integration branch and queue its review before the merge step is

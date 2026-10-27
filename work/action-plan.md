@@ -202,5 +202,5 @@ user guide, known issues, config example.
 | Item | Status |
 |---|---|
 | Fix prompt / role: all in-scope findings | done 67e2ed1 |
-| A. nearby open records in fix prompt | planned |
-| B. integration minors fixed while trusted, capped | planned |
+| A. nearby open records in fix prompt | done |
+| B. integration minors fixed while trusted, capped | done (routine: trusted_with_findings) |

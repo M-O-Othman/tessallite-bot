@@ -88,6 +88,12 @@ max_queue_wait_minutes = 90
 # approves: the approval) is taken by those rules and recorded as such; one that needs judgment
 # (a waiver) waits for the Chief of Staff.
 policy_decides_when_chief_unavailable = true
+# A trust decision that leaves MEDIUM/LOW findings goes to the step's "<outcome>_with_findings"
+# outcome when the step declares it (for example trusted_with_findings -> fix_integration): the
+# branch is trusted, and a fixer fixes the minor findings.  At most max_minor_fix_rounds such
+# rounds per run, then the outcome stays as decided.
+with_findings_suffix = "_with_findings"
+max_minor_fix_rounds = 2
 
 # The project's issue tracker (repository issue_hub_project): every finding of a loop review is
 # registered when the review is read (issue_hub.py).  The record is written from this template;
@@ -121,6 +127,17 @@ evidence.
 fix_records = """
 Issue Hub records for the findings in the report (already registered; update these records
 with your fix and evidence, and do not register these findings again):
+{records}
+"""
+# Other open records near the fix: this branch's, and other branches' in the folders its findings
+# touch (owner: fixers attend to issues in the proximity of their work, before or after a merge).
+# Placeholder {records}, one "- Bug-N [SEVERITY] file:line: title (from branch)" a line.
+max_nearby_records = 20
+open_records_scan = 500
+fix_nearby = """
+Other open tracker records near your work (earlier reviews of this branch, and branches already
+merged).  Address those within your task the way you would an issue you find while working, and
+update their records with the fix and evidence; leave the others as they are:
 {records}
 """
 fix_no_records = "None of the findings has a tracker record yet; register them as the project's rules require."

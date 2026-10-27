@@ -5,8 +5,9 @@ and safe", so minor findings were often left: of 194 loop-registered Hub records
 were open, about 60 of them MEDIUM/LOW on branches already merged. The owner's rule: every finding
 within the branch's task is addressed; MEDIUM and LOW only do not block the merge. Fix: the fix
 prompt and the fixer role say so; out-of-scope findings are recorded as such in the tracker.
-OPEN: findings left on a branch approved with minor findings still reach no fixer after the merge
-(see work/action-plan.md, minor-findings follow-up).
+Follow-up (owner's choices): a fix job is given the open records near its work, including merged
+branches' (`issue_hub.open_records`); the integration branch's minor findings are fixed while it is
+trusted (`trusted_with_findings`, at most `max_minor_fix_rounds` per batch).
 
 ## FIXED: with the Chief of Staff's model out of quota, clean branches could not merge
 

@@ -252,6 +252,17 @@ and HIGH first. MEDIUM and LOW findings do not block a merge, but they are fixed
 outside the branch's task is recorded in the issue tracker as out of scope for the branch, with
 the reason, instead of being fixed there.
 
+A fix job is also given the open tracker records near its work: earlier records of its own
+branch, and records of branches already merged (and of the integration branch) in the folders its
+findings touch. The fixer addresses those within its task, as it would an issue it finds while
+working, and updates their records (`max_nearby_records` in `data/loop_prompts.toml`).
+
+The integration branch's MEDIUM and LOW findings are fixed while it is trusted: a trust decision
+that leaves them goes to `trusted_with_findings` (in the Tessallite loop, to `fix_integration`),
+the branch stays trusted, and merges wait for that one fix and its review. At most
+`max_minor_fix_rounds` (2) such rounds per batch, so reviews that keep finding new minor findings
+cannot hold merges back for ever.
+
 Fixers run focused tests: the tests of the code they changed and of its direct callers and
 consumers. A full suite or whole CI job runs only when the change carries a risk focused tests
 cannot cover (a shared module, a migration or schema change, a security, tenant or row-security

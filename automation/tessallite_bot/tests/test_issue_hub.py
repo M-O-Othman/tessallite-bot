@@ -28,8 +28,10 @@ records = json.loads(store.read_text()) if store.exists() else []
 args = sys.argv[1:]
 if Path(__file__).with_suffix(".down").exists():
     print(json.dumps({{"ok": False, "message": "hub down"}})); sys.exit(1)
-branch = args[args.index("--branch") + 1]
-if "find" in args:
+branch = args[args.index("--branch") + 1] if "--branch" in args else None
+if "find" in args and "--status" in args:   # a listing of open records
+    print(json.dumps({{"ok": True, "items": [r for r in records if r.get("status", "OPEN") == "OPEN"]}}))
+elif "find" in args:
     query = args[args.index("find") + 1]
     hits = [r for r in records if r["branch"] == branch and r["title"] == query]
     print(json.dumps({{"ok": True, "items": hits}}))
@@ -37,6 +39,7 @@ elif "create" in args:
     body = Path(args[args.index("--description-file") + 1]).read_text()
     record = {{"issue_id": f"Bug-{{len(records) + 1}}", "branch": branch, "title": args[args.index("--title") + 1],
               "severity": args[args.index("--severity") + 1], "body": body,
+              "refs": args[args.index("--refs") + 1] if "--refs" in args else None,
               "tags": [args[i + 1] for i, a in enumerate(args) if a == "--tag"]}}
     records.append(record)
     store.write_text(json.dumps(records))
@@ -110,7 +113,7 @@ class TestRegistration(HubCase):
 
 class TestFixerAndSync(HubCase):
     def test_the_fixer_is_given_the_record_ids(self):
-        task = {"project": "default", "context": {"hub_records": {"F2": "Bug-9", "F10": "Bug-12"}}}
+        task = {"project": "default", "branch": "task-a", "context": {"hub_records": {"F2": "Bug-9", "F10": "Bug-12"}}}
         note = loop_adapters._records_note(self.coordinator, task)
         self.assertIn("- F2: Bug-9\n- F10: Bug-12", note)
         self.assertIn("do not register these findings again", note)
@@ -128,3 +131,23 @@ class TestFixerAndSync(HubCase):
                          {"F1": "Bug-1", "F2": "Bug-2"})
         self.assertEqual(issue_hub.sync_open_runs(self.coordinator), lines)   # twice is harmless
         self.assertEqual(len(self.records()), 2)
+
+
+class TestNearbyRecords(HubCase):
+    def test_a_fix_is_told_of_open_records_of_its_branch_and_nearby_merged_ones(self):
+        issue_hub.register(self.coordinator, "default", "merged-branch",
+                           "- [MEDIUM] F1: shared/impact.py:9 - Left over. Why.\n"
+                           "- [LOW] F2: elsewhere/x.py:1 - Far away. Why.\n", plan_id="P-1", head_sha=SHA)
+        own = issue_hub.register(self.coordinator, "default", "task-a", REPORT.format(sha=SHA),
+                                 plan_id="P-2", head_sha=SHA)
+        near = issue_hub.open_records(self.coordinator, "default", "task-a", REPORT.format(sha=SHA),
+                                      skip={own["F1"]})
+        listed = {(r["issue_id"], r["own"]) for r in near}
+        self.assertIn((own["F2"], True), listed)            # its own open record, not in this report's list
+        self.assertNotIn(own["F1"], {r["issue_id"] for r in near})
+        nearby = [r for r in near if not r["own"]]
+        self.assertEqual([(r["refs"], r["branch"]) for r in nearby], [("shared/impact.py:9", "merged-branch")])
+
+    def test_an_unreachable_tracker_lists_nothing(self):
+        self.hub.with_suffix(".down").write_text("")
+        self.assertEqual(issue_hub.open_records(self.coordinator, "default", "task-a", REPORT.format(sha=SHA)), [])
