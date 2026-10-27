@@ -596,3 +596,13 @@ registers what was missed. Configured per project (`issue_hub_project`).
   they cannot be deleted or force-pushed; ordinary pushes by every account with write access
   (the fixers, the loop's merge) stay allowed. A new loop branch needs its own rule.
 - Open: who or what removed the branches.
+
+## FIXED (2026-10-27): the watch left the Chief guessing where a blocked run's branch was
+
+- At 04:10 the watch reported run #7 (blocked: "couldn't find remote ref enhancement") and the
+  Chief told the owner "the records do not explain the fetch failure" and offered to
+  investigate, although the branch had been restored at the same commit. The watch said where a
+  blocked run's branch was only when it had moved.
+- Fixed: `watch._note_new_commits()` always states it: not on the remote, on the remote at the
+  commit the run had (adding it again resumes the run), or moved. Guard: `tests/test_watch.py`
+  (unchanged, moved, gone). Tier: T1.

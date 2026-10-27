@@ -100,9 +100,21 @@ class TestFindings(WatchCase):
             fake["remote_sha"].return_value = "e1a31aef" + "0" * 32
             moved = watch.findings(self.coordinator, NOW)
         self.assertEqual([f["kind"] for f in unchanged], ["run_blocked"])
+        self.assertIn("enhancement is on the remote at the commit the run had", unchanged[0]["text"])
         self.assertEqual([f["kind"] for f in moved], ["run_blocked_moved"])
         self.assertIn("has new commits since it was blocked (now e1a31aef0000", moved[0]["text"])
         self.assertNotEqual(unchanged[0]["key"], moved[0]["key"], "a moved branch is a new finding")
+
+    def test_a_blocked_run_whose_branch_is_gone_says_so(self):
+        run_id = self.run_row("BLOCKED", NOW - timedelta(minutes=5), subject="enhancement")
+        self.db.execute("UPDATE scenario_runs SET context_json = ? WHERE id = ?",
+                        (json.dumps({"head_sha": "2a4058bc" + "0" * 32}), run_id))
+        self.db.commit()
+        with mock.patch.multiple(watch.loop_git, local_checkout=mock.DEFAULT, fetch=mock.DEFAULT,
+                                 remote_sha=mock.DEFAULT) as fake:
+            fake["remote_sha"].return_value = None
+            found = watch.findings(self.coordinator, NOW)
+        self.assertIn("enhancement is not on the remote now", found[0]["text"])
 
     def test_a_project_without_a_local_checkout_still_reports_the_blocked_run(self):
         run_id = self.run_row("BLOCKED", NOW - timedelta(minutes=5))

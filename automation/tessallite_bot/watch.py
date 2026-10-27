@@ -93,8 +93,17 @@ def _note_new_commits(coordinator: "Coordinator", found: list[dict[str, Any]]) -
                 heads[project] = repo
             except ConfigError:
                 heads[project] = None
-        sha = loop_git.remote_sha(heads[project], item["branch"]) if heads[project] else None
-        if sha and sha != item["known_sha"].lower():
+        if not heads[project]:
+            continue
+        sha = loop_git.remote_sha(heads[project], item["branch"])
+        # where the branch is now, so the Chief need not guess (a run that could not fetch its
+        # branch is ready again once the branch is back at the commit it had)
+        if sha is None:
+            item["text"] += f"; {item['branch']} is not on the remote now"
+        elif sha == item["known_sha"].lower():
+            item["text"] += (f"; {item['branch']} is on the remote at the commit the run had "
+                             f"({sha[:12]}): adding it again resumes the run")
+        else:
             item["key"] += f":moved:{sha}"
             item["kind"] = "run_blocked_moved"
             item["text"] += (f"; {item['branch']} has new commits since it was blocked (now {sha[:12]}, "
