@@ -29,37 +29,55 @@ is checked by fixed code against your settings before it takes effect. Actions t
 
 ### The picture
 
+The controller is in the middle of everything: even your chat with the Chief of Staff passes
+through it. Every connection is shown in both directions where it goes both ways.
+
 ```
-                       ┌──────────────────────────────────────────────┐
-   You  ── chat ──────►│  Chief of Staff                       [AI]   │
-        ◄── replies ───│  understands you, proposes actions,          │
-        ◄── buttons ───│  decides review outcomes, answers Bots       │
-                       └───────────────┬──────────────────────────────┘
-                                       │ proposals
-                                       ▼
-                       ┌──────────────────────────────────────────────┐
-                       │  The controller                      [CODE]  │
-   Your settings ─────►│  checks every proposal against your rules,   │
-   [CONFIG]            │  runs routines step by step, keeps records,  │
-                       │  merges exact reviewed commits, tells you    │
-                       └──────┬───────────────────┬───────────────────┘
-                              │ jobs              │ review requests
-                              ▼                   ▼
-                 ┌───────────────────────┐  ┌───────────────────────┐
-                 │  Bots on your         │  │  Reviewer             │
-                 │  machines      [AI]   │  │  (for example GPT)    │
-                 │  write and fix code,  │  │                 [AI]  │
-                 │  run tests, push      │  │  reads a commit,      │
-                 └──────────┬────────────┘  │  reports findings     │
-                            │               └───────────┬───────────┘
-                            ▼                           │
-                 ┌───────────────────────┐              │
-                 │  Your Git repository  │◄─────────────┘
-                 └───────────────────────┘
-                 ┌───────────────────────┐
-                 │  Issue tracker        │◄── every review finding is recorded  [CODE]
-                 └───────────────────────┘
+                                ┌──────────────────────────────┐
+                                │ You                          │
+                                └─────────┬───────────┬────────┘
+                                          │           ▲
+                                          │           │ A
+                                          ▼           │
+┌──────────────────────┐   B    ┌─────────────────────┴────────┐   C    ┌──────────────────────┐
+│ Your settings        │───────►│ The controller        [CODE] │───────►│ Chief of Staff       │
+│             [CONFIG] │◄───────│ runs routines, records       │◄───────│                 [AI] │
+└──────────────────────┘        └─┬─┬───────┬──────────┬────┬─┬┘        └──────────────────────┘
+                                  │ │       ▲          │    │ ▲
+                    F             │ │       │          │    │ │
+            ┌─────────────────────┘ │  D    │          │    │ │ E
+            │                       │       │          │    │ │
+            ▼                       ▼       │          │    ▼ │
+┌──────────────────────┐      ┌─────────────┴──────┐   │  ┌───┴──────────────────┐
+│ Issue tracker        │  G   │ Bots          [AI] │   │  │ Reviewer        [AI] │
+│                      │◄─────│ write, fix, push   │   │  │ reads one commit     │
+└──────────────────────┘      └───────┬─────┬──────┘   │  └───────┴──────────────┘
+                                      │     ▲          │          ▲
+                                      │ H   │          │J         │ I
+                                      │     │          │          │
+                                      ▼     │          ▼          │
+                              ┌─────────────┴─────────────────────┬──────────────┐
+                              │ Your Git repository                              │
+                              └──────────────────────────────────────────────────┘
 ```
+
+| | From → to | What travels |
+|---|---|---|
+| **A** | You → controller | Your messages and your button presses |
+| | Controller → you | The Chief of Staff's replies, buttons to press, activity lines ("review started", "merged") |
+| **B** | Settings → controller | Machines, projects, team, tools, routines and their rules, read before every action |
+| | Controller → settings | Changes you approve (in the Settings pages or with a button in chat), checked, then saved |
+| **C** | Controller → Chief of Staff | Your message with the current facts; a review to decide; a Bot's question |
+| | Chief of Staff → controller | A reply and proposed actions; a decision; an answer. The controller checks each one |
+| **D** | Controller → Bots | A job: the branch, the task, the findings to fix, the rules to follow |
+| | Bots → controller | The result: pushed, stopped with a question, or failed (with its unfinished work kept) |
+| **E** | Controller → reviewer | A review request naming one exact commit |
+| | Reviewer → controller | The review report, with findings counted by severity |
+| **F** | Controller → issue tracker | Every finding of every review, recorded as soon as the report is read |
+| **G** | Bots → issue tracker | Updates to those records: the fix and its evidence |
+| **H** | Repository ⇄ Bots | Bots pull their branch and push their fixes |
+| **I** | Repository → reviewer | The reviewer reads the exact commit it was asked about |
+| **J** | Controller → repository | The controller merges approved branches into the integration branch (it also reads branch tips) |
 
 ### Where AI is used, and what fixed code does around it
 
