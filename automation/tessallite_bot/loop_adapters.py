@@ -17,6 +17,7 @@ import base64
 import json
 import re
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -270,6 +271,7 @@ def collect_review(coordinator: "Coordinator", plan_id: str, head_sha: str | Non
         provider_error = transient_error(result or {})
         if provider_error:
             evidence["transient"] = provider_error   # a rate limit, not the review's fault
+            evidence["retry_at"] = _iso(retry_at(provider_error))
         elif machine_error(evidence["error"]):
             evidence.update(transient=machine_error(evidence["error"]), machine_fault=True)
         return False, evidence, {}
@@ -310,6 +312,7 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
         provider_error = transient_error(result or {})
         if provider_error:
             evidence["transient"] = provider_error
+            evidence["retry_at"] = _iso(retry_at(provider_error))
         elif machine_error(evidence["error"]):
             evidence.update(transient=machine_error(evidence["error"]), machine_fault=True)
         if (result or {}).get("error") == "agent timed out":
@@ -378,6 +381,42 @@ def machine_error(error: Any) -> str:
     return text[:300] if text and any(p.search(text) for p in patterns) else ""
 
 
+class ProviderError(ConfigError):
+    """The Chief of Staff's model refused for a provider reason (a usage or rate limit)."""
+
+    def __init__(self, line: str) -> None:
+        self.line = line
+        super().__init__(f"the Chief of Staff's model is unavailable: {line}")
+
+
+RETRY_AT = re.compile(r"try again (?:at|after) (.+?)(?:\.\s*$|$)", re.IGNORECASE)
+
+
+def retry_at(line: str) -> datetime | None:
+    """When a provider's limit message says to try again ("... try again at Nov 2nd, 2026 6:04 AM.")."""
+    found = RETRY_AT.search(line or "")
+    if not found:
+        return None
+    text = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", found.group(1).strip().rstrip("."))
+    for fmt in settings().get("retry_at_formats", []):
+        try:
+            moment = datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+        # the provider names its own local time; read it as this machine's local time
+        return moment.astimezone() if moment.tzinfo is None else moment
+    return None
+
+
+def _iso(moment: datetime | None) -> str | None:
+    return moment.isoformat() if moment else None
+
+
+def _provider_line(text: str) -> str:
+    """A provider-error line among the last lines of an agent's output, or ''."""
+    return transient_error({"commands": [{"argv": ["<agent>"], "output": text}]})
+
+
 def transient_error(result: dict[str, Any]) -> str:
     """The agent's provider-error line (capacity, rate or usage limit), or ''.
 
@@ -426,6 +465,10 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
         sandbox=agent.sandbox_by_mode.get("read", ""),
     ), cwd=str(folder))
     if run.exit_code != 0 or run.timed_out:
+        log = folder / "agent.log"
+        line = _provider_line(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "")
+        if line:
+            raise ProviderError(line)   # not the decision's fault: held like a fixer's provider error
         raise ConfigError(f"the Chief of Staff could not decide (exit {run.exit_code})")
     try:
         answer = _extract_json(run.message)

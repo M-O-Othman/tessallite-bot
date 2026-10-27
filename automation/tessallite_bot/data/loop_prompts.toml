@@ -47,6 +47,10 @@ transient_agent_errors = [
   "failed to connect to browser",               # the review browser did not start in time
 ]
 transient_scan_lines = 12
+# A provider error that says when to try again ("... try again at Nov 2nd, 2026 6:04 AM.") holds
+# the run until then without using a retry.  The time is read with these formats (Python strptime,
+# after "2nd" becomes "2"), as this machine's local time.
+retry_at_formats = ["%b %d, %Y %I:%M %p", "%B %d, %Y %I:%M %p", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S%z"]
 # a crash trace a tool prints while closing starts with one of these; the lines above it are
 # read as well as the last lines, so it cannot hide the real error above it
 teardown_trace_starts = ["Exception ignored in", "Traceback (most recent call last)"]

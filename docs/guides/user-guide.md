@@ -263,6 +263,12 @@ A run whose fix ran out of time on its last attempt stops with that attempt's sa
 again, tell the Chief of Staff `add branch <name> to the loop`: the run resumes at the fix step
 with fresh attempts and the saved work applied, instead of starting over with a review.
 
+A provider error that says when the limit ends (Codex: "You've hit your usage limit ... try
+again at Nov 2nd, 2026 6:04 AM.") holds the run until that time instead of retrying every 30
+minutes, and does not use a retry; the hold is kept on the run, so a restart does not try earlier.
+The Chief of Staff's decisions get the same treatment: a refused decision is a provider error,
+not a failed attempt. The time formats read are `retry_at_formats` in `data/loop_prompts.toml`.
+
 A fixer that finishes without pushing (it stopped to ask, for example whether to widen its
 scope) is not a failed attempt. Its work is saved, and the Chief of Staff answers its question from
 the project's constitution and architecture documents; the next attempt gets the answer and the

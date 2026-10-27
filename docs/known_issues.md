@@ -1,3 +1,13 @@
+## FIXED: a usage limit lasting days would have stopped every branch within hours
+
+On 27 Oct at 09:45 Codex refused with "You've hit your usage limit ... try again at Nov 2nd,
+2026 6:04 AM." The Chief of Staff and all three fixers run on Codex. Fixes were retried every 30
+minutes and would stop after six provider errors (three hours); the Chief of Staff's refused
+decisions counted as ordinary failed attempts and would stop runs after three. Fix: the reset
+time is read (`loop_adapters.retry_at`) and the run is held until then without using a retry
+(`hold_until` on the run, honoured after a restart); a refused decision raises
+`ProviderError` and is held the same way.
+
 ## FIXED: a branch approved seconds after a batch review started waited a whole review
 
 On 27 Oct OPTIMIZER's review ended at 09:01:13 and freed the reviewer; the batch review of

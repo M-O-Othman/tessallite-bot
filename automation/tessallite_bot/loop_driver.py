@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from datetime import datetime, timezone
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
@@ -319,6 +320,9 @@ class LoopDriver:
         def accept(candidate: dict[str, Any]) -> bool:
             if self._cooldown.get(candidate["run_id"], 0) > time.monotonic():
                 return False
+            held = (scenario_runs.get(self.coordinator, candidate["run_id"])["context"] or {}).get("hold_until")
+            if held and datetime.fromisoformat(held) > datetime.now(timezone.utc):
+                return False   # a provider limit that ends at a known time
             if adapter == "git_merge":
                 return self._merge_allowed(candidate)
             if adapter == "fixer_bot":
@@ -448,6 +452,18 @@ class LoopDriver:
         cfg = loop_adapters.settings()
         key = f"transient:{task['event']}"
         kind = "machine error" if evidence.get("machine_fault") else "provider error"
+        until = evidence.get("retry_at")
+        if until and datetime.fromisoformat(until) > datetime.now(timezone.utc):
+            # the provider named when its limit ends: wait for it, without using a retry; the
+            # hold is kept on the run, so a restart does not try again before then
+            try:
+                scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
+                                     {"hold_until": until, "resume_from": evidence.get("wip")})
+            except ConfigError:
+                return
+            pause = (datetime.fromisoformat(until) - datetime.now(timezone.utc)).total_seconds()
+            self._release(task, f"{kind}: {evidence['transient']}; held until {until[:16]}", pause=pause)
+            return
         count = int((task.get("context") or {}).get(key, 0)) + 1
         limit = int(cfg.get("max_transient_attempts", 6))
         if count > limit:
@@ -521,6 +537,10 @@ class LoopDriver:
                 # recorded done, so a crash in between can never leave it trusted
                 self._after_outcome(task, ADAPTER_OUTCOMES["git_merge"][0], evidence, {})
                 self._finish(task, "ok", evidence, {"merged_sha": evidence["merged_sha"]})
+        except loop_adapters.ProviderError as exc:
+            moment = loop_adapters.retry_at(exc.line)
+            self._retry_transient(task, str(exc), {"transient": exc.line,
+                                                   "retry_at": moment.isoformat() if moment else None})
         except loop_git.MergeConflict as exc:
             if "conflict" in (task.get("outcomes") or {}):
                 # retrying cannot help: a fixer brings the integration branch into the branch

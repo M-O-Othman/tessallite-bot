@@ -226,3 +226,44 @@ class TestOrphanedWorktree(ConfigDrivenTestCase):
         self.assertTrue(known.exists())
         self.assertEqual(len(calls), 1)
         self.assertIn("--network", calls[0])
+
+
+USAGE_LIMIT = ("ERROR: You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase "
+               "more credits or try again at Nov 2nd, 2099 6:04 AM.")
+
+
+class TestProviderLimitWithAResetTime(LoopCase):
+    def test_the_reset_time_is_read_from_the_message(self):
+        moment = loop_adapters.retry_at(USAGE_LIMIT)
+        self.assertEqual((moment.year, moment.month, moment.day, moment.hour, moment.minute), (2099, 11, 2, 6, 4))
+        self.assertIsNone(loop_adapters.retry_at("Rate limit reached. Wait before trying again."))
+
+    def test_a_run_is_held_until_the_limit_ends_without_using_a_retry(self):
+        driver = LoopDriver(self.coordinator)
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        task = scenario_runs.claim(self.coordinator, "review")
+        until = loop_adapters.retry_at(USAGE_LIMIT).isoformat()
+        driver._retry_transient(task, "usage limit", {"transient": USAGE_LIMIT, "retry_at": until})
+        context = scenario_runs.get(self.coordinator, run["id"])["context"]
+        self.assertEqual(context["hold_until"], until)
+        self.assertNotIn(f"transient:{task['event']}", context)
+        driver._cooldown.clear()   # as after a restart: the hold on the run still applies
+        self.assertIsNone(scenario_runs.claim(self.coordinator, "review", accept=driver._acceptor("gpt_bridge")))
+
+    def test_the_chief_of_staff_running_out_of_quota_is_a_provider_error(self):
+        from unittest import mock
+        from types import SimpleNamespace
+        report = self.tmp / "report.md"
+        report.write_text("- [HIGH] F1: a.py:1 - Broken. Why.\nREVIEW_SEVERITIES: CRITICAL=0 HIGH=1 MEDIUM=0 LOW=0\n")
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40, start_event="assess",
+                              context={"report_path": str(report)})
+        task = scenario_runs.claim(self.coordinator, "chief")
+
+        def refused(agent, context, cwd):
+            Path(context.log_file).write_text("[stderr] hook: SessionStart\n[stderr] " + USAGE_LIMIT + "\n")
+            return SimpleNamespace(exit_code=1, timed_out=False, message="")
+
+        with mock.patch.object(loop_adapters, "run_agent", refused):
+            with self.assertRaises(loop_adapters.ProviderError) as caught:
+                loop_adapters.decide(self.coordinator, task)
+        self.assertIn("usage limit", caught.exception.line)
