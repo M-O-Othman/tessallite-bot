@@ -53,6 +53,7 @@ def _serialize_job(job: JobView, coordinator: Coordinator, include_result: bool 
         "state": job.state,
         "result_path": job.result_path,
         "remote_pid": job.remote_pid,
+        "stop_requested": job.stop_requested,
         "repository": job.repository,
         "branch_rule": job.branch_rule,
         "approval": job.approval,
@@ -104,6 +105,8 @@ def _human_progress(plan: PlanView, coordinator: Coordinator) -> str:
         return "The Chief of Staff is preparing the work."
     if not jobs:
         return "No tasks were scheduled."
+    if any(j.stop_requested and j.state == "RUNNING" for j in jobs):
+        return "Stop was requested; waiting for the worker to confirm termination."
     approvals = [j for j in jobs if j.state == "QUEUED" and j.approval == "required"]
     working = next((j for j in jobs if j.state == "RUNNING"), None)
     if working:

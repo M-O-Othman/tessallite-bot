@@ -37,6 +37,7 @@ EVENT_KINDS = (
     "job_blocked",
     "job_failed",
     "job_stopped",
+    "job_stop_requested",
     "approval_required",
     "review_artifact_saved",
     "git_sha_observed",

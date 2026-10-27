@@ -203,6 +203,11 @@ def _mentions(text: str, needle: str) -> bool:
     return needle.lower() in text.lower()
 
 
+def valid_job_id(value: str) -> bool:
+    """Job IDs are single bounded path components, also used after a colon in DB keys."""
+    return re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", value) is not None
+
+
 def validate_jobs(
     config: Config,
     payload: dict[str, Any],
@@ -225,6 +230,9 @@ def validate_jobs(
             problems.append(f"job #{index + 1} is not an object")
             continue
         job_id = str(raw_job.get("id") or f"J{index + 1}")
+        if not valid_job_id(job_id):
+            problems.append(f"invalid job id {job_id!r}: use 1-80 letters, digits, underscores or hyphens")
+            continue
         if job_id in seen_ids:
             problems.append(f"duplicate job id {job_id!r}")
             continue
@@ -412,14 +420,6 @@ def validate_jobs(
         if not instructions:
             job_problems.append("job has no instructions")
 
-        for dependency in depends_on:
-            if (
-                dependency not in seen_ids
-                and dependency not in known_extra_ids
-                and dependency not in {str(j.get("id")) for j in raw_jobs[index + 1 :]}
-            ):
-                job_problems.append(f"dependency {dependency!r} refers to an unknown job")
-
         if job_problems:
             problems.extend(f"{job_id}: {problem}" for problem in job_problems)
 
@@ -442,6 +442,34 @@ def validate_jobs(
                 purpose=purpose,
             )
         )
+
+    known_job_ids = {job.id for job in jobs}
+    for job in jobs:
+        for dependency in job.depends_on:
+            if dependency not in known_job_ids | known_extra_ids:
+                reason = f"dependency {dependency!r} refers to an unknown job"
+                job.problems.append(reason)
+                job.state = "BLOCKED"
+                problems.append(f"{job.id}: {reason}")
+
+    # Topological removal leaves cycles and the jobs that cannot proceed because of them.
+    graph = {job.id: set(job.depends_on) & known_job_ids for job in jobs}
+    ready = [key for key, deps in graph.items() if not deps]
+    while ready:
+        done = ready.pop()
+        graph.pop(done)
+        for key, deps in graph.items():
+            if done in deps:
+                deps.remove(done)
+                if not deps:
+                    ready.append(key)
+    if graph:
+        reason = "dependency cycle involving " + ", ".join(sorted(graph))
+        problems.append(reason)
+        for job in jobs:
+            if job.id in graph:
+                job.state = "BLOCKED"
+                job.problems.append(reason)
 
     if len(jobs) > config.validation.max_jobs_per_plan:
         problems.append(

@@ -52,7 +52,7 @@ async def start_background_scheduler(app: FastAPI) -> None:
         raise
 
 
-def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAPI:
+def create_app(config: Config, coordinator: Coordinator | None = None, *, host: str | None = None) -> FastAPI:
     """Build and configure the FastAPI application."""
     if coordinator is None:
         coordinator = Coordinator(config)
@@ -79,14 +79,21 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
     app.state.coordinator = coordinator
     app.state.loop = LoopDriver(coordinator)
     app.state.chief_in_background = True  # tests answer inline
+    # A file edit cannot change the bound socket. Keep authentication until restart,
+    # including when a CLI host override differs from the configuration file.
+    authentication_required = bool(config.web.token) or (host or config.web.host) not in {"127.0.0.1", "localhost", "::1"}
+    app.state.auth_token = config.web.token
 
     require_revalidation(app)
 
     # Authentication middleware
     @app.middleware("http")
     async def auth_middleware(request: Request, call_next: Callable) -> Response:
-        expected_token = request.app.state.coordinator.config.web.token  # current after every save
-        if expected_token and request.url.path.startswith("/api/"):
+        current_token = request.app.state.coordinator.config.web.token
+        if current_token:
+            app.state.auth_token = current_token
+        expected_token = app.state.auth_token
+        if (authentication_required or expected_token) and request.url.path.startswith("/api/"):
             # Check Authorization header, X-API-Token, or ?token= query parameter
             auth_header = request.headers.get("Authorization", "")
             token = None
@@ -98,7 +105,7 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
                 # only the log stream may carry it in the URL (EventSource sends no headers)
                 token = request.query_params["token"].strip()
 
-            if token is None or not hmac.compare_digest(token.encode(), expected_token.encode()):
+            if not expected_token or token is None or not hmac.compare_digest(token.encode(), expected_token.encode()):
                 return JSONResponse(
                     status_code=401,
                     content={"detail": "Invalid or missing authentication token"},

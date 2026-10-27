@@ -400,11 +400,21 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
                 own_space = str(base_space)
             # Existing machine-only jobs retain their original worktree paths.
             workdir = str(base_space / f"{payload.get('plan_id')}_{payload.get('job_id')}")
+            if payload.get("attempt"):
+                workdir += f"-attempt-{int(payload['attempt'])}"
             Path(workdir).parent.mkdir(parents=True, exist_ok=True)
             if create_branch:
                 # a new branch, started from the configured base (or the current commit)
                 base = branch_policy.get("base_ref") or sha
-                wt_args = ["worktree", "add", "-b", wanted_branch, workdir, base]
+                if payload.get("attempt") and _git(repo, "show-ref", "--verify", f"refs/heads/{wanted_branch}")[0] == 0:
+                    # Resume a branch the first attempt created, preserving its local commits.
+                    freed, why = _free_branch(repo, wanted_branch, workdir)
+                    if not freed:
+                        result["state"], result["error"] = "BLOCKED", why
+                        return result
+                    wt_args = ["worktree", "add", workdir, wanted_branch]
+                else:
+                    wt_args = ["worktree", "add", "-b", wanted_branch, workdir, base]
             elif wanted_branch:
                 # attached, so the agent's commits move the named branch; start from the
                 # remote tip (fetched now), never from a stale local copy

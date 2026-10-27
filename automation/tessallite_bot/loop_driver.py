@@ -96,9 +96,14 @@ class LoopDriver:
         if not literal:
             words = ADAPTER_OUTCOMES[self._adapter(task["tool"]) or ""]
             outcome = words[0] if word_or_outcome == "ok" else words[1]
+        if self._adapter(task["tool"]) == "git_merge" and word_or_outcome == "ok" and not evidence.get("merged_sha"):
+            self._release(task, "the merge returned no merged commit evidence")
+            return
         try:
             scenario_runs.complete(self.coordinator, task["run_id"], task["claim_token"],
-                                   outcome, evidence or {"note": "no evidence"}, patch)
+                                   outcome, evidence or {"note": "no evidence"},
+                                   {**(patch or {}), "loop_plan": None, "loop_plan_event": None,
+                                    "loop_plan_claim": None})
         except ConfigError as exc:
             self._release(task, str(exc))
             return
@@ -127,15 +132,18 @@ class LoopDriver:
                                       sha=str(evidence["merged_sha"]),
                                       start_event=policy.integration_start_event,
                                       context={"enrolled_by": "loop driver after merge",
-                                               # review only what this merge brought in
-                                               "review_base": evidence.get("start_sha")})
+                                               "review_base": evidence.get("review_base") or evidence.get("start_sha")})
 
     # -- resume after a restart ---------------------------------------------
     def _recover(self) -> None:
         loop_git.prune_merge_worktrees(self.coordinator.config)
         for task in scenario_runs.claimed(self.coordinator):
             plan_id = task["context"].get("loop_plan")
-            if plan_id and self.coordinator.plan(plan_id) is not None:
+            adapter = self._adapter(task["tool"])
+            if (adapter in {"gpt_bridge", "fixer_bot"} and plan_id
+                    and task["context"].get("loop_plan_event") == task["event"]
+                    and task["context"].get("loop_plan_claim") == task["claim_token"]
+                    and self.coordinator.plan(plan_id) is not None):
                 # only a fix occupies a Bot; a review keeps the Bot of an earlier fix in its context
                 fixing = self._adapter(task["tool"]) == "fixer_bot"
                 task.update(plan_id=plan_id, bot=task["context"].get("loop_bot") if fixing else None)
@@ -429,8 +437,10 @@ class LoopDriver:
             self._retry_or_fail(task, str(exc))
 
     def _track_plan(self, task: dict[str, Any], plan_id: str, facts: dict[str, Any], bot: str | None = None) -> None:
-        scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], {"loop_plan": plan_id, **facts})
-        task["context"].update({"loop_plan": plan_id, **facts})
+        facts = {**facts, "loop_plan": plan_id, "loop_plan_event": task["event"],
+                 "loop_plan_claim": task["claim_token"]}
+        scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], facts)
+        task["context"].update(facts)
         with self._mutex:
             self._inflight[task["run_id"]] = {**task, "plan_id": plan_id, "bot": bot}
 
@@ -450,6 +460,11 @@ class LoopDriver:
                 definition = self.coordinator.config.scenarios[task["scenario"]]
                 scenario_runs.restart(self.coordinator, task["run_id"], task["claim_token"], str(exc),
                                       definition.start_event)
+            elif adapter == "git_merge" and "integration target" in str(exc) and "changed" in str(exc):
+                # Refresh admission immediately; the next pass queues review from the
+                # trusted point instead of spending merge attempts against a stale cache.
+                self._fetched.pop(task["project"], None)
+                self._release(task, str(exc))
             else:
                 self._retry_or_fail(task, str(exc))
         except Exception as exc:  # pragma: no cover - a thread must never die silently

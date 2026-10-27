@@ -396,8 +396,15 @@ def merge(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
         raise ConfigError("the run has no reviewed SHA to merge")
     repo = loop_git.local_checkout(config, task["project"])
     work = config.paths.local_work_dir / "merges" / f"{task['run_id']}-{uuid.uuid4().hex[:8]}"
+    expected_target = None
+    if scenario.policy is None or scenario.policy.merge_requires_trusted_integration:
+        trust = scenario_runs.trust(coordinator, scenario.name, task["project"], scenario.integration_branch)
+        if trust["sha"] and not trust["trusted"]:
+            raise ConfigError("the integration target changed or has not passed its review")
+        expected_target = trust["sha"] or ""
     return loop_git.merge_into(
         config, task["project"], repo, work, source_branch=task["branch"], source_sha=sha,
         target=scenario.integration_branch,
+        expected_target=expected_target,
         message=f"Merge {task['branch']} ({sha[:12]}) into {scenario.integration_branch} [{scenario.name}]",
     )

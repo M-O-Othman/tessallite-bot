@@ -18,7 +18,7 @@ import shlex
 import sqlite3
 import subprocess
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -30,7 +30,7 @@ from .agents import args_with_model
 from .branches import protected_set, protected_write_allowed, render_branch_name
 from .config import Config, ConfigError, MachineConfig
 from .machine_awake import KeepAwake
-from .planner import PlanInterpretation, PlannedJob, interpret_plan, validate_jobs
+from .planner import PlanInterpretation, PlannedJob, interpret_plan, validate_jobs, valid_job_id
 
 __all__ = ["Coordinator", "JobView", "PlanView"]
 
@@ -69,6 +69,8 @@ MIGRATIONS = {
         "requires_json": "TEXT",
         "operator": "TEXT",
         "purpose": "TEXT",
+        "stop_requested": "INTEGER NOT NULL DEFAULT 0",
+        "attempt": "INTEGER NOT NULL DEFAULT 0",
     },
 }
 
@@ -136,6 +138,8 @@ class JobView:
     requires: list[str] | None = None
     operator: str | None = None
     purpose: str | None = None
+    stop_requested: bool = False
+    attempt: int = 0
 
     @property
     def short_id(self) -> str:
@@ -201,6 +205,7 @@ def _start_command(machine: MachineConfig, folder: str, unit: str) -> str:
 class Coordinator:
     def __init__(self, config: Config) -> None:
         self.config = config
+        self._remote_homes: dict[tuple, Path] = {}
         self._init_state()
         self.awake = KeepAwake(self._ssh_argv)
 
@@ -407,6 +412,8 @@ class Coordinator:
             "UPDATE plans SET revision = revision + 1 WHERE id = ?", (plan_id,)
         )
         self._insert_jobs(plan_id, interpretation.jobs, avoid_existing=True)
+        if plan.state in {"DONE", "FAILED", "BLOCKED"} and any(j.state == "QUEUED" for j in interpretation.jobs):
+            self.db.execute("UPDATE plans SET state = 'RUNNING' WHERE id = ?", (plan_id,))
         self.db.commit()
         return self.plan(plan_id), interpretation
 
@@ -414,6 +421,13 @@ class Coordinator:
         self, plan_id: str, jobs: Iterable[PlannedJob], avoid_existing: bool = False
     ) -> None:
         jobs = list(jobs)
+        incoming = {job.id for job in jobs}
+        if len(incoming) != len(jobs) or any(not valid_job_id(job.id) for job in jobs):
+            raise ConfigError("invalid or duplicate job id; no job artifacts were written")
+        taken = {row["id"].split(":", 1)[1] for row in self.db.execute(
+            "SELECT id FROM jobs WHERE plan_id = ?", (plan_id,))}
+        if not avoid_existing and incoming & taken:
+            raise ConfigError("duplicate job id; existing job artifacts were preserved")
         # a job id that is already taken in this plan gets a fresh suffix, so an
         # amendment never silently drops work
         renames: dict[str, str] = {}
@@ -422,18 +436,23 @@ class Coordinator:
                 continue
             candidate = job.id
             suffix = 2
-            while self.db.execute(
-                "SELECT 1 FROM jobs WHERE id = ?", (f"{plan_id}:{candidate}",)
-            ).fetchone():
-                candidate = f"{job.id}-{suffix}"
+            while candidate in taken or (candidate != job.id and candidate in incoming):
+                ending = f"-{suffix}"
+                candidate = f"{job.id[:80 - len(ending)]}{ending}"
                 suffix += 1
             if candidate != job.id:
                 renames[job.id] = candidate
                 job.id = candidate
+            taken.add(candidate)
         if renames:
             for job in jobs:
                 job.depends_on = [renames.get(dep, dep) for dep in job.depends_on]
 
+        root = self.plan_dir(plan_id).resolve()
+        for job in jobs:
+            folder = self.plan_dir(plan_id) / job.id
+            if folder.resolve().parent != root or (folder / "instructions.txt").resolve().parent != folder.resolve():
+                raise ConfigError(f"job id {job.id!r} escapes its plan directory")
         constraints = self.constraints(plan_id)
         for job in jobs:
             job_id = f"{plan_id}:{job.id}"
@@ -451,7 +470,7 @@ class Coordinator:
                 )
                 self._event("job_blocked", job, plan_id, error="; ".join(job.problems))
             self.db.execute(
-                "INSERT OR REPLACE INTO jobs "
+                "INSERT INTO jobs "
                 "(id, plan_id, machine, agent, branch, mode, depends_on_json, state, "
                 " result_path, remote_pid, repository, branch_rule, approval, requires_json, "
                 " operator, purpose) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -643,6 +662,8 @@ class Coordinator:
             requires=json.loads(row["requires_json"] or "[]"),
             operator=row["operator"],
             purpose=row["purpose"],
+            stop_requested=bool(row["stop_requested"]),
+            attempt=row["attempt"],
         )
 
     def job_result(self, job: JobView) -> dict[str, Any] | None:
@@ -762,7 +783,7 @@ class Coordinator:
         worker's branch evidence covers the whole repository; so one job at a time per
         checkout keeps that evidence sound.
         """
-        state_dir = Path(machine.remote_state_dir).expanduser()
+        state_dir = self._remote_state_dir(machine)
         if self.config.machine_capacity(machine) <= 1:
             return str(state_dir / self.config.worker.lock_file)
         safe = "".join(c if c.isalnum() else "_" for c in checkout).strip("_")[-120:]
@@ -783,6 +804,7 @@ class Coordinator:
         return {
             "plan_id": plan.id,
             "job_id": job.short_id,
+            "attempt": job.attempt,
             "machine": machine.name,
             "agent_name": agent.name,
             "bot_id": job.operator,
@@ -899,18 +921,20 @@ class Coordinator:
         (job_dir / "instructions.txt").write_text(instructions, encoding="utf-8")
 
         prompt = self._build_prompt(plan, job, plan_text)
-        payload = self._payload(plan, job, plan_text, prompt, machine)
-
-        remote_dir = (
-            Path(machine.remote_state_dir).expanduser() / "jobs" / plan.id / job.short_id
-        )
+        try:
+            payload = self._payload(plan, job, plan_text, prompt, machine)
+            remote_dir = self._remote_job_dir(plan.id, machine, job.short_id)
+        except ConfigError as exc:
+            return str(exc)
         remote_dir_str = str(remote_dir)
         # a result left by an earlier attempt (for example "machine busy") must not
         # be collected as this attempt's result
-        self._run_remote(
+        code, _, err = self._run_remote(
             machine,
             f"rm -f {shlex.quote(remote_dir_str + '/' + self.config.worker.result_file)}",
         )
+        if code != 0:
+            return f"cannot clear the previous result on {machine.name}: {err.strip()[:400]}"
         code, _, err = self._put_remote_file(
             machine, f"{remote_dir_str}/payload.json", json.dumps(payload, indent=2).encode()
         )
@@ -959,6 +983,10 @@ class Coordinator:
             with self._lock:
                 changed = 0
                 for plan in self.plans():
+                    if plan.state == "STOPPED":
+                        # Pausing dispatch does not prove remote workers have terminated.
+                        changed += self._collect_results(plan)
+                        continue
                     if plan.state != "RUNNING":
                         continue
                     changed += self._collect_results(plan)
@@ -1025,6 +1053,10 @@ class Coordinator:
         for job in plan.jobs:
             if job.state != "RUNNING":
                 continue
+            if job.stop_requested:
+                if self._try_stop(job):
+                    changed += 1
+                continue
             if self._collect_job_result(plan, job):
                 changed += 1
                 continue
@@ -1084,7 +1116,7 @@ class Coordinator:
         """
         machine = self.config.machines.get(job.machine)
         if machine is None or not job.remote_pid:
-            return "dead"
+            return "unknown"
         code, out, _ = self._run_remote(
             machine,
             f"if kill -0 {int(job.remote_pid)} 2>/dev/null; then echo worker-alive; "
@@ -1099,15 +1131,36 @@ class Coordinator:
     def _worker_alive(self, job: JobView) -> bool:
         return self._worker_state(job) == "alive"
 
+    def _remote_state_dir(self, machine: MachineConfig) -> Path:
+        path = Path(machine.remote_state_dir)
+        if machine.local:
+            return path.expanduser()
+        if path.is_absolute():
+            return path
+        if machine.remote_state_dir.startswith("~") and path.parts[0] != "~":
+            raise ConfigError("remote_state_dir supports only the worker's own home (~)")
+        key = (machine.name, machine.ssh, machine.ssh_user, machine.ssh_options, machine.remote_shell)
+        if key not in self._remote_homes:
+            code, out, _ = self._run_remote(machine, 'printf \'%s\\n\' "$HOME"')
+            home = out.strip().splitlines()[-1] if out.strip() else ""
+            if code != 0 or not Path(home).is_absolute():
+                raise ConfigError(f"cannot resolve the home directory on {machine.name}")
+            self._remote_homes[key] = Path(home)
+        relative = Path(*path.parts[1:]) if path.parts and path.parts[0] == "~" else path
+        return self._remote_homes[key] / relative
+
     def _remote_job_dir(self, plan_id: str, machine: MachineConfig, short_id: str) -> Path:
-        return Path(machine.remote_state_dir).expanduser() / "jobs" / plan_id / short_id
+        return self._remote_state_dir(machine) / "jobs" / plan_id / short_id
 
     def _fetch_live_log(self, plan: PlanView, job: JobView) -> None:
         """Copy the running agent's log so far, for the logs card and stream."""
         machine = self.config.machines.get(job.machine)
         if machine is None:
             return
-        remote_log = self._remote_job_dir(plan.id, machine, job.short_id) / "agent.log"
+        try:
+            remote_log = self._remote_job_dir(plan.id, machine, job.short_id) / "agent.log"
+        except ConfigError:
+            return
         code, text, _ = self._run_remote(
             machine, f"tail -c {LIVE_LOG_BYTES} {shlex.quote(str(remote_log))} 2>/dev/null"
         )
@@ -1137,9 +1190,10 @@ class Coordinator:
         machine = self.config.machines.get(job.machine)
         if machine is None:
             return False
-        remote_dir = (
-            Path(machine.remote_state_dir).expanduser() / "jobs" / plan.id / job.short_id
-        )
+        try:
+            remote_dir = self._remote_job_dir(plan.id, machine, job.short_id)
+        except ConfigError:
+            return False
         result_file = remote_dir / self.config.worker.result_file
         code, out, _ = self._run_remote(
             machine, f"cat {shlex.quote(str(result_file))} 2>/dev/null"
@@ -1367,6 +1421,36 @@ class Coordinator:
             return {}
 
     # -- user commands ----------------------------------------------------
+    def _try_stop(self, job: JobView) -> bool:
+        """Keep the RUNNING reservation until the worker confirms it is gone."""
+        plan = self.plan(job.plan_id)
+        if plan is not None and self._collect_job_result(plan, job):
+            final = self.db.execute("SELECT state FROM jobs WHERE id = ?", (job.id,)).fetchone()
+            if final["state"] in TERMINAL_STATES:
+                self.db.execute("UPDATE jobs SET stop_requested = 0 WHERE id = ?", (job.id,))
+                return True
+        machine = self.config.machines.get(job.machine)
+        if machine is not None and job.remote_pid:
+            pid = int(job.remote_pid)
+            self._run_remote(
+                machine, f"kill -TERM -{pid} 2>/dev/null || kill -TERM {pid} 2>/dev/null || true"
+            )
+        worker = self._worker_state(job)
+        self._note_machine_answer(job.machine, worker != "unknown")
+        if worker != "dead":
+            return False
+        if plan is not None and self._collect_job_result(plan, job):
+            self.db.execute("UPDATE jobs SET stop_requested = 0 WHERE id = ?", (job.id,))
+            return True
+        path = self._write_result(job.plan_id, job.short_id, job.machine, job.agent,
+                                  "STOPPED", "worker termination confirmed after Stop")
+        self.db.execute(
+            "UPDATE jobs SET state = 'STOPPED', result_path = ?, remote_pid = NULL, stop_requested = 0 WHERE id = ?",
+            (path, job.id),
+        )
+        self._event("job_stopped", job, job.plan_id)
+        return True
+
     def stop(self, plan_id: str, job_id: str | None = None) -> list[str]:
         """Stop a plan or one job; remote workers are terminated if possible."""
         with self._lock:
@@ -1381,16 +1465,16 @@ class Coordinator:
         for row in rows:
             if job_id and row["id"].split(":", 1)[-1] != job_id:
                 continue
-            machine = self.config.machines.get(row["machine"])
-            if machine is not None and row["remote_pid"]:
-                pid = int(row["remote_pid"])
-                # the whole process group: the worker and the agent it started
-                self._run_remote(
-                    machine, f"kill -TERM -{pid} 2>/dev/null || kill -TERM {pid} 2>/dev/null || true"
-                )
-            self.db.execute("UPDATE jobs SET state = 'STOPPED' WHERE id = ?", (row["id"],))
-            self._event("job_stopped", self._job_view(row), plan_id)
-            affected.append(row["id"])
+            job = self._job_view(row)
+            if job.state == "RUNNING":
+                self.db.execute("UPDATE jobs SET stop_requested = 1 WHERE id = ?", (job.id,))
+                self._event("job_stop_requested", job, plan_id)
+                stopped = self._try_stop(job)
+                affected.append(job.id if stopped else f"{job.id} (stop requested; awaiting termination)")
+            else:
+                self.db.execute("UPDATE jobs SET state = 'STOPPED' WHERE id = ?", (job.id,))
+                self._event("job_stopped", job, plan_id)
+                affected.append(job.id)
         if job_id is None:
             self.db.execute("UPDATE plans SET state = 'STOPPED' WHERE id = ?", (plan_id,))
         self.db.commit()
@@ -1413,21 +1497,57 @@ class Coordinator:
             raise ConfigError(f"unknown plan {plan_id!r}")
         self.db.execute("UPDATE plans SET state = 'RUNNING' WHERE id = ?", (plan_id,))
         resumed: list[str] = []
+        # Fleet placement may have pinned an originally "any" assignment. The work
+        # was already authorized; validate its current configuration and graph.
+        retry_config = replace(self.config, validation=replace(
+            self.config.validation, require_plan_mentions_machine=False))
+        authorized_text = self.plan_workplan_path(plan).read_text(encoding="utf-8")
+        for amendment in sorted((self.plan_dir(plan_id) / "amendments").glob("*.md")):
+            authorized_text += "\n" + amendment.read_text(encoding="utf-8")
+        checked, _ = validate_jobs(retry_config, {"jobs": [
+            {"id": j.short_id, "machine": j.machine, "agent": j.agent, "mode": j.mode,
+             "repository": j.repository, "branch": None if j.branch_rule == "dynamic" else j.branch,
+             "branch_rule": j.branch_rule, "depends_on": j.depends_on,
+             "instructions": self._job_instructions(plan, j), "requires": j.requires,
+             "operator": j.operator, "purpose": j.purpose}
+            for j in plan.jobs]}, authorized_text)
+        problems = {j.id: j.problems for j in checked if j.problems}
         for job in plan.jobs:
-            if job.state not in {"STOPPED", "QUEUED", "RUNNING"}:
+            if job.state == "DONE":
                 continue
             # a worker that is still alive is re-adopted, never launched twice
-            machine = self.config.machines.get(job.machine)
-            alive = machine is not None and bool(job.remote_pid) and self._worker_alive(job)
-            if alive:
+            worker = self._worker_state(job) if job.remote_pid or job.state == "RUNNING" else "dead"
+            if worker != "dead":
                 self.db.execute("UPDATE jobs SET state = 'RUNNING' WHERE id = ?", (job.id,))
-                resumed.append(f"{job.id} (worker still running, re-adopted)")
+                note = "worker still running, re-adopted" if worker == "alive" else "worker unreachable; ownership retained"
+                if job.stop_requested:
+                    note = "stop requested; awaiting termination"
+                resumed.append(f"{job.id} ({note})")
                 continue
             # a worker that finished while we were away leaves its result behind
-            if self._collect_job_result(plan, job):
-                resumed.append(f"{job.id} (result found, job closed)")
+            if job.state in {"STOPPED", "RUNNING"} and job.remote_pid and self._collect_job_result(plan, job):
+                current = self.db.execute("SELECT state FROM jobs WHERE id = ?", (job.id,)).fetchone()
+                if current["state"] == "DONE":
+                    resumed.append(f"{job.id} (result found, job closed)")
+                    continue
+            if job.short_id in problems:
+                path = self._write_result(plan_id, job.short_id, job.machine, job.agent,
+                                          "BLOCKED", "; ".join(problems[job.short_id]))
+                self.db.execute("UPDATE jobs SET state = 'BLOCKED', result_path = ? WHERE id = ?", (path, job.id))
+                resumed.append(f"{job.id} (blocked by current validation)")
                 continue
-            self.db.execute("UPDATE jobs SET state = 'QUEUED' WHERE id = ?", (job.id,))
+            attempt = job.attempt + (job.state != "QUEUED")
+            folder = self.plan_dir(plan_id) / job.short_id
+            if job.state != "QUEUED":
+                archive = folder / "attempts" / str(job.attempt)
+                archive.mkdir(parents=True, exist_ok=True)
+                for name in ("result.json", "agent.log"):
+                    if (folder / name).is_file():
+                        (folder / name).replace(archive / name)
+            self.db.execute(
+                "UPDATE jobs SET state = 'QUEUED', remote_pid = NULL, result_path = NULL, stop_requested = 0, attempt = ? WHERE id = ?",
+                (attempt, job.id),
+            )
             resumed.append(f"{job.id} (re-queued)")
         task_ledger.reconcile_jobs(self)
         self.db.commit()

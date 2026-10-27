@@ -142,8 +142,11 @@ class TestRecoveryKeepsBotsFree(LoopCase):
         scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
         task = scenario_runs.claim(self.coordinator, "review")
         scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
-                             {"loop_plan": "P-9", "loop_bot": "ada"})   # left by an earlier fix
+                             {"loop_bot": "ada"})   # left by an earlier fix
         driver = LoopDriver(self.coordinator)
+        self.addCleanup(driver._pool.shutdown)
+        driver._track_plan(task, "P-9", {})
+        driver._inflight.clear()  # process-local state is lost on restart
         with mock.patch.object(self.coordinator, "plan", return_value=object()):
             driver._recover()
         self.assertIn(task["run_id"], driver._inflight)

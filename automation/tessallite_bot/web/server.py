@@ -40,7 +40,7 @@ def run_web_server(
             f"Refusing to serve on {chosen_host} without an access token: set [web].token_env in "
             f"{config.source} and put the token in the .env next to it, or bind to 127.0.0.1."
         )
-    app = create_app(config, coordinator)
+    app = create_app(config, coordinator, host=chosen_host)
     hostname = socket.gethostname()
 
     print("=" * 64)
