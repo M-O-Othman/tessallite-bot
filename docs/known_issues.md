@@ -668,3 +668,17 @@ registers what was missed. Configured per project (`issue_hub_project`).
 - Fixed: `watch._note_new_commits()` always states it: not on the remote, on the remote at the
   commit the run had (adding it again resumes the run), or moved. Guard: `tests/test_watch.py`
   (unchanged, moved, gone). Tier: T1.
+
+## FIXED (2026-10-27): the Chief said "send it again in a moment" during a six-day usage limit
+
+- At 12:40 the owner pressed "Investigate and recover" on run #7's card; the Chief answered in
+  four seconds "I could not reach my planning model just now ... Send it again in a moment".
+  The real reason: the Codex account every VM 1 container shares had hit its usage limit
+  ("try again at Nov 2nd, 2026 6:04 AM"). `chief_chat.ask_model()` returned None for every
+  failure, so the reply could not say why.
+- Fixed: `ask_model()` raises `loop_adapters.ProviderError` with the provider's own line (read
+  with the loop's `_provider_line`, the same patterns), and `chief_front._fallback()` says the
+  model is unavailable until the time the provider names (`retry_at`), that Bots on the same
+  account are stopped too, and how to continue sooner (`[fallback] provider` in
+  `data/chief_prompts.toml`). Guards: `test_a_usage_limit_is_told_with_its_reset_time_not_try_again`,
+  `test_an_ordinary_model_failure_still_says_try_again`. Tier: T1.

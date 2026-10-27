@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import conversation, roles, routine_design, routines, team_names
 from ..config import ConfigError
+from ..loop_adapters import ProviderError, retry_at
 from ..content import load_toml
 from ..scenario_defs import describe_scenario
 from . import chat
@@ -166,10 +167,18 @@ def _parse(raw: str | None) -> dict[str, Any] | None:
 
 # -- entry points --------------------------------------------------------------
 
-def _fallback(coordinator: "Coordinator", project: str | None, message: str) -> None:
+def _fallback(coordinator: "Coordinator", project: str | None, message: str, provider: str = "") -> None:
+    """A read-only answer from the records; with the provider's refusal line, says why and until when."""
     with coordinator._lock:
         reply = chat.answer(coordinator, message, project)
-    text = _prompts()["fallback"]["unavailable"] + "\n\n" + str(reply.get("text") or "")
+    words = _prompts()["fallback"]
+    if provider:
+        until = retry_at(provider)
+        lead = words["provider"].format(
+            line=provider, until=until.strftime(words["until_format"]) if until else words["until_unknown"])
+    else:
+        lead = words["unavailable"]
+    text = lead + "\n\n" + str(reply.get("text") or "")
     # text only: the status cards carry plan ids, hosts and paths the owner has no use for
     say(coordinator, project, "chief", text)
 
@@ -182,10 +191,13 @@ def respond(coordinator: "Coordinator", project: str | None, message: str, sourc
     try:
         with coordinator._lock:
             prompt = _prompt(coordinator, project, message, source)
-        parsed = _parse(ask_model(coordinator, prompt))
+        try:
+            parsed, provider = _parse(ask_model(coordinator, prompt)), ""
+        except ProviderError as exc:
+            parsed, provider = None, exc.line
         if parsed is None:
             if owner or source == "watch":
-                _fallback(coordinator, project, message)
+                _fallback(coordinator, project, message, provider)
             else:
                 LOG.warning("the Chief of Staff could not read the owner's answer to a fixer")
         else:

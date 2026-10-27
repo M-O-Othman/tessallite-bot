@@ -129,6 +129,11 @@ say_chars = 400
 [fallback]
 unavailable = "I could not reach my planning model just now, so I cannot act on this yet; here is what the records say. Send it again in a moment and I will take it from there."
 failed = "Something went wrong while I was answering, so nothing was done. Please send your message again."
+# The model's provider refused (a usage or rate limit): why, and until when. {line} is the
+# provider's own words; {until} is the time it names, written with until_format.
+provider = "My planning model is unavailable until {until}: its provider says \"{line}\" Nothing was done; Bots that use the same model account are stopped too. Until then I can only report from the records. To continue sooner, add credits to that account, or move me and the fixers to another harness (Settings, Bots)."
+until_format = "%d %b %Y %H:%M %Z"
+until_unknown = "the provider's limit is lifted"
 
 # Shown under the message box. "edit" ones are put in the box to complete first.
 [suggestions]

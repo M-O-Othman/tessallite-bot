@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..agents import run_agent
-from ..loop_adapters import severity_counts
+from ..loop_adapters import ProviderError, _provider_line, severity_counts
 from ..models import AgentContext
 from ..operations import job_project, summary as operations_summary
 from ..team_names import bot_name, performer, retired, roster
@@ -130,7 +130,10 @@ def _saved_findings(coordinator: "Coordinator", job, result: dict) -> dict:
 
 
 def ask_model(coordinator: "Coordinator", prompt: str) -> str | None:
-    """Run the Chief of Staff model once, read-only, in a private folder; None on any failure."""
+    """Run the Chief of Staff model once, read-only, in a private folder; None on any failure.
+
+    A refusal for a provider reason (a usage or rate limit) raises ProviderError with the
+    provider's own line, so the owner is told why and until when, not "try again"."""
     config = coordinator.config
     agent = config.agent(config.planner.agent)
     parent = config.paths.local_work_dir / "chief-questions"
@@ -149,6 +152,10 @@ def ask_model(coordinator: "Coordinator", prompt: str) -> str | None:
             )
             response = run_agent(agent, context, cwd=str(folder))
             if response.exit_code or response.timed_out or not response.message.strip():
+                log = folder / "agent.log"
+                line = _provider_line(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "")
+                if line:
+                    raise ProviderError(line)
                 return None
             return response.message.strip()
     except (OSError, ValueError):
