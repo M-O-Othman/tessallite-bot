@@ -11,6 +11,9 @@ You use it through three pages:
 * **Automation** (`http://<host>:8123/automation`): the routines, drawn as flows;
 * the **configuration pages** (`http://<host>:8123/settings`) for everything that is set.
 
+Every settings section, how the sections refer to each other, and an example of each are in
+the [configuration guide](../architecture/configuration.md).
+
 The command line (`tessallite-bot ...`) does the same things and is described in
 [USAGE.md](usage.md).
 

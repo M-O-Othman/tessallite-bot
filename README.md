@@ -86,6 +86,7 @@ python -m pytest
 
 - [Product requirements](docs/product/requirements.md) and the governing [specification](docs/product/spec.md)
 - [Solution architecture](docs/architecture/solution-architecture.md): fixed code, AI and your settings; what the repository ships and what you set
+- [Configuration guide](docs/architecture/configuration.md): every settings section, how they refer to each other, with examples
 - [Architecture](docs/architecture/overview.md)
 - [User guide](docs/guides/user-guide.md) and [command line and configuration](docs/guides/usage.md)
 - [Current plan](work/team-experience-plan.md)

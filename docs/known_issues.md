@@ -1,3 +1,12 @@
+## OPEN: a settings section the program does not read is accepted without a word
+
+`config.load` reads only the sections it knows and ignores any other top-level table, so a
+leftover or misspelt section stays in the file looking as if it had effect. Found 27 Oct while
+writing docs/architecture/configuration.md: the live file still has a `[gpt]` table (command,
+args, prompt_via, timeout) that nothing has read since review harnesses moved to
+`[agents.<id>]`. Refusing unknown sections would stop the service on such files, so the
+change needs the owner's decision (refuse, or warn on the Settings page).
+
 ## FIXED (instruction): fixers were told MEDIUM and LOW findings were optional
 
 The fix prompt said "Fix every CRITICAL/HIGH finding ... Fix lower findings when the fix is small

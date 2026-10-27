@@ -145,7 +145,8 @@ program never overwrites it.
 
 The settings file is `~/.config/tessallite-bot/config.toml`. You can edit it through the Settings
 pages, the Setup Wizard or the Chief of Staff. Every change is checked before it is saved, and a
-broken change is refused with the reason.
+broken change is refused with the reason. The [configuration guide](configuration.md) describes
+every section, with an example of each.
 
 ### Getting started, in order
 
