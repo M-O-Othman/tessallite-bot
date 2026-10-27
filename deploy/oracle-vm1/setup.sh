@@ -10,7 +10,8 @@
 #      gitconfig to /opt/agents (backups of changed files: <file>.bak-<time>)
 #   3. Elkabeer: Python environment for the bot, Caddy, the GPT bridge environment
 #   4. Elkabeer: SSH key for the team containers (public half in /opt/agents/authorized_keys)
-#   5. every container: the sample and Tessallite checkouts and the worktree folder (team
+#   5. every container: the sample, Tessallite and tessallite-bot checkouts, the team's
+#      skills (skills/ in tessallite-bot) and the worktree folder (team
 #      containers under /shared/work/<Name>); the team's Docker CLI points at Deploy
 #   6. Elkabeer: configuration from config.template.toml and the token .env, when missing
 #   7. the VM firewall opens 80 and 443; Elkabeer is recreated only when its compose
@@ -134,6 +135,7 @@ for c in "$ELK" "${TEAM[@]}"; do
               echo \"   $c: \$1 \$(git -C $w/checkouts/\$1 rev-parse --short HEAD)\"; }
       get File-Commander $SAMPLE_URL ''
       get tessallite-workspace $TESS_URL '--reference $TESS_STORE'
+      get tessallite-bot $BOT_URL ''
       # the clones made before the move to /shared (setup.sh's own, nothing else)
       if [ $w != /root/work ] && [ -d /root/work/checkouts ]; then rm -rf /root/work; echo '   $c: removed /root/work'; fi"
 done
@@ -165,6 +167,21 @@ for c in "$ELK" "${TEAM[@]}"; do
     in_c "$c" "mkdir -p /root/.config /shared/chatgpt-browser/.config/chromium
       [ -L /root/.config/google-chrome ] || rm -rf /root/.config/google-chrome
       ln -sfn /shared/chatgpt-browser/.config/chromium /root/.config/google-chrome"
+done
+
+say "5c. the team's skills (deep-review and the others) for Claude Code and Codex"
+# The skills ship with tessallite-bot (skills/) and are project-agnostic: each project adds its
+# own rules in its CLAUDE.md / AGENTS.md. Taken from origin/main of the container's tessallite-bot
+# checkout, whatever that checkout has checked out. Run setup.sh again after skills change.
+for c in "$ELK" "${TEAM[@]}"; do
+    w=$(work_of "$c")
+    in_c "$c" "set -e
+      src=\$(mktemp -d)
+      git -C $w/checkouts/tessallite-bot fetch -q origin main
+      git -C $w/checkouts/tessallite-bot archive origin/main skills | tar -x -C \$src
+      bash \$src/skills/install.sh >/dev/null
+      rm -rf \$src
+      echo \"   $c: \$(ls \$HOME/.codex/skills | wc -l) skills for Codex, the same for Claude Code\""
 done
 
 say "5b. no agent attribution in commits"

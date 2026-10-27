@@ -98,7 +98,7 @@ def _history(coordinator: "Coordinator", project: str | None) -> list[dict[str, 
     return [{"who": e["kind"], "text": team_names.render(coordinator.config, e["text"], gone)[:600]} for e in items]
 
 
-def _prompt(coordinator: "Coordinator", project: str | None, message: str) -> str:
+def _prompt(coordinator: "Coordinator", project: str | None, message: str, source: str = "owner") -> str:
     prompts = _prompts()["respond"]
     chief = coordinator.config.chief
     identity = [prompts["identity"].format(name=chief.display_name, role=chief.role)]
@@ -117,8 +117,13 @@ def _prompt(coordinator: "Coordinator", project: str | None, message: str) -> st
         + json.dumps(_facts(coordinator, project), ensure_ascii=False, default=str)[:16000]
         + "\n\nROUTINE BUILDING (tools, their outcomes, and the routines that exist):\n"
         + json.dumps(_routine_facts(coordinator, project), ensure_ascii=False, default=str)[:12000]
-        + "\n\nOWNER'S LATEST MESSAGE:\n" + message
+        + "\n\n" + (_watch_header() if source == "watch" else "OWNER'S LATEST MESSAGE:") + "\n" + message
     )
+
+
+def _watch_header() -> str:
+    from .. import watch   # data/watch.toml: what the watch tells the Chief
+    return watch.settings()["prompt"]["header"]
 
 
 def _parse(raw: str | None) -> dict[str, Any] | None:
@@ -148,11 +153,12 @@ def _fallback(coordinator: "Coordinator", project: str | None, message: str) -> 
     say(coordinator, project, "chief", text)
 
 
-def respond(coordinator: "Coordinator", project: str | None, message: str) -> None:
-    """Produce the Chief of Staff's reply to the owner's latest message (slow: calls the model)."""
+def respond(coordinator: "Coordinator", project: str | None, message: str, source: str = "owner") -> None:
+    """Produce the Chief of Staff's reply to the owner's latest message, or to the watch's report
+    of problems in running work (``source="watch"``); slow: calls the model."""
     try:
         with coordinator._lock:
-            prompt = _prompt(coordinator, project, message)
+            prompt = _prompt(coordinator, project, message, source)
         parsed = _parse(ask_model(coordinator, prompt))
         if parsed is None:
             _fallback(coordinator, project, message)

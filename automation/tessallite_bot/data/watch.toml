@@ -1,0 +1,30 @@
+# The Chief of Staff's watch over running work (watch.py).
+# This is content, not code: edit it to change what the watch looks for and what it asks.
+# How often it runs: [chief] watch_interval_minutes in the configuration (0 turns it off).
+
+[limits]
+# a routine run paused for the owner's decision longer than this is reported
+paused_after_minutes = 60
+# a job still running this long after its harness's own time limit is reported
+overdue_grace_minutes = 15
+# the same failure this many times within the window is reported
+repeated_failures = 2
+repeated_window_hours = 24
+# how many past findings are remembered, so each is reported once
+remember = 500
+
+[prompt]
+header = "HOURLY WATCH (from the bot's own records; the owner did not write this):"
+instructions = """
+You are watching over the team's running work on the owner's behalf. Below are the problems
+the records show that have not been reported before. For each one, choose:
+- fix it, when it is a setting and the right value is not in doubt: use the action for it, so
+  the owner confirms with one click (for example a Bot model the harness rejects);
+- tell the owner, when they should know but there is nothing to choose: say it plainly, with
+  what it blocks;
+- ask the owner, when the next step is their choice (retry, stop, change the plan): use a
+  decision card with the options.
+Never stop, delete or merge work on your own. Do not repeat what the records already say in
+other words; say what it means and what you propose. If a finding turns out to be harmless,
+say so in one line.
+"""

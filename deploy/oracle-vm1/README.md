@@ -131,6 +131,15 @@ $VM sudo docker exec Elkabeer pkill -f 'tessallite_bot web'
 
 Then paste the new token in the page (gear, **This browser**).
 
+## Skills
+
+The team's skills (deep-review, execute-review-loop and the others) ship with tessallite-bot in
+`skills/` and are written for any project: a project's own rules come from its CLAUDE.md /
+AGENTS.md. `setup.sh` (step 5c) installs them from `origin/main` of each container's
+tessallite-bot checkout into `~/.claude/skills` and `~/.codex/skills`. After changing a skill,
+push it to tessallite-bot `main` and run `setup.sh` again. Check a container with
+`bash skills/install.sh --check` from its tessallite-bot checkout.
+
 ## Sign-ins (the owner, once per container)
 
 Nothing is copied between machines; each container keeps its own sign-ins in `/root`.

@@ -118,6 +118,8 @@ class ChiefConfig:
     avatar: str = "keystone"
     personality: str = ""
     instructions: str = ""
+    # the hourly watch over running work (watch.py); 0 turns it off
+    watch_interval_minutes: int = 60
 
 
 @dataclass(frozen=True)
@@ -367,11 +369,15 @@ def parse_chief(raw: dict[str, Any]) -> ChiefConfig:
     avatar = _opt_str(body, "avatar", "chief") or default.avatar
     if avatar not in AVATARS:
         raise ConfigError(f"[chief].avatar must be one of {', '.join(AVATARS)}, got {avatar!r}")
+    interval = body.get("watch_interval_minutes", default.watch_interval_minutes)
+    if isinstance(interval, bool) or not isinstance(interval, int) or interval < 0:
+        raise ConfigError("[chief].watch_interval_minutes must be a whole number of minutes, 0 or more")
     return ChiefConfig(
         display_name=str(body.get("display_name") or default.display_name),
         avatar=avatar,
         personality=str(body.get("personality", "")),
         instructions=str(body.get("instructions", "")),
+        watch_interval_minutes=interval,
     )
 
 

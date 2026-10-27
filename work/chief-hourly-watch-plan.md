@@ -1,6 +1,6 @@
 # Chief of Staff hourly watch
 
-Status: planned (2026-10-27).
+Status: built (2026-10-27); live proof on VM 1 pending.
 
 ## Owner request
 
@@ -51,7 +51,11 @@ each; its prompt and the limits live in data/chief_prompts.toml, the interval in
 
 | Lane | Status | Acceptance |
 |---|---|---|
-| W1 Findings collector | TODO | `watch.findings(coordinator)` returns each finding above from the records; tests seed each case |
-| W2 Hourly trigger | TODO | background tick runs the watch when due; interval from config; survives restart (last run recorded) |
-| W3 Chief decides | TODO | findings go to the Chief model; fix / alert / ask applied through existing actions; a problem is alerted once |
+| W1 Findings collector | DONE (watch.py; tests/test_watch.py) | `watch.findings(coordinator)` returns each finding above from the records; tests seed each case |
+| W2 Hourly trigger | DONE (scheduler pass; `[chief] watch_interval_minutes`, Chief of Staff settings page) | background tick runs the watch when due; interval from config; survives restart (last run recorded) |
+| W3 Chief decides | DONE (chief_front.respond source="watch"; data/watch.toml) | findings go to the Chief model; fix / alert / ask applied through existing actions; a problem is alerted once |
 | W4 Live proof on VM 1 | TODO | the watch finds run #6 (enhancement, no changes) and asks the owner |
+
+Not built from the first list: a Bot setting the harness rejects is found through its repeated
+failure ("model is not supported"), not by trying every setting; a routine switched on with
+nothing to do is not reported (it is not a problem by itself).

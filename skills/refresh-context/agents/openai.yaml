@@ -1,0 +1,4 @@
+interface:
+  display_name: "Refresh Context"
+  short_description: "Reload the project's rules and context"
+  default_prompt: "Use $refresh-context to reload the project's current rules, indexed docs, and workflow skill before continuing."

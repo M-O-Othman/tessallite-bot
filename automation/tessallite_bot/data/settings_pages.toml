@@ -62,6 +62,7 @@ intro = "The one Chief of Staff you talk to. It plans, assigns work to Bots and 
     { key = "avatar", type = "select", label = "Fallback symbol", options_from = "avatars", help = "Upload a PNG or JPG picture on this page. This symbol is used until a picture is uploaded." },
     { key = "personality", type = "textarea", label = "Personality and attitude", help = "How it talks to you: direct, warm, sceptical, brief. Does not override facts or rules." },
     { key = "instructions", type = "textarea", label = "Standing instructions", help = "Permanent guidance, for example how to report or what to escalate." },
+    { key = "watch_interval_minutes", type = "int", label = "Watch over running work, every (minutes)", help = "The Chief of Staff checks the running plans and routines this often: it fixes settings it can, tells you about problems and asks when a choice is yours. 0 turns it off. Default: 60." },
   ]
 
 [[pages]]

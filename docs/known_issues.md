@@ -341,9 +341,12 @@
   being written and the expanded plan text. Fixed (`web/static/chat.js`): the redraw keeps them.
   Guard: none automated (no browser tests for the page scripts); checked on the live page.
 
-## OPEN: a branch with no changes is retried forever; the Chief offers to re-add an active run
+## OPEN: a branch with no changes ends as a generic failure; the Chief offers to re-add an active run
 
-- `enhancement` (a copy of `main`) is postponed every 10 minutes because there is nothing to
-  review; the Chief then offered to add it again although it was still active. Planned to be
-  caught by the hourly watch (work/chief-hourly-watch-plan.md); the loop itself should stop such
-  a run with "nothing to review".
+- `enhancement` (a copy of `main`) was postponed twice ("adds nothing relative to main or
+  bot-integration"), then the third attempt ended the review as "failed" and blocked run #6. The
+  owner sees a failure, not "nothing to review". While the run was still queued, the Chief
+  offered to add the branch again and only then found it active.
+- Wanted: a branch with nothing to review stops at once with that reason; the Chief checks
+  whether a branch is already in the loop before offering to add it. The hourly watch
+  (work/chief-hourly-watch-plan.md) reports such runs meanwhile.

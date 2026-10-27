@@ -221,6 +221,19 @@ class TestConfigurationIsTheOnlySourceOfFacts(ConfigDrivenTestCase):
             for name in forbidden:
                 self.assertNotIn(name.lower(), body, f"{path.name} hard-codes {name!r}")
 
+    def test_the_team_skills_are_not_written_for_one_project(self):
+        # skills/ is installed for every project the team works on; each project's own rules
+        # come from its CLAUDE.md / AGENTS.md, never from the skills
+        skills = Path(planner_module.__file__).parents[2] / "skills"
+        files = sorted(skills.glob("*/SKILL.md"))
+        self.assertTrue(files, "no skills shipped")
+        forbidden = ["tessallite", "query-router", "model-service", "issue hub", "linuxox", "roshmagicbook",
+                     "acme-demo", "run-like-ci", "fast-deploy", "sqlglot", "connector_qualify"]
+        for path in files:
+            body = path.read_text(encoding="utf-8").lower()
+            for name in forbidden:
+                self.assertNotIn(name, body, f"{path.parent.name} names {name!r}")
+
 
 class TestPlannerOutput(ConfigDrivenTestCase):
     def test_valid_planner_output_produces_jobs(self):
