@@ -216,7 +216,9 @@ batch closes when no merge is running and no ready branch waits; a branch that b
 after that waits until the integration branch is trusted again, and then merges with the others
 ready by then. Until the batch review has actually started (it may wait for the reviewer or for
 a retry after a provider error), a branch that becomes ready still joins the batch, so the one
-review covers it too. A finding of the batch review may come from any branch in it; the review's run
+review covers it too. The batch also stays open while the Chief of Staff is deciding on a branch
+whose decision can send it straight to merge, which takes seconds. A finding of the batch review
+may come from any branch in it; the review's run
 lists them (`batch_branches`). Without the setting, each merge is reviewed before the next.
 
 **Changing a routine reaches its open runs.** When a routine's saved definition changes, the

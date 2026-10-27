@@ -219,3 +219,27 @@ class TestQueueFairness(LoopCase):
         # not waiting long: the branch with more cycles goes first, as before
         self.assertEqual(scenario_runs.claim(self.coordinator, "review", priority=cycles,
                                              max_wait_seconds=90 * 60)["branch"], "busy-branch")
+
+
+class TestBatchWaitsForADecision(LoopCase):
+    def test_the_batch_stays_open_while_a_branch_is_being_decided(self):
+        from unittest import mock
+        from tessallite_bot import loop_driver
+        source = self.coordinator.config.source
+        source.write_text(source.read_text().replace(
+            'integration_start_event = "integration_review"',
+            'integration_start_event = "integration_review"\nmerge_in_batches = true', 1))
+        self.coordinator.config = load_config(source)
+        scenario = self.coordinator.config.scenarios["loop"]
+        merge_batch.note_merge(self.coordinator, scenario, "default", branch="task-a",
+                               merged_sha="d" * 40, start_sha=TRUSTED)
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "task-b", sha=SHA, start_event="assess")
+        driver = loop_driver.LoopDriver(self.coordinator)
+        with mock.patch.object(loop_driver.LoopDriver, "_integration_tip", lambda d, p, b: "d" * 40):
+            driver._close_merge_batches()
+            self.assertIsNotNone(merge_batch.open_batch(self.coordinator, scenario, "default"))   # held open
+            with self.coordinator._lock:   # decided: it needs a fix, so nothing can join any more
+                self.coordinator.db.execute("UPDATE scenario_runs SET event = 'fix' WHERE id = ?", (run["id"],))
+                self.coordinator.db.commit()
+            driver._close_merge_batches()
+        self.assertIsNone(merge_batch.open_batch(self.coordinator, scenario, "default"))

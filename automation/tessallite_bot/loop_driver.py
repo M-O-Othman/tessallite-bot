@@ -343,14 +343,18 @@ class LoopDriver:
                     merging = any(self._adapter(t["tool"]) == "git_merge" and t["scenario"] == scenario.name
                                   and t["project"] == project for t in self._inflight.values())
                 with self.coordinator._lock:
-                    queued = self.coordinator.db.execute(
-                        "SELECT id, event FROM scenario_runs WHERE state = 'QUEUED' AND scenario = ? AND project = ?",
-                        (scenario.name, project)).fetchall()
+                    open_runs = self.coordinator.db.execute(
+                        "SELECT id, event, state FROM scenario_runs WHERE state IN ('QUEUED','RUNNING') "
+                        "AND scenario = ? AND project = ?", (scenario.name, project)).fetchall()
+                merge_steps = {e for e, st in scenario.steps.items() if self._adapter(st.tool) == "git_merge"}
                 waiting = any(
-                    self._cooldown.get(run["id"], 0) <= time.monotonic()
-                    and (step := scenario.steps.get(run["event"])) is not None
-                    and self._adapter(step.tool) == "git_merge"
-                    for run in queued)
+                    # ready to merge now
+                    (run["state"] == "QUEUED" and run["event"] in merge_steps
+                     and self._cooldown.get(run["id"], 0) <= time.monotonic())
+                    # or being decided, with an outcome that goes straight to a merge (seconds away)
+                    or (self._adapter(scenario.steps[run["event"]].tool) == "chief_of_staff"
+                        and merge_steps & set(scenario.steps[run["event"]].outcomes.values()))
+                    for run in open_runs if run["event"] in scenario.steps)
                 if waiting:
                     tip = self._integration_tip(project, scenario.integration_branch)
                     waiting = merge_batch.may_merge(self.coordinator, scenario, project, tip)

@@ -1,3 +1,10 @@
+## FIXED: a branch approved seconds after a batch review started waited a whole review
+
+On 27 Oct OPTIMIZER's review ended at 09:01:13 and freed the reviewer; the batch review of
+ui-design-update took it at once, and the Chief of Staff approved OPTIMIZER at 09:01:32, too late
+to join. Fix: the batch stays open while a branch is at a Chief of Staff step with an outcome that
+leads straight to a merge (`loop_driver._close_merge_batches`).
+
 ## FIXED: branches without fix rounds waited hours for a review
 
 Branches that had spent more fix cycles always went first. With one GPT reviewer and nine
