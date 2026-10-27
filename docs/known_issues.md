@@ -563,3 +563,18 @@ registers what was missed. Configured per project (`issue_hub_project`).
   "any machine" (`[words] any_machine` in `data/narration.toml`). Guard:
   `test_a_job_not_yet_placed_is_told_as_on_any_machine`. Tier: T0.
 
+
+## OPEN: tessallite-bot's `enhancement` and `bot-integration` branches were deleted from git.tessallite.io
+
+- Between 03:09 and 03:26 UTC on 27 Oct both branches disappeared from git.tessallite.io (and
+  then from the GitHub mirror, which copies it). Only `main` remained. Forgejo recorded no
+  branch deletion, and its branch table still listed both branches, so the refs were removed by
+  a git push that deleted them (for example `git push --mirror` or `--prune` from a clone that
+  had only `main`), not through the web page. The only pushes in that window were the other
+  session's pushes to `main` (4b3ae51 at 03:23). No tessallite-bot code or VM 1 script pushes
+  with `--mirror`, `--prune` or a deletion.
+- Effect: run #7's fix on VM 1 could not fetch `enhancement` and the run blocked after its
+  last attempt (03:28). Faza3's commits were kept in the server's object store.
+- Restored 03:3x: `enhancement` at 2a4058b and `bot-integration` at 76cd18b, exactly as before.
+- Open: who pushed the deletion. Guard proposal: Forgejo branch protection on `bot-integration`
+  and the loop's branches that forbids deletion (pushes by the fixers stay allowed).
