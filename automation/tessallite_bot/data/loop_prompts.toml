@@ -297,8 +297,10 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
 
 1. Bring the branch up to date first: git pull --ff-only origin {branch}
 2. Task: {task}
-3. Fix every {blocking} finding in the review report below.  Fix lower findings
-   when the fix is small and safe.
+3. Address every finding in the review report below that is within this branch's task,
+   whatever its severity: {blocking} findings first, then the others.  Lower severities do not
+   block a merge, but they are not optional.  A finding outside this branch's task is not
+   fixed here: record it in the issue tracker as out of scope for this branch, with the reason.
 4. Run your own deep review of your changes and address what it finds.  Run the focused
    tests of what you changed; a full suite only when your role's rules call for it.
 5. Commit with a clear message, then push: git push origin {branch}

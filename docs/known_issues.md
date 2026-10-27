@@ -1,3 +1,13 @@
+## FIXED (instruction): fixers were told MEDIUM and LOW findings were optional
+
+The fix prompt said "Fix every CRITICAL/HIGH finding ... Fix lower findings when the fix is small
+and safe", so minor findings were often left: of 194 loop-registered Hub records on 27 Oct, 105
+were open, about 60 of them MEDIUM/LOW on branches already merged. The owner's rule: every finding
+within the branch's task is addressed; MEDIUM and LOW only do not block the merge. Fix: the fix
+prompt and the fixer role say so; out-of-scope findings are recorded as such in the tracker.
+OPEN: findings left on a branch approved with minor findings still reach no fixer after the merge
+(see work/action-plan.md, minor-findings follow-up).
+
 ## FIXED: with the Chief of Staff's model out of quota, clean branches could not merge
 
 From 27 Oct 10:10 every review stopped at the Chief of Staff's decision (Codex usage limit until

@@ -80,7 +80,10 @@ suites or whole CI jobs unless the change carries a risk focused tests cannot co
 module many services import, a database migration or schema change, a security, tenant or
 row-security boundary, configuration, build or dependency changes, or a change across several
 services. When you run a full suite, name in your report the risk that required it. To show a
-failure is not yours, run only that failing test on the base commit, not the whole suite."""
+failure is not yours, run only that failing test on the base commit, not the whole suite.
+Every review finding within your branch's task is yours to fix, whatever its severity; MEDIUM and
+LOW findings do not block a merge, but they are not optional. Record a finding outside the task in
+the issue tracker as out of scope for the branch, with the reason, instead of fixing it there."""
 
 [roles.reviewer]
 label = "Reviewer"

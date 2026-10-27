@@ -247,6 +247,11 @@ as the branch has not moved. A fix that reaches its harness's `timeout_seconds` 
 attempt, but its saved work is handed on in the same way. The patterns that mark a provider error are
 `transient_agent_errors` in `data/loop_prompts.toml`.
 
+Fixers address every review finding within the branch's task, whatever its severity: CRITICAL
+and HIGH first. MEDIUM and LOW findings do not block a merge, but they are fixed too. A finding
+outside the branch's task is recorded in the issue tracker as out of scope for the branch, with
+the reason, instead of being fixed there.
+
 Fixers run focused tests: the tests of the code they changed and of its direct callers and
 consumers. A full suite or whole CI job runs only when the change carries a risk focused tests
 cannot cover (a shared module, a migration or schema change, a security, tenant or row-security
