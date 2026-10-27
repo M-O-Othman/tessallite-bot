@@ -27,7 +27,9 @@ A second installation runs in Docker containers on Oracle VM 1: the Elkabeer con
 the web service, Caddy (https://automation.tessallite.io) and the review bridge; five team
 containers are the fixers' machines, reached over SSH by name on the compose network. The
 containers have no systemd: Elkabeer's entry script keeps sshd, the bot and Caddy running.
-Everything (files, setup script, restart, roll back, token rotation, adding a container) is
+Every container also has the Issue Hub client (`issue`), so loop reviews register their
+findings and fixers update them. Everything (files, setup script, restart, roll back, token
+rotation, the Issue Hub configuration, adding a container) is
 in [`deploy/oracle-vm1/README.md`](../../deploy/oracle-vm1/README.md).
 
 ## Adding a worker machine

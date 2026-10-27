@@ -137,12 +137,15 @@ requires_named_branch = true
 # Harnesses (same structure as the linuxOX controller)
 # --------------------------------------------------------------------------
 [agents.codex]
+defaults_file = "~/.codex/config.toml"
+default_model_key = "model"
+default_effort_key = "model_reasoning_effort"
 command = "codex"
 args = ["exec", "--skip-git-repo-check", "-C", "{repo}", "-s", "{sandbox}",
         "--output-last-message", "{message_file}", "-"]
 prompt_via = "stdin"
 message_file = true
-timeout_seconds = 3600
+timeout_seconds = 7200   # a fix of a large finding set can run longer than an hour
 model_args = ["-m", "{model}"]
 effort_args = ["-c", "model_reasoning_effort={effort}"]
 model_position = 1
@@ -166,8 +169,8 @@ effort_args = ["--effort", "{effort}"]
 model_position = 1
 
 [agents.claude.extra_args_by_mode]
-read = ["--allowedTools", "Read,Grep,Glob,Bash(git *)"]
-code = ["--permission-mode", "acceptEdits", "--allowedTools", "Read,Edit,Write,Grep,Glob,Bash(git *),Bash(ls *),Bash(cat *),Bash(tail *),Bash(grep *),Bash(python3 *),Bash(docker *)"]
+read = ["--allowedTools", "Read,Grep,Glob,Bash(git *),Bash(issue *)"]
+code = ["--permission-mode", "acceptEdits", "--allowedTools", "Read,Edit,Write,Grep,Glob,Bash(git *),Bash(ls *),Bash(cat *),Bash(tail *),Bash(grep *),Bash(python3 *),Bash(docker *),Bash(issue *)"]
 "main-write" = []
 
 # pi needs its provider key on the machine before a machine lists it in `agents`.
@@ -199,6 +202,9 @@ CHATGPT_REQUIRE_TEXT = "REVIEW_SHA"
 # The fallback reviewer: Codex (a GPT model through the Codex sign-in, no browser). Set
 # agent = "codex_review" in a review tool to use it.
 [agents.codex_review]
+defaults_file = "~/.codex/config.toml"
+default_model_key = "model"
+default_effort_key = "model_reasoning_effort"
 command = "codex"
 args = ["exec", "--skip-git-repo-check", "-C", "{repo}", "-s", "{sandbox}",
         "--output-last-message", "{message_file}", "-"]
@@ -237,6 +243,7 @@ max_jobs = 1
 [machines.elkabeer.checkouts]
 sample = "/root/work/checkouts/File-Commander"
 tessallite = "/root/work/checkouts/tessallite-workspace"
+tessallite_bot = "/root/work/checkouts/tessallite-bot"
 
 [machines.faza3]
 enabled = true
@@ -255,6 +262,7 @@ max_jobs = 1
 [machines.faza3.checkouts]
 sample = "/shared/work/Faza3/checkouts/File-Commander"
 tessallite = "/shared/work/Faza3/checkouts/tessallite-workspace"
+tessallite_bot = "/shared/work/Faza3/checkouts/tessallite-bot"
 
 [machines.hazal2om]
 enabled = true
@@ -273,6 +281,7 @@ max_jobs = 1
 [machines.hazal2om.checkouts]
 sample = "/shared/work/Hazal2om/checkouts/File-Commander"
 tessallite = "/shared/work/Hazal2om/checkouts/tessallite-workspace"
+tessallite_bot = "/shared/work/Hazal2om/checkouts/tessallite-bot"
 
 [machines.hagras]
 enabled = true
@@ -291,6 +300,7 @@ max_jobs = 1
 [machines.hagras.checkouts]
 sample = "/shared/work/Hagras/checkouts/File-Commander"
 tessallite = "/shared/work/Hagras/checkouts/tessallite-workspace"
+tessallite_bot = "/shared/work/Hagras/checkouts/tessallite-bot"
 
 [machines.jonny]
 enabled = true
@@ -309,6 +319,7 @@ max_jobs = 1
 [machines.jonny.checkouts]
 sample = "/shared/work/Jonny/checkouts/File-Commander"
 tessallite = "/shared/work/Jonny/checkouts/tessallite-workspace"
+tessallite_bot = "/shared/work/Jonny/checkouts/tessallite-bot"
 
 [machines.hadeya]
 enabled = true
@@ -327,6 +338,7 @@ max_jobs = 1
 [machines.hadeya.checkouts]
 sample = "/shared/work/Hadeya/checkouts/File-Commander"
 tessallite = "/shared/work/Hadeya/checkouts/tessallite-workspace"
+tessallite_bot = "/shared/work/Hadeya/checkouts/tessallite-bot"
 
 [aliases]
 elkabeer = "elkabeer"
@@ -393,7 +405,6 @@ cors_origins = []
 
 [chief]
 display_name = "Elkabeer"
-role = "Chief of staff"
 
 [operators.faza3]
 display_name = "Faza3"
@@ -481,7 +492,7 @@ label = "Chief of Staff assessment"
 description = "Read the review report and decide: needs fixing (HIGH or CRITICAL), ready to merge, or, for the integration branch, trusted or waived as insignificant with a recorded reason."
 adapter = "chief_of_staff"
 enabled = true
-projects = ["sample", "tessallite"]
+projects = ["sample", "tessallite", "tessallite_bot"]
 
 [tools.chief_of_staff.parameters.branch]
 type = "string"
@@ -498,7 +509,7 @@ label = "Fixer Bot"
 description = "A free fixer Bot fixes the reported findings, runs its own deep review, addresses it, then commits and pushes."
 adapter = "fixer_bot"
 enabled = true
-projects = ["sample", "tessallite"]
+projects = ["sample", "tessallite", "tessallite_bot"]
 
 [tools.fixer_bot.parameters.branch]
 type = "string"
@@ -515,7 +526,7 @@ label = "Merge into integration branch"
 description = "Merge the exact reviewed SHA into the scenario's integration branch, only while that branch is trusted. Never force-pushes."
 adapter = "git_merge"
 enabled = true
-projects = ["sample", "tessallite"]
+projects = ["sample", "tessallite", "tessallite_bot"]
 
 [tools.integration_merge.parameters.branch]
 type = "string"
@@ -707,5 +718,153 @@ task = "Next free fixer Bot fixes the integration branch findings, runs its own 
 tool = "fixer_bot"
 
 [scenarios.tessallite_loop.steps.fix_integration.outcomes]
+pushed = "integration_review"
+failed = "$blocked"
+
+# --------------------------------------------------------------------------
+# tessallite-bot: the bot's own code, the self-enhancing loop
+# --------------------------------------------------------------------------
+[repositories.tessallite_bot]
+display_name = "tessallite-bot"
+description = "The bot's own code on git.tessallite.io (self-enhancing loop); reviews read its private GitHub mirror M-O-Othman/tessallite-bot"
+remote_url = "https://git.tessallite.io/tessallite/tessallite-bot.git"
+allowed_remotes = ["https://git.tessallite.io/tessallite/tessallite-bot.git", "https://git.tessallite.io/tessallite/tessallite-bot"]
+protected_branches = ["main"]
+allow_protected_writes = []
+base_branch = "main"
+branch_pattern = "bot/{plan_id}-{task}"
+instructions = """
+This is the bot's own code. Follow its CLAUDE.md / AGENTS.md and docs/SPEC.md.
+Never touch the running bot: not /root/tessallite-bot, not its configuration or state (~/.config/tessallite-bot, ~/.local/share/tessallite-bot), and never restart its service. Work only in your worktree; main is protected and changes reach it only when the owner promotes bot-integration.
+Tests: no CI runs on this machine. Run the full suite in a disposable container on the Deploy daemon (the docker command already points there): `docker run --rm -v "$PWD:/w" -w /w python:3.12 bash -c 'pip install -q -e ".[test]" && cd automation && python -m pytest -q tessallite_bot/tests'`. Always use --rm. Push only when it passes, and say in your final message the exact command that ran and how it ended.
+Code and tests name no machine, host or person (a test enforces it).
+Scratch space: keep temporary files in a folder next to your worktree (../scratch), never in /tmp or your home directory.
+Do not use sleep or timeout to wait in commands.
+Push with `git push origin HEAD:<branch>` to git.tessallite.io; never force-push.
+"""
+review_by = "repository"
+review_repository = "M-O-Othman/tessallite-bot"
+# every loop-review finding is registered in the Issue Hub, project tessallite-bot (setup.sh 5e)
+issue_hub_project = "tessallite-bot"
+issue_hub_repository = "tessallite-bot"
+issue_hub_command = ["/usr/local/bin/issue"]
+
+[tools.tessallite_bot_review]
+label = "GPT deep review (tessallite-bot)"
+description = "Review an exact branch commit range and return findings classified CRITICAL, HIGH, MEDIUM or LOW."
+adapter = "gpt_bridge"
+enabled = true
+projects = ["tessallite_bot"]
+agent = "gpt"
+
+[tools.tessallite_bot_review.parameters]
+
+[tools.tessallite_bot_review.parameters.repository]
+type = "string"
+description = "Configured repository id"
+required = true
+
+[tools.tessallite_bot_review.parameters.branch]
+type = "string"
+description = "Exact branch to inspect"
+required = true
+
+[tools.tessallite_bot_review.parameters.base_sha]
+type = "string"
+description = "Base commit SHA"
+required = true
+
+[tools.tessallite_bot_review.parameters.head_sha]
+type = "string"
+description = "Exact target commit SHA"
+required = true
+
+[scenarios.tessallite_bot_loop]
+enabled = true
+projects = ["tessallite_bot"]
+description = "tessallite-bot self-enhancing loop: branches of the bot's own code are reviewed by GPT, fixed by the fixer Bots until no CRITICAL or HIGH remains, then merged into bot-integration, which is reviewed with priority and must be trusted before the next merge. main is protected; the owner promotes bot-integration."
+start_event = "branch_queued"
+integration_branch = "bot-integration"
+
+[scenarios.tessallite_bot_loop.policy]
+# every ready branch merges together; one integration review covers the batch
+merge_in_batches = true
+blocking_severities = ["CRITICAL", "HIGH"]
+minor_severities = ["MEDIUM", "LOW"]
+approving_outcomes = ["ready_to_merge", "trusted"]
+clean_outcomes = []
+waiver_outcomes = []
+# trusted_with_findings: no CRITICAL or HIGH, MEDIUM/LOW left; trusted, and a fixer fixes them
+trust_outcomes = ["trusted", "trusted_with_findings"]
+fallback_outcome = "needs_fix"
+integration_start_event = "integration_review"
+merge_requires_trusted_integration = true
+
+[scenarios.tessallite_bot_loop.steps.branch_queued]
+task = "GPT deep review of the exact pushed commit of the tessallite-bot automation (the bot's own code). Check correctness of the loop, scheduling and state transitions, job and worktree lifecycle, branch protection and push safety, secret handling, configuration validation, web API authorisation, and that tests prove the behaviour; read the repository's governing instructions; give every finding a stable id, severity, file:line evidence, impact, root cause, suggested fix and verification."
+tool = "tessallite_bot_review"
+
+[scenarios.tessallite_bot_loop.steps.branch_queued.outcomes]
+reported = "chief_assesses_branch"
+failed = "$blocked"
+
+[scenarios.tessallite_bot_loop.steps.chief_assesses_branch]
+task = "Chief of Staff reads the report: HIGH or CRITICAL means the branch is untrusted and goes to the fixers; otherwise it is ready to merge"
+tool = "chief_of_staff"
+
+[scenarios.tessallite_bot_loop.steps.chief_assesses_branch.outcomes]
+needs_fix = "fix_branch"
+ready_to_merge = "merge_into_integration"
+unclear = "$pause"
+
+[scenarios.tessallite_bot_loop.steps.fix_branch]
+task = "Next free fixer Bot, in round-robin order, fixes the findings, runs its own deep review, commits and pushes"
+tool = "fixer_bot"
+
+[scenarios.tessallite_bot_loop.steps.fix_branch.outcomes]
+pushed = "branch_queued"
+failed = "$blocked"
+
+[scenarios.tessallite_bot_loop.steps.merge_into_integration]
+task = "Merge the exact reviewed SHA into the integration branch, only while the integration branch is trusted; the integration branch then gets its own review run"
+tool = "integration_merge"
+
+[scenarios.tessallite_bot_loop.steps.merge_into_integration.outcomes]
+merged = "$done"
+conflict = "resolve_conflicts"
+failed = "$blocked"
+
+[scenarios.tessallite_bot_loop.steps.resolve_conflicts]
+task = "Next free fixer Bot merges bot-integration into the branch, resolves the conflicts, runs the focused tests of the conflicted files and pushes; the branch is then reviewed again"
+tool = "fixer_bot"
+
+[scenarios.tessallite_bot_loop.steps.resolve_conflicts.outcomes]
+pushed = "branch_queued"
+failed = "$blocked"
+
+[scenarios.tessallite_bot_loop.steps.integration_review]
+task = "GPT deep review of the exact pushed commit of the tessallite-bot automation (the bot's own code). Check correctness of the loop, scheduling and state transitions, job and worktree lifecycle, branch protection and push safety, secret handling, configuration validation, web API authorisation, and that tests prove the behaviour; read the repository's governing instructions; give every finding a stable id, severity, file:line evidence, impact, root cause, suggested fix and verification. This is bot-integration: it has priority over every other branch."
+tool = "tessallite_bot_review"
+
+[scenarios.tessallite_bot_loop.steps.integration_review.outcomes]
+reported = "chief_assesses_integration"
+failed = "$blocked"
+
+[scenarios.tessallite_bot_loop.steps.chief_assesses_integration]
+task = "Chief of Staff decides: no CRITICAL or HIGH findings means trusted, so the next ready branch may merge; CRITICAL or HIGH needs fixing"
+tool = "chief_of_staff"
+
+[scenarios.tessallite_bot_loop.steps.chief_assesses_integration.outcomes]
+trusted = "$done"
+# MEDIUM/LOW findings are fixed while bot-integration is trusted (at most max_minor_fix_rounds)
+trusted_with_findings = "fix_integration"
+needs_fix = "fix_integration"
+unclear = "$pause"
+
+[scenarios.tessallite_bot_loop.steps.fix_integration]
+task = "Next free fixer Bot fixes the integration branch findings, runs its own deep review, commits and pushes"
+tool = "fixer_bot"
+
+[scenarios.tessallite_bot_loop.steps.fix_integration.outcomes]
 pushed = "integration_review"
 failed = "$blocked"

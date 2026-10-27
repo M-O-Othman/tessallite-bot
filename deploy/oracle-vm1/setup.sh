@@ -12,7 +12,8 @@
 #   4. Elkabeer: SSH key for the team containers (public half in /opt/agents/authorized_keys)
 #   5. every container: the sample, Tessallite and tessallite-bot checkouts, the team's
 #      skills (skills/ in tessallite-bot) and the worktree folder (team
-#      containers under /shared/work/<Name>); the team's Docker CLI points at Deploy
+#      containers under /shared/work/<Name>); the team's Docker CLI points at Deploy; the
+#      Issue Hub command (issue) and its link to the shared Hub configuration
 #   6. Elkabeer: configuration from config.template.toml and the token .env, when missing
 #   7. the VM firewall opens 80 and 443; Elkabeer is recreated only when its compose
 #      definition changed
@@ -28,6 +29,8 @@ BOT_URL=https://git.tessallite.io/tessallite/tessallite-bot.git
 SAMPLE_URL=https://git.tessallite.io/tessallite/File-Commander.git
 TESS_URL=https://git.tessallite.io/tessallite/tessallite-workspace.git
 TESS_STORE=/shared/repos/tessallite-workspace.git
+HUB_URL=https://git.tessallite.io/tessallite/tessallite-issue-hub.git
+HUB_SRC=/shared/repos/tessallite-issue-hub
 CADDY_VERSION=2.11.7
 STAMP=$(date +%Y%m%d-%H%M%S)
 
@@ -167,6 +170,29 @@ for c in "$ELK" "${TEAM[@]}"; do
     in_c "$c" "mkdir -p /root/.config /shared/chatgpt-browser/.config/chromium
       [ -L /root/.config/google-chrome ] || rm -rf /root/.config/google-chrome
       ln -sfn /shared/chatgpt-browser/.config/chromium /root/.config/google-chrome"
+done
+
+say "5e. the Issue Hub command (issue) in every container"
+# Loop reviews register their findings in the Issue Hub, and fixers update those records, with the
+# Hub's own command-line client (standard library only). Its source is one clone in /shared; the
+# address and token are one file, /shared/issue-hub/config.json (600), which every container's
+# ~/.config/tessallite-issue-hub/config.json links to. setup.sh never writes or prints the token:
+# copy that file there once (deploy/oracle-vm1/README.md, "Issue Hub").
+in_c "$ELK" "set -e
+  if [ -d $HUB_SRC/.git ]; then git -C $HUB_SRC pull -q --ff-only; else git clone -q $HUB_URL $HUB_SRC; fi
+  mkdir -p /shared/issue-hub; chmod 700 /shared/issue-hub
+  [ -f /shared/issue-hub/config.json ] && chmod 600 /shared/issue-hub/config.json
+  echo \"   client \$(git -C $HUB_SRC log --oneline -1 | cut -c1-60)\"
+  [ -s /shared/issue-hub/config.json ] || echo '   no /shared/issue-hub/config.json yet: issue cannot reach the Hub'"
+for c in "$ELK" "${TEAM[@]}"; do
+    in_c "$c" "set -e
+      printf '%s\n' '#!/bin/sh' '# Issue Hub client (setup.sh 5e); its source is $HUB_SRC' \
+        'exec env PYTHONPATH=$HUB_SRC/src\${PYTHONPATH:+:\$PYTHONPATH} python3 -m issue_cli.main \"\$@\"' \
+        > /usr/local/bin/issue
+      chmod 755 /usr/local/bin/issue
+      mkdir -p /root/.config/tessallite-issue-hub
+      ln -sfn /shared/issue-hub/config.json /root/.config/tessallite-issue-hub/config.json
+      echo \"   $c: \$(command -v issue)\""
 done
 
 say "5c. the team's skills (deep-review and the others) for Claude Code and Codex"

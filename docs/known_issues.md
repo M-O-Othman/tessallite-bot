@@ -7,6 +7,15 @@ args, prompt_via, timeout) that nothing has read since review harnesses moved to
 `[agents.<id>]`. Refusing unknown sections would stop the service on such files, so the
 change needs the owner's decision (refuse, or warn on the Settings page).
 
+## FIXED: the VM 1 configuration template no longer loaded
+
+`deploy/oracle-vm1/config.template.toml` still set `[chief].role`, which the program refuses since
+the Chief of Staff's role became fixed (69e8bd2). The live VM 1 file had lost the key through a
+settings save, so nothing showed it, but a fresh install (setup.sh step 6 copies the template)
+would not have started. Nothing loaded the shipped templates. Fix: the key is removed;
+`test_setup.TestShippedConfigurations` loads `config.example.toml` and every
+`deploy/*/config.template.toml`.
+
 ## FIXED (instruction): fixers were told MEDIUM and LOW findings were optional
 
 The fix prompt said "Fix every CRITICAL/HIGH finding ... Fix lower findings when the fix is small

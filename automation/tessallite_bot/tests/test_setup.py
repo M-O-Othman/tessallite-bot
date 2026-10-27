@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from starlette.testclient import TestClient
@@ -141,6 +142,22 @@ class TestOnDemand(SetupCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["harnesses"], {"shell": True, "missing": False})
         self.assertIn("python: Python 3", result["output"])
+
+
+
+class TestShippedConfigurations(unittest.TestCase):
+    def test_every_shipped_configuration_loads_with_this_code(self):
+        # a deployment template that no longer loads breaks a fresh install only, long after the
+        # change that made it invalid; the example and every deploy/*/config.template.toml load here
+        package = Path(load_config.__code__.co_filename).parent
+        shipped = [package / "config.example.toml",
+                   *sorted((package.parents[1] / "deploy").glob("*/config.template.toml"))]
+        self.assertGreater(len(shipped), 1, "no deployment template found")
+        for path in shipped:
+            with self.subTest(path=path.name), unittest.mock.patch.dict(
+                    os.environ, {"TESSALLITE_BOT_WEB_TOKEN": "test-token"}):
+                config = load_config(path)
+                self.assertTrue(config.scenarios or config.repositories, path)
 
 
 if __name__ == "__main__":  # pragma: no cover

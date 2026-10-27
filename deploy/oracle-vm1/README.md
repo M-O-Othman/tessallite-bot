@@ -23,7 +23,7 @@ Inside Elkabeer:
 | `/root/.local/share/tessallite-bot` | database, plans, reports, decisions |
 | `/root/.local/share/caddy` | Caddy's certificates |
 | `/root/.local/state/elkabeer/*.log` | logs of sshd, the bot and Caddy |
-| `/root/.local/bin/caddy` | Caddy (`GPT` and `gpt-signin` are in `/usr/local/bin` in every container) |
+| `/root/.local/bin/caddy` | Caddy (`GPT`, `gpt-signin` and `issue` are in `/usr/local/bin` in every container) |
 
 Elkabeer: `/root/work/checkouts/<repository>` and `/root/work/worktrees`. Team container
 `<Name>`: `/shared/work/<Name>/checkouts/<repository>` and `/shared/work/<Name>/worktrees`
@@ -201,6 +201,42 @@ Move the loop here from linuxOX. Never run it on both: both would merge into `in
 Every waiting branch continues at the step it had reached, with its review report, so nothing
 is reviewed again; the integration branch keeps its trust. Which linuxOX Bot worked on a
 branch is not carried: the next step goes to a free Bot here.
+
+## The tessallite-bot loop
+
+`tessallite_bot_loop` (project `tessallite_bot`, integration branch `bot-integration`) improves
+the bot's own code. `main` is protected: the owner promotes `bot-integration`. Reviews read the
+private GitHub mirror `M-O-Othman/tessallite-bot` (`review_by = "repository"`), so a review has
+no size limit. The routine follows the linuxOX Tessallite loop:
+
+- every ready branch merges into `bot-integration` together, and one review covers the batch
+  (`merge_in_batches`);
+- a branch that conflicts with `bot-integration` goes to a fixer, who merges `bot-integration`
+  into it, resolves the conflicts and pushes; the branch is reviewed again (`resolve_conflicts`);
+- an integration review that leaves only MEDIUM or LOW findings trusts `bot-integration` and
+  sends those findings to a fixer (`trusted_with_findings`); merges wait for that fix and its
+  review, at most two such rounds per batch.
+
+## Issue Hub
+
+Every finding of a loop review of tessallite-bot is registered in the Issue Hub
+(https://issues.tessallite.io, project and repository `tessallite-bot`), and fixers update those
+records. `setup.sh` (step 5e) keeps the Hub's client in `/shared/repos/tessallite-issue-hub`,
+installs the `issue` command in every container and links each container's
+`~/.config/tessallite-issue-hub/config.json` to `/shared/issue-hub/config.json`.
+
+That file holds the Hub address and token, with `tessallite-bot` as the default project and
+repository; `setup.sh` never writes or prints it. To install or replace it, from a machine that
+has a working Hub configuration (only the address and token are copied):
+
+```bash
+python3 -c 'import json,os; c=json.load(open(os.path.expanduser("~/.config/tessallite-issue-hub/config.json"))); print(json.dumps({"ISSUE_HUB_URL": c["ISSUE_HUB_URL"], "ISSUE_HUB_TOKEN": c["ISSUE_HUB_TOKEN"], "ISSUE_HUB_PROJECT": "tessallite-bot", "ISSUE_HUB_REPOSITORY": "tessallite-bot"}))' \
+  | ssh -i ~/.ssh/oracle_vm_1.key opc@132.145.24.186 \
+    'sudo docker exec -i Elkabeer bash -c "umask 077; mkdir -p /shared/issue-hub; cat > /shared/issue-hub/config.json"'
+```
+
+Check it from any container: `issue --project tessallite-bot --repository tessallite-bot find "loop" --project tessallite-bot --repository tessallite-bot`
+answers `"ok": true`. After the Hub token is rotated, copy the file again.
 
 ## Add a team container
 
