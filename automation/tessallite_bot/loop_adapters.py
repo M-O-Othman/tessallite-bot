@@ -20,7 +20,7 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import loop_git, scenario_runs
+from . import issue_hub, loop_git, scenario_runs
 from .agents import run_agent
 from .content import load_toml
 from .models import AgentContext, ConfigError
@@ -183,7 +183,8 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
     rules = coordinator.config.repository(task["project"]).instructions.strip()
     text = _render("fix", bot=operator.display_name, branch=task["branch"], repository=task["project"],
                    task=task["task"], blocking=blocking, report=report,
-                   project_rules=rules or "None beyond the repository's own instructions.")
+                   project_rules=rules or "None beyond the repository's own instructions.",
+                   hub_records=_records_note(coordinator, task))
     answered = task["context"].get("fixer_answer")
     if answered:
         # the previous attempt's question and the answer it was given (Chief of Staff or owner)
@@ -198,6 +199,18 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
         plan_id = _start_plan(coordinator, task["project"], text, job)
         _hand_on(coordinator, plan_id, task["context"].get("resume_from"), cfg)
     return plan_id
+
+
+def _records_note(coordinator: "Coordinator", task: dict[str, Any]) -> str:
+    """What the fixer is told about the tracker records of the report's findings."""
+    if not coordinator.config.repository(task["project"]).issue_hub_project:
+        return ""
+    cfg = settings()["issue_hub"]
+    records = task["context"].get("hub_records") or {}
+    if not records:
+        return cfg["fix_no_records"].strip()
+    lines = "\n".join(f"- {number}: {issue}" for number, issue in sorted(records.items(), key=lambda r: int(r[0][1:])))
+    return cfg["fix_records"].strip().format(records=lines)
 
 
 def _hand_on(coordinator: "Coordinator", plan_id: str, saved: dict[str, Any] | None, cfg: dict[str, Any]) -> None:
@@ -222,9 +235,14 @@ def _report_text(context: dict[str, Any]) -> str:
     return Path(path).read_text(encoding="utf-8", errors="replace")
 
 
-def collect_review(coordinator: "Coordinator", plan_id: str,
-                   head_sha: str | None = None) -> tuple[bool, dict[str, Any], dict[str, Any]]:
-    """(succeeded, evidence, context facts) for a finished review plan."""
+def collect_review(coordinator: "Coordinator", plan_id: str, head_sha: str | None = None,
+                   task: dict[str, Any] | None = None) -> tuple[bool, dict[str, Any], dict[str, Any]]:
+    """(succeeded, evidence, context facts) for a finished review plan.
+
+    A readable report's findings are registered in the project's issue tracker at once
+    (``task`` names the project and branch); a tracker that cannot be reached does not stop
+    the review, and ``tessallite-bot hub-sync`` registers the findings later.
+    """
     plan = coordinator.plan(plan_id)
     job = plan.jobs[0] if plan and plan.jobs else None
     result = coordinator.job_result(job) if job else None
@@ -247,7 +265,14 @@ def collect_review(coordinator: "Coordinator", plan_id: str,
         evidence.update({"report": str(saved), "error": f"the review report is not readable: {problem}"})
         return False, evidence, {}
     evidence.update({"report": str(saved), "counts": counts, "machine": job.machine})
-    return True, evidence, {"report_path": str(saved), "counts": counts}
+    facts: dict[str, Any] = {"report_path": str(saved), "counts": counts}
+    if task is not None:
+        records, problem = issue_hub.register_report(coordinator, task["project"], task["branch"], str(saved),
+                                                     plan_id=plan_id, head_sha=head_sha)
+        facts["hub_records"] = records
+        evidence.update({"hub_records": records} if records else {})
+        evidence.update({"hub_error": problem} if problem else {})
+    return True, evidence, facts
 
 
 def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) -> tuple[bool, dict[str, Any], dict[str, Any]]:

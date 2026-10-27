@@ -95,6 +95,9 @@ def build_parser() -> argparse.ArgumentParser:
     export.add_argument("--out", required=True, help="handover file to write")
     imp = sub.add_parser("loop-import", help="queue a handover file's runs here at the same steps")
     imp.add_argument("file")
+    hub = sub.add_parser("hub-sync", help="register the findings of the latest review of every open "
+                                          "routine run in the project's issue tracker")
+    hub.add_argument("--project", default=None, help="only this project")
 
     web = sub.add_parser(
         "web",
@@ -285,6 +288,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  {run['branch']}: {run['state']} at {run['event']}")
             print(f"imported {len(result['runs'])} runs and {result['trust']} trust records; "
                   f"switch routine {result['scenario']} on when ready")
+            return 0
+
+        if args.command == "hub-sync":
+            from .issue_hub import sync_open_runs
+
+            for line in sync_open_runs(coordinator, args.project):
+                print(line)
             return 0
 
         if args.command == "web":

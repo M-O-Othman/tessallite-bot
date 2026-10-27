@@ -50,6 +50,10 @@ Then tell the Chief of Staff what you want: "build a routine that reviews every 
 designs a routine with you; "add branch my-task to the loop" queues a branch. A routine runs
 only while its switch is on (Routines panel).
 
+Every finding of a loop review is registered in the project's Issue Hub as soon as the review
+is read, and the fixer is given the record IDs (`issue_hub_project` on the project;
+`tessallite-bot hub-sync` registers findings missed while the Hub was down).
+
 A fix stopped by a provider error (capacity, rate or usage limit) keeps its unfinished work
 for the next attempt and does not use up the step's attempts; every process and container a
 job starts ends with the job. See the [user guide](docs/guides/user-guide.md).

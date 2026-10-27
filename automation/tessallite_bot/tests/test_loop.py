@@ -263,7 +263,7 @@ class FakeWork:
         self.fixed_by.append(bot)
         return pid
 
-    def collect_review(self, coordinator, plan_id, head_sha=None):
+    def collect_review(self, coordinator, plan_id, head_sha=None, task=None):
         return True, {"report": "r"}, {"report_path": "r"}
 
     def collect_fix(self, coordinator, plan_id, task):

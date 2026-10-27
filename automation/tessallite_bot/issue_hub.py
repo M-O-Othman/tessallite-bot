@@ -1,0 +1,224 @@
+"""Review findings go to the project's issue tracker (the Issue Hub) as soon as a review is read.
+
+A project that names its Hub project (``issue_hub_project`` on the repository) gets every
+finding of every loop review registered by the loop itself, whether the branch then goes to
+a fixer or is approved with minor findings.  The fixer is given the record IDs, so it updates
+those records instead of registering the same findings again.
+
+A finding seen again in a later review keeps its record: the loop remembers which record it
+made for each finding (file and title) on each branch, and the Hub is searched by title before
+anything is created.  The Hub is reached through its own command-line client, which keeps its
+address and token in its own configuration; nothing here reads or prints them.
+"""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from . import events
+from .content import load_toml
+from .models import ConfigError
+
+if TYPE_CHECKING:
+    from .coordinator import Coordinator
+
+__all__ = ["HUB_SCHEMA", "Finding", "parse", "register", "register_report", "sync_open_runs"]
+
+PROMPTS_FILE = Path(__file__).parent / "data" / "loop_prompts.toml"
+
+HUB_SCHEMA = """
+CREATE TABLE IF NOT EXISTS hub_findings (
+  project TEXT NOT NULL,
+  branch TEXT NOT NULL,
+  finding_key TEXT NOT NULL,
+  issue_id TEXT NOT NULL,
+  first_plan TEXT,
+  created_utc TEXT NOT NULL,
+  PRIMARY KEY (project, branch, finding_key)
+);
+"""
+
+# '- [HIGH] F1: path/to/file.py:12 - Title. One-sentence explanation.'
+FINDING = re.compile(
+    r"^\s*(?:[-*]\s*)?\[\s*(CRITICAL|HIGH|MEDIUM|LOW)\s*\]\s*(F\d+)\s*:\s*(\S+)\s+[-–—]\s+(.+?)\s*$",
+    re.IGNORECASE | re.MULTILINE)
+
+
+@dataclass(frozen=True)
+class Finding:
+    severity: str
+    number: str
+    location: str
+    title: str
+    explanation: str
+
+    @property
+    def key(self) -> str:
+        """The same finding in a later review: same file (any line), same title."""
+        path = self.location.split(":", 1)[0].strip("`")
+        return f"{path}|{_words(self.title)}"
+
+
+def _words(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def parse(report: str) -> list[Finding]:
+    found = []
+    for severity, number, location, rest in FINDING.findall(report):
+        title, _, explanation = rest.partition(". ")
+        found.append(Finding(severity.upper(), number.upper(), location.strip("`"),
+                             title.strip().rstrip(".")[:200], explanation.strip()))
+    return found
+
+
+class HubError(RuntimeError):
+    pass
+
+
+def _settings() -> dict[str, Any]:
+    return load_toml(PROMPTS_FILE)["issue_hub"]
+
+
+def _run(argv: list[str], timeout: int) -> dict[str, Any]:
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, cwd=tempfile.gettempdir())
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise HubError(f"the Issue Hub client did not run: {exc.__class__.__name__}") from None
+    try:
+        answer = json.loads(done.stdout or "{}")
+    except json.JSONDecodeError:
+        answer = {}
+    if done.returncode != 0 or not answer.get("ok", False):
+        detail = (answer.get("message") or answer.get("error") or done.stderr or "no answer").strip()
+        raise HubError(f"the Issue Hub refused the request: {str(detail)[:300]}")
+    return answer
+
+
+def register(coordinator: "Coordinator", project: str, branch: str, report: str, *,
+             plan_id: str | None, head_sha: str | None) -> dict[str, str]:
+    """Register every finding of one review report; {F-number: record ID}.
+
+    Raises HubError when the Hub cannot be reached; what was registered before the
+    error is kept, and the next registration of the same report continues from there.
+    """
+    repository = coordinator.config.repository(project)
+    if not repository.issue_hub_project:
+        return {}
+    cfg = _settings()
+    timeout = int(cfg.get("timeout_seconds", 60))
+    # the client wants its project, repository and branch both before and after a find
+    selectors = ["--project", repository.issue_hub_project,
+                 "--repository", repository.issue_hub_repository or repository.issue_hub_project,
+                 "--branch", branch]
+    scope = [*repository.issue_hub_command, *selectors]
+    records: dict[str, str] = {}
+    for finding in parse(report):
+        with coordinator._lock:
+            row = coordinator.db.execute(
+                "SELECT issue_id FROM hub_findings WHERE project = ? AND branch = ? AND finding_key = ?",
+                (project, branch, finding.key)).fetchone()
+        issue_id = row[0] if row else _existing(scope, selectors, finding, timeout) or _create(
+            scope, finding, cfg, branch=branch, plan_id=plan_id, head_sha=head_sha, timeout=timeout)
+        records[finding.number] = issue_id
+        if not row:
+            with coordinator._lock:
+                coordinator.db.execute(
+                    "INSERT OR IGNORE INTO hub_findings (project, branch, finding_key, issue_id, first_plan, "
+                    "created_utc) VALUES (?,?,?,?,?,?)",
+                    (project, branch, finding.key, issue_id, plan_id,
+                     datetime.now(timezone.utc).isoformat()))
+                coordinator.db.commit()
+    return records
+
+
+def _existing(scope: list[str], selectors: list[str], finding: Finding, timeout: int) -> str | None:
+    """A record on this branch with the same title (registered earlier, by anyone)."""
+    answer = _run([*scope, "find", finding.title, *selectors, "--limit", "5"], timeout)
+    for item in answer.get("items") or []:
+        if _words(str(item.get("title", ""))) == _words(finding.title):
+            return str(item["issue_id"])
+    return None
+
+
+def _create(scope: list[str], finding: Finding, cfg: dict[str, Any], *, branch: str,
+            plan_id: str | None, head_sha: str | None, timeout: int) -> str:
+    body = cfg["description"].strip().format_map({
+        "explanation": finding.explanation or finding.title, "severity": finding.severity,
+        "number": finding.number, "location": finding.location, "title": finding.title,
+        "branch": branch, "plan_id": plan_id or "unknown", "head_sha": head_sha or "unknown"})
+    with tempfile.NamedTemporaryFile("w", suffix=".md", encoding="utf-8", delete=False) as handle:
+        handle.write(body + "\n")
+        path = handle.name
+    try:
+        argv = [*scope, "create", "--severity", finding.severity, "--title", finding.title,
+                "--description-file", path, "--refs", finding.location]
+        for tag in (branch, *cfg.get("tags", [])):
+            argv += ["--tag", tag]
+        answer = _run(argv, timeout)
+    finally:
+        Path(path).unlink(missing_ok=True)
+    issue_id = (answer.get("issue") or {}).get("issue_id")
+    if not issue_id:
+        raise HubError("the Issue Hub created a record but did not return its ID")
+    return str(issue_id)
+
+
+def register_report(coordinator: "Coordinator", project: str, branch: str, report_path: str, *,
+                    plan_id: str | None, head_sha: str | None) -> tuple[dict[str, str], str]:
+    """register() for a saved report; ({F-number: ID}, error text or '').  Never raises."""
+    try:
+        report = Path(report_path).read_text(encoding="utf-8", errors="replace")
+        records = register(coordinator, project, branch, report, plan_id=plan_id, head_sha=head_sha)
+    except (HubError, ConfigError, OSError) as exc:
+        with coordinator._lock:
+            events.record(coordinator.db, "hub_registration_failed", plan_id=plan_id, repository=project,
+                          branch=branch, error=str(exc), report=report_path)
+            coordinator.db.commit()
+        return {}, str(exc)
+    if records:
+        with coordinator._lock:
+            events.record(coordinator.db, "hub_findings_registered", plan_id=plan_id, repository=project,
+                          branch=branch, records=records)
+            coordinator.db.commit()
+    return records, ""
+
+
+def sync_open_runs(coordinator: "Coordinator", project: str | None = None) -> list[str]:
+    """Register the latest review report of every open routine run; one line per run.
+
+    For findings read while the tracker was unreachable, and for reviews read before a project
+    named its tracker.  Records already made are found again, so running it twice is harmless.
+    """
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT id, project, subject, context_json FROM scenario_runs "
+            "WHERE state IN ('QUEUED','RUNNING','PAUSED') ORDER BY id").fetchall()
+    lines = []
+    for run_id, run_project, branch, context_json in rows:
+        if project and run_project != project:
+            continue
+        context = json.loads(context_json or "{}")
+        report = context.get("report_path")
+        if not report or not Path(report).is_file():
+            continue
+        plan_id = Path(report).parents[2].name if len(Path(report).parents) > 2 else None
+        records, problem = register_report(coordinator, run_project, branch, report,
+                                           plan_id=plan_id, head_sha=context.get("head_sha"))
+        if records and not problem:
+            with coordinator._lock:
+                current = coordinator.db.execute("SELECT context_json FROM scenario_runs WHERE id = ?",
+                                                 (run_id,)).fetchone()
+                merged = {**json.loads(current[0] or "{}"), "hub_records": records}
+                coordinator.db.execute("UPDATE scenario_runs SET context_json = ? WHERE id = ?",
+                                       (json.dumps(merged), run_id))
+                coordinator.db.commit()
+        lines.append(f"{branch}: " + (problem or (", ".join(f"{k} {v}" for k, v in records.items())
+                                                  or "no findings")))
+    return lines

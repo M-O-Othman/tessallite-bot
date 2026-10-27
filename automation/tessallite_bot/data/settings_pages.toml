@@ -160,6 +160,9 @@ intro = "Repositories the fleet works on, their protected branches and the namin
     { key = "instructions", type = "textarea", label = "Project rules for fixers", help = "Every fixer on this project receives these rules: tests to run, where to push, scratch space." },
     { key = "review_repository", type = "text", label = "Hosted copy for reviews", help = "owner/name of the copy a reviewer reads when the remote itself is not reachable. Empty: taken from the remote URL." },
     { key = "review_by", type = "text", label = "How reviews reach the code", help = "repository (the reviewer opens the hosted copy) or diff (the change is put in the prompt). Empty: the loop default." },
+    { key = "issue_hub_project", type = "text", label = "Issue tracker project", help = "Every finding of a loop review is registered in this Issue Hub project as soon as the review is read. Empty: findings are not registered by the loop." },
+    { key = "issue_hub_repository", type = "text", label = "Issue tracker repository", help = "The Issue Hub repository for this project. Empty: the same as the tracker project." },
+    { key = "issue_hub_command", type = "list", label = "Issue tracker command", help = "The Issue Hub command-line client, as a full path when it is not on the service's PATH. Default: issue" },
   ]
 
   [[pages.sections]]

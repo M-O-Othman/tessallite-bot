@@ -1,3 +1,15 @@
+## FIXED: review findings were not registered in the Issue Hub until a fixer started, and never on approved branches
+
+The loop itself did not register findings: it relied on each fixer following the project's
+rules. Integration findings stayed out of the Hub for hours while the fix waited for a free
+Bot (the 00:53 integration review's HIGH F1, fast-deploy tenant selection, was still missing
+at 01:07), and MEDIUM/LOW findings on branches approved for merge were never registered (28 on
+the six branches waiting to merge on 27 Oct).
+Fix: `issue_hub.py` registers every finding when the review is read
+(`loop_adapters.collect_review`), the fixer prompt carries the record IDs, repeat findings
+keep their record (`hub_findings` table plus a title search), and `tessallite-bot hub-sync`
+registers what was missed. Configured per project (`issue_hub_project`).
+
 ## FIXED: empty GPT reviews hid their reason (rate limit, busy browser, no answer within an hour)
 
 - 11 GPT reviews on 2026-10-26 ended "the agent produced no output". 7 were the morning's model

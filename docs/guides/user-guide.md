@@ -183,6 +183,22 @@ the reason; **Discard changes** goes back to the saved routine.
    CRITICAL and HIGH findings stop it, and the next converged branch merges while MEDIUM and LOW
    findings remain; with `trusted` among `clean_outcomes`, any finding stops it.
 
+**Findings go to the issue tracker when the review is read.** When a project names its Issue
+Hub project (`issue_hub_project`, and `issue_hub_repository` when it differs; Settings,
+Projects), the loop registers every finding of every review, branch and integration alike, as
+soon as it reads the report, before the Chief of Staff decides. This includes MEDIUM and LOW
+findings on a branch that is approved and merges with them. Each record carries the severity,
+the file and line, the branch, the review plan and the commit, a tag with the branch name and
+`loop-review`, and an "Issue explanation" section. The fixer that takes the branch is given the
+record IDs and updates those records instead of registering the findings again. A finding that
+a later review reports again (same file and title) keeps its record. The Hub is reached through
+its own client (`issue_hub_command`, default `issue`; give the full path when it is not on the
+service's PATH), which keeps the Hub address and token in its own configuration. When the Hub
+cannot be reached the review still counts; the failure is recorded as a
+`hub_registration_failed` event, and `tessallite-bot hub-sync` registers the findings of the
+latest review of every open run later (running it twice creates nothing new). The record
+template is `[issue_hub]` in `data/loop_prompts.toml`.
+
 The Chief of Staff and the review service remain tools, not fixer Bots. Their recorded
 activities appear in the live work panel; fixer Bots retain their personalities and avatars
 in the team roster. A step that fails to start waits `retry_after_seconds` (10 minutes by

@@ -53,6 +53,8 @@ EVENT_KINDS = (
     "integration_trust",
     "loop_activity",
     "work_task_changed",
+    "hub_findings_registered",
+    "hub_registration_failed",
 )
 
 

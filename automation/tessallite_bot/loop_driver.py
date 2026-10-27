@@ -167,7 +167,7 @@ class LoopDriver:
                     ok, evidence, patch = loop_adapters.collect_fix(self.coordinator, task["plan_id"], task)
                 else:
                     ok, evidence, patch = loop_adapters.collect_review(
-                        self.coordinator, task["plan_id"], (task.get("context") or {}).get("head_sha"))
+                        self.coordinator, task["plan_id"], (task.get("context") or {}).get("head_sha"), task)
             except ConfigError as exc:
                 ok, evidence, patch = False, {"plan_id": task["plan_id"], "error": str(exc)}, {}
             if ok:

@@ -428,6 +428,13 @@ branch_pattern = "bot/{plan_id}-{task}"
 #                  a private remote the reviewer cannot open (for example a Forgejo server).
 # Unset: review_by in automation/tessallite_bot/data/loop_prompts.toml applies.
 # review_by = "diff"
+# The project's issue tracker (optional): every finding of a loop review is registered in this
+# Issue Hub project as soon as the review is read, and the fixer is given the record IDs.
+# issue_hub_command is the Hub's client (a full path when it is not on the service's PATH);
+# the client keeps the Hub address and token in its own configuration.
+# issue_hub_project = "my-workspace"
+# issue_hub_repository = "my-workspace"
+# issue_hub_command = ["issue"]
 
 # --------------------------------------------------------------------------
 # [notifications.*] — who is told when plans start, end or wait for approval

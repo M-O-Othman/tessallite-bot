@@ -4,7 +4,7 @@
 #   {scenario} {repository} {branch} {task} {head_sha} {base_sha} {diff}
 #   {hosted} {base_branch} {project_rules}
 #   {report} {severities} {blocking} {outcomes} {rules} {bot}
-#   {integration_note}
+#   {integration_note} {hub_records}
 # Which outcomes are allowed, and the rules a decision must keep, come from the
 # scenario's own [scenarios.<id>.policy] table, never from this file.
 
@@ -72,6 +72,42 @@ max_fixer_questions = 3
 # number of fixes pushed after a review, and it starts again from 0 every
 # priority_reset_after_cycles cycles, so no branch keeps the lead for ever.
 priority_reset_after_cycles = 5
+
+# The project's issue tracker (repository issue_hub_project): every finding of a loop review is
+# registered when the review is read (issue_hub.py).  The record is written from this template;
+# placeholders: {explanation} {severity} {number} {location} {title} {branch} {plan_id} {head_sha}
+[issue_hub]
+timeout_seconds = 60
+tags = ["loop-review"]
+description = """
+## Issue explanation
+
+{explanation}
+
+## Finding
+
+- Severity: {severity}
+- Location: `{location}`
+- Title: {title}
+- Review finding {number} of review plan {plan_id}, branch {branch}, commit {head_sha}
+
+## Explanation
+
+{explanation}
+
+## Record
+
+Registered by the review-and-fix loop when the review was read.  The fixer that takes this
+finding updates this record with its fix and evidence; the finding is closed only on that
+evidence.
+"""
+# what the fixer is told about the records (placeholder: {records}, one "F<n>: Bug-<n>" a line)
+fix_records = """
+Issue Hub records for the findings in the report (already registered; update these records
+with your fix and evidence, and do not register these findings again):
+{records}
+"""
+fix_no_records = "None of the findings has a tracker record yet; register them as the project's rules require."
 
 # How many tasks of each adapter run at the same time.  Fixer Bots are limited by
 # the number of free Bots instead: each Bot works on one task at a time.
@@ -235,4 +271,5 @@ Review report:
 <<<
 {report}
 >>>
+{hub_records}
 """
