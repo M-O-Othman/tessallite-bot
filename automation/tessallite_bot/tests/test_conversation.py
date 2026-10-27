@@ -279,6 +279,25 @@ class TestFrontDoorSafety(ConversationCase):
         self.assertEqual(self.runs(), [])
         self.assertEqual(self.entries()[-1]["kind"], "decision")
 
+    def test_a_choice_is_asked_with_buttons_that_answer_as_the_owner(self):
+        ask = {"type": "ask_owner", "question": "How should demo-2 continue?",
+               "options": [{"label": "Retry", "say": "add demo-2 to the loop"},
+                           {"label": "Leave it", "say": "leave demo-2 as it is"}]}
+        with self.model_says("Two routes.", ask):
+            chief_front.respond(self.coordinator, "default", "- demo-2 is blocked", source="watch")
+        card = self.entries()[-1]
+        self.assertEqual(card["kind"], "decision")
+        self.assertEqual([o["label"] for o in card["decision"]["options"]], ["Retry", "Leave it"])
+        with mock.patch.object(chief_front, "submit") as submit:
+            chief_front.decide(self.coordinator, card["id"], card["decision"]["options"][0]["id"])
+        submit.assert_called_once_with(self.coordinator, "default", "add demo-2 to the loop")
+
+    def test_a_question_without_two_usable_options_is_not_drawn(self):
+        ask = {"type": "ask_owner", "question": "Retry?", "options": [{"label": "Yes", "say": "retry"}]}
+        with self.model_says("Shall I retry?", ask):
+            chief_front.respond(self.coordinator, "default", "- demo-2 is blocked", source="watch")
+        self.assertEqual(self.entries()[-1]["kind"], "chief")
+
     def test_a_protected_branch_is_never_queued(self):
         with self.assertRaises(ConfigError):
             scenario_runs.enqueue(self.coordinator, "loop", "default", "main", sha="a" * 40)
@@ -614,6 +633,16 @@ class TestFinishedWork(ConversationCase):
         self.finished_job("P-1:J2", {"agent_message": "newer"}, finished="2026-10-27T10:00:00+00:00")
         self.assertEqual([w["report"] for w in finished_work(self.coordinator, "default", 1, 100)], ["newer"])
         self.assertEqual(finished_work(self.coordinator, "another-project", 8, 100), [])
+
+    def test_a_finished_review_points_to_its_saved_findings(self):
+        from tessallite_bot.web.chief_chat import finished_work
+        self.finished_job("P-1:J1", {"agent_message": "Found 2 issues", "output_artifact": "review.md"}, operator=None)
+        saved = self.coordinator.plan_dir("P-1") / "reviews" / "J1" / "review.md"
+        saved.parent.mkdir(parents=True)
+        saved.write_text("- [HIGH] F1: a.py:1 - one\n- [LOW] F2: b.py:2 - two\n", encoding="utf-8")
+        work = finished_work(self.coordinator, "default", 8, 100)[0]
+        self.assertEqual(work["findings_file"], str(saved))
+        self.assertEqual((work["findings"]["HIGH"], work["findings"]["LOW"]), (1, 1))
 
     def test_a_job_without_a_bot_is_named_by_its_harness(self):
         from tessallite_bot.web.chief_chat import finished_work

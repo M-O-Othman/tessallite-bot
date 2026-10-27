@@ -12,6 +12,8 @@ conversation, a facts snapshot and the action catalogue, and returns
 * ``run_plan``       becomes a plan preview card; the owner's Start work button starts it
 * ``design_routine`` is checked by the configuration loader and drawn as a routine card;
                      Save writes it, Change asks what to change, Discard drops it
+* ``ask_owner``      becomes a question card; the button sends its option's words as the
+                     owner's reply
 
 If the model is unavailable or its answer cannot be read, a read-only status answer from
 the records is given instead, so the owner never meets a dead end.  Model, Git and planner
@@ -51,6 +53,10 @@ _JSON = re.compile(r"\{.*\}", re.DOTALL)
 
 def _prompts() -> dict[str, Any]:
     return load_toml(PROMPTS_FILE)
+
+
+def ask_owner_limits() -> dict[str, Any]:
+    return _prompts()["ask_owner"]
 
 
 def suggestions() -> dict[str, Any]:

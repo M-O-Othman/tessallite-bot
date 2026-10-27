@@ -419,3 +419,52 @@ registers what was missed. Configured per project (`issue_hub_project`).
   owner wrote it; for the watch every proposal becomes a decision card.
   Test escape: the watch tests mocked the Chief's reply path. Guard: `tests/test_conversation.py`
   `test_a_branch_named_only_in_the_watch_report_waits_for_a_button`. Tier: T1.
+
+## FIXED (2026-10-27): each integration review was larger than the last
+
+- The integration branch's review starting point was set once, when the run began, and never
+  moved. After every fix round the whole change was reviewed again with the new fix on top, so
+  the change only grew; on VM 1 run #5 (`sample-loop-integration`) blocked at 93,906 characters
+  against the 90,000 limit.
+- Fixed: `loop_adapters.py` `collect_fix()` records the reviewed commit as `review_base` and the
+  review report as `previous_report` for an integration run; `start_review()` measures from there
+  and adds the previous report (`earlier_review` in `data/loop_prompts.toml`, up to
+  `earlier_report_chars`), so findings the fix did not remove are reported again. Branch
+  reviews still cover the whole branch.
+  Test escape: the loop tests faked the review and fix steps; no test followed a real fix round
+  on the integration branch. Guard: `tests/test_loop.py`
+  `test_after_a_fix_the_integration_review_covers_the_fix_with_the_report_it_answers`. Tier: T2.
+- Run #5 itself stays blocked: its next start needs the owner (re-add `sample-loop-integration`).
+
+## FIXED (2026-10-27): the Chief asked the owner's choices in text
+
+- The watch's instructions asked for a decision card, but the Chief had no action for a free
+  choice, so it wrote "Which route do you prefer?" as a sentence and the owner had to type.
+- Fixed: the `ask_owner` action (`web/chief_actions.py` `_question_card`) draws two to four
+  buttons; a button sends its words as the owner's message (`owner_says`). Limits in
+  `[ask_owner]` of `data/chief_prompts.toml`. Guard: `tests/test_conversation.py`
+  `test_a_choice_is_asked_with_buttons_that_answer_as_the_owner`. Tier: T1.
+
+## FIXED (2026-10-27): the Chief could not point a fixer at a review's findings
+
+- On "fix the reported findings on enhancement" the Chief prepared a plan saying "the findings
+  aren't included in these records". Fixed: FINISHED WORK shows a review's findings by severity
+  and its saved report (`findings_file`), which the Chief puts in the plan for the fixer.
+  Guard: `test_a_finished_review_points_to_its_saved_findings`. Tier: T1.
+
+## FIXED (2026-10-27): a review was stopped when someone else moved a protected branch during it
+
+- On VM 1 the GPT review of `enhancement` (run #7, plan P-20261027-003) ran 26 minutes and then
+  ended BLOCKED with "a protected branch changed on the remote during the job: main", because
+  tessallite-bot `main` was pushed from outside the loop while it ran. The run lost one of its
+  three attempts. A review is pinned to its commit range, so an update elsewhere cannot affect it.
+- Root cause: `worker._made_by_job()` took a pushed commit as the job's own when it existed in
+  the job's checkout and grew from the job's start. The checkout shares its repository with the
+  controller, whose fetches brought in the outside push, so it was blamed on the review (its
+  result shows `pushed_by_job: ['main']`).
+- Fixed: a commit is the job's own only when the job's checkout had it at HEAD (its HEAD reflog).
+  Others' updates no longer stop any job, review or fix; a job's own push to a protected branch
+  is still blocked, and a read-only job that changes its checkout is still caught.
+  Test escape: the test pushed the foreign commit but never fetched it into the job's repository.
+  Guard: `tests/test_loop.py` `test_only_the_jobs_own_pushes_are_its_pushes_LOOP_4` (fetched
+  foreign commit). Tier: T2.

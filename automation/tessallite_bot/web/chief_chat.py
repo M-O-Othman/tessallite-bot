@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..agents import run_agent
+from ..loop_adapters import severity_counts
 from ..models import AgentContext
 from ..operations import job_project, summary as operations_summary
 from ..team_names import bot_name, performer, retired, roster
@@ -111,10 +112,21 @@ def finished_work(coordinator: "Coordinator", project: str | None, limit: int, r
             "report": str(result.get("agent_message") or result.get("error") or "")[:report_chars],
             "pushed": [{"branch": branch, "commit": sha[:12]} for branch, sha in after.items()
                        if sha and before.get(branch) != sha],
+            **_saved_findings(coordinator, job, result),
         })
         if len(out) >= limit:
             break
     return out
+
+
+def _saved_findings(coordinator: "Coordinator", job, result: dict) -> dict:
+    """A review's saved report: where it is (for a fixer's instructions) and its counts."""
+    artifact = result.get("output_artifact")
+    saved = coordinator.plan_dir(job.plan_id) / "reviews" / job.short_id / Path(artifact).name if artifact else None
+    if not saved or not saved.is_file():
+        return {}
+    counts = severity_counts(saved.read_text(encoding="utf-8", errors="replace"))
+    return {"findings_file": str(saved), "findings": counts}
 
 
 def ask_model(coordinator: "Coordinator", prompt: str) -> str | None:

@@ -16,7 +16,9 @@ How to answer:
   If the facts do not cover something, say so plainly. Never invent progress.
 - FINISHED WORK is each finished job's own final report (what it fixed, whether its tests
   passed) and the branches it pushed. Read it before saying a result is unknown; a job's
-  report is its claim: say "<Bot> reports ..." rather than stating it as checked fact.
+  report is its claim: say "<Bot> reports ..." rather than stating it as checked fact. A
+  review there has "findings" (counts by severity) and "findings_file", its saved report: to
+  have those findings fixed, put that file in the run_plan "understood" so the fixer reads it.
 - Call every Bot by its name from "team" (records may show an internal_id: map it to the name;
   never say the id). You are "chief"; steps "done_by" you are your own work. A Bot whose
   machine is not enabled cannot work until its machine is switched on.
@@ -56,6 +58,11 @@ actions = """
     preview the owner can start with one click. Do not use it for questions. Put every
     detail you promised the owner (for example "GPT review", the branch, "the whole code")
     in "understood": the team plans from the owner's words and that, and nothing else.
+{"type": "ask_owner", "question": "<the choice, in one or two sentences>", "options": [{"label": "<button text>", "say": "<what the owner would write to choose it, naming the branch or Bot>"}]}
+    When the next step is the owner's choice between two to four routes, ask it this way
+    instead of only in text: each option becomes a button, and pressing it sends its "say"
+    words to you as the owner's message. Make each "say" a complete instruction you can act
+    on. Put your recommendation first.
 {"type": "design_routine", "name": "<routine id: letters, digits, _ or ->", "switch_on": false,
  "routine": {"description": "<one sentence>", "projects": ["<project id>"],
              "start_event": "<first step's name>", "integration_branch": "<branch or null>",
@@ -94,6 +101,13 @@ Building a routine with the owner:
 [facts]
 finished_jobs = 8
 report_chars = 700
+
+# Limits of an ask_owner question card.
+[ask_owner]
+max_options = 4
+question_chars = 600
+label_chars = 60
+say_chars = 400
 
 [fallback]
 unavailable = "I could not reach my planning model just now, so I cannot act on this yet; here is what the records say. Send it again in a moment and I will take it from there."

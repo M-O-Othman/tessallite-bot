@@ -182,6 +182,10 @@ the reason; **Discard changes** goes back to the saved routine.
    routine's policy: with `trusted` among `approving_outcomes` (the Tessallite loop), only
    CRITICAL and HIGH findings stop it, and the next converged branch merges while MEDIUM and LOW
    findings remain; with `trusted` among `clean_outcomes`, any finding stops it.
+   Each integration review covers only what arrived since the previous one: the merge it
+   follows, or, after a fix round, the fixer's commits. The reviewer gets the previous report
+   with it and reports again any of its findings that the fix did not remove, so reviews stay
+   small and do not hit the review size limit (`max_diff_chars`).
 
 **Findings go to the issue tracker when the review is read.** When a project names its Issue
 Hub project (`issue_hub_project`, and `issue_hub_repository` when it differs; Settings,
@@ -253,7 +257,10 @@ progress appears in it as short event lines.
   demo-1?") are answered from the recorded facts. Nothing starts. The facts include the latest
   finished jobs (`[facts] finished_jobs` in `data/chief_prompts.toml`, 8): each job's own final
   report, for example what it fixed and whether its tests passed, and the branches it pushed.
-  The Chief of Staff gives a report as the Bot's claim ("Faza3 reports ...").
+  The Chief of Staff gives a report as the Bot's claim ("Faza3 reports ..."). A finished review
+  also shows its findings by severity and its saved report, which a fix plan hands to the fixer.
+* **Choices** come as a question card: one button per route, the Chief's recommendation first.
+  Pressing one sends that route's words as your reply, as if you had typed them.
 * **Work** ("add a unit test for the parser on a new branch") comes back as a proposal card:
   each step, the Bot and machine, the branch. Nothing runs until you select **Start work**.
   (`[chat].confirm_before_dispatch = false` starts it at once.)
@@ -272,7 +279,8 @@ plan's card updates itself.
 **The hourly watch.** Every `[chief] watch_interval_minutes` (60; 0 turns it off) the Chief of
 Staff reads the records for problems in running work: a routine run that is blocked, or has
 waited for you for over an hour; a job past its harness's time limit; the same failure repeated;
-a machine that did not answer. Each problem is posted once, with what the Chief proposes; the
+a machine that did not answer. Each problem is posted once, with what the Chief proposes (a
+choice comes as a question card); the
 watch posts nothing when nothing is wrong. A blocked run whose branch has received new commits
 since it was blocked is posted again, with a card to add the branch to the routine again.
 Anything the Chief proposes in reply to the watch waits for your button, even when the report

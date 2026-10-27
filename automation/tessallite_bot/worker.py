@@ -120,9 +120,16 @@ def _requested_revisions(repo: str, text: str) -> list[dict[str, Any]]:
 
 
 def _made_by_job(repo: str, sha: str | None, start_sha: str | None) -> bool:
-    """A pushed commit is this job's own when it exists in the job's checkout and grows from
-    the job's start: someone else's push during the job was never fetched here."""
+    """A pushed commit is this job's own when the job's checkout had it at HEAD (its HEAD
+    reflog: the commits it made or moved to) and it grows from the job's start.
+
+    Existing in the checkout is not enough: the repository can be shared with the controller,
+    whose fetches bring in someone else's push to a protected branch during the job.  Without
+    a reflog the older test (the commit exists here) is kept."""
     if not sha or _git(repo, "cat-file", "-e", f"{sha}^{{commit}}")[0] != 0:
+        return False
+    code, visited = _git(repo, "reflog", "show", "--format=%H", "HEAD")
+    if code == 0 and visited.strip() and sha not in visited.split():
         return False
     return not start_sha or _git(repo, "merge-base", "--is-ancestor", start_sha, sha)[0] == 0
 

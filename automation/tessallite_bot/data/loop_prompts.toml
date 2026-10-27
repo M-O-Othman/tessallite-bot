@@ -4,7 +4,7 @@
 #   {scenario} {repository} {branch} {task} {head_sha} {base_sha} {diff}
 #   {hosted} {base_branch} {project_rules}
 #   {report} {severities} {blocking} {outcomes} {rules} {bot}
-#   {integration_note} {hub_records}
+#   {integration_note} {hub_records} {earlier} {previous_sha}
 # Which outcomes are allowed, and the rules a decision must keep, come from the
 # scenario's own [scenarios.<id>.policy] table, never from this file.
 
@@ -15,6 +15,9 @@ review_agent = "gpt"
 review_mode = "read"
 fix_mode = "code"
 max_diff_chars = 90000
+# After a fix round the integration branch is reviewed from the commit reviewed before; the
+# earlier review's report goes with it, up to this many characters.
+earlier_report_chars = 20000
 # "repository": the reviewer opens the exact commit in the hosted GitHub repository
 # (no size limit; the reviewer's GitHub connection must reach the repository).
 # "diff": the change is pasted into the prompt, up to max_diff_chars.
@@ -185,7 +188,7 @@ Deep review of branch {branch} in repository {repository}.
 Reviewed commit: {head_sha}. Compared with: {base_sha}.
 
 Task for this review: {task}
-
+{earlier}
 Review the change below in depth: correctness, security, data loss, error handling,
 tests, and whether it does what it claims.  Report every finding on its own line in
 exactly this form:
@@ -214,7 +217,7 @@ Resolve and inspect commit {head_sha} in {hosted} before proceeding. Do not subs
 another repository, commit or branch. If you cannot open it, say BLOCKED and do not approve.
 
 Task for this review: {task}
-
+{earlier}
 Review in depth: correctness, security, data loss, error handling, tests, and whether the
 change does what it claims. Report every finding on its own line in exactly this form:
 
@@ -227,6 +230,17 @@ End the report with exactly these two plain-text lines, counting every finding a
 
 REVIEW_SEVERITIES: CRITICAL=<n> HIGH=<n> MEDIUM=<n> LOW=<n>
 REVIEW_SHA: {head_sha}
+"""
+
+# Added to an integration review after a fix round ({earlier} above).
+earlier_review = """
+This review covers only the commits since the previous review of this branch (commit
+{previous_sha}). That review's report is below. Check that every finding in it is fixed at
+the reviewed commit; report any that is not, again, with its severity. Then review the new
+commits as usual.
+
+Previous report:
+{report}
 """
 
 decision = """

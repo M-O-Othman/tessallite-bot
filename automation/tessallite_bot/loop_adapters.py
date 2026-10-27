@@ -149,10 +149,12 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
     policy = coordinator.config.scenarios[task["scenario"]].policy
     severities = ", ".join((policy.blocking_severities + policy.minor_severities) if policy else ALL_SEVERITIES) or "LOW"
     integration = coordinator.config.scenarios[task["scenario"]].integration_branch
+    earlier = ""
     if integration and task["branch"] == integration:
         # the integration branch: only what arrived since its last reviewed or trusted point
         trust = scenario_runs.trust(coordinator, task["scenario"], task["project"], integration)
         base_args = {"since": task["context"].get("review_base") or trust.get("sha")}
+        earlier = _earlier_review(task["context"], cfg)
     else:
         base_args = {"also": integration}
     if (repository.review_by or cfg.get("review_by", "diff")) == "repository":
@@ -161,17 +163,27 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
         hosted = repository.review_repository or hosted_name(repository.remote_url)
         text = _render("review_repository", hosted=hosted, branch=task["branch"],
                        base_branch=repository.base_branch, head_sha=head, base_sha=base,
-                       task=task["task"], severities=severities)
+                       task=task["task"], severities=severities, earlier=earlier)
     else:
         base, diff = loop_git.review_diff(repo, repository.base_branch, head, int(cfg["max_diff_chars"]),
                                           **base_args)
         text = _render("review", repository=task["project"], branch=task["branch"], head_sha=head,
-                       base_sha=base, task=task["task"], severities=severities, diff=diff)
+                       base_sha=base, task=task["task"], severities=severities, diff=diff, earlier=earlier)
     tool = coordinator.config.tools.get(task["tool"])
     job = {"id": "J1", "machine": "any", "agent": (tool.agent if tool and tool.agent else cfg["review_agent"]),
            "mode": cfg["review_mode"],
            "repository": task["project"], "instructions": text, "purpose": "review"}
     return _start_plan(coordinator, task["project"], text, job), {"head_sha": head, "base_sha": base}
+
+
+def _earlier_review(context: dict[str, Any], cfg: dict[str, Any]) -> str:
+    """After a fix round the integration branch is reviewed from the commit reviewed before
+    (``review_base``), so the reviewer gets that review's report to check its findings are gone."""
+    path = context.get("previous_report")
+    if not path or not Path(path).is_file():
+        return ""
+    report = Path(path).read_text(encoding="utf-8", errors="replace")[:int(cfg["earlier_report_chars"])]
+    return _render("earlier_review", previous_sha=context.get("review_base") or "", report=report)
 
 
 def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str:
@@ -321,9 +333,14 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
     evidence.update({"previous_sha": reviewed, "pushed_sha": pushed})
     # the earlier review described the old SHA; the next review must start fresh
     # one more cycle in the loop (it sets the branch's priority); the question and answer are spent
-    return True, evidence, {"head_sha": pushed, "report_path": None, "counts": None, "resume_from": None,
-                            "fixer_question": None, "fixer_answer": None,
-                            "cycles": int(task["context"].get("cycles", 0)) + 1}
+    facts = {"head_sha": pushed, "report_path": None, "counts": None, "resume_from": None,
+             "fixer_question": None, "fixer_answer": None,
+             "cycles": int(task["context"].get("cycles", 0)) + 1}
+    if task["context"].get("integration") and reviewed:
+        # the integration branch's next review covers the fix only, with the report it answers;
+        # measuring from the first point every round made each review larger than the last
+        facts.update(review_base=reviewed, previous_report=task["context"].get("report_path"))
+    return True, evidence, facts
 
 
 def _question(result: dict[str, Any]) -> str:

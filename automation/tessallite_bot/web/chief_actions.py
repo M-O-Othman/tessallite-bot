@@ -252,6 +252,27 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
             _model_card(coordinator, project, action)
         elif kind == "design_routine":
             _routine_card(coordinator, project, action)
+        elif kind == "ask_owner":
+            _question_card(coordinator, project, action)
+
+
+def _question_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """A choice for the owner as buttons; each button sends its option's words as the owner's
+    reply, so the Chief of Staff acts on it exactly as on a typed message."""
+    from .chief_front import ask_owner_limits   # data/chief_prompts.toml [ask_owner]
+
+    limits = ask_owner_limits()
+    question = str(action.get("question") or "").strip()[:int(limits["question_chars"])]
+    options = [(str(o.get("label") or "").strip()[:int(limits["label_chars"])],
+                str(o.get("say") or "").strip()[:int(limits["say_chars"])])
+               for o in action.get("options") or [] if isinstance(o, dict)]
+    options = [(label, words) for label, words in options if label and words]
+    if not question or not 2 <= len(options) <= int(limits["max_options"]):
+        return   # the reply already says it in words; a malformed card is left out
+    say(coordinator, project, "decision", question,
+        decision={"options": [{"id": f"o{n}", "label": label, "action": {"type": "owner_says", "text": words}}
+                              for n, (label, words) in enumerate(options, 1)]},
+        details={"asked": question})
 
 
 def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
@@ -277,6 +298,10 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
              f"**{branch}** is trusted from its current commit. Every merge after it will be reviewed.")
     elif kind == "enrol_branch":
         _enrol(coordinator, project, action)
+    elif kind == "owner_says":
+        # the owner chose this answer on a question card: it is their message to the Chief
+        from .chief_front import submit
+        submit(coordinator, project, str(action["text"]))
     elif kind == "answer_fixer":
         # the owner's answer to a fixer's question: the waiting run continues with it
         run = loop_questions.owner_answer(coordinator, int(action["run_id"]), str(action["answer"]))

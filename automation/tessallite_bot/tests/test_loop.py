@@ -152,7 +152,8 @@ class TestPolicyAndFindings(unittest.TestCase):
         with self.assertRaises(ConfigError):
             loop_adapters.hosted_name("https://git.example.invalid/o/n.git")
         prompt = loop_adapters._render("review_repository", hosted="o/n", branch="b", base_branch="main",
-                                       head_sha="h" * 40, base_sha="a" * 40, task="t", severities="HIGH")
+                                       head_sha="h" * 40, base_sha="a" * 40, task="t", severities="HIGH",
+                                       earlier="")
         self.assertIn("REVIEW_SHA: " + "h" * 40, prompt)
 
     def test_a_report_counts_only_with_its_stated_totals_and_the_reviewed_commit(self):
@@ -471,6 +472,10 @@ class TestSoftwareMerge(LoopCase):
         foreign = self._commit(other, "foreign.txt", "main")
         _git("push", "origin", "main", cwd=other)
         self.assertFalse(worker._made_by_job(str(self.repo), foreign, start))   # never fetched here
+        # a fetch in the shared repository (the controller's) brings it in: still not the job's
+        _git("fetch", "origin", cwd=self.repo)
+        self.assertFalse(worker._made_by_job(str(self.repo), foreign, start))
+        self.assertTrue(worker._made_by_job(str(self.repo), own, start))
 
     def test_a_branch_left_in_an_old_worktree_is_freed_for_the_next_job_LOOP_5(self):
         from tessallite_bot import worker
@@ -517,6 +522,43 @@ class TestSoftwareMerge(LoopCase):
         by_repository = review("")                   # unset: the global value (repository) applies
         self.assertIn("GitHub repository o/sample", by_repository)
         self.assertNotIn("+task", by_repository)
+
+    def test_after_a_fix_the_integration_review_covers_the_fix_with_the_report_it_answers(self):
+        # the integration branch was reviewed at `reviewed`; a fixer then pushed `fixed` on top
+        _git("checkout", "-B", "loop-integration", "main", cwd=self.repo)
+        reviewed = self._commit(self.repo, "integrated.txt")
+        fixed = self._commit(self.repo, "fix.txt")
+        _git("push", "origin", "loop-integration", cwd=self.repo)
+        report = self.tmp / "report.md"
+        report.write_text("- [HIGH] F1: integrated.txt:1 - Earlier finding.\n")
+        task = {"project": "default", "branch": "loop-integration", "scenario": "loop", "tool": "review",
+                "task": "Review", "context": {"integration": True, "head_sha": reviewed,
+                                              "report_path": str(report)}}
+        plan = SimpleNamespace(state="DONE", jobs=[SimpleNamespace(operator="ada")])
+        checkout = mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo))
+        with mock.patch.object(self.coordinator, "plan", lambda _id: plan), checkout, \
+                mock.patch.object(self.coordinator, "job_result", lambda _j: {"end_sha": fixed}):
+            ok, evidence, facts = loop_adapters.collect_fix(self.coordinator, "P-1", task)
+        self.assertTrue(ok, evidence)
+        self.assertEqual((facts["review_base"], facts["previous_report"]), (reviewed, str(report)))
+
+        task["context"].update(facts)
+        repository = SimpleNamespace(base_branch="main", review_by="diff", review_repository="", remote_url="")
+        sent = {}
+        with mock.patch.object(type(self.config), "repository", lambda _self, name: repository), checkout, \
+                mock.patch.object(loop_adapters, "_start_plan",
+                                  lambda coordinator, project, text, job: sent.update(text=text) or "P2"):
+            _, started = loop_adapters.start_review(self.coordinator, task)
+        self.assertEqual(started["base_sha"], reviewed)
+        self.assertIn("+fix.txt", sent["text"])
+        self.assertNotIn("+integrated.txt", sent["text"], "the reviewed change is not reviewed again")
+        self.assertIn("Earlier finding", sent["text"])
+
+    def test_a_branch_fix_keeps_measuring_the_whole_branch(self):
+        fixed = self._commit(self.repo, "fix.txt", "task-one")
+        _git("push", "origin", "task-one", cwd=self.repo)
+        _, _, facts = self._collect(fixed)
+        self.assertNotIn("review_base", facts)
 
     def test_a_project_review_mode_must_be_known(self):
         from tessallite_bot.config_sections import parse_repositories
