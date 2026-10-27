@@ -41,6 +41,7 @@ transient_agent_errors = [
   "the chatgpt browser is busy",                 # another review held the shared browser past --lock-wait
   "timeout waiting for chatgpt response",       # no answer within --answer-timeout
   "could not select model",                     # the ChatGPT page did not offer its model menu
+  "failed to connect to browser",               # the review browser did not start in time
 ]
 transient_scan_lines = 12
 # a crash trace a tool prints while closing starts with one of these; the lines above it are
