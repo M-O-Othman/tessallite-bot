@@ -300,7 +300,12 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
     result = coordinator.job_result(job) if job else None
     evidence: dict[str, Any] = {"plan_id": plan_id, "plan_state": plan.state if plan else "missing",
                                 "bot": job.operator if job else None}
-    if not job or plan.state != "DONE":
+    if job and plan.state != "DONE" and _pushed_before_time_ran_out(coordinator, task, result or {}):
+        # it pushed its fix and was still checking when its time ran out: the fix goes to review
+        evidence["note"] = "the fixer pushed its fix, then ran out of time while still checking"
+        if (result or {}).get("wip"):
+            evidence["unpushed_after_push"] = (result or {}).get("wip", {}).get("files") or []
+    elif not job or plan.state != "DONE":
         evidence["error"] = (result or {}).get("error") or "the fixer job did not finish"
         provider_error = transient_error(result or {})
         if provider_error:
@@ -348,6 +353,17 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
         # branch again every round made each review larger than the last
         facts.update(review_base=reviewed, previous_report=task["context"].get("report_path"))
     return True, evidence, facts
+
+
+def _pushed_before_time_ran_out(coordinator: "Coordinator", task: dict[str, Any], result: dict[str, Any]) -> bool:
+    """A fixer that timed out after its own commit became the branch's new tip."""
+    end, reviewed = result.get("end_sha"), task["context"].get("head_sha")
+    if result.get("error") != "agent timed out" or not end or end == reviewed:
+        return False
+    repo = loop_git.local_checkout(coordinator.config, task["project"])
+    loop_git.fetch(repo)
+    return loop_git.remote_sha(repo, task["branch"]) == end and (
+        not reviewed or loop_git.is_ancestor(repo, reviewed, end))
 
 
 def _question(result: dict[str, Any]) -> str:

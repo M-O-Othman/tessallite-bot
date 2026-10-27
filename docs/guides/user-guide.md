@@ -253,6 +253,10 @@ the fixer names that risk in its report. A failure is shown to be on the base co
 only the failing tests there. The rule is the fixer role's standing instructions
 (`data/roles.toml`); a project's own rules for fixers may say how to select tests.
 
+A fixer that pushed its fix and then ran out of time while still checking has done its job:
+the loop sends the pushed commit to review, provided it is the fixer's own commit and builds on
+the reviewed one. Files it changed after the push are listed in the step's evidence.
+
 A run whose fix ran out of time on its last attempt stops with that attempt's saved work. To try
 again, tell the Chief of Staff `add branch <name> to the loop`: the run resumes at the fix step
 with fresh attempts and the saved work applied, instead of starting over with a review.

@@ -1,3 +1,11 @@
+## FIXED: a fix that pushed and then ran out of time counted as a failed attempt
+
+Hagras pushed the SQL-DIALECT fix (74512fc) and kept running the full suites until the two-hour
+limit (27 Oct 04:40). The loop read only the job's state (timed out), counted a failed attempt
+and queued another fix instead of reviewing the pushed commit. Fix: `collect_fix` sends the
+branch to review when the timed-out job's own final commit is the branch tip and builds on the
+reviewed commit (`_pushed_before_time_ran_out`).
+
 ## FIXED: a branch ready minutes after a batch closed waited a whole review; a merge was listed twice
 
 On 27 Oct AGENT-SVC merged at 04:14 and the batch closed; OPTIMIZER became ready at 04:24, while

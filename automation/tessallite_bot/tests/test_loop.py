@@ -469,6 +469,25 @@ class TestSoftwareMerge(LoopCase):
                 mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)):
             return loop_adapters.collect_fix(self.coordinator, "P-1", task)
 
+    def test_a_fix_that_pushed_and_then_ran_out_of_time_goes_to_review(self):
+        fixed = self._commit(self.repo, "fix.txt", "task-one")
+        _git("push", "origin", "task-one", cwd=self.repo)
+        job = SimpleNamespace(operator="ada", short_id="J1")
+        plan = SimpleNamespace(state="FAILED", jobs=[job])
+        task = {"project": "default", "branch": "task-one", "context": {"head_sha": self.sha}}
+        timed_out = {"end_sha": fixed, "error": "agent timed out", "wip": {"files": ["notes.md"]}}
+        with mock.patch.object(self.coordinator, "plan", lambda _id: plan), \
+                mock.patch.object(self.coordinator, "job_result", lambda _j: timed_out), \
+                mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)):
+            ok, evidence, facts = loop_adapters.collect_fix(self.coordinator, "P-1", task)
+            self.assertTrue(ok, evidence)
+            self.assertEqual((facts["head_sha"], evidence["unpushed_after_push"]), (fixed, ["notes.md"]))
+            # a commit it made but did not push is still a timed-out attempt
+            timed_out["end_sha"] = "f" * 40
+            ok, evidence, _ = loop_adapters.collect_fix(self.coordinator, "P-1", task)
+            self.assertFalse(ok)
+            self.assertTrue(evidence["timed_out"])
+
     def test_a_fix_must_fast_forward_the_reviewed_commit_and_be_the_fixers_own_LOOP_6(self):
         fixed = self._commit(self.repo, "fix.txt", "task-one")
         _git("push", "origin", "task-one", cwd=self.repo)
