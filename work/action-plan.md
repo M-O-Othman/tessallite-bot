@@ -167,3 +167,40 @@ integration trust baseline are not wanted.
 | Tests | done |
 | Docs | done |
 | Deploy linuxOX + VM 1 | done |
+
+# Plan: every review finding is addressed (owner, 27 Oct 2026)
+
+Owner's rule: every finding within a branch's task is addressed; MEDIUM and LOW only do not block
+a merge. Done (67e2ed1): the fix prompt and the fixer role say so.
+
+## A. Fixers address open findings in their proximity
+Owner: "fixer attend the issues as they work in its proximity, before merge or after merge, the
+same way they address issues they discover during their work."
+- A fix job's prompt lists the open tracker records near its work: all open loop-review records of
+  its own branch, and open loop-review records of other branches and integration-work whose file is
+  in a directory the branch's findings touch. Read from the Issue Hub when the fix starts
+  (`issue_hub.open_records`), capped (`[issue_hub] max_nearby_records`).
+- The fixer addresses those within its task, updates their records, and leaves the others.
+- No new routine step: merged branches' findings are reached by the next fix nearby.
+
+## B. integration-work's MEDIUM/LOW findings are fixed while it is trusted
+Owner chose "fix while trusted": merges pause for one review each time.
+- The integration decision has an extra outcome `trusted_with_findings` -> `fix_integration`; it
+  also marks the branch trusted (policy `trust_outcomes`).
+- The driver turns `trusted` into `trusted_with_findings` when MEDIUM/LOW findings remain, the step
+  declares it and the batch has had fewer than `max_minor_fix_rounds` (2) such rounds, so
+  reviews that keep finding new minors cannot loop for ever.
+
+## Tests
+- open_records: own branch and nearby records, cap, Hub down -> nothing listed, fix still starts.
+- trusted with minors -> fix_integration and trusted; after the cap -> $done; no minors -> $done.
+
+## Docs
+user guide, known issues, config example.
+
+## Scope Guard
+| Item | Status |
+|---|---|
+| Fix prompt / role: all in-scope findings | done 67e2ed1 |
+| A. nearby open records in fix prompt | planned |
+| B. integration minors fixed while trusted, capped | planned |
