@@ -592,5 +592,7 @@ registers what was missed. Configured per project (`issue_hub_project`).
   older mirror remote (with credentials in its URL and a `+refs/*:refs/*` fetch) was still
   configured. Both corrected on the server (backup next to the Forgejo data); GitHub now has all
   three branches, which the GPT review needs.
-- Open: who or what removed the branches. Guard proposal: Forgejo branch protection on
-  `bot-integration` and the loop's branches that forbids deletion (fixers' pushes stay allowed).
+- Guard (applied 27 Oct): Forgejo branch protection on `bot-integration` and `enhancement`:
+  they cannot be deleted or force-pushed; ordinary pushes by every account with write access
+  (the fixers, the loop's merge) stay allowed. A new loop branch needs its own rule.
+- Open: who or what removed the branches.
