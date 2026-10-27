@@ -1,3 +1,14 @@
+## FIXED: a branch that conflicted with the integration branch was retried and then stopped
+
+At 03:23 on 27 Oct the first merge batch found CI-GATES, AGENT-SVC, OPTIMIZER and DEMO-DEPLOY
+in conflict with integration-work. A conflict counted as a passing failure: the merge was
+retried after a pause and the run stopped after three attempts, although retrying cannot
+change a conflict. Fix: `loop_git.MergeConflict` names the conflicted files; a merge step that
+declares the optional outcome `conflict` sends the branch there (`loop_driver._run_threaded`),
+and the fixer is told to merge the integration branch in and resolve the files
+(`fix_conflict` in `data/loop_prompts.toml`). The Tessallite loop routes it to
+`resolve_conflicts`, then review, then merge.
+
 ## FIXED: ready branches waited for one integration review each
 
 Each merge made the integration branch untrusted until its own review, so six approved

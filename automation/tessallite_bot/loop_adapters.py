@@ -197,6 +197,12 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
                    task=task["task"], blocking=blocking, report=report,
                    project_rules=rules or "None beyond the repository's own instructions.",
                    hub_records=_records_note(coordinator, task))
+    conflict = task["context"].get("merge_conflict")
+    if conflict:
+        # this fix resolves the branch's conflicts with the integration branch
+        text += "\n" + _render("fix_conflict", branch=task["branch"], target=conflict["target"],
+                               target_sha=conflict.get("target_sha") or "", files="\n".join(
+                                   f"- {name}" for name in conflict.get("files") or []) or "- (git did not name them)")
     answered = task["context"].get("fixer_answer")
     if answered:
         # the previous attempt's question and the answer it was given (Chief of Staff or owner)
@@ -277,7 +283,8 @@ def collect_review(coordinator: "Coordinator", plan_id: str, head_sha: str | Non
         evidence.update({"report": str(saved), "error": f"the review report is not readable: {problem}"})
         return False, evidence, {}
     evidence.update({"report": str(saved), "counts": counts, "machine": job.machine})
-    facts: dict[str, Any] = {"report_path": str(saved), "counts": counts}
+    # a new review is of the branch as it is now: an earlier merge conflict is settled
+    facts: dict[str, Any] = {"report_path": str(saved), "counts": counts, "merge_conflict": None}
     if task is not None:
         records, problem = issue_hub.register_report(coordinator, task["project"], task["branch"], str(saved),
                                                      plan_id=plan_id, head_sha=head_sha)

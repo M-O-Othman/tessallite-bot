@@ -266,6 +266,18 @@ Answer with one JSON object and nothing else:
 {{"outcome": "<one allowed outcome>", "counts": {{"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}}, "reason": "<one or two plain sentences>"}}
 """
 
+# Added to a fix whose branch did not merge into the integration branch (merge outcome
+# "conflict").  Placeholders: {branch} {target} {target_sha} {files}
+fix_conflict = """
+This fix is a merge-conflict resolution.  {branch} conflicts with the integration branch
+{target} (at {target_sha}) in:
+{files}
+Merge origin/{target} into {branch} (git fetch origin; git merge origin/{target}), resolve each
+conflict so that both sides' intent is kept, run the focused tests of the conflicted files, then
+commit the merge and push {branch}.  Do not rebase and do not force-push.  Fix review findings
+only if the review report below still asks for them.
+"""
+
 fix = """
 You are {bot}, a fixer on branch {branch} of repository {repository}.
 (Your personality and working attitude are added below by the worker.)

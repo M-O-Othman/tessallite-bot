@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from . import config_store
 from .models import ConfigError
 from .scenario_defs import IDENTIFIER, describe_scenario
-from .tool_registry import ADAPTER_OUTCOMES
+from .tool_registry import ADAPTER_OUTCOMES, OPTIONAL_OUTCOMES
 
 if TYPE_CHECKING:
     from .coordinator import Coordinator
@@ -91,6 +91,7 @@ def catalogue(coordinator: "Coordinator", project: str | None) -> dict[str, Any]
             "description": tool.description,
             # a Chief of Staff step names its own outcomes; the others report fixed ones
             "outcomes": list(ADAPTER_OUTCOMES.get(tool.adapter, ())),
+            "optional_outcomes": list(OPTIONAL_OUTCOMES.get(tool.adapter, ())),
         })
     return {"tools": tools, "projects": sorted(cfg.repositories),
             "terminals": {"$done": "Done", "$blocked": "Stopped", "$pause": "Paused"}}

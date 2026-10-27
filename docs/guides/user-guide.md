@@ -217,6 +217,13 @@ after that waits until the integration branch is trusted again, and then merges 
 ready by then. A finding of the batch review may come from any branch in it; the review's run
 lists them (`batch_branches`). Without the setting, each merge is reviewed before the next.
 
+**A branch that conflicts with the integration branch.** A merge step that declares the outcome
+`conflict` sends such a branch to that outcome's step instead of retrying the merge (a conflict
+does not go away by waiting). In the Tessallite loop it goes to `resolve_conflicts`: the next
+free fixer merges the integration branch into the branch, resolves the conflicted files (named
+in its instructions), runs their focused tests and pushes; the branch is then reviewed again
+and merges. Without the outcome, a conflicting merge is retried and then stops.
+
 The Chief of Staff and the review service remain tools, not fixer Bots. Their recorded
 activities appear in the live work panel; fixer Bots retain their personalities and avatars
 in the team roster. A step that fails to start waits `retry_after_seconds` (10 minutes by

@@ -84,3 +84,60 @@ class TestMergeBatches(LoopCase):
         self.assertTrue(merge_batch.close_if_done(self.coordinator, scenario, "default",
                                                   merging=False, waiting=False))
         self.assertIsNone(merge_batch.open_batch(self.coordinator, scenario, "default"))
+
+
+class ConflictWork(BatchWork):
+    """The first merge of each branch conflicts; after a fixer resolves it, it merges."""
+
+    def __init__(self, decisions):
+        super().__init__(decisions)
+        self.conflicted: set[str] = set()
+        self.fix_prompts: list[str] = []
+
+    def merge(self, coordinator, task):
+        from tessallite_bot.loop_git import MergeConflict
+        if task["branch"] not in self.conflicted:
+            self.conflicted.add(task["branch"])
+            raise MergeConflict(task["branch"], "loop-integration", self.tip,
+                                "CONFLICT (content): Merge conflict in app/models.py\n")
+        return super().merge(coordinator, task)
+
+    def start_fix(self, coordinator, task, bot):
+        self.fix_prompts.append(task["context"].get("merge_conflict"))
+        return super().start_fix(coordinator, task, bot)
+
+
+class TestMergeConflicts(LoopCase):
+    run_driver = test_loop.TestDriverFlow.run_driver
+    states = test_loop.TestDriverFlow.states
+
+    def setUp(self):
+        super().setUp()
+        source = self.coordinator.config.source
+        text = source.read_text()
+        text = text.replace('[scenarios.loop.steps.merge.outcomes]\n',
+                            '[scenarios.loop.steps.merge.outcomes]\nconflict = "resolve"\n', 1)
+        text += ('\n[scenarios.loop.steps.resolve]\ntask = "Resolve conflicts"\ntool = "fixer"\n'
+                 '[scenarios.loop.steps.resolve.outcomes]\npushed = "queued"\nfailed = "$blocked"\n')
+        source.write_text(text)
+        self.coordinator.config = load_config(source)
+        scenario_runs.set_trust(self.coordinator, "loop", "default", "loop-integration",
+                                trusted=True, sha=TRUSTED, reason="test")
+
+    def test_a_conflicting_merge_goes_to_a_fixer_then_is_reviewed_and_merged(self):
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "task-a", sha=SHA, start_event="merge",
+                              context={"head_sha": SHA})
+        fake = ConflictWork({"task-a": ["ready"], "loop-integration": ["waived"]})
+        self.run_driver(fake)
+        self.assertEqual(fake.merged, ["task-a"])
+        self.assertEqual(fake.fix_prompts, [{"target": "loop-integration", "target_sha": TRUSTED,
+                                             "files": ["app/models.py"]}])
+        self.assertEqual(self.states()["task-a"], ("DONE", "merge"))
+
+    def test_the_conflict_instructions_name_the_files_and_forbid_rebasing(self):
+        from tessallite_bot import loop_adapters
+        text = loop_adapters._render("fix_conflict", branch="task-a", target="loop-integration",
+                                     target_sha=TRUSTED, files="- app/models.py")
+        self.assertIn("- app/models.py", text)
+        self.assertIn("git merge origin/loop-integration", text)
+        self.assertIn("Do not rebase", text)

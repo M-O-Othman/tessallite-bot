@@ -494,6 +494,14 @@ class LoopDriver:
                 # recorded done, so a crash in between can never leave it trusted
                 self._after_outcome(task, ADAPTER_OUTCOMES["git_merge"][0], evidence, {})
                 self._finish(task, "ok", evidence, {"merged_sha": evidence["merged_sha"]})
+        except loop_git.MergeConflict as exc:
+            if "conflict" in (task.get("outcomes") or {}):
+                # retrying cannot help: a fixer brings the integration branch into the branch
+                conflict = {"target": exc.target, "target_sha": exc.target_sha, "files": exc.files}
+                self._finish(task, "conflict", {"error": str(exc), "conflict": conflict},
+                             {"merge_conflict": conflict}, literal=True)
+            else:
+                self._retry_or_fail(task, str(exc))
         except ConfigError as exc:
             if adapter == "git_merge" and "moved after its review" in str(exc):
                 definition = self.coordinator.config.scenarios[task["scenario"]]

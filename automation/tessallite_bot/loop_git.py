@@ -6,6 +6,8 @@ reviewed SHA without force.  Every function fails closed with a ConfigError.
 """
 from __future__ import annotations
 
+import re
+
 import subprocess
 from pathlib import Path
 
@@ -96,6 +98,16 @@ def review_diff(repo: str, base_branch: str, head_sha: str, limit: int, *, also:
     return base_sha, diff
 
 
+class MergeConflict(ConfigError):
+    """The branch does not merge cleanly into the integration branch."""
+
+    def __init__(self, source: str, target: str, target_sha: str, output: str) -> None:
+        self.source, self.target, self.target_sha = source, target, target_sha
+        self.files = sorted(set(re.findall(r"^CONFLICT \([^)]*\): .*? in (\S+)$", output, re.MULTILINE)))
+        listed = ", ".join(self.files[:20]) + (" and more" if len(self.files) > 20 else "")
+        super().__init__(f"merge of {source} into {target} has conflicts in {listed or 'files git did not name'}")
+
+
 def merge_into(
     config: Config, project: str, repo: str, work_dir: Path,
     *, source_branch: str, source_sha: str, target: str, message: str,
@@ -127,7 +139,7 @@ def merge_into(
         code, out = _git(str(work_dir), "merge", "--no-ff", "--no-edit", "-m", message, source_sha)
         if code != 0:
             _git(str(work_dir), "merge", "--abort")
-            raise ConfigError(f"merge of {source_branch} into {target} has conflicts: {out[-400:]}")
+            raise MergeConflict(source_branch, target, start, out)
         merged = _must(str(work_dir), "rev-parse", "HEAD")
         _must(str(work_dir), "push", "origin", f"HEAD:refs/heads/{target}")
     finally:

@@ -28,6 +28,10 @@ ADAPTER_OUTCOMES = {
     "fixer_bot": ("pushed", "failed"),
     "git_merge": ("merged", "failed"),
 }
+# outcomes an adapter reports only when the step declares them; otherwise the case is retried
+OPTIONAL_OUTCOMES = {
+    "git_merge": ("conflict",),   # the branch conflicts with the integration branch
+}
 
 @dataclass(frozen=True)
 class ToolParameter:
