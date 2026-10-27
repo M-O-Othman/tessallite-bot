@@ -88,6 +88,30 @@ class TestFindings(WatchCase):
         self.assertEqual([f["kind"] for f in found], ["repeated_failure"])
         self.assertIn("2 times", found[0]["text"])
 
+    def test_a_blocked_run_whose_branch_moved_is_reported_again_as_ready_to_go_back_in(self):
+        run_id = self.run_row("BLOCKED", NOW - timedelta(minutes=5), subject="enhancement")
+        self.db.execute("UPDATE scenario_runs SET context_json = ? WHERE id = ?",
+                        (json.dumps({"submitted_sha": "3f7854e0" + "0" * 32}), run_id))
+        self.db.commit()
+        git = mock.patch.multiple(watch.loop_git, local_checkout=mock.DEFAULT, fetch=mock.DEFAULT, remote_sha=mock.DEFAULT)
+        with git as fake:
+            fake["remote_sha"].return_value = "3f7854e0" + "0" * 32
+            unchanged = watch.findings(self.coordinator, NOW)
+            fake["remote_sha"].return_value = "e1a31aef" + "0" * 32
+            moved = watch.findings(self.coordinator, NOW)
+        self.assertEqual([f["kind"] for f in unchanged], ["run_blocked"])
+        self.assertEqual([f["kind"] for f in moved], ["run_blocked_moved"])
+        self.assertIn("has new commits since it was blocked (now e1a31aef0000", moved[0]["text"])
+        self.assertNotEqual(unchanged[0]["key"], moved[0]["key"], "a moved branch is a new finding")
+
+    def test_a_project_without_a_local_checkout_still_reports_the_blocked_run(self):
+        run_id = self.run_row("BLOCKED", NOW - timedelta(minutes=5))
+        self.db.execute("UPDATE scenario_runs SET context_json = ? WHERE id = ?",
+                        (json.dumps({"head_sha": "a" * 40}), run_id))
+        self.db.commit()
+        with mock.patch.object(watch.loop_git, "local_checkout", side_effect=ConfigError("no checkout")):
+            self.assertEqual(self.kinds(), ["run_blocked"])
+
 
 class TestReporting(WatchCase):
     def test_each_problem_goes_to_the_chief_as_the_watch_once(self):

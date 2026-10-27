@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from ..agents import run_agent
 from ..models import AgentContext
-from ..operations import summary as operations_summary
+from ..operations import job_project, summary as operations_summary
 from ..team_names import bot_name, performer, retired, roster
 
 if TYPE_CHECKING:
@@ -86,8 +86,34 @@ def _snapshot(coordinator: "Coordinator", project: str | None) -> dict:
     }
 
 
-
-
+def finished_work(coordinator: "Coordinator", project: str | None, limit: int, report_chars: int) -> list[dict]:
+    """The latest finished jobs, newest first: what each reported in its own words and the
+    branches it moved (from its result's branch heads before and after the work)."""
+    config = coordinator.config
+    with coordinator._lock:
+        gone = retired(coordinator.db)
+        rows = coordinator.db.execute(
+            "SELECT j.*, MAX(e.utc) AS finished_utc FROM jobs j JOIN events e ON e.job_id = j.id "
+            "AND e.kind IN ('job_finished', 'job_failed', 'job_blocked', 'job_stopped') "
+            "GROUP BY j.id ORDER BY finished_utc DESC").fetchall()
+    out: list[dict] = []
+    for row in rows:
+        job = coordinator._job_view(row)
+        if project and job_project(coordinator, job.repository) != project:
+            continue
+        result = coordinator.job_result(job) or {}
+        policy = result.get("policy") or {}
+        before, after = policy.get("branches_before") or {}, policy.get("branches_after") or {}
+        out.append({
+            "bot": bot_name(config, job.operator or result.get("bot_id"), gone),
+            "purpose": job.purpose, "state": job.state, "finished_utc": row["finished_utc"][:16],
+            "report": str(result.get("agent_message") or result.get("error") or "")[:report_chars],
+            "pushed": [{"branch": branch, "commit": sha[:12]} for branch, sha in after.items()
+                       if sha and before.get(branch) != sha],
+        })
+        if len(out) >= limit:
+            break
+    return out
 
 
 def ask_model(coordinator: "Coordinator", prompt: str) -> str | None:

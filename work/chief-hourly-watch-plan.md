@@ -56,6 +56,9 @@ each; its prompt and the limits live in data/chief_prompts.toml, the interval in
 | W3 Chief decides | DONE (chief_front.respond source="watch"; data/watch.toml) | findings go to the Chief model; fix / alert / ask applied through existing actions; a problem is alerted once |
 | W4 Live proof on VM 1 | TODO | the watch finds run #6 (enhancement, no changes) and asks the owner |
 
+Added 2026-10-27: a blocked run whose branch moved since it was blocked is reported again
+(`_note_new_commits`), and anything the Chief proposes in reply to the watch is a card.
+
 Not built from the first list: a Bot setting the harness rejects is found through its repeated
 failure ("model is not supported"), not by trying every setting; a routine switched on with
 nothing to do is not reported (it is not a problem by itself).

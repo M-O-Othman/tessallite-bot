@@ -246,7 +246,10 @@ jump to the box). There is one conversation per project with the Chief of Staff;
 progress appears in it as short event lines.
 
 * **Questions** ("how are we doing?", "who is working on what?", "what did the review find on
-  demo-1?") are answered from the recorded facts. Nothing starts.
+  demo-1?") are answered from the recorded facts. Nothing starts. The facts include the latest
+  finished jobs (`[facts] finished_jobs` in `data/chief_prompts.toml`, 8): each job's own final
+  report, for example what it fixed and whether its tests passed, and the branches it pushed.
+  The Chief of Staff gives a report as the Bot's claim ("Faza3 reports ...").
 * **Work** ("add a unit test for the parser on a new branch") comes back as a proposal card:
   each step, the Bot and machine, the branch. Nothing runs until you select **Start work**.
   (`[chat].confirm_before_dispatch = false` starts it at once.)
@@ -261,6 +264,15 @@ Plan cards have **Stop**, **Resume** and **Show details**; the details list ever
 dependency, its report, **Approve** for a job that waits, **Stop job**, **Amend** and
 **Show log** (the captured output, live while the plan runs, with search and Copy). A running
 plan's card updates itself.
+
+**The hourly watch.** Every `[chief] watch_interval_minutes` (60; 0 turns it off) the Chief of
+Staff reads the records for problems in running work: a routine run that is blocked, or has
+waited for you for over an hour; a job past its harness's time limit; the same failure repeated;
+a machine that did not answer. Each problem is posted once, with what the Chief proposes; the
+watch posts nothing when nothing is wrong. A blocked run whose branch has received new commits
+since it was blocked is posted again, with a card to add the branch to the routine again.
+Anything the Chief proposes in reply to the watch waits for your button, even when the report
+names the branch. Limits and the watch's instructions: `data/watch.toml`.
 
 The Chief of Staff answers one message at a time; while it is thinking, wait for its reply
 before sending the next. If its model cannot be reached, it says so and answers from the

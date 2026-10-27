@@ -33,7 +33,7 @@ from ..config import ConfigError
 from ..content import load_toml
 from ..scenario_defs import describe_scenario
 from . import chat
-from .chief_chat import _snapshot, ask_model
+from .chief_chat import _snapshot, ask_model, finished_work
 from .chief_actions import apply, carry_out, say
 
 if TYPE_CHECKING:
@@ -99,7 +99,8 @@ def _history(coordinator: "Coordinator", project: str | None) -> list[dict[str, 
 
 
 def _prompt(coordinator: "Coordinator", project: str | None, message: str, source: str = "owner") -> str:
-    prompts = _prompts()["respond"]
+    content = _prompts()
+    prompts, limits = content["respond"], content["facts"]
     chief = coordinator.config.chief
     identity = [prompts["identity"].format(name=chief.display_name, role=chief.role)]
     if chief.personality.strip():
@@ -115,6 +116,9 @@ def _prompt(coordinator: "Coordinator", project: str | None, message: str, sourc
         + json.dumps(_history(coordinator, project), ensure_ascii=False)
         + "\n\nRECORDED FACTS:\n"
         + json.dumps(_facts(coordinator, project), ensure_ascii=False, default=str)[:16000]
+        + "\n\nFINISHED WORK (newest first; each job's own final report and the branches it pushed):\n"
+        + json.dumps(finished_work(coordinator, project, int(limits["finished_jobs"]), int(limits["report_chars"])),
+                     ensure_ascii=False, default=str)
         + "\n\nROUTINE BUILDING (tools, their outcomes, and the routines that exist):\n"
         + json.dumps(_routine_facts(coordinator, project), ensure_ascii=False, default=str)[:12000]
         + "\n\n" + (_watch_header() if source == "watch" else "OWNER'S LATEST MESSAGE:") + "\n" + message
@@ -164,7 +168,8 @@ def respond(coordinator: "Coordinator", project: str | None, message: str, sourc
             _fallback(coordinator, project, message)
         else:
             say(coordinator, project, "chief", parsed["reply"][:4000])
-            apply(coordinator, project, parsed["actions"], message)
+            # only the owner's own words can confirm a branch; the watch's report never does
+            apply(coordinator, project, parsed["actions"], message if source == "owner" else "")
     except Exception:
         LOG.exception("the Chief of Staff could not answer")
         say(coordinator, project, "chief", _prompts()["fallback"]["failed"])

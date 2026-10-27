@@ -18,7 +18,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import conversation
+from . import conversation, loop_git
+from .models import ConfigError
 
 if TYPE_CHECKING:
     from .coordinator import Coordinator
@@ -59,17 +60,45 @@ def _last_note(db, run_id: int) -> str:
 def _runs(coordinator: "Coordinator", now: datetime, limits: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
     paused_after = timedelta(minutes=int(limits["paused_after_minutes"]))
-    for run in coordinator.db.execute("SELECT id, scenario, project, subject, state, event, updated_utc "
-                                      "FROM scenario_runs WHERE state IN ('BLOCKED', 'PAUSED')"):
+    for run in coordinator.db.execute("SELECT id, scenario, project, subject, state, event, updated_utc, "
+                                      "context_json FROM scenario_runs WHERE state IN ('BLOCKED', 'PAUSED')"):
         if run["state"] == "PAUSED" and now - (_utc(run["updated_utc"]) or now) < paused_after:
             continue
         note = _last_note(coordinator.db, run["id"])
         what = "is blocked" if run["state"] == "BLOCKED" else "has waited for the owner"
+        context = json.loads(run["context_json"] or "{}")
         out.append(_finding(
             f"run:{run['id']}:{run['state']}:{run['updated_utc']}", run["project"], f"run_{run['state'].lower()}",
             f"Routine {run['scenario']} (run {run['id']}): {run['subject']} {what} at step {run['event']} "
             f"since {run['updated_utc'][:16]} UTC" + (f"; last note: {note}" if note else "")))
+        out[-1]["branch"] = run["subject"]
+        out[-1]["known_sha"] = context.get("head_sha") or context.get("submitted_sha")
     return out
+
+
+def _note_new_commits(coordinator: "Coordinator", found: list[dict[str, Any]]) -> None:
+    """A blocked run whose branch has moved since is reported again, as one that can go back in.
+
+    Git runs here without the coordinator's lock; a project with no local checkout, or a fetch
+    that fails, leaves its findings as they are."""
+    heads: dict[str, str | None] = {}
+    for item in found:
+        if item["kind"] != "run_blocked" or not item.get("known_sha"):
+            continue
+        project = item["project"]
+        if project not in heads:
+            try:
+                repo = loop_git.local_checkout(coordinator.config, project)
+                loop_git.fetch(repo)
+                heads[project] = repo
+            except ConfigError:
+                heads[project] = None
+        sha = loop_git.remote_sha(heads[project], item["branch"]) if heads[project] else None
+        if sha and sha != item["known_sha"].lower():
+            item["key"] += f":moved:{sha}"
+            item["kind"] = "run_blocked_moved"
+            item["text"] += (f"; {item['branch']} has new commits since it was blocked (now {sha[:12]}, "
+                             f"the run had {item['known_sha'][:12]}), so it can be added to the routine again")
 
 
 def _overdue_jobs(coordinator: "Coordinator", now: datetime, limits: dict[str, Any]) -> list[dict[str, Any]]:
@@ -128,8 +157,10 @@ def findings(coordinator: "Coordinator", now: datetime | None = None) -> list[di
     now = now or datetime.now(timezone.utc)
     limits = settings()["limits"]
     with coordinator._lock:
-        return (_runs(coordinator, now, limits) + _overdue_jobs(coordinator, now, limits)
-                + _repeated_failures(coordinator, now, limits) + _unreachable(coordinator, now))
+        found = (_runs(coordinator, now, limits) + _overdue_jobs(coordinator, now, limits)
+                 + _repeated_failures(coordinator, now, limits) + _unreachable(coordinator, now))
+    _note_new_commits(coordinator, found)
+    return found
 
 
 def run(coordinator: "Coordinator", now: datetime | None = None) -> int:

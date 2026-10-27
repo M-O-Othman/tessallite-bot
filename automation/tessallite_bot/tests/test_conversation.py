@@ -272,6 +272,13 @@ class TestFrontDoorSafety(ConversationCase):
             chief_front.decide(self.coordinator, card["id"], "yes")
         self.assertEqual(self.runs()[0]["subject"], "other-work")
 
+    def test_a_branch_named_only_in_the_watch_report_waits_for_a_button(self):
+        # the watch writes branch names into its report; only the owner's own words confirm one
+        with self.model_says("It can go back in.", {"type": "enrol_branch", "branch": "demo-2"}), self.fake_enrol():
+            chief_front.respond(self.coordinator, "default", "- demo-2 is blocked and has new commits", source="watch")
+        self.assertEqual(self.runs(), [])
+        self.assertEqual(self.entries()[-1]["kind"], "decision")
+
     def test_a_protected_branch_is_never_queued(self):
         with self.assertRaises(ConfigError):
             scenario_runs.enqueue(self.coordinator, "loop", "default", "main", sha="a" * 40)
@@ -578,8 +585,35 @@ class TestProjectIsolation(ConversationCase):
         self.assertEqual((ada["status"], ada["activity"]), ("Elsewhere", "Working on another project"))
 
 
-if __name__ == "__main__":
-    unittest.main()
+class TestFinishedWork(ConversationCase):
+    def finished_job(self, job_id, result, operator="fakeagent-bot", finished="2026-10-27T00:57:00+00:00"):
+        folder = self.tmp / job_id.replace(":", "_")
+        folder.mkdir()
+        (folder / "result.json").write_text(json.dumps(result), encoding="utf-8")
+        self.db.execute("INSERT INTO jobs (id, plan_id, machine, agent, mode, depends_on_json, state, result_path, "
+                        "repository, operator, purpose) VALUES (?, 'P-1', 'localtest', 'fakeagent', 'code', '[]', "
+                        "'DONE', ?, 'default', ?, 'fix the review findings')",
+                        (job_id, str(folder / "result.json"), operator))
+        self.db.execute("INSERT INTO events (utc, kind, job_id, detail_json) VALUES (?, 'job_finished', ?, '{}')",
+                        (finished, job_id))
+        self.db.commit()
+
+    def test_the_chief_reads_each_finished_job_report_and_what_it_pushed(self):
+        self.finished_job("P-1:J1", {
+            "agent_message": "Fixed all 10 findings; 357 tests passed.",
+            "policy": {"branches_before": {"enhancement": "3f7854e0" + "0" * 32, "main": "76cd18bb" + "0" * 32},
+                       "branches_after": {"enhancement": "e1a31aef" + "0" * 32, "main": "76cd18bb" + "0" * 32}}})
+        prompt = chief_front._prompt(self.coordinator, "default", "how did the fix go?")
+        work = prompt.split("FINISHED WORK", 1)[1]
+        self.assertIn("357 tests passed", work)
+        self.assertIn('"pushed": [{"branch": "enhancement", "commit": "e1a31aef0000"}]', work)
+
+    def test_finished_work_is_newest_first_limited_and_of_the_selected_project(self):
+        from tessallite_bot.web.chief_chat import finished_work
+        self.finished_job("P-1:J1", {"agent_message": "older"}, finished="2026-10-26T10:00:00+00:00")
+        self.finished_job("P-1:J2", {"agent_message": "newer"}, finished="2026-10-27T10:00:00+00:00")
+        self.assertEqual([w["report"] for w in finished_work(self.coordinator, "default", 1, 100)], ["newer"])
+        self.assertEqual(finished_work(self.coordinator, "another-project", 8, 100), [])
 
 
 class TestWslLaunchFailure(ConversationCase):
@@ -631,3 +665,7 @@ class TestKeepAwake(ConversationCase):
             self.coordinator.awake.update(config, set())          # no work left
             sessions[1].terminate.assert_called_once()
             self.assertEqual(self.coordinator.awake.awake(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

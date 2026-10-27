@@ -8,7 +8,9 @@ You talk to a **Chief of Staff**. It understands what you ask, assigns the work 
 **Bots** (coding team members on your machines) and **tools** (GPT review, merge, tests), and
 keeps you informed in the same conversation. Recurring work, such as reviewing and fixing
 pushed branches until they can be merged, runs as a **routine** you switch on or off.
-Everything it tells you is backed by a recorded event.
+Everything it tells you is backed by a recorded event, including each finished job's own
+report and the commits it pushed. Every hour it also checks the running work and tells you about
+blocked runs, overdue jobs, repeated failures and machines that do not answer.
 
 The Chief of Staff is fixed: always on, always in that role, and running inside the service on
 the machine it is deployed on. Bots come and go: deleting one hands its waiting work to a

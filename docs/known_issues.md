@@ -362,3 +362,34 @@ registers what was missed. Configured per project (`issue_hub_project`).
 - Wanted: a branch with nothing to review stops at once with that reason; the Chief checks
   whether a branch is already in the loop before offering to add it. The hourly watch
   (work/chief-hourly-watch-plan.md) reports such runs meanwhile.
+
+## FIXED (2026-10-27): the Chief could not tell what a finished job did or pushed
+
+- After Faza3 fixed the ten findings on `enhancement` (commit pushed, 357 tests passed), the
+  Chief of Staff told the owner the records did not show what was fixed or whether tests passed.
+  Its facts listed jobs and their states but never a job's final report or the commits it pushed.
+- Fixed: `web/chief_chat.py` `finished_work()` adds a FINISHED WORK section to every Chief prompt
+  (the latest finished jobs of the project: Bot, purpose, state, final report, branches moved,
+  from each job's result); limits in `[facts]` of `data/chief_prompts.toml`.
+  Test escape: the facts were tested for runs and Bots, never for job results.
+  Guard: `tests/test_conversation.py` TestFinishedWork. Tier: T1.
+
+## FIXED (2026-10-27): a blocked run did not notice new commits on its branch
+
+- Run #6 (`enhancement`) was blocked on "adds nothing relative to main"; Faza3 then pushed a fix,
+  but nothing noticed: the watch had already reported the run once, and the run kept its old
+  verdict.
+- Fixed: `watch.py` `_note_new_commits()` fetches the project and compares a blocked run's
+  branch with the commit the run knew; a moved branch is a new finding, and the watch's
+  instructions (`data/watch.toml`) have the Chief offer to add the branch again.
+  Guard: `tests/test_watch.py` (moved and unchanged branch; project without a checkout). Tier: T1.
+
+## FIXED (2026-10-27): a watch report could enrol a branch without the owner's button
+
+- A branch the owner names in a message is enrolled at once. The watch's report goes through
+  the same path and names branches, so a Chief reply to the watch proposing `enrol_branch` would
+  have queued the branch without the owner's confirmation.
+- Fixed: `web/chief_front.py` `respond()` passes the owner's text to the actions only when the
+  owner wrote it; for the watch every proposal becomes a decision card.
+  Test escape: the watch tests mocked the Chief's reply path. Guard: `tests/test_conversation.py`
+  `test_a_branch_named_only_in_the_watch_report_waits_for_a_button`. Tier: T1.
