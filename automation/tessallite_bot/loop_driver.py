@@ -306,8 +306,9 @@ class LoopDriver:
                 continue
             while adapter == "fixer_bot" or self._capacity(adapter) > 0:
                 # integration-branch steps come first: scenario_runs.claim orders them first
-                task = scenario_runs.claim(self.coordinator, tool, accept=self._acceptor(adapter),
-                                           priority=self._priority)
+                task = scenario_runs.claim(
+                    self.coordinator, tool, accept=self._acceptor(adapter), priority=self._priority,
+                    max_wait_seconds=60 * float(loop_adapters.settings().get("max_queue_wait_minutes", 0)))
                 if task is None:
                     break
                 self._launch(adapter, task)

@@ -272,7 +272,9 @@ the branch waits for your choice (`fixer_question_chars`, `max_fixer_questions` 
 Branches that have already spent fix cycles in the loop are served before new ones. The priority
 is the number of fixes pushed after a review, and it starts again every
 `priority_reset_after_cycles` cycles (5), so no branch holds the lead for ever. The integration
-branch always goes first.
+branch always goes first. A branch that has waited at its step longer than
+`max_queue_wait_minutes` (90) goes next, the longest-waiting first, whatever its cycles, so a new
+branch is not held back for ever by branches with more fix rounds.
 
 When an agent ends, the worker stops every process it started, including ones it detached
 with `setsid`, and removes the Docker containers that started during the job and mount the

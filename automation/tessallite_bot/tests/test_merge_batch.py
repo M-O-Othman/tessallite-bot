@@ -197,3 +197,25 @@ class TestLateBranchesJoin(LoopCase):
         merge_batch.close_if_done(self.coordinator, self.scenario, "default", merging=False, waiting=False)
         scenario_runs.claim(self.coordinator, "review")   # the integration review starts
         self.assertFalse(merge_batch.may_merge(self.coordinator, self.scenario, "default", "d" * 40))
+
+
+class TestQueueFairness(LoopCase):
+    def test_a_branch_waiting_past_the_limit_goes_before_branches_with_more_cycles(self):
+        old = scenario_runs.enqueue(self.coordinator, "loop", "default", "new-branch", sha=SHA)
+        busy = scenario_runs.enqueue(self.coordinator, "loop", "default", "busy-branch", sha=SHA,
+                                     context={"cycles": 3})
+        with self.coordinator._lock:   # new-branch has waited two hours at its step
+            self.coordinator.db.execute("UPDATE scenario_runs SET updated_utc = '2026-01-01T00:00:00+00:00' "
+                                        "WHERE id = ?", (old["id"],))
+            self.coordinator.db.commit()
+        cycles = lambda context: int(context.get("cycles", 0))
+        first = scenario_runs.claim(self.coordinator, "review", priority=cycles, max_wait_seconds=90 * 60)
+        self.assertEqual(first["branch"], "new-branch")
+        scenario_runs.release(self.coordinator, first["run_id"], first["claim_token"], "test")
+        with self.coordinator._lock:
+            self.coordinator.db.execute("UPDATE scenario_runs SET updated_utc = ? WHERE id = ?",
+                                        (scenario_runs._now(), old["id"]))
+            self.coordinator.db.commit()
+        # not waiting long: the branch with more cycles goes first, as before
+        self.assertEqual(scenario_runs.claim(self.coordinator, "review", priority=cycles,
+                                             max_wait_seconds=90 * 60)["branch"], "busy-branch")

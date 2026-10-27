@@ -75,6 +75,10 @@ max_fixer_questions = 3
 # number of fixes pushed after a review, and it starts again from 0 every
 # priority_reset_after_cycles cycles, so no branch keeps the lead for ever.
 priority_reset_after_cycles = 5
+# A branch that has waited at its step longer than this goes first (after the integration
+# branch), the longest-waiting first, whatever its cycles: new branches are not held back for
+# ever by branches with more fix rounds.  0 turns it off.
+max_queue_wait_minutes = 90
 
 # The project's issue tracker (repository issue_hub_project): every finding of a loop review is
 # registered when the review is read (issue_hub.py).  The record is written from this template;

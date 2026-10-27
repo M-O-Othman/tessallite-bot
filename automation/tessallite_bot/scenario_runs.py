@@ -222,11 +222,14 @@ def claim(
     coordinator: "Coordinator", tool: str, *, project: str | None = None,
     accept: "Callable[[dict[str, Any]], bool] | None" = None,
     priority: "Callable[[dict[str, Any]], int] | None" = None,
+    max_wait_seconds: float = 0,
 ) -> dict[str, Any] | None:
     """A registered tool runner requests its next turn.
 
-    The integration branch first; then the higher ``priority`` (computed by the caller from the
-    run's context); then the branch that waited longest.
+    The integration branch first; then a branch that has waited at its step longer than
+    ``max_wait_seconds`` (0: never), the longest first, so no branch waits for ever behind
+    others; then the higher ``priority`` (computed by the caller from the run's context); then
+    the branch that waited longest.
 
     The caller's identity and capacity are verified by the tool adapter layer,
     not by claiming to be a Bot here. This is a queue primitive, not a dispatcher.
@@ -241,8 +244,14 @@ def claim(
         runs = coordinator.db.execute(sql, args).fetchall()
         # Integration branch takes first turn in its own configured scenario;
         # per-tool capacity still comes from the eventual executable adapter.
+        overdue_before = (datetime.now(timezone.utc).timestamp() - max_wait_seconds) if max_wait_seconds else None
+
+        def overdue(r: sqlite3.Row) -> bool:
+            return overdue_before is not None and datetime.fromisoformat(r["updated_utc"]).timestamp() < overdue_before
+
         runs.sort(key=lambda r: (
             0 if (_definition(r).get("integration_branch") == r["subject"]) else 1,
+            0 if overdue(r) else 1, r["updated_utc"] if overdue(r) else "",
             -(priority(json.loads(r["context_json"])) if priority else 0),
             r["last_claimed_utc"] or r["created_utc"], r["id"],
         ))

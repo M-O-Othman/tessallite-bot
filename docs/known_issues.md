@@ -1,3 +1,11 @@
+## FIXED: branches without fix rounds waited hours for a review
+
+Branches that had spent more fix cycles always went first. With one GPT reviewer and nine
+branches waiting, group-32 and group-33 (one cycle) had waited from 02:06 to 05:36 on 27 Oct
+and FRONTEND-PANELS from 02:34. Fix: `max_queue_wait_minutes` (90, `data/loop_prompts.toml`):
+past it a branch goes first after the integration branch, the longest-waiting first
+(`scenario_runs.claim`).
+
 ## FIXED: after a restart, a step re-read the plan of the step before it
 
 At the 04:43 restart (27 Oct) DRILL-REST was at the Chief of Staff's decision; its context still
