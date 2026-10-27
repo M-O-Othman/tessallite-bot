@@ -1,3 +1,14 @@
+## FIXED: a branch ready minutes after a batch closed waited a whole review; a merge was listed twice
+
+On 27 Oct AGENT-SVC merged at 04:14 and the batch closed; OPTIMIZER became ready at 04:24, while
+the batch review had not started (it then waited 30 minutes after a provider error), and had to
+wait for that review. The batch also listed AGENT-SVC twice: the merge outcome is handled before
+the step is recorded and again while recording it. Fix (`merge_batch.py`): a branch joins any
+batch whose review has not started, the batch's open state follows whether a merge runs or a
+ready branch waits, and a merge already recorded is not added again.
+ChatGPT side: when the model menu is missing (page still loading), the review opens a fresh chat
+and tries once more (chatgpt-cli `8464e7a`).
+
 ## FIXED: a routine change did not reach the branches already in it
 
 Each run keeps a copy of its routine from when it was queued, and nothing refreshed it, so the

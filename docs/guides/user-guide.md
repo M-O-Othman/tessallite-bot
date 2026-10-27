@@ -214,7 +214,9 @@ integration review then covers all of them, from the last trusted commit. A bran
 batch only while the integration branch is exactly where the loop's last merge left it. The
 batch closes when no merge is running and no ready branch waits; a branch that becomes ready
 after that waits until the integration branch is trusted again, and then merges with the others
-ready by then. A finding of the batch review may come from any branch in it; the review's run
+ready by then. Until the batch review has actually started (it may wait for the reviewer or for
+a retry after a provider error), a branch that becomes ready still joins the batch, so the one
+review covers it too. A finding of the batch review may come from any branch in it; the review's run
 lists them (`batch_branches`). Without the setting, each merge is reviewed before the next.
 
 **Changing a routine reaches its open runs.** When a routine's saved definition changes, the

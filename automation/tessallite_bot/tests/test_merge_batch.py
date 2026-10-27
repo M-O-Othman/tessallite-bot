@@ -166,3 +166,34 @@ class TestRoutineChangesReachOpenRuns(LoopCase):
             self.coordinator.db.execute("UPDATE scenario_runs SET event = 'gone' WHERE id = ?", (run["id"],))
             self.coordinator.db.commit()
         self.assertEqual(scenario_runs.adopt_definition(self.coordinator, self.coordinator.config.scenarios["loop"]), 0)
+
+
+class TestLateBranchesJoin(LoopCase):
+    def setUp(self):
+        super().setUp()
+        self.scenario = self.coordinator.config.scenarios["loop"]
+
+    def test_a_branch_ready_before_the_review_starts_joins_the_batch(self):
+        merge_batch.note_merge(self.coordinator, self.scenario, "default", branch="task-a",
+                               merged_sha="d" * 40, start_sha=TRUSTED)
+        merge_batch.note_merge(self.coordinator, self.scenario, "default", branch="task-a",
+                               merged_sha="d" * 40, start_sha=TRUSTED)   # the same merge, handled twice
+        self.assertTrue(merge_batch.close_if_done(self.coordinator, self.scenario, "default",
+                                                  merging=False, waiting=False))
+        # the review waits (a provider error); another branch becomes ready and may still join
+        self.assertTrue(merge_batch.may_merge(self.coordinator, self.scenario, "default", "d" * 40))
+        self.assertFalse(merge_batch.close_if_done(self.coordinator, self.scenario, "default",
+                                                   merging=False, waiting=True))
+        self.assertIsNotNone(merge_batch.open_batch(self.coordinator, self.scenario, "default"))   # open again
+        merge_batch.note_merge(self.coordinator, self.scenario, "default", branch="task-b",
+                               merged_sha="e" * 40, start_sha="d" * 40)
+        batch = merge_batch.open_batch(self.coordinator, self.scenario, "default")
+        self.assertEqual((batch["context"]["batch_branches"], batch["context"]["review_base"]),
+                         (["task-a", "task-b"], TRUSTED))
+
+    def test_no_branch_joins_once_the_review_has_started(self):
+        merge_batch.note_merge(self.coordinator, self.scenario, "default", branch="task-a",
+                               merged_sha="d" * 40, start_sha=TRUSTED)
+        merge_batch.close_if_done(self.coordinator, self.scenario, "default", merging=False, waiting=False)
+        scenario_runs.claim(self.coordinator, "review")   # the integration review starts
+        self.assertFalse(merge_batch.may_merge(self.coordinator, self.scenario, "default", "d" * 40))
