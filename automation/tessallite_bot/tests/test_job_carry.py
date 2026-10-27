@@ -267,3 +267,35 @@ class TestProviderLimitWithAResetTime(LoopCase):
             with self.assertRaises(loop_adapters.ProviderError) as caught:
                 loop_adapters.decide(self.coordinator, task)
         self.assertIn("usage limit", caught.exception.line)
+
+
+class TestPolicyDecidesWhenTheChiefIsUnavailable(LoopCase):
+    def _decide(self, report_text: str, start: str = "assess", branch: str = "demo"):
+        from unittest import mock
+        report = self.tmp / f"report-{branch}.md"
+        report.write_text(report_text)
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", branch, sha="a" * 40, start_event=start,
+                                    context={"report_path": str(report)})
+        task = scenario_runs.claim(self.coordinator, "chief")
+        driver = LoopDriver(self.coordinator)
+
+        def refused(coordinator, task):
+            raise loop_adapters.ProviderError(USAGE_LIMIT)
+
+        with mock.patch.object(loop_adapters, "decide", refused):
+            driver._run_threaded("chief_of_staff", task)
+        return scenario_runs.get(self.coordinator, run["id"])
+
+    def test_findings_the_rules_settle_are_decided_by_them(self):
+        clean = self._decide("- [MEDIUM] F1: a.py:1 - Minor. Why.\n", branch="ok-branch")
+        self.assertEqual(clean["event"], "merge")                     # approved: no blocking finding
+        broken = self._decide("- [HIGH] F1: a.py:1 - Broken. Why.\n", branch="bad-branch")
+        self.assertEqual(broken["event"], "fix")
+        self.assertEqual(broken["context"]["decision"]["decided_by"], "policy")
+
+    def test_a_decision_that_needs_judgment_waits_for_the_chief_of_staff(self):
+        # the integration branch with minor findings: trust needs none, so only a waiver could pass it
+        held = self._decide("- [MEDIUM] F1: a.py:1 - Minor. Why.\n", start="integration_assess",
+                            branch="loop-integration")
+        self.assertEqual((held["state"], held["event"]), ("QUEUED", "integration_assess"))
+        self.assertTrue(held["context"]["hold_until"])

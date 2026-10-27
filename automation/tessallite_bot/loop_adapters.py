@@ -100,6 +100,31 @@ def guard(policy: ScenarioPolicy | None, outcome: str, counts: dict[str, int], r
     return outcome, ""
 
 
+def policy_outcome(policy: ScenarioPolicy | None, outcomes: list[str], counts: dict[str, int]) -> str | None:
+    """The one outcome the routine's rules leave for these findings, or None when judgment is needed.
+
+    Blocking findings leave only the fallback (a fix).  Without them, an approving outcome the
+    step declares is left when no finding at all remains, or when the minor ones may stay
+    (it is not a clean-only outcome); a waiver always needs the Chief of Staff's written reason.
+    """
+    if policy is None:
+        return None
+    blocking = sum(counts.get(s, 0) for s in policy.blocking_severities)
+    minor = sum(counts.get(s, 0) for s in policy.minor_severities)
+    if blocking:
+        return policy.fallback_outcome if policy.fallback_outcome in outcomes else None
+    left = [o for o in outcomes if o in policy.approving_outcomes + policy.clean_outcomes
+            and not (minor and o in policy.clean_outcomes and o not in policy.approving_outcomes)]
+    return left[0] if len(left) == 1 else None
+
+
+def measured_counts(task: dict[str, Any]) -> dict[str, int]:
+    """The strictest of the report's labelled findings and its stated totals."""
+    measured = severity_counts(_report_text(task["context"]))
+    stated = task["context"].get("counts") or {}
+    return {s: max(measured[s], int(stated.get(s, 0) or 0)) for s in ALL_SEVERITIES}
+
+
 def _rules(policy: ScenarioPolicy | None) -> str:
     if policy is None:
         return "- No extra rules."

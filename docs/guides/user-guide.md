@@ -267,7 +267,11 @@ A provider error that says when the limit ends (Codex: "You've hit your usage li
 again at Nov 2nd, 2026 6:04 AM.") holds the run until that time instead of retrying every 30
 minutes, and does not use a retry; the hold is kept on the run, so a restart does not try earlier.
 The Chief of Staff's decisions get the same treatment: a refused decision is a provider error,
-not a failed attempt. The time formats read are `retry_at_formats` in `data/loop_prompts.toml`.
+not a failed attempt. While the Chief of Staff's model is unavailable, a decision the routine's
+rules settle on their own is taken by them and recorded as "decided by the routine's rules":
+blocking findings go to the fixers, and a review without them is approved (or, for the
+integration branch, trusted) when the step offers that outcome. A decision that needs judgment,
+such as a waiver, waits for the Chief of Staff (`policy_decides_when_chief_unavailable`). The time formats read are `retry_at_formats` in `data/loop_prompts.toml`.
 
 A fixer that finishes without pushing (it stopped to ask, for example whether to widen its
 scope) is not a failed attempt. Its work is saved, and the Chief of Staff answers its question from

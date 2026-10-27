@@ -1,3 +1,11 @@
+## FIXED: with the Chief of Staff's model out of quota, clean branches could not merge
+
+From 27 Oct 10:10 every review stopped at the Chief of Staff's decision (Codex usage limit until
+2 Nov), including group-33 with no findings and DRILL-REST with one MEDIUM, although the
+routine's own rules settle both. Fix: `loop_adapters.policy_outcome` and
+`loop_driver._decide_by_policy` take a decision the rules leave to one outcome when the Chief of
+Staff's model refuses for a provider reason; merges and GPT reviews do not need Codex.
+
 ## FIXED: a usage limit lasting days would have stopped every branch within hours
 
 On 27 Oct at 09:45 Codex refused with "You've hit your usage limit ... try again at Nov 2nd,

@@ -447,6 +447,26 @@ class LoopDriver:
         every = max(1, int(loop_adapters.settings().get("priority_reset_after_cycles", 5)))
         return int(context.get("cycles", 0) or 0) % every
 
+    def _decide_by_policy(self, task: dict[str, Any], why: str) -> bool:
+        """The Chief of Staff's model is unavailable: apply the routine's rules when they leave
+        one outcome (data/loop_prompts.toml policy_decides_when_chief_unavailable)."""
+        if not loop_adapters.settings().get("policy_decides_when_chief_unavailable", False):
+            return False
+        scenario = self.coordinator.config.scenarios[task["scenario"]]
+        try:
+            counts = loop_adapters.measured_counts(task)
+        except ConfigError:
+            return False
+        outcome = loop_adapters.policy_outcome(scenario.policy, list(task["outcomes"]), counts)
+        if outcome is None:
+            return False
+        reason = (f"Decided by the routine's rules ({outcome}); the Chief of Staff was unavailable: "
+                  f"{why[:200]}")
+        evidence = {"decision": outcome, "final": outcome, "reason": reason, "counts": counts,
+                    "decided_by": "policy"}
+        self._finish(task, outcome, evidence, {"decision": evidence, "hold_until": None}, literal=True)
+        return True
+
     def _retry_transient(self, task: dict[str, Any], reason: str, evidence: dict[str, Any]) -> None:
         """A provider or machine error is not the step's fault: own budget, a pause, work carried on."""
         cfg = loop_adapters.settings()
@@ -538,6 +558,8 @@ class LoopDriver:
                 self._after_outcome(task, ADAPTER_OUTCOMES["git_merge"][0], evidence, {})
                 self._finish(task, "ok", evidence, {"merged_sha": evidence["merged_sha"]})
         except loop_adapters.ProviderError as exc:
+            if self._decide_by_policy(task, exc.line):
+                return
             moment = loop_adapters.retry_at(exc.line)
             self._retry_transient(task, str(exc), {"transient": exc.line,
                                                    "retry_at": moment.isoformat() if moment else None})

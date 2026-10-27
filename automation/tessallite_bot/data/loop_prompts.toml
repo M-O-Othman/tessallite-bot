@@ -83,6 +83,11 @@ priority_reset_after_cycles = 5
 # branch), the longest-waiting first, whatever its cycles: new branches are not held back for
 # ever by branches with more fix rounds.  0 turns it off.
 max_queue_wait_minutes = 90
+# When the Chief of Staff's model refuses for a provider reason (a usage limit), a decision whose
+# outcome the routine's rules fix on their own (blocking findings: the fix; none, and the step
+# approves: the approval) is taken by those rules and recorded as such; one that needs judgment
+# (a waiver) waits for the Chief of Staff.
+policy_decides_when_chief_unavailable = true
 
 # The project's issue tracker (repository issue_hub_project): every finding of a loop review is
 # registered when the review is read (issue_hub.py).  The record is written from this template;
