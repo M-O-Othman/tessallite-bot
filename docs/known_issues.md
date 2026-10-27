@@ -1,3 +1,11 @@
+## FIXED: ready branches waited for one integration review each
+
+Each merge made the integration branch untrusted until its own review, so six approved
+branches needed six reviews in a row (25-45 minutes each) before the last could merge.
+Owner's standing instruction (27 Oct): merge all ready branches together and review once.
+Fix: policy `merge_in_batches` (`merge_batch.py`, `loop_driver._merge_allowed` and
+`_close_merge_batches`), on for the Tessallite loop.
+
 ## FIXED: a step that crashed while starting stayed claimed, and the next run was claimed too
 
 On 27 Oct at 02:00 the linuxOX checkout was updated to new commits without a restart; the running

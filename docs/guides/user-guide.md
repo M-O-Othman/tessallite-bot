@@ -207,6 +207,16 @@ cannot be reached the review still counts; the failure is recorded as a
 latest review of every open run later (running it twice creates nothing new). The record
 template is `[issue_hub]` in `data/loop_prompts.toml`.
 
+**Merging every ready branch at once.** With `merge_in_batches = true` in a routine's policy
+(the Tessallite loop has it: the owner's standing instruction), every branch that is ready to
+merge merges as soon as the integration branch is trusted, one after another, and one
+integration review then covers all of them, from the last trusted commit. A branch joins the
+batch only while the integration branch is exactly where the loop's last merge left it. The
+batch closes when no merge is running and no ready branch waits; a branch that becomes ready
+after that waits until the integration branch is trusted again, and then merges with the others
+ready by then. A finding of the batch review may come from any branch in it; the review's run
+lists them (`batch_branches`). Without the setting, each merge is reviewed before the next.
+
 The Chief of Staff and the review service remain tools, not fixer Bots. Their recorded
 activities appear in the live work panel; fixer Bots retain their personalities and avatars
 in the team roster. A step that fails to start waits `retry_after_seconds` (10 minutes by

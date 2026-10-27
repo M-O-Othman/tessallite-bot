@@ -568,6 +568,18 @@ def claimed(coordinator: "Coordinator") -> list[dict[str, Any]]:
         return result
 
 
+def note(coordinator: "Coordinator", run_id: int, facts: dict[str, Any]) -> None:
+    """Add facts to a run waiting in the queue (no claim is held on it)."""
+    with coordinator._lock:
+        run = _get(coordinator, run_id)
+        if run["state"] != "QUEUED":
+            raise ConfigError(f"run {run_id} is {run['state'].lower()}, not waiting in the queue")
+        context = {**json.loads(run["context_json"]), **facts}
+        coordinator.db.execute("UPDATE scenario_runs SET context_json = ?, updated_utc = ? WHERE id = ?",
+                               (json.dumps(context, sort_keys=True), _now(), run_id))
+        coordinator.db.commit()
+
+
 def active_subjects(coordinator: "Coordinator", scenario: str, project: str) -> set[str]:
     with coordinator._lock:
         return {

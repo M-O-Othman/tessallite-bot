@@ -54,6 +54,8 @@ class ScenarioPolicy:
     fallback_outcome: str = ""                 # used when a decision breaks a rule
     integration_start_event: str = ""          # where a run for the integration branch starts
     merge_requires_trusted_integration: bool = True
+    # every ready branch merges while the integration review waits; one review covers the batch
+    merge_in_batches: bool = False
 
 
 def parse_scenarios(raw: dict[str, Any]) -> dict[str, ScenarioDefinition]:
@@ -173,8 +175,12 @@ def _parse_policy(where: str, raw: Any, steps: dict[str, ScenarioStep]) -> Scena
     gate = raw.get("merge_requires_trusted_integration", True)
     if not isinstance(gate, bool):
         raise ConfigError(f"[{ref}].merge_requires_trusted_integration must be true or false")
+    batches = raw.get("merge_in_batches", False)
+    if not isinstance(batches, bool):
+        raise ConfigError(f"[{ref}].merge_in_batches must be true or false")
     known = {"blocking_severities", "minor_severities", "fallback_outcome",
-             "integration_start_event", "merge_requires_trusted_integration", *_OUTCOME_LISTS}
+             "integration_start_event", "merge_requires_trusted_integration", "merge_in_batches",
+             *_OUTCOME_LISTS}
     extra = sorted(set(raw) - known)
     if extra:
         raise ConfigError(f"[{ref}] has unknown key(s): {', '.join(extra)}")
@@ -184,6 +190,7 @@ def _parse_policy(where: str, raw: Any, steps: dict[str, ScenarioStep]) -> Scena
         fallback_outcome=fallback,
         integration_start_event=start,
         merge_requires_trusted_integration=gate,
+        merge_in_batches=batches,
         **{key: names(key, outcomes=True) for key in _OUTCOME_LISTS},
     )
     guarded = policy.approving_outcomes + policy.clean_outcomes + policy.waiver_outcomes
@@ -201,6 +208,7 @@ def policy_dict(policy: ScenarioPolicy | None) -> dict[str, Any] | None:
         "fallback_outcome": policy.fallback_outcome,
         "integration_start_event": policy.integration_start_event,
         "merge_requires_trusted_integration": policy.merge_requires_trusted_integration,
+        "merge_in_batches": policy.merge_in_batches,
         **{key: list(getattr(policy, key)) for key in _OUTCOME_LISTS},
     }
 
