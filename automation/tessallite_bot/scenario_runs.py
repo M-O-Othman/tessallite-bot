@@ -288,6 +288,7 @@ def claim(
                 "tool": step["tool"], "outcomes": step["outcomes"],
                 "tool_contract": snapshot.get("tool_contracts", {}).get(step["tool"]),
                 "context": json.loads(run["context_json"]), "claim_token": token,
+                "step_index": run["transitions"],
             }
         return None
 
@@ -564,6 +565,7 @@ def claimed(coordinator: "Coordinator") -> list[dict[str, Any]]:
                 "task": step["task"] if step else "", "tool": step["tool"] if step else "",
                 "outcomes": step["outcomes"] if step else {},
                 "context": json.loads(row["context_json"]), "snapshot": snapshot,
+                "step_index": row["transitions"],
             })
         return result
 

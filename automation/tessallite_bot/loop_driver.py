@@ -41,6 +41,9 @@ KNOWN_ADAPTERS = ("gpt_bridge", "fixer_bot", "chief_of_staff", "git_merge")
 TERMINAL_PLAN_STATES = {"DONE", "FAILED", "BLOCKED", "STOPPED"}
 
 
+# adapters whose step runs as a coordinator plan, and the purpose of that plan's job
+PLAN_PURPOSE = {"gpt_bridge": "review", "fixer_bot": "fix"}
+
 class LoopDriver:
     def __init__(self, coordinator: "Coordinator") -> None:
         self.coordinator = coordinator
@@ -148,7 +151,18 @@ class LoopDriver:
         loop_git.prune_merge_worktrees(self.coordinator.config)
         for task in scenario_runs.claimed(self.coordinator):
             plan_id = task["context"].get("loop_plan")
-            if plan_id and self.coordinator.plan(plan_id) is not None:
+            # a plan left by an earlier step (a review before this decision, the last review before
+            # this one) is not this step's work: reattaching it re-reads an old result
+            adapter = self._adapter(task["tool"])
+            plan = self.coordinator.plan(plan_id) if plan_id and adapter in PLAN_PURPOSE else None
+            if "loop_plan_step" in task["context"]:
+                this_step = task["context"]["loop_plan_step"] == task.get("step_index")
+            else:
+                # tracked before plans named their step: a running plan of this step's kind
+                job = plan.jobs[0] if plan is not None and plan.jobs else None
+                this_step = (job is not None and getattr(job, "purpose", None) == PLAN_PURPOSE[adapter]
+                             and plan.state not in TERMINAL_PLAN_STATES)
+            if plan is not None and this_step:
                 # only a fix occupies a Bot; a review keeps the Bot of an earlier fix in its context
                 fixing = self._adapter(task["tool"]) == "fixer_bot"
                 task.update(plan_id=plan_id, bot=task["context"].get("loop_bot") if fixing else None)
@@ -484,8 +498,10 @@ class LoopDriver:
             self._release(task, f"the step could not start: {exc.__class__.__name__}: {exc}")
 
     def _track_plan(self, task: dict[str, Any], plan_id: str, facts: dict[str, Any], bot: str | None = None) -> None:
-        scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], {"loop_plan": plan_id, **facts})
-        task["context"].update({"loop_plan": plan_id, **facts})
+        # the plan is this step's: a restart reattaches it only while the run is still at this step
+        mine = {"loop_plan": plan_id, "loop_plan_step": task.get("step_index"), **facts}
+        scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], mine)
+        task["context"].update(mine)
         with self._mutex:
             self._inflight[task["run_id"]] = {**task, "plan_id": plan_id, "bot": bot}
 

@@ -178,12 +178,28 @@ class TestRecoveryKeepsBotsFree(LoopCase):
         scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
         task = scenario_runs.claim(self.coordinator, "review")
         scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
-                             {"loop_plan": "P-9", "loop_bot": "ada"})   # left by an earlier fix
+                             {"loop_plan": "P-9", "loop_plan_step": task["step_index"],
+                              "loop_bot": "ada"})   # the review's own plan; the Bot is left by an earlier fix
         driver = LoopDriver(self.coordinator)
         with mock.patch.object(self.coordinator, "plan", return_value=object()):
             driver._recover()
         self.assertIn(task["run_id"], driver._inflight)
         self.assertEqual(driver.busy_bots(), set())
+
+    def test_after_a_restart_a_plan_left_by_an_earlier_step_is_not_read_again(self):
+        from unittest import mock
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        review = scenario_runs.claim(self.coordinator, "review")
+        scenario_runs.attach(self.coordinator, review["run_id"], review["claim_token"],
+                             {"loop_plan": "P-7", "loop_plan_step": review["step_index"]})
+        scenario_runs.complete(self.coordinator, review["run_id"], review["claim_token"], "reported", {"r": 1})
+        decision = scenario_runs.claim(self.coordinator, "chief")   # the next step carries P-7 along
+        self.assertEqual(decision["context"]["loop_plan"], "P-7")
+        driver = LoopDriver(self.coordinator)
+        with mock.patch.object(self.coordinator, "plan", return_value=object()):
+            driver._recover()
+        self.assertNotIn(run["id"], driver._inflight)   # released, decided again
+        self.assertEqual(scenario_runs.get(self.coordinator, run["id"])["state"], "QUEUED")
 
 
 class TestOrphanedWorktree(ConfigDrivenTestCase):

@@ -1,3 +1,15 @@
+## FIXED: after a restart, a step re-read the plan of the step before it
+
+At the 04:43 restart (27 Oct) DRILL-REST was at the Chief of Staff's decision; its context still
+held `loop_plan` from the review before it. Recovery reattached that plan, read the old review
+again (its findings were registered twice, with the same records), then tried to finish the
+decision as a plan step and raised `KeyError: 'chief_of_staff'`, leaving the run claimed with
+nothing running. The same stale reference caused the four leaked review claims at 02:00.
+Fix: a tracked plan records its step (`loop_plan_step`, the run's transition count) and recovery
+reattaches only a plan of the current step, for a step that runs plans
+(`loop_driver._recover`, `PLAN_PURPOSE`); plans tracked before the change are reattached when
+their job is of the step's kind and still running.
+
 ## FIXED: a fix that pushed and then ran out of time counted as a failed attempt
 
 Hagras pushed the SQL-DIALECT fix (74512fc) and kept running the full suites until the two-hour
