@@ -584,5 +584,13 @@ registers what was missed. Configured per project (`issue_hub_project`).
 - Effect: run #7's fix on VM 1 could not fetch `enhancement` and the run blocked after its
   last attempt (03:28). Faza3's commits were kept in the server's object store.
 - Restored 03:3x: `enhancement` at 2a4058b and `bot-integration` at 76cd18b, exactly as before.
-- Open: who pushed the deletion. Guard proposal: Forgejo branch protection on `bot-integration`
-  and the loop's branches that forbids deletion (pushes by the fixers stay allowed).
+- Forgejo's log shows only ordinary pushes to `main` from the owner's network in that window
+  (03:20:53, 03:23:30) and no deletion; a later push by the same session (03:31:58) left the
+  restored branches in place.
+- Found on the way: the GitHub push mirror's git remote still pushed `main` only (Forgejo keeps
+  the branch filter in the repository's git config as well as its database), and an orphaned
+  older mirror remote (with credentials in its URL and a `+refs/*:refs/*` fetch) was still
+  configured. Both corrected on the server (backup next to the Forgejo data); GitHub now has all
+  three branches, which the GPT review needs.
+- Open: who or what removed the branches. Guard proposal: Forgejo branch protection on
+  `bot-integration` and the loop's branches that forbids deletion (fixers' pushes stay allowed).
