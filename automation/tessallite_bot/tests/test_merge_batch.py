@@ -141,3 +141,28 @@ class TestMergeConflicts(LoopCase):
         self.assertIn("- app/models.py", text)
         self.assertIn("git merge origin/loop-integration", text)
         self.assertIn("Do not rebase", text)
+
+
+class TestRoutineChangesReachOpenRuns(LoopCase):
+    def test_an_open_run_takes_a_changed_routine_and_keeps_its_pinned_contracts(self):
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "task-a", sha=SHA, start_event="merge",
+                                    context={"head_sha": SHA})
+        old = scenario_runs.get(self.coordinator, run["id"])["snapshot"]
+        source = self.coordinator.config.source
+        source.write_text(source.read_text().replace(
+            '[scenarios.loop.steps.merge.outcomes]\n',
+            '[scenarios.loop.steps.merge.outcomes]\nconflict = "fix"\n', 1))
+        self.coordinator.config = load_config(source)
+        self.assertEqual(scenario_runs.adopt_definition(self.coordinator, self.coordinator.config.scenarios["loop"]), 1)
+        new = scenario_runs.get(self.coordinator, run["id"])["snapshot"]
+        merge = next(s for s in new["steps"] if s["event"] == "merge")
+        self.assertEqual(merge["outcomes"]["conflict"], "fix")
+        self.assertEqual(new["tool_contracts"], old["tool_contracts"])
+        self.assertEqual(scenario_runs.adopt_definition(self.coordinator, self.coordinator.config.scenarios["loop"]), 0)
+
+    def test_a_run_whose_step_was_removed_keeps_its_definition(self):
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "task-a", sha=SHA)
+        with self.coordinator._lock:
+            self.coordinator.db.execute("UPDATE scenario_runs SET event = 'gone' WHERE id = ?", (run["id"],))
+            self.coordinator.db.commit()
+        self.assertEqual(scenario_runs.adopt_definition(self.coordinator, self.coordinator.config.scenarios["loop"]), 0)

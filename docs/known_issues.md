@@ -1,3 +1,11 @@
+## FIXED: a routine change did not reach the branches already in it
+
+Each run keeps a copy of its routine from when it was queued, and nothing refreshed it, so the
+conflict route added on 27 Oct 03:40 reached none of the 14 open runs, including the four
+conflicting merges. Fix: `scenario_runs.adopt_definition`, called by the loop driver when the
+configuration changes; a run whose current step was removed keeps its copy, and pinned tool
+contracts stay pinned.
+
 ## FIXED: a branch that conflicted with the integration branch was retried and then stopped
 
 At 03:23 on 27 Oct the first merge batch found CI-GATES, AGENT-SVC, OPTIMIZER and DEMO-DEPLOY

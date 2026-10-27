@@ -48,6 +48,7 @@ class LoopDriver:
         self._mutex = threading.Lock()
         self._inflight: dict[int, dict[str, Any]] = {}   # run_id -> task (+ plan_id / future / bot)
         self._recovered = False
+        self._adopted_for: Any = None   # the configuration whose routines the open runs follow
         self._bot_turns: dict[str, int] = {}             # round robin across fixer Bots
         self._cooldown: dict[int, float] = {}            # run_id -> monotonic time it may run again
         self._fetched: dict[str, float] = {}             # project -> monotonic time of the last fetch
@@ -60,6 +61,11 @@ class LoopDriver:
         if not self._recovered:
             self._recover()
             self._recovered = True
+        if self._adopted_for is not self.coordinator.config:
+            # a saved routine change reaches the runs already in it
+            self._adopted_for = self.coordinator.config
+            for scenario in self.coordinator.config.scenarios.values():
+                scenario_runs.adopt_definition(self.coordinator, scenario)
         changed = self._poll()
         self._close_merge_batches()
         changed += self._start_new()

@@ -217,6 +217,11 @@ after that waits until the integration branch is trusted again, and then merges 
 ready by then. A finding of the batch review may come from any branch in it; the review's run
 lists them (`batch_branches`). Without the setting, each merge is reviewed before the next.
 
+**Changing a routine reaches its open runs.** When a routine's saved definition changes, the
+branches already in it follow the new steps and outcomes from their next step on. A branch
+whose current step the change removed keeps the routine it started with. Tool contracts already
+pinned to a run stay as they were.
+
 **A branch that conflicts with the integration branch.** A merge step that declares the outcome
 `conflict` sends such a branch to that outcome's step instead of retrying the merge (a conflict
 does not go away by waiting). In the Tessallite loop it goes to `resolve_conflicts`: the next

@@ -621,3 +621,35 @@ def set_trust(
         events.record(coordinator.db, "integration_trust", repository=project, branch=branch,
                       scenario=scenario, trusted=trusted, sha=sha, reason=reason[:300])
         coordinator.db.commit()
+
+
+def adopt_definition(coordinator: "Coordinator", scenario: ScenarioDefinition) -> int:
+    """Open runs of a changed routine follow its saved definition from their next step on.
+
+    A run whose current step the routine no longer has keeps the definition it started with.
+    Tool contracts pinned to a run stay pinned; only a tool the change adds gets its contract.
+    Returns the number of runs that took the new definition.
+    """
+    doc = describe_scenario(scenario)
+    adopted = 0
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT id, event, snapshot_json FROM scenario_runs WHERE scenario = ? "
+            "AND state IN ('QUEUED','RUNNING','PAUSED')", (scenario.name,)).fetchall()
+        for row in rows:
+            old = json.loads(row["snapshot_json"])
+            if row["event"] not in scenario.steps:
+                continue
+            pinned = old.get("tool_contracts", {})
+            fresh = {**doc, "tool_contracts": {
+                **{step.tool: describe_tool(coordinator.config.tools[step.tool])
+                   for step in scenario.steps.values()
+                   if step.tool in coordinator.config.tools and step.tool not in pinned},
+                **pinned}}
+            if fresh == old:
+                continue
+            coordinator.db.execute("UPDATE scenario_runs SET snapshot_json = ? WHERE id = ?",
+                                   (json.dumps(fresh), row["id"]))
+            adopted += 1
+        coordinator.db.commit()
+    return adopted
