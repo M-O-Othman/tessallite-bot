@@ -217,6 +217,14 @@ as the branch has not moved. A fix that reaches its harness's `timeout_seconds` 
 attempt, but its saved work is handed on in the same way. The patterns that mark a provider error are
 `transient_agent_errors` in `data/loop_prompts.toml`.
 
+Fixers run focused tests: the tests of the code they changed and of its direct callers and
+consumers. A full suite or whole CI job runs only when the change carries a risk focused tests
+cannot cover (a shared module, a migration or schema change, a security, tenant or row-security
+boundary, configuration, build or dependency changes, or a change across several services), and
+the fixer names that risk in its report. A failure is shown to be on the base commit by running
+only the failing tests there. The rule is the fixer role's standing instructions
+(`data/roles.toml`); a project's own rules for fixers may say how to select tests.
+
 A run whose fix ran out of time on its last attempt stops with that attempt's saved work. To try
 again, tell the Chief of Staff `add branch <name> to the loop`: the run resumes at the fix step
 with fresh attempts and the saved work applied, instead of starting over with a review.

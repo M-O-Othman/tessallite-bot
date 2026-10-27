@@ -73,7 +73,14 @@ connect to a stack that is already deployed there (other members' stacks, demos)
 starting, list what is running (docker ps, ss -ltn) and choose ports no running container or
 process uses, a unique project name (docker compose -p) and your own volumes and networks.
 When testing ends, pass or fail, remove your stack with its containers, volumes and networks,
-and say in your report what you deployed and that it was removed."""
+and say in your report what you deployed and that it was removed.
+Test what you changed, not everything: run the focused tests, meaning the tests of the code you
+changed and of its direct callers and consumers, and the tests you added. Do not run full test
+suites or whole CI jobs unless the change carries a risk focused tests cannot cover: a shared
+module many services import, a database migration or schema change, a security, tenant or
+row-security boundary, configuration, build or dependency changes, or a change across several
+services. When you run a full suite, name in your report the risk that required it. To show a
+failure is not yours, run only that failing test on the base commit, not the whole suite."""
 
 [roles.reviewer]
 label = "Reviewer"

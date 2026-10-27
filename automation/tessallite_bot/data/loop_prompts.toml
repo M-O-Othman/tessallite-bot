@@ -274,7 +274,8 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
 2. Task: {task}
 3. Fix every {blocking} finding in the review report below.  Fix lower findings
    when the fix is small and safe.
-4. Run your own deep review of your changes and address what it finds.  Run the tests.
+4. Run your own deep review of your changes and address what it finds.  Run the focused
+   tests of what you changed; a full suite only when your role's rules call for it.
 5. Commit with a clear message, then push: git push origin {branch}
    Never force-push.  Never commit to, merge into or push any other branch.
 
