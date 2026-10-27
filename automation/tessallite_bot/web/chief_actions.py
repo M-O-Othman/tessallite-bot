@@ -8,6 +8,7 @@ minutes.  Only the writes take the lock (``say``).
 from __future__ import annotations
 
 import re
+import threading
 from typing import TYPE_CHECKING, Any
 
 from .. import config_store, conversation, loop_enrol, loop_git, loop_questions, routine_design, routines, scenario_runs, team_names
@@ -115,6 +116,43 @@ def _prepare_card(coordinator: "Coordinator", project: str | None, action: dict[
              {"id": "no", "label": "Not now", "action": {"type": "none"}},
          ]},
          details={"routine": scenario.name, "from": source, "branch": target})
+
+
+def _roles_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """The Bot's whole new role list, for the owner to confirm with a button."""
+    config = coordinator.config
+    bot = config.find_operator(str(action.get("bot") or ""))
+    if bot is None:
+        say(coordinator, project, "chief", "I could not find that Bot. Tell me its name as shown in the team.")
+        return
+    wanted = [str(r).strip() for r in action.get("roles") or [] if str(r).strip()]
+    known = {name: role for name, role in config.roles.items() if not role.pinned}
+    unknown = [r for r in wanted if r not in known]
+    if not wanted or unknown:
+        say(coordinator, project, "chief",
+             f"A Bot's roles must come from: {', '.join(r.label for r in known.values())}."
+             + (f" I do not know {', '.join(unknown)}." if unknown else ""))
+        return
+    labels = ", ".join(known[r].label for r in wanted)
+    say(coordinator, project, "decision",
+         f"Give **{bot.display_name}** the roles {labels}? It applies from its next task; work in "
+         "progress is not interrupted.",
+         decision={"options": [
+             {"id": "yes", "label": "Change roles", "action": {"type": "set_bot_roles", "bot": bot.name,
+                                                               "roles": wanted}},
+             {"id": "no", "label": "Keep as is", "action": {"type": "none"}},
+         ]})
+
+
+def _save_bot_roles(coordinator: "Coordinator", bot_id: str, wanted: list[str]) -> None:
+    with coordinator._lock:  # read, change and save as one step
+        text = coordinator.config.source.read_text(encoding="utf-8")
+        table = dict(config_store.read_table(text, ("operators", bot_id)) or {})
+        if not table:
+            raise ConfigError("that Bot is no longer in the team")
+        table["roles"] = list(wanted)
+        config_store.save_text(coordinator, config_store.replace_table(text, ("operators", bot_id), table),
+                               label="bot-roles")
 
 
 def _model_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
@@ -254,6 +292,8 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
             _routine_card(coordinator, project, action)
         elif kind == "ask_owner":
             _question_card(coordinator, project, action)
+        elif kind == "set_bot_roles":
+            _roles_card(coordinator, project, action)
 
 
 def _question_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
@@ -307,6 +347,17 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
         run = loop_questions.owner_answer(coordinator, int(action["run_id"]), str(action["answer"]))
         say(coordinator, project, "chief",
              f"Thank you. **{run['subject']}** continues with your answer on its next fix.")
+        # the answer may ask for more than the fixer can do (a role, a model): the Chief reads it too
+        from .chief_front import respond
+        threading.Thread(target=respond, daemon=True, kwargs={"source": "answer"}, args=(
+            coordinator, project,
+            f"On **{run['subject']}** the owner answered the fixer's question: {action['answer']}")).start()
+    elif kind == "set_bot_roles":
+        _save_bot_roles(coordinator, action["bot"], list(action["roles"]))
+        bot = coordinator.config.operators[action["bot"]]
+        labels = ", ".join(coordinator.config.roles[r].label for r in bot.roles if r in coordinator.config.roles)
+        say(coordinator, project, "chief",
+             f"Done. **{team_names.bot_token(action['bot'])}** now has the roles {labels}.")
     elif kind == "set_bot_model":
         _save_bot_model(coordinator, action["bot"], action.get("model", ""), action.get("effort", ""),
                         action.get("harness", ""))

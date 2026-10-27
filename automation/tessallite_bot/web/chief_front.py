@@ -9,6 +9,7 @@ conversation, a facts snapshot and the action catalogue, and returns
 * ``switch_routine`` becomes a decision card; the owner's button switches it
 * ``prepare_branch`` becomes a decision card; the owner's button creates the copy and enrols it
 * ``set_bot_model``  becomes a decision card; the owner's button saves the Bot's model and effort
+* ``set_bot_roles``  becomes a decision card; the owner's button saves the Bot's roles
 * ``run_plan``       becomes a plan preview card; the owner's Start work button starts it
 * ``design_routine`` is checked by the configuration loader and drawn as a routine card;
                      Save writes it, Change asks what to change, Discard drops it
@@ -127,8 +128,18 @@ def _prompt(coordinator: "Coordinator", project: str | None, message: str, sourc
                      ensure_ascii=False, default=str)
         + "\n\nROUTINE BUILDING (tools, their outcomes, and the routines that exist):\n"
         + json.dumps(_routine_facts(coordinator, project), ensure_ascii=False, default=str)[:12000]
-        + "\n\n" + (_watch_header() if source == "watch" else "OWNER'S LATEST MESSAGE:") + "\n" + message
+        + "\n\n" + _header(source, prompts) + "\n" + message
     )
+
+
+def _header(source: str, prompts: dict[str, Any]) -> str:
+    """What the message below is: the owner's words, the watch's report, or the owner's answer
+    to a fixer's question (already passed to the fixer)."""
+    if source == "watch":
+        return _watch_header()
+    if source == "answer":
+        return prompts["answer_header"].strip()
+    return "OWNER'S LATEST MESSAGE:"
 
 
 def _watch_header() -> str:
@@ -164,25 +175,32 @@ def _fallback(coordinator: "Coordinator", project: str | None, message: str) -> 
 
 
 def respond(coordinator: "Coordinator", project: str | None, message: str, source: str = "owner") -> None:
-    """Produce the Chief of Staff's reply to the owner's latest message, or to the watch's report
-    of problems in running work (``source="watch"``); slow: calls the model."""
+    """Produce the Chief of Staff's reply to the owner's latest message, to the watch's report
+    of problems in running work (``source="watch"``), or to the owner's answer to a fixer's
+    question (``source="answer"``); slow: calls the model."""
+    owner = source == "owner"
     try:
         with coordinator._lock:
             prompt = _prompt(coordinator, project, message, source)
         parsed = _parse(ask_model(coordinator, prompt))
         if parsed is None:
-            _fallback(coordinator, project, message)
+            if owner or source == "watch":
+                _fallback(coordinator, project, message)
+            else:
+                LOG.warning("the Chief of Staff could not read the owner's answer to a fixer")
         else:
-            say(coordinator, project, "chief", parsed["reply"][:4000])
+            if parsed["reply"].strip():
+                say(coordinator, project, "chief", parsed["reply"][:4000])
             # only the owner's own words can confirm a branch; the watch's report never does
-            apply(coordinator, project, parsed["actions"], message if source == "owner" else "")
+            apply(coordinator, project, parsed["actions"], message if owner else "")
     except Exception:
         LOG.exception("the Chief of Staff could not answer")
         say(coordinator, project, "chief", _prompts()["fallback"]["failed"])
     finally:
-        with coordinator._lock:
-            conversation.state_set(coordinator.db, _pending_key(project), None)
-            coordinator.db.commit()
+        if owner:   # the flag is the owner's message being answered; other replies never set it
+            with coordinator._lock:
+                conversation.state_set(coordinator.db, _pending_key(project), None)
+                coordinator.db.commit()
 
 
 def _still_answering(coordinator: "Coordinator", project: str | None) -> bool:

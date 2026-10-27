@@ -19,11 +19,12 @@ if TYPE_CHECKING:
     from .config_sections import OperatorConfig
 
 __all__ = ["RoleConfig", "CHIEF_ROLE", "DEFAULT_BOT_ROLES", "parse_roles", "guidance", "chief_guidance",
-           "document_path", "read_document", "write_document", "document_limit"]
+           "can_fix", "document_path", "read_document", "write_document", "document_limit"]
 
 ROLES_FILE = Path(__file__).resolve().parent / "data" / "roles.toml"
 CHIEF_ROLE = "chief_of_staff"
 DEFAULT_BOT_ROLES = ("fixer",)   # a Bot with no roles named keeps doing what every Bot did before roles
+FIX_ACTION = "address_findings"   # a role allowing this action may be given a routine's fixes
 ID = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 
@@ -80,6 +81,11 @@ def parse_roles(raw_actions: Any, raw_roles: Any) -> tuple[dict[str, str], dict[
 # A role's instruction document (an AGENTS.md / CLAUDE.md style Markdown file the owner uploads):
 # kept next to the configuration file, read fresh for every prompt, so every turn sees the
 # current text.
+def can_fix(config: "Config", bot: "OperatorConfig") -> bool:
+    """May this Bot be given a routine's fix: does one of its roles allow addressing findings?"""
+    return any(FIX_ACTION in config.roles[name].actions for name in bot.roles if name in config.roles)
+
+
 def document_path(config: "Config", role: str) -> Path:
     if not ID.fullmatch(role):
         raise ConfigError(f"{role!r} is not a role id")

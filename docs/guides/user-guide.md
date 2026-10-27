@@ -176,7 +176,8 @@ the reason; **Discard changes** goes back to the saved routine.
 4. At its turn the loop runs the routine: for example GPT reviews the branch, the Chief of
    Staff reads the report and decides, a free fixer Bot fixes, self-reviews, commits and
    pushes, and the branch is reviewed again until it converges; then software merges it into
-   the scenario's integration branch.
+   the scenario's integration branch. Only a Bot holding a role that addresses findings
+   (Fixer) is given a fix; a reviewer or business analyst never is.
 5. After a merge, the integration branch is untrusted: it is reviewed first, and nothing else
    merges into it until the Chief of Staff marks it trusted. Which findings stop trust is the
    routine's policy: with `trusted` among `approving_outcomes` (the Tessallite loop), only
@@ -278,6 +279,10 @@ progress appears in it as short event lines.
 * **Routines**: "build a routine that ..." starts the routine design described in section 1c.
 * **Bots' models**: "switch Mira to gpt-6-luna at max effort" shows a button; the change
   applies from the Bot's next task.
+* **Bots' roles**: "make Mira a fixer too" shows the Bot's new role list with a button.
+* **A fixer's question**: your answer goes to the fixer, and the Chief of Staff reads it too.
+  When it asks for something the fixer cannot do (a role, a model, a routine switch), the
+  Chief offers that change as a card.
 
 Plan cards have **Stop**, **Resume** and **Show details**; the details list every job by
 dependency, its report, **Approve** for a job that waits, **Stop job**, **Amend** and

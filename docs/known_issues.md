@@ -468,3 +468,38 @@ registers what was missed. Configured per project (`issue_hub_project`).
   Test escape: the test pushed the foreign commit but never fetched it into the job's repository.
   Guard: `tests/test_loop.py` `test_only_the_jobs_own_pushes_are_its_pushes_LOOP_4` (fetched
   foreign commit). Tier: T2.
+
+## FIXED (2026-10-27): the loop gave fixes to Bots whose roles do not fix
+
+- On VM 1 the fix of `enhancement` (run #7) went to Dr. Babie, whose only role is External
+  reviewer (read-only); the Bot rightly stopped and asked. `loop_driver._free_bot()` chose any
+  free Bot with a checkout, and the Chief's list of fixers (`team_names._fixers`) did the same.
+- Fixed: `roles.can_fix()`: a Bot is given a fix only when one of its roles allows
+  `address_findings`; both places use it. Guard: `tests/test_loop.py`
+  `test_only_a_bot_whose_role_addresses_findings_is_given_a_fix`. Tier: T1.
+
+## FIXED (2026-10-27): the owner's answer to a fixer could ask for a change nobody made
+
+- The owner answered Dr. Babie's question with "Approve adding Fixer to Dr_Rabie and retry in code
+  mode". The answer only went into the next fix job's prompt (given to Faza3); the Chief had no
+  action for a Bot's roles, so the role was never added.
+- Fixed: the `set_bot_roles` action (a card the owner confirms, saved through the validated,
+  backed-up save), and `answer_fixer` also hands the answer to the Chief (`source="answer"`,
+  `answer_header` in `data/chief_prompts.toml`), which offers such a change as a card.
+  Guards: `test_a_bots_roles_change_only_on_the_owners_button`,
+  `test_the_owners_answer_to_a_fixer_also_reaches_the_chief`. Tier: T1.
+
+## FIXED (2026-10-27): a reply to the watch cleared the owner's "being answered" flag
+
+- `chief_front.respond()` cleared the per-project pending flag after every reply, also for the
+  watch, so an owner message sent during a watch reply lost its flag and a second message could
+  cross it. Fixed: only a reply to the owner clears it. Guard:
+  `test_a_reply_to_the_watch_leaves_the_owners_pending_message_alone`. Tier: T1.
+
+## FIXED (2026-10-27): a resumed run was told as "its review is queued"
+
+- When a paused run continued (run #7 at its fix step), the conversation said "Enrolled ... its
+  review is queued". Fixed: `scenario_enqueued` with `resumed` reads "continues in the routine
+  where it paused" (`data/narration.toml`). Guard:
+  `test_a_resumed_run_continues_where_it_paused_not_at_a_new_review`. Tier: T0.
+

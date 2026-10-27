@@ -23,6 +23,15 @@ from tessallite_bot.web import chief_actions, chief_front
 from tessallite_bot.web.app import create_app
 
 
+class SimpleThread:
+    """Runs the target when started, so a test sees what a background thread would do."""
+    def __init__(self, target, args, kwargs):
+        self.target, self.args, self.kwargs = target, args, kwargs
+
+    def start(self):
+        self.target(*self.args, **self.kwargs)
+
+
 class ConversationCase(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="conversation-"))
@@ -103,6 +112,15 @@ class TestNarrator(ConversationCase):
         narrator.narrate(self.coordinator)
         texts = [team_names.render(self.coordinator.config, e["text"]) for e in self.entries() if e["kind"] == "event"]
         self.assertEqual(texts, ["Ada is fixing **demo-1**"])
+
+    def test_a_resumed_run_continues_where_it_paused_not_at_a_new_review(self):
+        narrator.narrate(self.coordinator)
+        events.record(self.db, "scenario_enqueued", repository="default", branch="demo-1", scenario="loop",
+                      run_id=1, event="fix", resumed=True)
+        self.db.commit()
+        narrator.narrate(self.coordinator)
+        self.assertIn("**demo-1** continues", self.entries()[-1]["text"])
+        self.assertNotIn("review is queued", self.entries()[-1]["text"])
 
     def test_a_repeated_sentence_is_written_once(self):
         narrator.narrate(self.coordinator)
@@ -297,6 +315,40 @@ class TestFrontDoorSafety(ConversationCase):
         with self.model_says("Shall I retry?", ask):
             chief_front.respond(self.coordinator, "default", "- demo-2 is blocked", source="watch")
         self.assertEqual(self.entries()[-1]["kind"], "chief")
+
+    def test_a_bots_roles_change_only_on_the_owners_button(self):
+        with self.model_says("Ready.", {"type": "set_bot_roles", "bot": "Ada", "roles": ["external_reviewer", "fixer"]}):
+            chief_front.submit(self.coordinator, "default", "make Ada a fixer too", background=False)
+        card = self.entries()[-1]
+        self.assertEqual(card["kind"], "decision")
+        self.assertEqual(self.coordinator.config.operators["ada"].roles, ("fixer",), "nothing saved yet")
+        chief_front.decide(self.coordinator, card["id"], "yes")
+        self.assertEqual(self.coordinator.config.operators["ada"].roles, ("external_reviewer", "fixer"))
+
+    def test_an_unknown_role_is_refused(self):
+        with self.model_says("Ready.", {"type": "set_bot_roles", "bot": "Ada", "roles": ["wizard"]}):
+            chief_front.submit(self.coordinator, "default", "make Ada a wizard", background=False)
+        self.assertIn("wizard", self.entries()[-1]["text"])
+        self.assertEqual(self.coordinator.config.operators["ada"].roles, ("fixer",))
+
+    def test_the_owners_answer_to_a_fixer_also_reaches_the_chief(self):
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-3", sha="d" * 40)
+        with mock.patch.object(chief_actions.loop_questions, "owner_answer", return_value=run), \
+                mock.patch.object(chief_front, "respond") as respond, \
+                mock.patch.object(chief_actions.threading, "Thread",
+                                  side_effect=lambda target, args, kwargs, daemon: SimpleThread(target, args, kwargs)):
+            chief_actions.carry_out(self.coordinator, "default",
+                                    {"type": "answer_fixer", "run_id": run["id"], "answer": "add Fixer to Ada"})
+        self.assertEqual(respond.call_args.kwargs["source"], "answer")
+        self.assertIn("add Fixer to Ada", respond.call_args.args[2])
+
+    def test_a_reply_to_the_watch_leaves_the_owners_pending_message_alone(self):
+        with self.coordinator._lock:
+            conversation.state_set(self.db, chief_front._pending_key("default"), "2026-10-27T00:00:00+00:00")
+            self.db.commit()
+        with self.model_says("Noted."):
+            chief_front.respond(self.coordinator, "default", "- demo-1 is blocked", source="watch")
+        self.assertTrue(chief_front.pending(self.coordinator, "default"))
 
     def test_a_protected_branch_is_never_queued(self):
         with self.assertRaises(ConfigError):

@@ -96,6 +96,8 @@ def sentence(coordinator: "Coordinator", event: dict[str, Any],
         outcome = "failed"
     if kind == "integration_trust":
         outcome = "trusted" if detail.get("trusted") else "untrusted"
+    if kind == "scenario_enqueued" and detail.get("resumed"):
+        outcome = "resumed"   # a paused run continues at its own step, not at a new review
     template = None
     for key in _key_candidates(kind, adapter, outcome):
         if key in templates["events"]:

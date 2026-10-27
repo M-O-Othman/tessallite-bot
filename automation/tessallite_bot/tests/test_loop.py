@@ -1,6 +1,8 @@
 """The scenario loop: configured policy, generic driver flow, integration trust, software merge."""
 from __future__ import annotations
 
+import dataclasses
+
 import shutil
 import subprocess
 import tempfile
@@ -216,6 +218,15 @@ class TestConfiguration(LoopCase):
         self.coordinator.config.source.write_text(text.replace("max_fixers = 1", "max_fixers = 0"))
         with self.assertRaises(ConfigError):
             load_config(self.coordinator.config.source)
+
+    def test_only_a_bot_whose_role_addresses_findings_is_given_a_fix(self):
+        config = self.coordinator.config
+        reviewer = dataclasses.replace(config.operators["ada"], roles=("external_reviewer",))
+        self.coordinator.config = dataclasses.replace(config, operators={**config.operators, "ada": reviewer})
+        driver = loop_driver.LoopDriver(self.coordinator)
+        self.assertEqual(driver._free_bot("default", "loop"), "bo")
+        driver._inflight[1] = {"bot": "bo", "scenario": "loop"}
+        self.assertIsNone(driver._free_bot("default", "loop"), "a reviewer never takes a fix")
 
     def test_a_step_must_declare_the_outcomes_its_adapter_reports(self):
         text = self.coordinator.config.source.read_text().replace('reported = "assess"\n', "", 1)

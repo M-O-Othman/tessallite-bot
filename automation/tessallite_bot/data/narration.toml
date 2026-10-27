@@ -8,6 +8,7 @@
 
 [events]
 "scenario_enqueued" = "Enrolled **{branch}** in the {routine}; its review is queued"
+"scenario_enqueued:resumed" = "**{branch}** continues in the {routine} where it paused"
 
 "scenario_tool_claimed:gpt_bridge" = "Review of **{branch}** started"
 "scenario_tool_claimed:chief_of_staff" = ""

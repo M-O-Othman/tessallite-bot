@@ -30,7 +30,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, events, loop_adapters, loop_git, loop_questions, scenario_runs, team_names
+from . import conversation, events, loop_adapters, loop_git, loop_questions, roles, scenario_runs, team_names
 from .models import ConfigError
 from .tool_registry import ADAPTER_OUTCOMES
 
@@ -260,7 +260,7 @@ class LoopDriver:
                 return None
         eligible = [
             name for name, op in sorted(config.operators.items())
-            if name not in busy and op.machine in config.machines
+            if name not in busy and roles.can_fix(config, op) and op.machine in config.machines
             and config.machines[op.machine].enabled
             and config.checkout(config.machines[op.machine], project)
         ]

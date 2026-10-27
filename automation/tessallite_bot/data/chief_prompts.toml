@@ -36,6 +36,14 @@ Reply with exactly one JSON object and nothing else:
 {"reply": "<markdown for the owner>", "actions": [ ... zero or more actions ... ]}
 """
 
+# Above the owner's answer to a fixer's question, which has already gone to the fixer.
+answer_header = """
+OWNER'S ANSWER TO A FIXER'S QUESTION (already passed to the fixer; not a new request to you):
+If it asks for something the fixer cannot do itself (a Bot's roles or model, a routine
+switch), propose that with the matching action, so the owner confirms it. Otherwise reply in
+one short line, or with an empty reply and no actions.
+"""
+
 # The action catalogue shown to the model.  Software validates every action.
 actions = """
 {"type": "enrol_branch", "branch": "<branch name>", "routine": "<routine id, optional>"}
@@ -51,6 +59,10 @@ actions = """
     work is not interrupted. The owner confirms with a button. A model belongs to a harness:
     when the owner names a harness (Claude, Codex, Pi), give it, so the model is not put on
     another harness. One action per Bot.
+{"type": "set_bot_roles", "bot": "<Bot name>", "roles": ["<role id>", "..."]}
+    Change which roles a Bot holds (the whole new list, from the roles in your guidance). Only
+    a Bot with a role that addresses findings (Fixer) is given a routine's fixes. The owner
+    confirms with a button.
 {"type": "switch_routine", "routine": "<routine id>", "on": true|false}
     Turn a routine on or off. The owner confirms with a button.
 {"type": "run_plan", "text": "<the owner's instruction, verbatim>", "understood": "<what you told the owner the team will do: the tool or model, the branch, the scope; empty if you restated nothing>"}
