@@ -183,6 +183,11 @@ def _run_plan(coordinator: "Coordinator", project: str | None, action: dict[str,
     text = str(action.get("text") or "").strip()
     if not text:
         return
+    # what the Chief told the owner it would do goes to the planner with the owner's words,
+    # so a promise made in the conversation (a GPT review, a branch) is not lost on the way
+    understood = str(action.get("understood") or "").strip()
+    if understood:
+        text = f"{text}\n\nAs the Chief of Staff confirmed with the owner: {understood}"
     if not coordinator.config.chat.confirm_before_dispatch:
         # the owner turned the preview off ([chat].confirm_before_dispatch = false)
         plan, _ = coordinator.create_plan(text, default_repository=project)

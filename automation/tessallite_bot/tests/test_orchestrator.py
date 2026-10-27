@@ -605,3 +605,29 @@ class TestRestartWithoutDoubleLaunch(ConfigDrivenTestCase):
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main(verbosity=2)
+
+
+class TestPlanIsCheckedAgainstTheRequest(ConfigDrivenTestCase):
+    """A job the planner finds different from the request waits for the owner's approval."""
+
+    def planner_payload(self) -> dict:
+        payload = super().planner_payload()
+        payload["jobs"][0]["conflict"] = "You asked for a GPT review; Codex would review instead."
+        return payload
+
+    def test_a_job_that_differs_from_the_request_waits_for_approval(self):
+        from tessallite_bot.coordinator import Coordinator
+        coordinator = Coordinator(self.load())
+        self.addCleanup(coordinator.close)
+        plan, interpretation = coordinator.create_plan("On alpha use the fake agent to read.")
+        self.assertEqual(interpretation.jobs[0].conflict, "You asked for a GPT review; Codex would review instead.")
+        self.assertTrue(interpretation.jobs[0].needs_approval)
+        job = coordinator.plan(plan.id).jobs[0]
+        self.assertEqual(job.state, "QUEUED")
+        self.assertEqual(job.approval, "required")
+
+    def test_the_planner_is_always_told_to_check_its_jobs_against_the_request(self):
+        from tessallite_bot.planner import render_plan_prompt
+        prompt = render_plan_prompt(self.load(), "GPT review of feature-x")
+        self.assertIn("Check your job list against the request", prompt)
+        self.assertLess(prompt.index("Check your job list"), prompt.index("BEGIN USER WORKPLAN"))

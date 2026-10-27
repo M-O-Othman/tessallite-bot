@@ -302,6 +302,14 @@ function renderPlan(data) {
       try {
         const fresh = await api(`/api/chat/plan/${encodeURIComponent(plan.id)}`);
         const replacement = renderPlan(fresh);
+        // keep what the owner opened: the log (with its live stream), an amendment being
+        // written and the expanded plan text survive the refresh
+        for (const part of ['[data-log]', '[data-amend]']) {
+          const open = node.querySelector(part);
+          if (open && open.childElementCount) replacement.querySelector(part).replaceWith(open);
+        }
+        const text = node.querySelector('details');
+        if (text && text.open) replacement.querySelector('details').open = true;
         node.replaceWith(replacement);
         clearInterval(timer);
         timers.delete(timer);
@@ -454,6 +462,7 @@ const CARDS = {
         '<strong>'+esc(firstLine)+'</strong></div>'+
         '<div class="proposal-route">'+esc(route)+'</div>'+
         (j.depends_on && j.depends_on.length ? '<div class="proposal-note">Runs after its prerequisite work.</div>' : '')+
+        (j.conflict ? '<div class="job-error">Differs from your request: '+esc(j.conflict)+'</div>' : '')+
         (j.needs_approval ? '<div class="proposal-note">I will ask for your approval before this step.</div>' : '')+
         (j.outside_project ? '<div class="job-error">This step uses project '+esc(j.repository)+
           ', not the selected project '+esc(p.project)+'.</div>' : '')+

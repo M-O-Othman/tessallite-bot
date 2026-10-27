@@ -312,3 +312,38 @@
 - Renaming a Bot: records keep its id; its old name is kept in `previous_names`, so plans, saved
   plans and schedules still find it; names may not clash.
 - Remaining: the task ledger's default actor text is still "Chief of Staff" (`task_ledger.change`).
+
+## FIXED (2026-10-27): a review asked for with GPT ran on Codex on a fixer's container
+
+- Found 2026-10-27 on Oracle VM 1 (P-20261027-001): the owner asked for the branch to be reviewed
+  "from the beginning"; the Chief of Staff answered that a GPT deep review of the whole code on
+  `enhancement` would run, but its `run_plan` action sends only the owner's words, so the plan
+  said "review the branch from the begining". The planner, told nothing about which harness is
+  for what, chose `codex_review` on machine "any" with no branch, and Faza3 ran it.
+- Fixed: `run_plan` carries `understood` (what the Chief told the owner) and the workplan is the
+  owner's words plus that line (`web/chief_actions.py`); the planner always checks its jobs
+  against the request (`data/planner_rules.toml`) and marks a job that differs with `conflict`,
+  which makes it wait for the owner's approval; the preview shows "Differs from your request".
+  Tests: `test_what_the_chief_promised_reaches_the_plan_with_the_owners_words`,
+  `test_a_job_that_differs_from_the_request_waits_for_approval`,
+  `test_the_planner_is_always_told_to_check_its_jobs_against_the_request`.
+
+## FIXED (2026-10-27): work on a Bot's container without a named Bot was invisible
+
+- A job with no Bot was listed as `<machine> · <harness>` and the Bot on that container stayed
+  Idle; the live network draws only Bots, so the work did not appear.
+- Fixed (`operations.py`): when exactly one Bot lives on the job's machine, the job is that Bot's
+  work; with none or several, it keeps its machine entry. Tests in `test_operators_operations.py`.
+
+## FIXED (2026-10-27): "Show log" on a running plan closed after a few seconds
+
+- A running plan's card redraws itself every 5 seconds and dropped the open log, an amendment
+  being written and the expanded plan text. Fixed (`web/static/chat.js`): the redraw keeps them.
+  Guard: none automated (no browser tests for the page scripts); checked on the live page.
+
+## OPEN: a branch with no changes is retried forever; the Chief offers to re-add an active run
+
+- `enhancement` (a copy of `main`) is postponed every 10 minutes because there is nothing to
+  review; the Chief then offered to add it again although it was still active. Planned to be
+  caught by the hourly watch (work/chief-hourly-watch-plan.md); the loop itself should stop such
+  a run with "nothing to review".

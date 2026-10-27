@@ -226,6 +226,15 @@ class TestFrontDoor(ConversationCase):
         self.assertEqual(card["plan_text"], "read issues on localtest")
         self.assertEqual(self.plans(), 0, "nothing starts before the owner selects Start work")
 
+    def test_what_the_chief_promised_reaches_the_plan_with_the_owners_words(self):
+        action = {"type": "run_plan", "text": "review the branch from the beginning",
+                  "understood": "a GPT deep review of the whole code on branch enhancement"}
+        with self.model_says("A GPT review of enhancement, from the beginning.", action):
+            chief_front.submit(self.coordinator, "default", "review the branch from the beginning", background=False)
+        text = self.entries()[-1]["cards"][0]["plan_text"]
+        self.assertTrue(text.startswith("review the branch from the beginning"))
+        self.assertIn("a GPT deep review of the whole code on branch enhancement", text)
+
     def test_with_the_preview_switched_off_proposed_work_starts_at_once(self):
         import dataclasses
         cfg = self.coordinator.config

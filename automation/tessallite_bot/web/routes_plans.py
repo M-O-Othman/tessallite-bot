@@ -228,6 +228,7 @@ def run_preview(coordinator: Coordinator, text: str, project: str | None = None)
             "depends_on": j.depends_on,
             "instructions": j.instructions,
             "problems": j.problems,
+            "conflict": j.conflict,
         })
         problems.extend(j.problems)
 

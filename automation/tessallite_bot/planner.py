@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -46,6 +47,7 @@ class PlannedJob:
     repository: str | None = None
     branch_rule: str | None = None  # None/"fixed" = the named branch; "dynamic" = derived
     needs_approval: bool = False
+    conflict: str | None = None   # how the job differs from the request; it then needs approval
     requires: list[str] = field(default_factory=list)
     operator: str | None = None
     purpose: str | None = None
@@ -117,6 +119,12 @@ def _capability_summary(config: Config) -> str:
     return "\n".join(lines)
 
 
+def _request_check_rules() -> str:
+    """The check of the job list against the request (data/planner_rules.toml)."""
+    path = Path(__file__).with_name("data") / "planner_rules.toml"
+    return str(tomllib.loads(path.read_text(encoding="utf-8"))["rules"]).strip()
+
+
 def render_plan_prompt(
     config: Config,
     plan_text: str,
@@ -125,7 +133,7 @@ def render_plan_prompt(
     existing_job_ids: list[str] | None = None,
 ) -> str:
     """Build the planner prompt from the configured system prompt + facts."""
-    parts = [config.planner.system_prompt]
+    parts = [config.planner.system_prompt, _request_check_rules()]
     if config.planner.extra_instructions:
         parts.append(config.planner.extra_instructions)
     parts.append("Available machines, modes and aliases:")
@@ -236,6 +244,11 @@ def validate_jobs(
         branch_rule = raw_job.get("branch_rule")
         branch_rule = str(branch_rule) if branch_rule not in (None, "", "null") else None
         needs_approval = bool(raw_job.get("needs_approval", False))
+        # the planner found that this job differs from the request: the owner confirms it first
+        conflict = raw_job.get("conflict")
+        conflict = str(conflict).strip() if conflict not in (None, "", "null") else None
+        if conflict:
+            needs_approval = True
         requires = [str(r) for r in (raw_job.get("requires") or [])]
         purpose = raw_job.get("purpose")
         purpose = str(purpose).lower() if purpose not in (None, "", "null") else None
@@ -440,6 +453,7 @@ def validate_jobs(
                 requires=requires,
                 operator=operator.name if operator is not None else None,
                 purpose=purpose,
+                conflict=conflict,
             )
         )
 

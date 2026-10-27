@@ -211,11 +211,20 @@ def _operators(coordinator, rows, index, unreachable, project: str | None = None
             "harnesses": list(cfg.operator_harnesses(op)), "preferred_harness": op.preferred_harness,
             "rows": [],
         }
+    # Bots by the machine they work on: a job given to no Bot still runs in a Bot's
+    # container, and when exactly one Bot lives there it is that Bot's work
+    residents: dict[str, list[str]] = {}
+    for op in cfg.operators.values():
+        residents.setdefault(op.machine, []).append(op.name)
     for row in rows:
         job = row["view"]
         key = job.operator if job.operator in groups else None
+        if key is None and job.operator is None:
+            sole = residents.get(job.machine, [])
+            key = sole[0] if len(sole) == 1 and sole[0] in groups else None
         if key is None:
-            # no configured operator: shown under its real machine and harness, nothing invented
+            # no Bot can be named (none or several live on the machine): shown under its
+            # real machine and harness, nothing invented
             key = f"{job.machine}/{job.agent}"
             groups.setdefault(key, {
                 "id": key, "name": f"{job.machine} · {job.agent}", "avatar": None, "configured": False,

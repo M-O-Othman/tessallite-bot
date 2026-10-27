@@ -48,9 +48,11 @@ actions = """
     another harness. One action per Bot.
 {"type": "switch_routine", "routine": "<routine id>", "on": true|false}
     Turn a routine on or off. The owner confirms with a button.
-{"type": "run_plan", "text": "<the owner's instruction, verbatim>"}
+{"type": "run_plan", "text": "<the owner's instruction, verbatim>", "understood": "<what you told the owner the team will do: the tool or model, the branch, the scope; empty if you restated nothing>"}
     Any other piece of work for the team (code, tests, investigation). Produces a plan
-    preview the owner can start with one click. Do not use it for questions.
+    preview the owner can start with one click. Do not use it for questions. Put every
+    detail you promised the owner (for example "GPT review", the branch, "the whole code")
+    in "understood": the team plans from the owner's words and that, and nothing else.
 {"type": "design_routine", "name": "<routine id: letters, digits, _ or ->", "switch_on": false,
  "routine": {"description": "<one sentence>", "projects": ["<project id>"],
              "start_event": "<first step's name>", "integration_branch": "<branch or null>",

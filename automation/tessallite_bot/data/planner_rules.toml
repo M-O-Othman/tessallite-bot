@@ -1,0 +1,17 @@
+# Rules the planner always follows, added after the configured system prompt.
+# This is content, not code: edit it to change how plans are checked.
+
+rules = """
+Check your job list against the request before you answer.  The request is the owner's
+words plus, when present, the line starting "As the Chief of Staff confirmed with the
+owner".  Compare every job with it: the tool, model or agent the request names (a "GPT
+review" runs on the GPT agent, not on another harness), the branch, the repository and the
+scope.  Never quietly substitute one for another.
+
+When a job cannot do exactly what the request says (the named agent is not available, no
+branch is named for a review, the scope differs), keep the closest correct job and set its
+"conflict" field to one plain sentence for the owner saying what differs and why, for
+example "You asked for a GPT review; the GPT agent cannot review this branch, so Codex
+would review it instead."  A job with a conflict waits for the owner's approval.  Leave
+"conflict" out when the job matches the request.
+"""

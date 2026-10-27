@@ -168,10 +168,28 @@ class TestCounters(OperationsCase):
         self.assertEqual(kinds["approval"]["job"]["id"], waiting)
         self.assertEqual(data["counts"]["waiting"], 1)
 
-    def test_a_job_without_an_operator_is_shown_by_machine_and_harness(self):
+    def test_a_job_without_an_operator_on_a_sole_bots_machine_is_that_bots_work(self):
+        # the work runs in that Bot's container: it is shown, and drawn, as that Bot working
         self.seed("inspect", "RUNNING", operator=None)
-        names = [o["name"] for o in self.ops()["operators"]]
-        self.assertIn("localtest · fakeagent", names)
+        data = self.ops()
+        atlas = next(o for o in data["operators"] if o["id"] == "atlas")
+        self.assertEqual(atlas["status"], "Working")
+        self.assertNotIn("localtest · fakeagent", [o["name"] for o in data["operators"]])
+
+    def test_a_job_without_an_operator_is_shown_by_machine_and_harness(self):
+        # two Bots share the machine, so no single Bot can be named
+        source = self.coordinator.config.source
+        source.write_text(source.read_text(encoding="utf-8")
+                          + '\n[operators.beacon]\ndisplay_name = "Beacon"\nmachine = "localtest"\n', encoding="utf-8")
+        self.coordinator.close()
+        self.coordinator = Coordinator(load_config(source))
+        self.addCleanup(self.coordinator.close)
+        self.client = TestClient(create_app(self.coordinator.config, self.coordinator))
+        self.seed("inspect", "RUNNING", operator=None)
+        data = self.ops()
+        self.assertIn("localtest · fakeagent", [o["name"] for o in data["operators"]])
+        self.assertEqual({o["id"]: o["status"] for o in data["operators"] if o["configured"]},
+                         {"atlas": "Idle", "beacon": "Idle"})
 
     def test_an_unreachable_machine_makes_a_running_operator_unknown(self):
         self.seed("fix", "RUNNING")
