@@ -213,6 +213,10 @@ as the branch has not moved. A fix that reaches its harness's `timeout_seconds` 
 attempt, but its saved work is handed on in the same way. The patterns that mark a provider error are
 `transient_agent_errors` in `data/loop_prompts.toml`.
 
+A run whose fix ran out of time on its last attempt stops with that attempt's saved work. To try
+again, tell the Chief of Staff `add branch <name> to the loop`: the run resumes at the fix step
+with fresh attempts and the saved work applied, instead of starting over with a review.
+
 A fixer that finishes without pushing (it stopped to ask, for example whether to widen its
 scope) is not a failed attempt. Its work is saved, and the Chief of Staff answers its question from
 the project's constitution and architecture documents; the next attempt gets the answer and the

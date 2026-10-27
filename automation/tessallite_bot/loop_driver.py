@@ -24,6 +24,7 @@ the scenario's configuration; the driver only knows the four adapter contracts
 """
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -301,18 +302,19 @@ class LoopDriver:
         key = f"attempts:{task['event']}"
         attempts = int((task.get("context") or {}).get(key, 0)) + 1
         limit = int(loop_adapters.settings().get("max_attempts", 3))
+        # only a fix that ran out of time hands its saved work on; other failures do not
+        carried = (evidence or {}).get("wip") if (evidence or {}).get("timed_out") else None
         if attempts >= limit:
             final = {**(evidence or {}), "error": f"{reason} (after {attempts} attempts)"}
             if self._adapter(task["tool"]) in ADAPTER_OUTCOMES:
-                self._finish(task, "fail", final)
+                # the stopped run keeps the last attempt's saved work for when it is resumed
+                self._finish(task, "fail", final, {key: attempts, "resume_from": carried} if carried else None)
             elif "unclear" in (task.get("outcomes") or {}):
                 self._finish(task, "unclear", final, literal=True)   # waits for the owner
             else:
                 self._release(task, final["error"])
             return
         try:
-            # only a fix that ran out of time hands its saved work on; other failures do not
-            carried = (evidence or {}).get("wip") if (evidence or {}).get("timed_out") else None
             scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
                                  {key: attempts, "resume_from": carried})
         except ConfigError:
@@ -427,6 +429,11 @@ class LoopDriver:
             # a step that cannot start (fetch failure, missing branch, no checkout) is retried
             # after the pause, and fails only when it keeps failing
             self._retry_or_fail(task, str(exc))
+        except Exception as exc:   # noqa: BLE001 - a fault in the software itself
+            # the claim must not stay held with nothing running: the run would sit in RUNNING
+            # and its tool's capacity would count nothing, so the next run would be claimed too
+            logging.getLogger(__name__).exception("step %s of run %s could not start", task["event"], task["run_id"])
+            self._release(task, f"the step could not start: {exc.__class__.__name__}: {exc}")
 
     def _track_plan(self, task: dict[str, Any], plan_id: str, facts: dict[str, Any], bot: str | None = None) -> None:
         scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], {"loop_plan": plan_id, **facts})

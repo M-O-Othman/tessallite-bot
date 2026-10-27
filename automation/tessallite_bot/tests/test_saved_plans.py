@@ -142,7 +142,7 @@ class TestSchedules(SavedPlanCase):
     def test_the_series_converges_on_the_stop_word_and_tells_the_channel(self):
         write_executable(self.tmp / "fake-agent", "#!/usr/bin/env python3\nprint('No issues left. CONVERGED')\n")
         plan_id = schedules.run_due(self.coordinator)[0]
-        deadline = time.time() + 30
+        deadline = time.time() + 120   # a real job; a loaded machine needs longer, a quick one leaves at once
         while time.time() < deadline and self.coordinator.plan(plan_id).state == "RUNNING":
             self.coordinator.tick()
             time.sleep(0.2)

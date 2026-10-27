@@ -1,3 +1,29 @@
+## FIXED: a step that crashed while starting stayed claimed, and the next run was claimed too
+
+On 27 Oct at 02:00 the linuxOX checkout was updated to new commits without a restart; the running
+code read the new `loop_prompts.toml`, whose review prompt has an `{earlier}` placeholder it did
+not fill, and every review start raised `KeyError`. Only `ConfigError` was caught, so each claimed
+run stayed RUNNING with no job; the review capacity counts only started work, so the next queued
+review was claimed 15 s later (four "Review started" lines, no Chrome). Fix: any error while a
+step starts releases the run to the queue with the usual pause, and is logged
+(`loop_driver._launch`). The four runs were returned to the queue and the service restarted on the
+matching code. Deploying: pull and restart together; a pull alone mixes old code with new prompts.
+
+## FIXED: a fix that timed out on its last attempt lost its saved work
+
+When the third attempt of a fix ran out of time, the run stopped without the work the attempt
+had saved, and enrolling the branch again started over (issue-group-11-SQL-DIALECT, 27 Oct 01:49,
+two hours and a 132 KB patch). Fix: the stopped run keeps the saved work
+(`loop_driver._retry_or_fail`), and enrolling the branch again resumes such a run at its step
+with fresh attempts and the work (`scenario_runs.resume`). The SQL-DIALECT run was resumed so.
+
+## FIXED: reviews failed with "Failed to connect to browser" on a busy linuxOX
+
+nodriver gives Chrome under three seconds to open its debugging port; at load 16 with 1 GB free
+Chrome often needs longer. Fix (chatgpt-cli `scripts/browser_engine.py`, also in the shared skills
+copy): the Chrome left behind is closed and the start retried after a growing pause
+(`CHATGPT_BROWSER_START_TRIES`, `CHATGPT_BROWSER_START_PAUSE`).
+
 ## FIXED: review findings were not registered in the Issue Hub until a fixer started, and never on approved branches
 
 The loop itself did not register findings: it relied on each fixer following the project's

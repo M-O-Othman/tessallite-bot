@@ -490,15 +490,30 @@ def requeue(coordinator: "Coordinator", run_id: int, facts: dict[str, Any]) -> d
 
 
 def resume(coordinator: "Coordinator", scenario: str, project: str, branch: str) -> dict[str, Any] | None:
-    """A paused run of this branch goes back to the queue at the step where it paused."""
+    """A paused run of this branch goes back to the queue at the step where it paused.
+
+    So does a run stopped after its attempts ran out while it holds a fix's saved work (a fix
+    that ran out of time): it starts again at that step with fresh attempts and the work, so
+    the hours already spent are not lost.
+    """
     with coordinator._lock:
         row = coordinator.db.execute(
-            "SELECT * FROM scenario_runs WHERE scenario = ? AND project = ? AND subject = ? AND state = 'PAUSED'",
+            "SELECT * FROM scenario_runs WHERE scenario = ? AND project = ? AND subject = ? "
+            "AND (state = 'PAUSED' OR (state = 'BLOCKED' AND json_extract(context_json, '$.resume_from') IS NOT NULL)) "
+            "ORDER BY id DESC LIMIT 1",
             (scenario, project, branch)).fetchone()
         if row is None:
             return None
-        coordinator.db.execute("UPDATE scenario_runs SET state = 'QUEUED', updated_utc = ? WHERE id = ?",
-                               (_now(), row["id"]))
+        if any(r["subject"] == branch for r in coordinator.db.execute(
+                "SELECT subject FROM scenario_runs WHERE scenario = ? AND project = ? AND state IN ('QUEUED','RUNNING')",
+                (scenario, project))):
+            return None   # the branch already has a newer run
+        context = json.loads(row["context_json"])
+        if row["state"] == "BLOCKED":
+            context.pop(f"attempts:{row['event']}", None)
+        coordinator.db.execute("UPDATE scenario_runs SET state = 'QUEUED', context_json = ?, claim_token = NULL, "
+                               "updated_utc = ? WHERE id = ?",
+                               (json.dumps(context, sort_keys=True), _now(), row["id"]))
         events.record(coordinator.db, "scenario_enqueued", repository=project, branch=branch,
                       scenario=scenario, run_id=row["id"], event=row["event"], resumed=True)
         coordinator.db.commit()

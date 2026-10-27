@@ -135,6 +135,42 @@ class TestProviderErrorRetry(LoopCase):
         context = scenario_runs.list_runs(self.coordinator, "default")[0]["context"]
         self.assertEqual((context[f"attempts:{task['event']}"], context["resume_from"]), (1, saved))
 
+    def test_a_fix_that_times_out_on_its_last_attempt_keeps_its_work_for_a_resume(self):
+        driver = LoopDriver(self.coordinator)
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        task = scenario_runs.claim(self.coordinator, "review")
+        limit = int(loop_adapters.settings()["max_attempts"])
+        task["context"][f"attempts:{task['event']}"] = limit - 1
+        saved = {"plan_id": "P-3", "patch": str(self.tmp / "wip.patch"), "base_sha": "a" * 40, "files": ["y"]}
+        driver._retry_or_fail(task, "agent timed out", {"timed_out": True, "wip": saved})
+        stopped = scenario_runs.get(self.coordinator, run["id"])
+        self.assertEqual((stopped["state"], stopped["context"]["resume_from"]), ("BLOCKED", saved))
+
+        resumed = scenario_runs.resume(self.coordinator, "loop", "default", "demo")
+        self.assertEqual((resumed["state"], resumed["event"]), ("QUEUED", task["event"]))
+        self.assertNotIn(f"attempts:{task['event']}", resumed["context"])   # fresh attempts
+        self.assertEqual(resumed["context"]["resume_from"], saved)
+
+    def test_a_run_stopped_without_saved_work_is_not_resumed(self):
+        driver = LoopDriver(self.coordinator)
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        task = scenario_runs.claim(self.coordinator, "review")
+        task["context"][f"attempts:{task['event']}"] = int(loop_adapters.settings()["max_attempts"]) - 1
+        driver._retry_or_fail(task, "agent exited with code 1", {})
+        self.assertIsNone(scenario_runs.resume(self.coordinator, "loop", "default", "demo"))
+
+    def test_a_step_that_crashes_while_starting_goes_back_to_the_queue(self):
+        from unittest import mock
+        driver = LoopDriver(self.coordinator)
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        task = scenario_runs.claim(self.coordinator, "review")
+        with mock.patch.object(loop_adapters, "start_review", side_effect=KeyError("earlier")), \
+                self.assertLogs("tessallite_bot.loop_driver", "ERROR"):
+            driver._launch("gpt_bridge", task)
+        self.assertEqual(scenario_runs.get(self.coordinator, run["id"])["state"], "QUEUED")
+        self.assertNotIn(run["id"], driver._inflight)
+        self.assertGreater(driver._cooldown[run["id"]], time.monotonic())   # not claimed again at once
+
 
 class TestRecoveryKeepsBotsFree(LoopCase):
     def test_after_a_restart_a_review_does_not_hold_the_bot_of_an_earlier_fix(self):
