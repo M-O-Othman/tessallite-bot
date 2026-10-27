@@ -266,7 +266,7 @@ def record_job(coordinator: "Coordinator", job_id: str) -> dict[str, Any] | None
         return None
     job = coordinator._job_view(row)
     source = f"job:{job.id}"
-    description_file = coordinator.plan_dir(job.plan_id) / job.short_id / "instructions.txt"
+    description_file = coordinator._job_dir(job.plan_id, job.short_id) / "instructions.txt"
     if description_file.is_file():
         try:
             description = next((line.strip() for line in description_file.read_text(encoding="utf-8").splitlines()

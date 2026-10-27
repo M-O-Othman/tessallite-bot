@@ -207,9 +207,24 @@ class LoopDriver:
         if target in scenario_runs.active_subjects(self.coordinator, scenario.name, project):
             return False
         tip = self._integration_tip(project, target)
-        if tip is None:
-            return True   # the integration branch does not exist yet: the merge creates it
         trust = scenario_runs.trust(self.coordinator, scenario.name, project, target)
+        if tip is None:
+            if trust["sha"] is None:
+                return True   # first creation, with no previously recorded target
+            scenario_runs.set_trust(self.coordinator, scenario.name, project, target, trusted=False,
+                                    sha=trust["sha"], reason="previously recorded integration branch was deleted")
+            key = f"integration_missing:{scenario.name}:{project}"
+            with self.coordinator._lock:
+                if not conversation.state_get(self.coordinator.db, key):
+                    conversation.append(self.coordinator.db, project, "chief",
+                        f"**{target}** was deleted after its integration commit was recorded. "
+                        "Merges are blocked. Restore the branch and enrol it for review before continuing.")
+                    conversation.state_set(self.coordinator.db, key, "1")
+                    self.coordinator.db.commit()
+            return False
+        with self.coordinator._lock:
+            conversation.state_set(self.coordinator.db, f"integration_missing:{scenario.name}:{project}", "")
+            self.coordinator.db.commit()
         if trust["sha"] is None:
             self._ask_for_baseline(scenario.name, project, target)
             return False
@@ -464,7 +479,7 @@ class LoopDriver:
                 # Refresh admission immediately; the next pass queues review from the
                 # trusted point instead of spending merge attempts against a stale cache.
                 self._fetched.pop(task["project"], None)
-                self._release(task, str(exc))
+                self._release(task, str(exc), pause=0.0)
             else:
                 self._retry_or_fail(task, str(exc))
         except Exception as exc:  # pragma: no cover - a thread must never die silently

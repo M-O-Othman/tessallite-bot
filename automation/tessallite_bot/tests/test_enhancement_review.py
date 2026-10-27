@@ -363,6 +363,8 @@ def test_f9_retry_uses_a_fresh_worktree_and_preserves_the_previous_attempt(creat
             loop_helpers._git("commit", "-m", "unfinished first attempt", cwd=previous)
             saved_sha = loop_helpers._git("rev-parse", "HEAD", cwd=previous)
         payload["attempt"] = 1
+        if creates_branch:
+            payload["previous_attempt"] = {**first, "end_sha": saved_sha}
         second = execute_job(payload, case.tmp / "second-attempt")
         assert first["state"] == second["state"] == "DONE"
         assert first["worktree"] != second["worktree"]

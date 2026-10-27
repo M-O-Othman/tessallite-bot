@@ -266,7 +266,7 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
         if (result or {}).get("error") == "agent timed out":
             evidence["timed_out"] = True   # a normal attempt, but its work is carried on
         wip = (result or {}).get("wip") or {}
-        saved = coordinator.plan_dir(plan_id) / job.short_id / str(wip.get("patch") or "-") if job else None
+        saved = coordinator._job_dir(plan_id, job.short_id) / str(wip.get("patch") or "-") if job else None
         if saved and saved.is_file():
             evidence["wip"] = {"plan_id": plan_id, "patch": str(saved), "base_sha": wip.get("base_sha"),
                                "files": wip.get("files") or []}
@@ -280,7 +280,7 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
         # it finished but held its fix: its final message goes to the Chief of Staff as a question
         evidence["question"] = (result or {}).get("agent_message") and _question(result)
         wip = (result or {}).get("wip") or {}
-        saved = coordinator.plan_dir(plan_id) / job.short_id / str(wip.get("patch") or "-")
+        saved = coordinator._job_dir(plan_id, job.short_id) / str(wip.get("patch") or "-")
         if saved.is_file():
             evidence["wip"] = {"plan_id": plan_id, "patch": str(saved), "base_sha": wip.get("base_sha"),
                                "files": wip.get("files") or []}

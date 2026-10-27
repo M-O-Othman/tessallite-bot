@@ -271,6 +271,9 @@ class TestWorkerRepositoryGuards(ConfigDrivenTestCase):
         repo.mkdir(parents=True, exist_ok=True)
         subprocess.run(["git", "init", "-q", "-b", "master", str(repo)], check=True)
         subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", remote], check=True)
+        # Agent subprocesses must be able to commit in a clean disposable container.
+        subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.invalid"], check=True)
         (repo / "README.md").write_text("x", encoding="utf-8")
         subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
         subprocess.run(

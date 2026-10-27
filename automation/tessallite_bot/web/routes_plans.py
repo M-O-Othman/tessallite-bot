@@ -85,7 +85,7 @@ def _human_title(text: str, plan: PlanView, coordinator: Coordinator) -> str:
     if plan.saved_plan:
         return plan.saved_plan.replace("_", " ").replace("-", " ")
     for job in plan.jobs:
-        task_path = coordinator.plan_dir(plan.id) / job.short_id / "instructions.txt"
+        task_path = coordinator._job_dir(plan.id, job.short_id) / "instructions.txt"
         if task_path.is_file():
             try:
                 task = task_path.read_text(encoding="utf-8").strip().splitlines()[0].strip()

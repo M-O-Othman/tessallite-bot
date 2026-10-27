@@ -290,9 +290,19 @@ tessallite-bot stop P-20261024-003 --job J2     # stop one job
 tessallite-bot resume P-20261024-003            # re-open it
 ```
 
-`resume` inspects before it acts: a worker that is still alive is re-adopted (never
-launched twice), a worker that finished leaves its result and the job is closed, and
-anything else is re-queued.
+`resume` inspects before it acts: a saved terminal result takes precedence over an old
+process id; an unfinished worker that is still alive or unreachable retains ownership.
+Failed, blocked and stopped work is revalidated against the workplan and amendments.
+Explicit machine assignments and approval requirements still apply; a recorded original `any`
+assignment may move to another eligible machine. Older writing jobs without recorded
+approval intent require approval before retrying. A plan without jobs must be amended
+or replanned first.
+
+Before retrying, the previous result, log and unfinished patches are preserved under
+`attempts/`. Saved work is verified and handed to the new worktree; a missing, damaged
+or inapplicable patch blocks execution. An existing dynamic branch is reused only when
+its tip and worktree match recorded previous-attempt ownership. A branch held by another
+worktree is left for its owner.
 
 ---
 

@@ -127,7 +127,7 @@ def _made_by_job(repo: str, sha: str | None, start_sha: str | None) -> bool:
     return not start_sha or _git(repo, "merge-base", "--is-ancestor", start_sha, sha)[0] == 0
 
 
-def _free_branch(repo: str, branch: str, keep: str) -> tuple[bool, str]:
+def _free_branch(repo: str, branch: str, keep: str, *, owned_worktree: str | None = None) -> tuple[bool, str]:
     """Detach any other worktree that still holds ``branch`` (left by an earlier job), so a
     new job can take it; the old files stay for inspection."""
     code, listing = _git(repo, "worktree", "list", "--porcelain")
@@ -138,6 +138,8 @@ def _free_branch(repo: str, branch: str, keep: str) -> tuple[bool, str]:
         if line.startswith("worktree "):
             path = line[len("worktree "):]
         elif line == f"branch refs/heads/{branch}" and path and Path(path) != Path(keep):
+            if owned_worktree is not None and Path(path).resolve() != Path(owned_worktree).resolve():
+                return False, f"branch {branch} is held by a foreign worktree: {path}"
             code, out = _git(path, "checkout", "--detach")
             if code != 0:
                 return False, f"branch {branch} is held by {path}: {out}"
@@ -277,6 +279,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         "error": None,
         "started_utc": _now(),
         "finished_utc": None,
+        "attempt": int(payload.get("attempt", 0)),
     }
 
     def record(argv: list[str], exit_code: int, output: str = "") -> None:
@@ -327,6 +330,10 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         allowed_protected = tuple(branch_policy.get("allow_protected_writes") or ())
         create_branch = bool(branch_policy.get("create_branch"))
         use_worktree = bool(payload.get("create_worktree")) and bool(payload.get("worktree_root"))
+        if (payload.get("resume") or {}).get("required") and not (use_worktree and writes):
+            result["state"] = "BLOCKED"
+            result["error"] = "restoring unfinished work requires a dedicated writing worktree"
+            return result
         if create_branch and not use_worktree:
             result["state"] = "BLOCKED"
             result["error"] = (
@@ -388,6 +395,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
 
         # -- 2b. optional dedicated worktree --------------------------------
         workdir = repo
+        continuing_branch = False
         own_space = ""   # the folder only this job (or its Bot) works in
         worktree_root = payload.get("worktree_root")
         create_worktree = bool(payload.get("create_worktree"))
@@ -407,12 +415,28 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
                 # a new branch, started from the configured base (or the current commit)
                 base = branch_policy.get("base_ref") or sha
                 if payload.get("attempt") and _git(repo, "show-ref", "--verify", f"refs/heads/{wanted_branch}")[0] == 0:
-                    # Resume a branch the first attempt created, preserving its local commits.
-                    freed, why = _free_branch(repo, wanted_branch, workdir)
+                    previous = payload.get("previous_attempt") or {}
+                    previous_attempt = previous.get("attempt")
+                    previous_path = base_space / f"{payload.get('plan_id')}_{payload.get('job_id')}"
+                    if isinstance(previous_attempt, int) and previous_attempt > 0:
+                        previous_path = Path(f"{previous_path}-attempt-{previous_attempt}")
+                    tip = _git(repo, "rev-parse", f"refs/heads/{wanted_branch}")[1]
+                    owned = (previous.get("plan_id") == payload.get("plan_id")
+                             and previous.get("job_id") == payload.get("job_id")
+                             and previous.get("machine") == machine
+                             and previous.get("branch") == wanted_branch
+                             and previous.get("end_sha") == tip
+                             and isinstance(previous_attempt, int) and previous_attempt < int(payload["attempt"])
+                             and Path(str(previous.get("worktree") or "")).resolve() == previous_path.resolve())
+                    if not owned:
+                        result["state"], result["error"] = "BLOCKED", "existing dynamic branch has no verified previous-attempt ownership"
+                        return result
+                    freed, why = _free_branch(repo, wanted_branch, workdir, owned_worktree=str(previous_path))
                     if not freed:
                         result["state"], result["error"] = "BLOCKED", why
                         return result
                     wt_args = ["worktree", "add", workdir, wanted_branch]
+                    continuing_branch = True
                 else:
                     wt_args = ["worktree", "add", "-b", wanted_branch, workdir, base]
             elif wanted_branch:
@@ -443,11 +467,19 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             code, wt_sha = _git(workdir, "rev-parse", "HEAD")
             record(["git", "-C", workdir, "rev-parse", "HEAD"], code, wt_sha)
             result["start_sha"] = wt_sha if code == 0 else result["start_sha"]
+            result["end_sha"] = result["start_sha"]
+            result["branch"] = _git(workdir, "branch", "--show-current")[1]
 
         # an earlier attempt's unfinished work, applied uncommitted on the same start commit
         resume = payload.get("resume") or None
+        if resume and continuing_branch and resume.get("head"):
+            resume = resume["head"]
         if resume and use_worktree and writes:
             result["resume"] = apply_resume(workdir, result.get("start_sha"), resume, job_dir)
+            if resume.get("required") and not result["resume"]["applied"]:
+                result["state"] = "BLOCKED"
+                result["error"] = "unfinished work could not be restored: " + result["resume"].get("reason", "unknown error")
+                return result
 
         # -- 2c. pre-flight: the agent must exist, and the host must be free ---
         agent_command = agent_cfg.get("command") or ""
@@ -579,6 +611,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         code, end_sha = _git(workdir, "rev-parse", "HEAD")
         record(["git", "-C", workdir, "rev-parse", "HEAD"], code, end_sha)
         result["end_sha"] = end_sha if code == 0 else None
+        result["branch"] = _git(workdir, "branch", "--show-current")[1]
 
         code, status = _git(workdir, "status", "--porcelain")
         record(["git", "-C", workdir, "status", "--porcelain"], code, status)
@@ -725,6 +758,18 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         if sweep.get("token") and "cleanup" not in result:
             # the agent did not end normally (an error, or Stop): its processes still go
             result["cleanup"] = _end_job_processes(sweep, worker_cfg)
+        if result.get("state") == "FAILED" and result.get("worktree") and writes and "wip" not in result:
+            # Exceptions during result collection must preserve work just like an
+            # agent failure, before cleanup can remove the dedicated worktree.
+            code, end_sha = _git(workdir, "rev-parse", "HEAD")
+            if code == 0:
+                result["end_sha"] = end_sha
+                result["branch"] = _git(workdir, "branch", "--show-current")[1]
+            try:
+                result["wip"] = save_wip(workdir, result.get("start_sha"), job_dir,
+                                         int(worker_cfg.get("wip_patch_max_bytes", 5_000_000)))
+            except Exception as exc:
+                result["wip"] = {"error": f"unfinished work could not be saved: {exc}"}
         _release_lock(handle)
         # a finished job's worktree is removed, never by force: git refuses to remove one
         # with uncommitted or untracked changes.  A failed job's worktree goes as well once
