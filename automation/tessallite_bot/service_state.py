@@ -7,7 +7,8 @@ starts) while the work already running finishes and is collected.  Then:
   (systemd ``Restart=on-failure``, or the container's entry loop) starts it again, with the code
   now in the checkout.  The request is cleared on that exit, and at start in case the service
   was stopped some other way.
-* ``pause``: the service stays idle, also across restarts, until ``resume``.
+* ``pause``: the service stays idle, also across restarts, until ``resume``.  A restart asked
+  while paused (a deployment with new code) restarts the service and leaves it paused.
 
 The request is a small file in the state folder, so the command needs no token and works while
 the web page is unreachable; the service reads it on every pass.  The service also records the
@@ -63,8 +64,19 @@ def request(config: "Config", mode: str, by: str) -> dict[str, Any]:
     if mode not in MODES:
         raise ValueError(f"mode must be one of {', '.join(MODES)}")
     data = {"mode": mode, "since": datetime.now(timezone.utc).isoformat(), "by": by}
+    earlier = _read(_drain_file(config)) or {}
+    if mode == "restart" and "pause" in (earlier.get("mode"), earlier.get("then")):
+        data["then"] = "pause"
     _write(_drain_file(config), data)
     return data
+
+
+def _restarted(config: "Config") -> None:
+    """A restart request is fulfilled: cleared, or back to the pause it was asked during."""
+    if (_read(_drain_file(config)) or {}).get("then") == "pause":
+        request(config, "pause", by="restart")
+    else:
+        resume(config)
 
 
 def resume(config: "Config") -> bool:
@@ -95,7 +107,7 @@ def code_sha(root: Path = CODE_ROOT) -> str:
 def record_running(config: "Config") -> dict[str, Any]:
     """At start: which commit this service runs; a restart request is now fulfilled."""
     if drain_mode(config) == "restart":
-        resume(config)
+        _restarted(config)
     data = {"sha": code_sha(), "pid": os.getpid(), "started_utc": datetime.now(timezone.utc).isoformat()}
     _write(_running_file(config), data)
     return data
@@ -119,7 +131,7 @@ def ready_to_restart(coordinator: "Coordinator", loop: Any) -> bool:
         return False
     if any(work_in_progress(coordinator, loop).values()):
         return False
-    resume(coordinator.config)
+    _restarted(coordinator.config)
     with coordinator._lock:
         events.record(coordinator.db, "service_restart", sha=(running(coordinator.config) or {}).get("sha", ""))
         coordinator.db.commit()

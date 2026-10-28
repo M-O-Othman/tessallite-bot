@@ -1,3 +1,10 @@
+## FIXED: a restart asked while paused dropped the pause
+
+`service_state.request` replaced a pause with the restart request, and the restart cleared it, so
+the service came back working. `setup.sh` step 9 asks for a restart whenever the checkout has new
+code; on VM 1 (28 Oct) this would have started routine steps on settings not yet migrated. Fix: a
+restart asked while paused restores the pause once it is fulfilled (`service_state._restarted`).
+
 ## FIXED: the 28 Oct settings migration could leave "trusted" without a severity guard
 
 `deploy/migrations/2026-10-28-attended-merge.py` moved `trusted` out of `clean_outcomes` but added

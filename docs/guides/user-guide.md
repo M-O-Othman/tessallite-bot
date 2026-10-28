@@ -46,6 +46,9 @@ the work already running finish and be collected, then restarts or stays paused.
 ./tessallite_bot/bin/tessallite-bot service resume            # take on new work again
 ```
 
+A restart asked while the service is paused (for example by `setup.sh` after new code) restarts
+it and leaves it paused until `service resume`.
+
 In the conversation, ask the Chief of Staff to pause, restart or resume the team; pausing and
 restarting wait for your button. The same is `GET`/`POST /api/service`. A restart ends the
 service with exit status 75, which its supervisor (systemd `Restart=on-failure`, or a container's

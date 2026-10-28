@@ -61,6 +61,14 @@ class TestDrain(ServiceCase):
         service_state.record_running(self.config)
         self.assertEqual(service_state.drain_mode(self.config), "pause")
 
+    def test_a_restart_asked_while_paused_leaves_the_service_paused(self):
+        loop = loop_driver.LoopDriver(self.coordinator)
+        service_state.apply(self.coordinator, "drain", "pause", by="test")
+        service_state.apply(self.coordinator, "drain", "restart", by="deployment")
+        self.assertTrue(service_state.ready_to_restart(self.coordinator, loop))
+        service_state.record_running(self.config)
+        self.assertEqual(service_state.drain_mode(self.config), "pause")
+
     def test_an_unknown_mode_is_refused(self):
         with self.assertRaises(ValueError):
             service_state.apply(self.coordinator, "drain", "kill", by="test")
