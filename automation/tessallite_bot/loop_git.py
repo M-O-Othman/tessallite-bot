@@ -99,6 +99,7 @@ def review_diff(repo: str, base_branch: str, head_sha: str, limit: int, *, also:
 def merge_into(
     config: Config, project: str, repo: str, work_dir: Path,
     *, source_branch: str, source_sha: str, target: str, message: str,
+    expected_target: str | None = None,
 ) -> dict[str, str | bool]:
     """Merge exactly ``source_sha`` into ``target`` and push without force.
 
@@ -118,6 +119,9 @@ def merge_into(
             f"{(current or 'missing')[:12]} now); refusing to merge unreviewed commits"
         )
     existing = remote_sha(repo, target)
+    # Empty means admission observed no target; None is an explicitly ungated merge.
+    if expected_target is not None and (existing or "") != expected_target:
+        raise ConfigError(f"integration target {target} changed since it was trusted; review it before merging")
     start = existing or remote_sha(repo, repository.base_branch)
     if start is None:
         raise ConfigError(f"neither origin/{target} nor origin/{repository.base_branch} exists")
@@ -129,11 +133,22 @@ def merge_into(
             _git(str(work_dir), "merge", "--abort")
             raise ConfigError(f"merge of {source_branch} into {target} has conflicts: {out[-400:]}")
         merged = _must(str(work_dir), "rev-parse", "HEAD")
-        _must(str(work_dir), "push", "origin", f"HEAD:refs/heads/{target}")
+        # Prove fast-forward locally, then compare-and-swap the exact remote
+        # value atomically. An ordinary push permits recreating a deleted ref
+        # or restoring history removed by a rewind during the merge.
+        if existing and not is_ancestor(str(work_dir), existing, merged):
+            raise ConfigError(f"integration update of {target} is not a fast-forward")
+        code, out = _git(str(work_dir), "push", f"--force-with-lease=refs/heads/{target}:{existing or ''}",
+                         "origin", f"HEAD:refs/heads/{target}")
+        if code != 0:
+            refreshed, _ = _git(repo, "fetch", "--prune", "origin")
+            if refreshed == 0 and remote_sha(repo, target) != existing:
+                raise ConfigError(f"integration target {target} changed during the merge: {out[-400:]}")
+            raise ConfigError(f"git push of integration target {target} failed: {out[-400:]}")
     finally:
         _git(repo, "worktree", "remove", str(work_dir))
     return {"target": target, "merged_sha": merged, "created": existing is None,
-            "source_sha": source_sha, "start_sha": start}
+            "source_sha": source_sha, "start_sha": start, "review_base": expected_target or start}
 
 
 def copy_branch(config: Config, project: str, source: str, target: str) -> dict[str, str]:

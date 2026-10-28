@@ -130,7 +130,7 @@ def _unreachable(coordinator: "Coordinator") -> set[str]:
 
 def _job_card(coordinator: "Coordinator", row: dict[str, Any], facts: dict[str, Any]) -> dict[str, Any]:
     job = row["view"]
-    instructions = coordinator.plan_dir(job.plan_id) / job.short_id / "instructions.txt"
+    instructions = coordinator._job_dir(job.plan_id, job.short_id) / "instructions.txt"
     task = instructions.read_text(encoding="utf-8").strip() if instructions.is_file() else ""
     return {
         "id": job.id,

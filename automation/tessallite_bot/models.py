@@ -7,13 +7,19 @@ the whole configuration loader along.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
-__all__ = ["ConfigError", "AgentConfig", "AgentContext"]
+__all__ = ["ConfigError", "AgentConfig", "AgentContext", "valid_plan_id"]
 
 
 class ConfigError(Exception):
     """Raised when the configuration is missing, malformed or incomplete."""
+
+
+def valid_plan_id(value: str) -> bool:
+    """A safe legacy plan path component, including dotted custom prefixes."""
+    return re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", value) is not None
 
 
 @dataclass(frozen=True)

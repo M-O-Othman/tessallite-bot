@@ -63,8 +63,16 @@ class TestWorkerCarriesAndCleans(ConfigDrivenTestCase):
     def test_a_process_the_agent_detached_ends_with_the_job(self):
         repo = self._make_repo("repo-sweep", "https://example.invalid/mirror.git")
         pid_file = self.tmp / "orphan.pid"
+        child_script = ("import os, sys, time; "
+                        f"open({str(pid_file)!r}, 'w').write(str(os.getpid())); "
+                        "os.write(int(sys.argv[1]), b'ready'); time.sleep(300)")
         agent = write_executable(self.tmp / "detaching-agent",
-                                 f"#!/bin/sh\nsetsid sleep 300 > /dev/null 2>&1 < /dev/null &\necho $! > {pid_file}\nexit 0\n")
+                                 "#!/usr/bin/env python3\nimport os, subprocess, sys\n"
+                                 "ready, notify = os.pipe()\n"
+                                 f"child = subprocess.Popen([sys.executable, '-c', {child_script!r}, str(notify)], "
+                                 "pass_fds=(notify,), start_new_session=True, "
+                                 "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+                                 "os.close(notify)\nassert os.read(ready, 5) == b'ready'\n")
         result = execute_job(self._payload(repo, "T-3", str(agent)), self.tmp / "job-3")
         pid = int(pid_file.read_text())
         self.assertEqual([p["pid"] for p in result["cleanup"]["processes_stopped"]], [pid])
@@ -142,8 +150,11 @@ class TestRecoveryKeepsBotsFree(LoopCase):
         scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
         task = scenario_runs.claim(self.coordinator, "review")
         scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
-                             {"loop_plan": "P-9", "loop_bot": "ada"})   # left by an earlier fix
+                             {"loop_bot": "ada"})   # left by an earlier fix
         driver = LoopDriver(self.coordinator)
+        self.addCleanup(driver._pool.shutdown)
+        driver._track_plan(task, "P-9", {})
+        driver._inflight.clear()  # process-local state is lost on restart
         with mock.patch.object(self.coordinator, "plan", return_value=object()):
             driver._recover()
         self.assertIn(task["run_id"], driver._inflight)

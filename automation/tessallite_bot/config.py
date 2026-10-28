@@ -41,7 +41,7 @@ from .config_sections import (
     parse_saved_plans,
     parse_schedules,
 )
-from .models import AgentConfig, ConfigError
+from .models import AgentConfig, ConfigError, valid_plan_id
 from .roles import RoleConfig, parse_roles
 from .scenario_defs import ScenarioDefinition, parse_scenarios
 from .tool_registry import ADAPTER_OUTCOMES, ToolDefinition, parse_tools
@@ -682,6 +682,12 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         max_jobs_per_plan=_int(validation_raw, "max_jobs_per_plan", "validation", 32) or 32,
         plan_id_prefix=_str(validation_raw, "plan_id_prefix", "validation", "P"),
     )
+    # SQLite COUNT(*) can grow to a signed 64-bit integer. Budget its full
+    # decimal width rather than only the minimum three-digit display width.
+    if not valid_plan_id(f"{validation.plan_id_prefix}-20000101-{2**63 - 1}") or not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9_.-]*", validation.plan_id_prefix
+    ):
+        raise ConfigError("validation.plan_id_prefix must be a safe name of at most 51 characters, leaving room for the daily sequence")
 
     paths = _parse_paths(paths_raw)
     worker = _parse_worker(raw.get("worker") or {})

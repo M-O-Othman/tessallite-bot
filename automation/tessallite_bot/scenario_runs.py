@@ -543,6 +543,7 @@ def claimed(coordinator: "Coordinator") -> list[dict[str, Any]]:
             result.append({
                 "run_id": row["id"], "scenario": row["scenario"], "project": row["project"],
                 "branch": row["subject"], "event": row["event"], "claim_token": row["claim_token"],
+                "step_index": row["transitions"],
                 "task": step["task"] if step else "", "tool": step["tool"] if step else "",
                 "outcomes": step["outcomes"] if step else {},
                 "context": json.loads(row["context_json"]), "snapshot": snapshot,

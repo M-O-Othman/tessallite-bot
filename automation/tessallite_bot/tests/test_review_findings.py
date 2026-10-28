@@ -94,8 +94,11 @@ class TestStop(CoordinatorCase):
         pid_file = self.tmp / "agent.pid"
         worker = subprocess.Popen(
             ["setsid", sys.executable, "-c",
-             "import subprocess, sys, time\n"
+             "import signal, subprocess, sys, time\n"
              f"child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+             # Reap the signalled child even when the container's PID 1 does not.
+             "def stopped(*args):\n    child.wait(); sys.exit(0)\n"
+             "signal.signal(signal.SIGTERM, stopped)\n"
              f"open({str(pid_file)!r}, 'w').write(str(child.pid))\n"
              "time.sleep(60)\n"],
         )

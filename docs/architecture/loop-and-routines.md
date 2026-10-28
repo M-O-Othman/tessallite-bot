@@ -47,6 +47,7 @@ integration_review ──review──► chief_assesses_integration ──truste
 | A fix counts only when it fast-forwards the reviewed commit and the tip is the commit the fixer finished on | `loop_adapters.collect_fix` |
 | Only the reviewed commit is merged, never with force; before the merge step is recorded, the integration branch is untrusted and its review queued; nothing merges into it until it is trusted at its current tip | `loop_git.merge_into`, `loop_driver` |
 | Trust is tied to the integration tip: a push outside the loop makes it untrusted and queues a review of what arrived; with no trusted starting point the owner is asked once (trust the current commit, or review it first) | `loop_driver._merge_allowed` |
+| Integration drift retries admission on the next scheduler pass without the merge cooldown. Deleting a previously recorded integration branch blocks merges and asks the owner to restore and enrol it for review; only a target with no recorded starting point may be created automatically | `loop_driver._merge_allowed`, `loop_driver._run_threaded` |
 | A step that fails for a passing reason is retried after the pause, up to `max_attempts`; a branch that moved after its review goes back to review; adding a paused branch again resumes it, adding the integration branch starts at its review | `loop_driver._retry_or_fail`, `scenario_runs.restart`, `loop_enrol.enrol` |
 | A fixer stopped by a provider error (matched in the last lines of the agent's output) uses `max_transient_attempts`, not `max_attempts`, waits `transient_retry_after_seconds`, and the next attempt gets the saved `wip.patch` applied on the same start commit; any other failure or a success drops the saved work | `loop_adapters.transient_error`, `loop_driver._retry_transient`, `loop_adapters._hand_on`, `wip_carry` |
 | A job's processes end with the job: processes carrying its `TESSALLITE_BOT_JOB` marker are stopped, and containers it started that mount its own folder are removed, also on Stop | `job_sweep`, `worker._end_job_processes` |
@@ -56,6 +57,12 @@ integration_review ──review──► chief_assesses_integration ──truste
 | A branch's history (steps with evidence, retries, pauses, questions and answers, each review's findings) is read from `scenario_history`, its run events and the saved reports; the board carries each branch's findings per review | `loop_history`, `GET /api/loop/history`, `narrator.loop_board` (`series`) |
 
 ## How a review reaches the code
+
+Integration pushes verify that the merged commit descends from the expected target and
+use an explicit SHA lease for the remote update. The lease is a compare-and-swap guard;
+the ancestry check forbids rewriting history. Deletion, rewind or creation of the target
+during the merge rejects the push. A missing previously recorded target changes trust
+and notifies the owner once per deletion, across repeated merge candidates and ticks.
 
 Each project chooses with `review_by` in `[repositories.<id>]`; without it the global
 `review_by` in `data/loop_prompts.toml` applies (`loop_adapters.start_review`).

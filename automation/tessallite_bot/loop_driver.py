@@ -29,7 +29,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, events, loop_adapters, loop_git, loop_questions, scenario_runs, team_names
+from . import conversation, events, loop_adapters, loop_git, loop_questions, scenario_runs, task_ledger, team_names
 from .models import ConfigError
 from .tool_registry import ADAPTER_OUTCOMES
 
@@ -96,9 +96,14 @@ class LoopDriver:
         if not literal:
             words = ADAPTER_OUTCOMES[self._adapter(task["tool"]) or ""]
             outcome = words[0] if word_or_outcome == "ok" else words[1]
+        if self._adapter(task["tool"]) == "git_merge" and word_or_outcome == "ok" and not evidence.get("merged_sha"):
+            self._release(task, "the merge returned no merged commit evidence")
+            return
         try:
             scenario_runs.complete(self.coordinator, task["run_id"], task["claim_token"],
-                                   outcome, evidence or {"note": "no evidence"}, patch)
+                                   outcome, evidence or {"note": "no evidence"},
+                                   {**(patch or {}), "loop_plan": None, "loop_plan_event": None,
+                                    "loop_plan_claim": None})
         except ConfigError as exc:
             self._release(task, str(exc))
             return
@@ -127,15 +132,34 @@ class LoopDriver:
                                       sha=str(evidence["merged_sha"]),
                                       start_event=policy.integration_start_event,
                                       context={"enrolled_by": "loop driver after merge",
-                                               # review only what this merge brought in
-                                               "review_base": evidence.get("start_sha")})
+                                               "review_base": evidence.get("review_base") or evidence.get("start_sha")})
 
     # -- resume after a restart ---------------------------------------------
     def _recover(self) -> None:
         loop_git.prune_merge_worktrees(self.coordinator.config)
         for task in scenario_runs.claimed(self.coordinator):
             plan_id = task["context"].get("loop_plan")
-            if plan_id and self.coordinator.plan(plan_id) is not None:
+            adapter = self._adapter(task["tool"])
+            if (adapter in {"gpt_bridge", "fixer_bot"} and plan_id
+                    and "loop_plan_event" not in task["context"]
+                    and "loop_plan_claim" not in task["context"]):
+                # Older versions linked execution jobs to the ledger step but
+                # did not store event/claim fields. Recover that proven owner,
+                # never a plan left in context by a different step.
+                with self.coordinator._lock:
+                    owner = task_ledger.by_source(self.coordinator.db,
+                        f"scenario:{task['run_id']}:{task['step_index']}")
+                    plan = self.coordinator.plan(plan_id)
+                    jobs = [task_ledger.by_source(self.coordinator.db, f"job:{job.id}")
+                            for job in plan.jobs] if plan else []
+                    if owner and jobs and all(job and job["parent_id"] == owner["id"] for job in jobs):
+                        facts = {"loop_plan_event": task["event"], "loop_plan_claim": task["claim_token"]}
+                        scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], facts)
+                        task["context"].update(facts)
+            if (adapter in {"gpt_bridge", "fixer_bot"} and plan_id
+                    and task["context"].get("loop_plan_event") == task["event"]
+                    and task["context"].get("loop_plan_claim") == task["claim_token"]
+                    and self.coordinator.plan(plan_id) is not None):
                 # only a fix occupies a Bot; a review keeps the Bot of an earlier fix in its context
                 fixing = self._adapter(task["tool"]) == "fixer_bot"
                 task.update(plan_id=plan_id, bot=task["context"].get("loop_bot") if fixing else None)
@@ -199,9 +223,25 @@ class LoopDriver:
         if target in scenario_runs.active_subjects(self.coordinator, scenario.name, project):
             return False
         tip = self._integration_tip(project, target)
-        if tip is None:
-            return True   # the integration branch does not exist yet: the merge creates it
         trust = scenario_runs.trust(self.coordinator, scenario.name, project, target)
+        if tip is None:
+            if trust["sha"] is None:
+                return True   # first creation, with no previously recorded target
+            if trust["trusted"] or trust["reason"] != "previously recorded integration branch was deleted":
+                scenario_runs.set_trust(self.coordinator, scenario.name, project, target, trusted=False,
+                                        sha=trust["sha"], reason="previously recorded integration branch was deleted")
+            key = f"integration_missing:{scenario.name}:{project}"
+            with self.coordinator._lock:
+                if not conversation.state_get(self.coordinator.db, key):
+                    conversation.append(self.coordinator.db, project, "chief",
+                        f"**{target}** was deleted after its integration commit was recorded. "
+                        "Merges are blocked. Restore the branch and enrol it for review before continuing.")
+                    conversation.state_set(self.coordinator.db, key, "1")
+                    self.coordinator.db.commit()
+            return False
+        with self.coordinator._lock:
+            conversation.state_set(self.coordinator.db, f"integration_missing:{scenario.name}:{project}", "")
+            self.coordinator.db.commit()
         if trust["sha"] is None:
             self._ask_for_baseline(scenario.name, project, target)
             return False
@@ -429,8 +469,10 @@ class LoopDriver:
             self._retry_or_fail(task, str(exc))
 
     def _track_plan(self, task: dict[str, Any], plan_id: str, facts: dict[str, Any], bot: str | None = None) -> None:
-        scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], {"loop_plan": plan_id, **facts})
-        task["context"].update({"loop_plan": plan_id, **facts})
+        facts = {**facts, "loop_plan": plan_id, "loop_plan_event": task["event"],
+                 "loop_plan_claim": task["claim_token"]}
+        scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], facts)
+        task["context"].update(facts)
         with self._mutex:
             self._inflight[task["run_id"]] = {**task, "plan_id": plan_id, "bot": bot}
 
@@ -450,6 +492,11 @@ class LoopDriver:
                 definition = self.coordinator.config.scenarios[task["scenario"]]
                 scenario_runs.restart(self.coordinator, task["run_id"], task["claim_token"], str(exc),
                                       definition.start_event)
+            elif adapter == "git_merge" and "integration target" in str(exc) and "changed" in str(exc):
+                # Refresh admission immediately; the next pass queues review from the
+                # trusted point instead of spending merge attempts against a stale cache.
+                self._fetched.pop(task["project"], None)
+                self._release(task, str(exc), pause=0.0)
             else:
                 self._retry_or_fail(task, str(exc))
         except Exception as exc:  # pragma: no cover - a thread must never die silently

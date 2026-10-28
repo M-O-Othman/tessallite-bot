@@ -246,6 +246,12 @@ dependency, its report, **Approve** for a job that waits, **Stop job**, **Amend*
 **Show log** (the captured output, live while the plan runs, with search and Copy). A running
 plan's card updates itself.
 
+Resume keeps the saved plan's repository, machine, branch and approval limits. Stop and
+policy blocks preserve unfinished edits and local commits for the next attempt. If that
+attempt removes the restored changes, later attempts respect that removal.
+Local commits also survive an unchanged retry followed by a move to another machine.
+Dynamic branches keep their original naming date when resumed after midnight.
+
 The Chief of Staff answers one message at a time; while it is thinking, wait for its reply
 before sending the next. If its model cannot be reached, it says so and answers from the
 records only; nothing is started, stopped or changed until it can answer properly.

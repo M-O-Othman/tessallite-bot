@@ -378,6 +378,7 @@ function jobSentence(job) {
     implement:'implementing', inspect:'inspecting', deploy:'deploying', merge:'merging'};
   const doing = verbs[purpose] || 'working';
   const target = branch || ' on the assigned task';
+  if (job.stop_requested && job.state === 'RUNNING') return 'Stop was requested for ' + person + '; waiting for termination.';
   if (job.approval === 'required' && job.state === 'QUEUED') return 'Your approval is needed before ' + person + ' can continue.';
   if (job.state === 'RUNNING') return person + ' is ' + doing + target + '.';
   if (job.state === 'DONE') return person + ' completed the task' + branch + '.';
