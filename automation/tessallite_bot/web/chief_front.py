@@ -14,6 +14,7 @@ conversation, a facts snapshot and the action catalogue, and returns
 * ``design_routine`` is checked by the configuration loader and drawn as a routine card;
                      Save writes it, Change asks what to change, Discard drops it
 * ``show_routine``   draws a saved routine as it is now (no buttons)
+* ``change_settings`` shows changes to setting tables as before and after; Save writes them
 * ``ask_owner``      becomes a question card; the button sends its option's words as the
                      owner's reply
 * ``pause_work``     becomes a decision card; the owner's button drains the service (nothing new
@@ -36,7 +37,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import config_watch, conversation, merge_owner, roles, routine_design, routines, scenario_runs, team_names
+from .. import (config_watch, conversation, merge_owner, roles, routine_design, routines, scenario_runs,
+               settings_change, team_names)
 from ..config import ConfigError
 from ..loop_adapters import ProviderError, retry_at
 from ..content import load_toml
@@ -135,6 +137,8 @@ def _prompt(coordinator: "Coordinator", project: str | None, message: str, sourc
         + "\n\nFINISHED WORK (newest first; each job's own final report and the branches it pushed):\n"
         + json.dumps(finished_work(coordinator, project, int(limits["finished_jobs"]), int(limits["report_chars"])),
                      ensure_ascii=False, default=str)
+        + "\n\nSETTINGS (current values by table; change them with change_settings):\n"
+        + json.dumps(settings_change.view(coordinator), ensure_ascii=False, default=str)
         + "\n\nROUTINE BUILDING (tools, their outcomes, and the routines that exist):\n"
         + json.dumps(_routine_facts(coordinator, project), ensure_ascii=False, default=str)[:12000]
         + "\n\n" + _header(source, prompts) + "\n" + message

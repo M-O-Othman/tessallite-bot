@@ -12,7 +12,7 @@ import threading
 from typing import TYPE_CHECKING, Any
 
 from .. import (config_store, config_watch, conversation, loop_enrol, loop_git, loop_questions, merge_owner,
-               routine_design, routines, scenario_runs, service_state, team_names)
+               routine_design, routines, scenario_runs, service_state, settings_change, team_names)
 from ..config import ConfigError
 from ..config_sections import model_value
 from ..scenario_defs import describe_scenario
@@ -285,6 +285,25 @@ def _show_routine(coordinator: "Coordinator", project: str | None, action: dict[
         details={"routine": name})
 
 
+def _settings_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """Show a settings change as before and after, with Save and Discard; nothing is saved yet."""
+    changes = action.get("changes")
+    try:
+        shown = settings_change.propose(coordinator, changes)
+    except ConfigError as exc:
+        # the model sees this in the conversation and sends a corrected change
+        say(coordinator, project, "chief", f"I could not prepare that settings change: {exc}.")
+        return
+    why = str(action.get("why") or "").strip()
+    say(coordinator, project, "decision",
+        ((why + "\n\n") if why else "") + "Change these settings?\n"
+        + "\n".join(settings_change.card_lines(shown)),
+        decision={"options": [
+            {"id": "save", "label": "Save", "action": {"type": "save_settings", "changes": changes}},
+            {"id": "discard", "label": "Discard", "action": {"type": "none"}},
+        ]})
+
+
 def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[str, Any]],
            message: str) -> None:
     for action in actions[:MAX_ACTIONS]:
@@ -310,6 +329,8 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
             _routine_card(coordinator, project, action)
         elif kind == "show_routine":
             _show_routine(coordinator, project, action)
+        elif kind == "change_settings":
+            _settings_card(coordinator, project, action)
         elif kind == "ask_owner":
             _question_card(coordinator, project, action)
         elif kind == "set_bot_roles":
@@ -496,6 +517,11 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
              f"Done. **{team_names.bot_token(action['bot'])}** uses {harness} with "
              f"{model or 'its default model'}"
              f"{' at ' + effort + ' effort' if effort else ''} from its next task.")
+    elif kind == "save_settings":
+        saved = settings_change.save(coordinator, action["changes"])
+        say(coordinator, project, "chief",
+            "Saved. Work assigned from now on uses the new settings; work already running keeps "
+            "what it started with.\n" + "\n".join(settings_change.card_lines(saved["changes"])))
     elif kind == "save_routine":
         name = action["name"]
         routine_design.save(coordinator, name, action["routine"])

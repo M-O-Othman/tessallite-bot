@@ -209,6 +209,32 @@ class TestLoopBoard(ConversationCase):
         self.assertIn("demo-1", [e["branch"] for e in self.board()])
 
 
+class TestSettingsChange(ConversationCase):
+    def ask(self, *changes):
+        action = {"type": "change_settings", "why": "The owner asked.", "changes": list(changes)}
+        with self.model_says("Ready for your Save.", action):
+            chief_front.submit(self.coordinator, "default", "change it", background=False)
+        return self.entries()[-1]
+
+    def test_a_change_is_shown_before_and_after_and_written_only_on_save(self):
+        card = self.ask({"table": "planner", "set": {"max_passes": 2}})
+        self.assertEqual(card["kind"], "decision")
+        self.assertIn("**max_passes**: 1 -> 2", card["text"])
+        self.assertEqual(self.coordinator.config.planner.max_passes, 1)
+        chief_front.decide(self.coordinator, card["id"], "save")
+        self.assertEqual(self.coordinator.config.planner.max_passes, 2)
+
+    def test_the_owners_tables_and_a_change_that_breaks_the_settings_are_refused(self):
+        self.assertIn("owner in Settings", self.ask({"table": "web", "set": {"host": "0.0.0.0"}})["text"])
+        broken = self.ask({"table": "planner", "set": {"agent": "no-such-agent"}})
+        self.assertEqual(broken["kind"], "chief")
+        self.assertIn("could not prepare that settings change", broken["text"])
+        from tessallite_bot import settings_change
+        shown = settings_change.view(self.coordinator)
+        self.assertIn("planner", shown)
+        self.assertFalse([t for t in shown if t.split(".")[0] in ("web", "paths")])
+
+
 class TestRoutineSwitch(ConversationCase):
     def test_routines_start_off_and_the_queue_waits_until_switched_on(self):
         self.assertFalse(routines.is_on(self.db, "loop"))

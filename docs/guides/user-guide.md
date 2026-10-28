@@ -192,6 +192,15 @@ Nothing is saved until you press Save; a saved routine is switched off until you
 Ask to see a routine ("show me the tessallite bot loop") and the Chief of Staff draws it as
 saved now.
 
+**Changing settings from the conversation.** Ask the Chief of Staff for a change ("let the
+reviewer take two branches at once", "make the first step of the bot loop a Chief of Staff
+decision", "give Mira the opus model"). It shows each change as before and after with **Save**
+and **Discard**; nothing changes until you press Save. A change that would break the settings is
+refused with the reason, and every save keeps a backup. Work assigned after the save uses the new
+settings; work already running keeps what it started with. The web token, folders, secrets and
+the harnesses' environment stay yours, in Settings (`data/chief_settings.toml`). Saving a table
+rewrites it, so comments inside that table are not kept.
+
 A routine need not contain a review. A Chief of Staff step reads the branch's latest review
 while no fix has been pushed to the branch since (also from an earlier run of the routine), and
 the routine's rules then hold it to that review's findings; with no such review it decides by

@@ -28,6 +28,9 @@ holding it sees in every turn (Settings, Roles).
   you, what is running, the branches in the loop (completed ones marked, with Clear completed)
   and what comes next.
 
+The Chief of Staff can change settings and routines from the conversation: it shows each change
+before and after, and nothing is saved until you press Save (`settings_change.py`).
+
 ## Quick start
 
 ```bash

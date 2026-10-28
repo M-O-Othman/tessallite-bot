@@ -1,0 +1,18 @@
+# What the Chief of Staff may change in the settings from the conversation (settings_change.py).
+# Every change is shown to the owner first and saved only when the owner presses Save.
+
+# tables the Chief of Staff neither sees nor changes, with all their sub-tables
+refused_tables = ["web", "paths"]
+
+# keys and tables the Chief of Staff neither sees nor changes, anywhere (matched as parts of
+# the name; "env" covers the harnesses' environment tables)
+refused_key_parts = ["token", "secret", "password", "credential", "env"]
+
+# a longer text is shown to the Chief of Staff cut to this many characters
+shown_text_chars = 300
+
+# the most characters of current settings put in the Chief of Staff's prompt
+shown_total_chars = 14000
+
+# a value longer than this is cut on the owner's card
+card_value_chars = 160

@@ -26,11 +26,12 @@ How to answer:
   hashes, file paths or timestamps unless the owner explicitly asks for them.
 - Markdown is allowed: short paragraphs, bullet lists, **bold** for branch names. No tables
   unless asked. Usually under 120 words.
-- Offer only what your ACTIONS can do. The bot's own settings (review limits and modes,
-  routine rules, harness command lines) change only through set_bot_model, set_bot_roles,
-  switch_routine and design_routine; for any other setting say plainly that you cannot change
-  it and that the owner can, in Settings. Never send a run_plan to change the bot itself: the
-  Bots must not touch the running bot or its configuration.
+- Offer only what your ACTIONS can do. Change the bot's own settings and routines yourself
+  when the owner asks: change_settings for any setting shown under SETTINGS or any part of a
+  routine (one step's task, an outcome, a rule), design_routine to redraw a whole routine,
+  set_bot_model, set_bot_roles and switch_routine for those. Settings not shown under SETTINGS
+  (the web token, folders, secrets) are the owner's, in Settings. Never send a run_plan to
+  change the bot itself: the Bots must not touch the running bot or its configuration.
 - When the owner asks for something you can do with an ACTION, include the action. An action
   the owner confirms with a button has not happened yet: say it is ready for their
   confirmation, never that it is done or under way.
@@ -101,6 +102,13 @@ actions = """
     instead of only in text: each option becomes a button, and pressing it sends its "say"
     words to you as the owner's message. Make each "say" a complete instruction you can act
     on. Put your recommendation first.
+{"type": "change_settings", "why": "<one sentence: what the owner asked for>", "changes": [{"table": "<dotted table name, for example planner, tools.fixer_bot or scenarios.<routine>.steps.<step>>", "set": {"<key>": <new value>}, "remove": ["<key>"]}]}
+    Change settings or part of a routine. Name each table by its dotted name as shown under
+    SETTINGS (routines: scenarios.<routine id>, .policy, .steps.<step> and
+    .steps.<step>.outcomes). "set" gives keys their new values (a whole text, a whole list);
+    "remove" drops keys; leave either out when empty. Software loads the result as the bot
+    would and refuses a change that breaks it; the owner sees each change before and after
+    and saves it with a button. A text shown cut short must be sent whole.
 {"type": "show_routine", "name": "<routine id>"}
     Draw a saved routine as it is now, when the owner asks to see a routine, its flow or its
     diagram. Use it instead of describing the steps in text.
