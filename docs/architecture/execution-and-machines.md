@@ -25,9 +25,20 @@ launch lock and an environment marker inherited by Git, hooks and agent descenda
 Collection, Stop and Resume inspect the complete marked process set as well as the
 worker's birth evidence. A released lock alone cannot release ownership. A delayed
 launch refuses a fenced dispatch. Stop uses stable process handles to signal verified
-descendants and the worker; repeated probes escalate the original descendants while
-the worker finishes saving work. An unreachable machine or mismatched evidence retains
+descendants and the worker; repeated probes track newly forked descendants until
+the worker acknowledges evidence capture, then preserve its new capture Git processes
+while escalating the recorded execution descendants. An unreachable machine or mismatched evidence retains
 ownership. Recovery probes are shipped separately from a running worker's modules.
+
+Historical launch receipts retain process birth and session evidence after worker
+SIGKILL. Recovery verifies surviving checkout Git by its command and unique allocation
+target or dispatch directory and includes its descendants, even before an agent marker exists. A session
+number without independently verified membership cannot authorize termination or Stop.
+Process scans establish owned candidates through ancestry, historical sessions and
+cached birth receipts before requiring access to protected process environments;
+unrelated unreadable environments do not block recovery. Owned unreadable processes
+retain the reservation. Resume verifies dispatch termination even for terminal results
+inherited from earlier collectors.
 
 For older launches without a PID, recovery first verifies the dispatch payload against
 the persisted identity, checkout, branch and harness. It atomically fences the old
@@ -62,7 +73,10 @@ applies. `Config.operator_harness` is the one rule for which harness a Bot uses.
 ## Reviews
 
 Collected reports live under `reviews/<job>/attempt-<number>/`. The controller records
-successful transfer on the current result before publishing completion; a failed transfer
+successful transfer on the current result before publishing completion. It atomically
+saves a validated pending result before any artifact transfer, so restarts and later
+result-file transport failures cannot replace that evidence with synthetic failure.
+Explicit remote absence is distinguished from read or transport failure. A failed transfer
 retains the running reservation and is retried by collection, Stop and Resume. Report
 and saved-work transfers must both finish. Baseline completed first-attempt reviews
 retain their original report location when they have no launch protocol, including

@@ -1284,6 +1284,12 @@ class Coordinator:
                 changed += 1
                 continue
             if collected is None:
+                worker = self._worker_state(job)
+                self._note_machine_answer(job.machine, worker != "unknown")
+                if worker == "unknown":
+                    self._note_unreachable(plan, job)
+                elif worker == "alive":
+                    self._fetch_live_log(plan, job)
                 continue
             # no result yet.  An unreachable machine says nothing about the
             # worker: the job stays RUNNING (and keeps its branch) until the
@@ -1386,7 +1392,7 @@ class Coordinator:
         Only an answer from the machine proves the worker gone; an SSH failure
         or timeout proves nothing.
         """
-        if job.launch_protocol in {"flock-v1", "legacy-fenced-v1"} or not job.remote_pid:
+        if job.dispatch_dir or job.launch_protocol in {"flock-v1", "legacy-fenced-v1"} or not job.remote_pid:
             return self._dispatch_probe(job)
         machine = self.config.machines.get(job.machine)
         if machine is None or not job.remote_pid:
@@ -1510,19 +1516,36 @@ class Coordinator:
         except ConfigError:
             return False
         result_file = remote_dir / self.config.worker.result_file
-        code, out, _ = self._run_remote(
-            machine, f"cat {shlex.quote(str(result_file))} 2>/dev/null"
-        )
-        if code != 0 or not out.strip():
-            return False
-        try:
-            result = json.loads(out)
-        except json.JSONDecodeError:
-            return False
-        if not self._result_matches(job, result) or result.get("state") not in TERMINAL_STATES | {"QUEUED"}:
-            return False
         local_dir = self._job_dir(plan.id, job.short_id)
         local_dir.mkdir(parents=True, exist_ok=True)
+        pending = local_dir / "pending-result.json"
+        result = None
+        if pending.is_file():
+            saved = json.loads(pending.read_text(encoding="utf-8"))
+            candidate = saved.get("result")
+            if (saved.get("dispatch_dir") == job.dispatch_dir and self._result_matches(job, candidate)
+                    and candidate.get("state") in TERMINAL_STATES | {"QUEUED"}):
+                result = candidate
+        if result is None:
+            absence = ("import os,sys\ntry: os.stat(sys.argv[1])\n"
+                       "except FileNotFoundError: sys.exit(44)\nexcept OSError: sys.exit(45)\nsys.exit(45)")
+            code, out, _ = self._run_remote(
+                machine, f"cat {shlex.quote(str(result_file))} 2>/dev/null || "
+                f"{shlex.quote(machine.python)} -c {shlex.quote(absence)} {shlex.quote(str(result_file))}"
+            )
+            if code == 44:
+                return False  # explicit absence, distinct from transport/read failure
+            if code != 0:
+                return None
+            try:
+                result = json.loads(out)
+            except json.JSONDecodeError:
+                return False
+            if not self._result_matches(job, result) or result.get("state") not in TERMINAL_STATES | {"QUEUED"}:
+                return False
+            temporary = pending.with_suffix(".json.tmp")
+            temporary.write_text(json.dumps({"dispatch_dir": job.dispatch_dir, "result": result}), encoding="utf-8")
+            os.replace(temporary, pending)
         # Collection metadata is controller-owned, never accepted from a worker.
         result.pop("output_collected_attempt", None)
         # keep a copy of the worker's log next to the result
@@ -1567,7 +1590,7 @@ class Coordinator:
             (local_dir / Path(saved["patch"]).name).write_bytes(patch)
         # A result is written just before worker exit. Orphaned descendants can
         # still write after a crash; publication must retain their reservation.
-        if job.launch_protocol and self._worker_state(job) != "dead":
+        if (job.dispatch_dir or job.launch_protocol or job.remote_pid) and self._worker_state(job) != "dead":
             return None
         # the agent's final message feeds the follow-up planning pass
         message = result.get("agent_message")
@@ -1584,6 +1607,7 @@ class Coordinator:
             (state, str(local_dir / "result.json"), job.id),
         )
         self._record_outcome(plan, job, state, result)
+        pending.unlink(missing_ok=True)
         return True
 
     def _record_outcome(self, plan: PlanView, job: JobView, state: str, result: dict[str, Any]) -> None:
@@ -1765,7 +1789,7 @@ class Coordinator:
                 self.db.execute("UPDATE jobs SET stop_requested = 0 WHERE id = ?", (job.id,))
                 return True
         machine = self.config.machines.get(job.machine)
-        if job.launch_protocol in {"flock-v1", "legacy-fenced-v1"} or not job.remote_pid:
+        if job.dispatch_dir or job.launch_protocol in {"flock-v1", "legacy-fenced-v1"} or not job.remote_pid:
             self._dispatch_probe(job, stop=True)
         elif machine is not None and job.remote_pid:
             pid = int(job.remote_pid)
@@ -1891,12 +1915,26 @@ class Coordinator:
             if job.state == "DONE":
                 continue
             previous = self.job_result(job)
-            # A saved terminal result is stronger evidence than the old PID, which
-            # can still be exiting or can have been recycled by the operating system.
+            # Old collectors could publish FAILED after losing the worker while
+            # its agent was still alive. Terminal results do not prove termination.
             prepared = self._job_dir(plan.id, job.short_id) / "attempts" / str(job.attempt) / "prepared.json"
             uncertain = str((previous or {}).get("error") or "").startswith("cannot start worker on ")
             finished = (not uncertain and (job.state in {"FAILED", "BLOCKED"}
                         or (previous or {}).get("state") in TERMINAL_STATES or prepared.is_file()))
+            dispatched = bool(job.dispatch_dir or job.launch_protocol or job.remote_pid or uncertain
+                              or (previous or {}).get("error") == "the worker process is gone and produced no result file")
+            if dispatched:
+                termination = self._worker_state(job)
+                if (finished or termination == "dead") and not (job.dispatch_dir or job.launch_protocol):
+                    # A historical bare PID can prove liveness, never complete
+                    # termination. Recover and verify that dispatch before retry.
+                    termination = self._dispatch_probe(job)
+                if termination != "dead":
+                    self.db.execute("UPDATE jobs SET state = 'RUNNING' WHERE id = ?", (job.id,))
+                    note = ("worker still running, re-adopted" if termination == "alive"
+                            else "dispatch termination unverified; ownership retained")
+                    resumed.append(f"{job.id} ({note})")
+                    continue
             if not finished and (job.remote_pid or job.state == "RUNNING" or uncertain):
                 collected = self._collect_job_result(plan, job)
                 if collected is None:

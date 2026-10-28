@@ -50,16 +50,22 @@ def test_f2_blocked_job_keeps_its_approval_requirement_after_restart_and_resume(
 
 
 @pytest.mark.parametrize("original", ["FAILED", "BLOCKED", "RUNNING"])
-def test_f6_saved_terminal_result_wins_over_an_apparently_live_old_pid(co, original):
+@pytest.mark.parametrize("termination", ["alive", "unknown", "dead"])
+def test_f6_bug12747_terminal_result_requires_complete_dispatch_proof_despite_old_pid(co, original, termination):
     p = plan(co)
     path = co._write_result(p.id, "J1", "localtest", "fakeagent", "FAILED", "finished failure")
     co.db.execute("UPDATE jobs SET state=?,result_path=?,remote_pid=12345 WHERE plan_id=?", (original, path, p.id))
     co.db.commit()
-    with mock.patch.object(co, "_worker_state", return_value="alive") as state:
+    with mock.patch.object(co, "_worker_state", return_value="alive"), \
+            mock.patch.object(co, "_dispatch_probe", return_value=termination) as proof:
         co.resume(p.id)
-    state.assert_not_called()
-    assert co.plan(p.id).jobs[0].state == "QUEUED"
-    assert co.plan(p.id).jobs[0].remote_pid is None
+    proof.assert_called_once()
+    current = co.plan(p.id).jobs[0]
+    assert current.state == ("QUEUED" if termination == "dead" else "RUNNING")
+    assert current.remote_pid == (None if termination == "dead" else 12345)
+    assert current.attempt == (1 if termination == "dead" else 0)
+    if termination != "dead":
+        assert co.job_result(current)["error"] == "finished failure"
 
 
 def test_f9_flexible_retry_can_move_to_a_second_eligible_worker(co):

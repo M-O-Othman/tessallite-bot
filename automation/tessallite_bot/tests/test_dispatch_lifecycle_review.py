@@ -223,7 +223,8 @@ def test_bug12719_worker_killed_after_lost_ack_retains_live_agent_and_detached_c
 
 
 @pytest.mark.parametrize("name", ["launch.lock", "launch.json", "payload.json", "worker.py", "recovery.lock", "recovery",
-                                   "job_sweep.py", "../launch.lock", "result.json", "wip.patch"])
+                                   "job_sweep.py", "../launch.lock", "result.json", "wip.patch",
+                                   "worker-phase.json", "worker-phase.json.tmp", "pending-result.json", "pending-result.json.tmp"])
 def test_bug12720_control_outputs_rejected_at_config_load(co, tmp_path, name):
     config_path = build_config(tmp_path)
     text = config_path.read_text().replace('[agents.fakeagent]', f'[agents.fakeagent]\noutput_file = {json.dumps(name)}')

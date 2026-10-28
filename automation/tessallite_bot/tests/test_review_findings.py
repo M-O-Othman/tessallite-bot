@@ -52,6 +52,8 @@ class TestUnreachableMachine(CoordinatorCase):
         def fake(machine, command, stdin_data=None, timeout=None):
             if "kill -0" in command:
                 return liveness[0], liveness[1], ""
+            if command.startswith("cat ") and "result.json" in command and liveness[0] == 0:
+                return 44, "", ""  # the remote confirms absence, not a failed transfer
             return 255, "", "ssh: connect to host alpha port 22: No route to host"
         self.coordinator._run_remote = fake
 

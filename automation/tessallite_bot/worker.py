@@ -265,10 +265,18 @@ def _stop_worker(*_: Any) -> None:
     raise WorkerStopped()
 
 
+def _capture_phase(job_dir: Path, phase: str = "capture") -> None:
+    """Tell recovery that new Git children now belong to evidence capture."""
+    temporary = job_dir / "worker-phase.json.tmp"
+    temporary.write_text(json.dumps({**job_sweep.process_birth(os.getpid()), "phase": phase}))
+    os.replace(temporary, job_dir / "worker-phase.json")
+
+
 def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
     """Run the job described by ``payload`` and return the result document."""
     job_dir = Path(job_dir).expanduser().resolve()
     job_dir.mkdir(parents=True, exist_ok=True)
+    _capture_phase(job_dir, "execute")
 
     machine = payload["machine"]
     mode = payload["mode"]
@@ -479,6 +487,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             try:
                 existed = Path(workdir).exists()
                 code, wt_out = _git(repo, *wt_args, unblock_term=True)
+                _capture_phase(job_dir)
                 allocation_code = code
                 record(["git", "-C", repo, *wt_args], code, wt_out)
                 # A checkout hook may be killed after Git has registered the
@@ -504,6 +513,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
                     return result
             finally:
                 signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
+            _capture_phase(job_dir, "execute")
 
         # an earlier attempt's unfinished work, applied uncommitted on the same start commit
         resume = payload.get("resume") or None
@@ -810,6 +820,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             # The execution has ended. A late Stop must not interrupt artifact
             # capture, worktree cleanup or the terminal result write in main.
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        _capture_phase(job_dir)
         if sweep.get("token") and "cleanup" not in result:
             # the agent did not end normally (an error, or Stop): its processes still go
             result["cleanup"] = _end_job_processes(sweep, worker_cfg)

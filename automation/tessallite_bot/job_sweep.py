@@ -28,11 +28,13 @@ def process_birth(pid: int) -> dict:
             "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip()}
 
 
-def marked_process_evidence(token: str, *, marker: str = MARKER, strict: bool = False) -> list[dict]:
+def marked_process_evidence(token: str, *, marker: str = MARKER, strict: bool = False,
+                            candidates: tuple[dict, ...] = ()) -> list[dict]:
     """Capture birth before reading the marker, then exclude recycled PIDs."""
     needle = f"{marker}={token}".encode()
     own = os.getpid()
     found: list[dict] = []
+    owned = {birth["pid"]: birth for birth in candidates}
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit() or int(entry.name) == own:
             continue
@@ -40,14 +42,16 @@ def marked_process_evidence(token: str, *, marker: str = MARKER, strict: bool = 
             if entry.stat().st_uid != os.geteuid():
                 continue
             birth = process_birth(int(entry.name))
-            environ = (entry / "environ").read_bytes()
             state = (entry / "stat").read_text().rsplit(")", 1)[1].split()[0]
             if state == "Z":
                 continue
+            environ = (entry / "environ").read_bytes()
         except (FileNotFoundError, ProcessLookupError):
             continue
         except OSError:
-            if strict:
+            # An unreadable unrelated environment says nothing about this job.
+            # The caller establishes ancestry/session/cached membership first.
+            if strict and int(entry.name) in owned and process_birth(int(entry.name)) == owned[int(entry.name)]:
                 raise
             continue   # another user's process, or already gone
         if needle in environ.split(b"\0"):

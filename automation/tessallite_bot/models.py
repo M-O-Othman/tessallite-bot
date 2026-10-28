@@ -25,6 +25,7 @@ DISPATCH_FILES = {
     "worker.py", "launch.py", "job_sweep.py", "agents.py", "models.py", "branches.py", "wip_carry.py",
     "instructions.txt", "branch-inputs.json", "resume.json", "resume.patch", "previous-attempt.json",
     "attempts", "launch-evidence.json", "launch-error.txt", "retry-error.txt", "unreachable.txt",
+    "worker-phase.json", "worker-phase.json.tmp", "pending-result.json", "pending-result.json.tmp",
 }
 
 

@@ -1,0 +1,269 @@
+# Historical source: 891dc775d0f3eb99681689aadd2de7655a05138d (unchanged definitions).
+def _dispatch(self, plan: PlanView, job: JobView, machine: MachineConfig | None = None) -> str | None:
+        """Dispatch one job; return an error message when it could not start."""
+        try:
+            machine = machine or self.config.machine(job.machine)
+            repo = self.config.repository(job.repository)
+            mode_cfg = self.config.mode(job.mode)
+        except ConfigError as exc:
+            return str(exc)
+        if not machine.enabled:
+            return f"machine {machine.name!r} is disabled"
+        if not self.config.checkout(machine, repo.name):
+            return f"machine {machine.name!r} has no configured checkout of repository {repo.name!r}"
+        protected = protected_set(repo.protected_branches, self.config.worker.protected_branches)
+        if (
+            mode_cfg.writes
+            and job.branch
+            and not protected_write_allowed(
+                job.branch, protected, repo.allow_protected_writes, mode_cfg.allows_main
+            )
+        ):
+            return (
+                f"branch {job.branch!r} is protected in repository {repo.name!r}; the "
+                "configuration does not allow this job to write to it"
+            )
+        if job.machine != machine.name:
+            # an `any` job is pinned to the machine the fleet chose
+            self.db.execute("UPDATE jobs SET machine = ? WHERE id = ?", (machine.name, job.id))
+            job.machine = machine.name
+
+        plan_text = self.plan_workplan_path(plan).read_text(encoding="utf-8")
+        job_dir = self._job_dir(plan.id, job.short_id)
+        job_dir.mkdir(parents=True, exist_ok=True)
+        instructions = self._job_instructions(plan, job)
+        if not instructions:
+            return f"no instructions recorded for job {job.short_id}"
+        (job_dir / "instructions.txt").write_text(instructions, encoding="utf-8")
+
+        prompt = self._build_prompt(plan, job, plan_text)
+        try:
+            payload = self._payload(plan, job, plan_text, prompt, machine)
+            remote_dir = (self._remote_state_dir(machine) / "jobs" / plan.id / job.short_id
+                          / f"attempt-{job.attempt}-{uuid.uuid4().hex}")
+            payload["dispatch_id"] = remote_dir.name
+        except ConfigError as exc:
+            return str(exc)
+        remote_dir_str = str(remote_dir)
+        # a result left by an earlier attempt (for example "machine busy") must not
+        # be collected as this attempt's result
+        code, _, err = self._run_remote(
+            machine,
+            f"rm -f {shlex.quote(remote_dir_str + '/' + self.config.worker.result_file)}",
+        )
+        if code != 0:
+            return f"cannot clear the previous result on {machine.name}: {err.strip()[:400]}"
+        code, _, err = self._put_remote_file(
+            machine, f"{remote_dir_str}/payload.json", json.dumps(payload, indent=2).encode()
+        )
+        if code != 0:
+            return f"cannot deliver payload to {machine.name}: {err.strip()[:400]}"
+
+        # ship the worker and the modules it needs
+        here = Path(__file__).resolve().parent
+        for module in WORKER_MODULES:
+            code, _, err = self._put_remote_file(
+                machine, f"{remote_dir_str}/{module}", (here / module).read_bytes()
+            )
+            if code != 0:
+                return f"cannot deliver {module} to {machine.name}: {err.strip()[:400]}"
+
+        # Commit ownership before a launch can reach the machine. A failed SSH
+        # reply cannot prove that the detached worker did not start.
+        self.db.execute(
+            "UPDATE jobs SET state='RUNNING', remote_pid=NULL, dispatch_dir=?, result_path=?, launch_protocol='flock-v1' WHERE id=?",
+            (remote_dir_str, str(job_dir / "result.json"), job.id),
+        )
+        self.db.commit()
+        job.dispatch_dir = remote_dir_str
+        job.launch_protocol = "flock-v1"
+        start_command = _start_command(machine, remote_dir_str, f"tessallite-bot-{plan.id}-{job.short_id}-{remote_dir.name}")
+        code, out, err = self._run_remote(machine, start_command)
+        if code != 0:
+            (job_dir / "launch-error.txt").write_text(
+                f"worker launch acknowledgement unavailable; ownership retained: {err.strip()[:400]}",
+                encoding="utf-8")
+            self._event("job_started", job, plan.id, launch_uncertain=True)
+            self.db.commit()
+            return None
+        pid_text = out.strip().splitlines()[-1].strip() if out.strip() else ""
+        try:
+            remote_pid = int(pid_text)
+        except ValueError:
+            remote_pid = None
+
+        self.db.execute(
+            "UPDATE jobs SET state = 'RUNNING', remote_pid = ?, result_path = ? WHERE id = ?",
+            (remote_pid, str(job_dir / "result.json"), job.id),
+        )
+        self._event("job_started", job, plan.id, harness=job.agent, purpose=job.purpose)
+        self.db.commit()
+        return None
+
+def _collect_results(self, plan: PlanView) -> int:
+        changed = 0
+        for job in plan.jobs:
+            if job.state != "RUNNING":
+                continue
+            if job.stop_requested:
+                if self._try_stop(job):
+                    changed += 1
+                continue
+            if self._collect_job_result(plan, job):
+                changed += 1
+                continue
+            # no result yet.  An unreachable machine says nothing about the
+            # worker: the job stays RUNNING (and keeps its branch) until the
+            # machine answers again.
+            worker = self._worker_state(job)
+            self._note_machine_answer(job.machine, worker != "unknown")
+            if worker == "alive":
+                self._fetch_live_log(plan, job)
+                continue
+            if worker == "unknown":
+                self._note_unreachable(plan, job)
+                continue
+            # The worker is gone.  It writes its result and then exits, so look
+            # once more: it may have finished between the two checks.
+            if self._collect_job_result(plan, job):
+                changed += 1
+                continue
+            path = self._write_result(
+                plan.id, job.short_id, job.machine, job.agent, "FAILED",
+                "the worker process is gone and produced no result file",
+            )
+            self._event("job_failed", job, plan.id, error="the worker process is gone and produced no result file")
+            self.db.execute(
+                "UPDATE jobs SET state = 'FAILED', result_path = ? WHERE id = ?", (path, job.id)
+            )
+            changed += 1
+        self.db.commit()
+        return changed
+
+def _dispatch_probe(self, job: JobView, *, stop: bool = False) -> str:
+        machine = self.config.machines.get(job.machine)
+        if machine is None or not job.dispatch_dir:
+            return "unknown"
+        expected = {"plan_id": job.plan_id, "job_id": job.short_id, "machine": job.machine,
+                    "attempt": job.attempt, "dispatch_id": Path(job.dispatch_dir).name}
+        command = (f"cd {shlex.quote(job.dispatch_dir)} && {shlex.quote(machine.python)} launch.py "
+                   f"{'stop' if stop else 'probe'} --identity {shlex.quote(json.dumps(expected))}")
+        code, out, _ = self._run_remote(machine, command)
+        if code != 0:
+            return "unknown"
+        try:
+            evidence = json.loads(out)
+        except ValueError:
+            return "unknown"
+        if not isinstance(evidence, dict) or any(evidence.get(k) != v for k, v in expected.items()):
+            return "unknown"
+        state = evidence.get("state")
+        if state not in {"alive", "dead"}:
+            return "unknown"
+        # Retain exactly the verified reply with the local attempt evidence.
+        (self._job_dir(job.plan_id, job.short_id) / "launch-evidence.json").write_text(
+            json.dumps(evidence, sort_keys=True), encoding="utf-8")
+        return state
+
+def _worker_state(self, job: JobView) -> str:
+        """'alive', 'dead', or 'unknown' when the machine cannot be asked.
+
+        Only an answer from the machine proves the worker gone; an SSH failure
+        or timeout proves nothing.
+        """
+        if job.launch_protocol == "flock-v1":
+            return self._dispatch_probe(job)
+        machine = self.config.machines.get(job.machine)
+        if machine is None or not job.remote_pid:
+            return "unknown"
+        code, out, _ = self._run_remote(
+            machine,
+            f"if kill -0 {int(job.remote_pid)} 2>/dev/null; then echo worker-alive; "
+            f"else echo worker-dead; fi",
+        )
+        if code == 0 and "worker-alive" in out:
+            return "alive"
+        if code == 0 and "worker-dead" in out:
+            return "dead"
+        return "unknown"
+
+def _collect_job_result(self, plan: PlanView, job: JobView) -> bool:
+        """Fetch one job's result from the worker host, if it has produced one."""
+        machine = self.config.machines.get(job.machine)
+        if machine is None:
+            return False
+        current = self.db.execute("SELECT attempt, machine, dispatch_dir FROM jobs WHERE id=?", (job.id,)).fetchone()
+        if (current is None or current["attempt"] != job.attempt or current["machine"] != job.machine
+                or current["dispatch_dir"] != job.dispatch_dir):
+            return False
+        try:
+            remote_dir = self._legacy_dispatch_dir(job, machine) or self._remote_job_dir(plan.id, machine, job.short_id)
+        except ConfigError:
+            return False
+        result_file = remote_dir / self.config.worker.result_file
+        code, out, _ = self._run_remote(
+            machine, f"cat {shlex.quote(str(result_file))} 2>/dev/null"
+        )
+        if code != 0 or not out.strip():
+            return False
+        try:
+            result = json.loads(out)
+        except json.JSONDecodeError:
+            return False
+        if not self._result_matches(job, result) or result.get("state") not in TERMINAL_STATES | {"QUEUED"}:
+            return False
+        local_dir = self._job_dir(plan.id, job.short_id)
+        local_dir.mkdir(parents=True, exist_ok=True)
+        # Collection metadata is controller-owned, never accepted from a worker.
+        result.pop("output_collected_attempt", None)
+        # keep a copy of the worker's log next to the result
+        remote_log = remote_dir / "agent.log"
+        code, log_text, _ = self._run_remote(
+            machine, f"cat {shlex.quote(str(remote_log))} 2>/dev/null"
+        )
+        if code == 0 and log_text.strip():
+            (local_dir / "agent.log").write_text(log_text, encoding="utf-8", errors="replace")
+        # and the agent's own output artefact (e.g. a review findings file)
+        output_artifact = result.get("output_artifact")
+        if output_artifact:
+            remote_output = remote_dir / Path(output_artifact).name
+            code, output_text, _ = self._run_remote(
+                machine, f"cat {shlex.quote(str(remote_output))} 2>/dev/null"
+            )
+            if code != 0:
+                # A terminal worker result does not prove its report reached us.
+                # Keep ownership and retry collection; never publish a stale report.
+                return False
+            name = Path(output_artifact).name
+            review_dir = self._review_dir(plan.id, job.short_id, job.attempt)
+            review_dir.mkdir(parents=True, exist_ok=True)
+            (review_dir / name).write_text(output_text, encoding="utf-8", errors="replace")
+            (local_dir / name).write_text(output_text, encoding="utf-8", errors="replace")
+            result["output_collected_attempt"] = job.attempt
+        # a failed writing job's unfinished work, for the next attempt
+        wip = result.get("wip") or {}
+        for saved in (wip, wip.get("head") or {}):
+            if not saved.get("patch"):
+                continue
+            remote_patch = remote_dir / Path(saved["patch"]).name
+            code, encoded, _ = self._run_remote(
+                machine, f"base64 -w0 {shlex.quote(str(remote_patch))} 2>/dev/null"
+            )
+            if code == 0:
+                (local_dir / Path(saved["patch"]).name).write_bytes(base64.b64decode(encoded.strip(), validate=True))
+        # the agent's final message feeds the follow-up planning pass
+        message = result.get("agent_message")
+        if message:
+            result["summary"] = message[:8000]
+        state = result.get("state", "FAILED")
+        if state not in JOB_STATES:
+            state = "FAILED"
+        (local_dir / "result.json").write_text(
+            json.dumps(result, indent=2, sort_keys=True), encoding="utf-8"
+        )
+        self.db.execute(
+            "UPDATE jobs SET state = ?, result_path = ? WHERE id = ?",
+            (state, str(local_dir / "result.json"), job.id),
+        )
+        self._record_outcome(plan, job, state, result)
+        return True
