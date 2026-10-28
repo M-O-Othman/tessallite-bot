@@ -31,14 +31,14 @@ try:  # package import when run as ``python -m tessallite_bot.worker``
     from . import job_sweep
     from .agents import run_agent
     from .branches import is_protected, protected_set, protected_write_allowed
-    from .models import AgentConfig, AgentContext
+    from .models import AgentConfig, AgentContext, validate_output_file, validate_result_file
     from .wip_carry import apply_resume, save_wip, tree_snapshot
 except ImportError:  # direct execution from a copied directory
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import job_sweep  # type: ignore
     from agents import run_agent  # type: ignore
     from branches import is_protected, protected_set, protected_write_allowed  # type: ignore
-    from models import AgentConfig, AgentContext  # type: ignore
+    from models import AgentConfig, AgentContext, validate_output_file, validate_result_file  # type: ignore
     from wip_carry import apply_resume, save_wip, tree_snapshot  # type: ignore
 
 __all__ = ["main", "execute_job"]
@@ -55,7 +55,7 @@ def _git(repo: str, *args: str, check: bool = False, unblock_term: bool = False)
         stderr=subprocess.STDOUT,
         check=False,
         # Allocation defers TERM in the worker until ownership is recorded.
-        # Git and its hooks must still be stoppable by the group's TERM.
+        # Git and its hooks must still accept the verified dispatch's TERM.
         preexec_fn=(lambda: signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})) if unblock_term else None,
     )
     output = completed.stdout.decode("utf-8", "replace").strip()
@@ -276,6 +276,8 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
     git_cfg = payload.get("git") or {}
     worker_cfg = payload.get("worker") or {}
     agent_cfg = payload.get("agent") or {}
+    validate_result_file(worker_cfg.get("result_file") or "result.json")
+    validate_output_file(agent_cfg.get("output_file"), worker_cfg.get("result_file") or "result.json")
     writes = bool(payload.get("writes"))
 
     result: dict[str, Any] = {
@@ -866,7 +868,7 @@ def main(argv: list[str] | None = None) -> int:
     job_dir = Path(args.job_dir).expanduser() if args.job_dir else payload_path.parent
     job_dir = job_dir.resolve()
 
-    # Stop sends TERM to the worker's group: end through `finally`, so the job's processes go too
+    # End verified Stop through `finally`, so work is captured before publication.
     signal.signal(signal.SIGTERM, _stop_worker)
     result = execute_job(payload, job_dir)
     result_file = job_dir / (payload.get("worker", {}).get("result_file") or "result.json")

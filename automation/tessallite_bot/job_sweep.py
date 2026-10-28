@@ -16,27 +16,52 @@ import time
 from pathlib import Path
 from typing import Any
 
-__all__ = ["MARKER", "marked_processes", "stop_marked", "running_containers", "remove_job_containers",
+__all__ = ["MARKER", "process_birth", "marked_process_evidence", "marked_processes", "stop_marked", "running_containers", "remove_job_containers",
            "remove_orphaned_worktree"]
 
 MARKER = "TESSALLITE_BOT_JOB"
 
 
-def marked_processes(token: str) -> list[int]:
-    """Processes of this user whose environment carries ``MARKER=token``."""
-    needle = f"{MARKER}={token}".encode()
+def process_birth(pid: int) -> dict:
+    stat = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    return {"pid": pid, "start": stat[19],
+            "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip()}
+
+
+def marked_process_evidence(token: str, *, marker: str = MARKER, strict: bool = False) -> list[dict]:
+    """Capture birth before reading the marker, then exclude recycled PIDs."""
+    needle = f"{marker}={token}".encode()
     own = os.getpid()
-    found: list[int] = []
+    found: list[dict] = []
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit() or int(entry.name) == own:
             continue
         try:
+            if entry.stat().st_uid != os.geteuid():
+                continue
+            birth = process_birth(int(entry.name))
             environ = (entry / "environ").read_bytes()
+            state = (entry / "stat").read_text().rsplit(")", 1)[1].split()[0]
+            if state == "Z":
+                continue
+        except (FileNotFoundError, ProcessLookupError):
+            continue
         except OSError:
+            if strict:
+                raise
             continue   # another user's process, or already gone
         if needle in environ.split(b"\0"):
-            found.append(int(entry.name))
+            try:
+                if process_birth(int(entry.name)) == birth:
+                    found.append(birth)
+            except (FileNotFoundError, ProcessLookupError):
+                continue
     return found
+
+
+def marked_processes(token: str) -> list[int]:
+    """Processes of this user whose environment carries ``MARKER=token``."""
+    return [birth["pid"] for birth in marked_process_evidence(token)]
 
 
 def _describe(pid: int) -> str:

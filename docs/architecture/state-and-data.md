@@ -46,3 +46,10 @@ Each new dispatch retains `launch.json` and a worker-held `launch.lock` beside i
 Verified probe replies are saved locally as `launch-evidence.json` and archived with the
 attempt on retry. Reports are retained separately per attempt. Plan metadata names and
 the `planner-` namespace cannot be new job IDs; invalid identifier batches queue no work.
+Resume preserves safe identifiers already stored in historical jobs while applying the
+current placement, dependency, approval and saved-plan checks.
+
+Agent output filenames and the worker's result filename cannot replace dispatch
+locks, receipts, payloads, executable modules or saved-work files. Output names must
+be single filenames, distinct from the configured result file. The inherited dispatch
+marker is reserved and cannot be overridden in harness environment configuration.

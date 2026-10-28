@@ -21,11 +21,20 @@
 
 New dispatches run through `launch.py`, which records the dispatch identity, process
 birth time and boot identity before executing the worker. The worker inherits its
-launch lock. Collection, Stop and Resume can therefore verify a live worker or fence
-an unowned dispatch even when the launch acknowledgement contained no PID. A delayed
-launch refuses a fenced dispatch. Stop signals only the verified process using a
-stable process handle. An unreachable machine or mismatched evidence retains ownership.
-Older dispatches retain their original PID/result recovery rules.
+launch lock and an environment marker inherited by Git, hooks and agent descendants.
+Collection, Stop and Resume inspect the complete marked process set as well as the
+worker's birth evidence. A released lock alone cannot release ownership. A delayed
+launch refuses a fenced dispatch. Stop uses stable process handles to signal verified
+descendants and the worker; repeated probes escalate the original descendants while
+the worker finishes saving work. An unreachable machine or mismatched evidence retains
+ownership. Recovery probes are shipped separately from a running worker's modules.
+
+For older launches without a PID, recovery first verifies the dispatch payload against
+the persisted identity, checkout, branch and harness. It atomically fences the old
+`worker.py` entry point before inspecting already loaded workers and their descendants,
+including detached agents carrying the original job marker. Verified adoption records
+`legacy-fenced-v1`; subsequent collection keeps the same process checks. Future direct
+launches of the old entry point refuse to run.
 
 ## Machines
 
@@ -54,8 +63,10 @@ applies. `Config.operator_harness` is the one rule for which harness a Bot uses.
 
 Collected reports live under `reviews/<job>/attempt-<number>/`. The controller records
 successful transfer on the current result before publishing completion; a failed transfer
-cannot approve a review using an older report. Baseline completed reviews retain their
-original report location when they have neither a dispatch identity nor a retry attempt.
+retains the running reservation and is retried by collection, Stop and Resume. Report
+and saved-work transfers must both finish. Baseline completed first-attempt reviews
+retain their original report location when they have no launch protocol, including
+baseline versions that already stored a dispatch directory.
 
 A review step runs the review tool's harness (`[tools.<id>].agent`, else
 `review_agent` in `data/loop_prompts.toml`) on any machine that has it. The project's own

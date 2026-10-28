@@ -54,6 +54,12 @@ leaving space for the daily sequence to grow within the 80-character identifier 
 Existing dotted plan identifiers
 remain accessible when the configured prefix changes.
 
+Harness `output_file` must be a single filename, such as `review.txt`. Load and
+save reject paths and filenames used for dispatch locks, launch receipts, payloads,
+worker modules, retry evidence or saved work. It must also differ from
+`[worker].result_file`. The dispatch environment marker is reserved for execution
+recovery and cannot be set in a harness's `env` configuration.
+
 ### The minimum for a single local machine
 
 ```toml

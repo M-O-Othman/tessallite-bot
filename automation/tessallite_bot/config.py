@@ -41,7 +41,7 @@ from .config_sections import (
     parse_saved_plans,
     parse_schedules,
 )
-from .models import AgentConfig, ConfigError, valid_plan_id
+from .models import AgentConfig, ConfigError, valid_plan_id, validate_output_file, validate_result_file
 from .roles import RoleConfig, parse_roles
 from .scenario_defs import ScenarioDefinition, parse_scenarios
 from .tool_registry import ADAPTER_OUTCOMES, ToolDefinition, parse_tools
@@ -691,7 +691,12 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
 
     paths = _parse_paths(paths_raw)
     worker = _parse_worker(raw.get("worker") or {})
+    validate_result_file(worker.result_file)
     agents = _parse_agents(raw.get("agents") or {})
+    for agent in agents.values():
+        validate_output_file(agent.output_file, worker.result_file)
+        if "TESSALLITE_BOT_DISPATCH" in agent.env:
+            raise ConfigError("agent env cannot override the reserved dispatch marker")
     modes = _parse_modes(raw.get("modes") or {})
     machines = _parse_machines(raw.get("machines") or {})
     aliases = {str(k): str(v) for k, v in (raw.get("aliases") or {}).items()}

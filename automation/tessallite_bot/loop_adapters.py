@@ -239,7 +239,7 @@ def collect_review(coordinator: "Coordinator", plan_id: str,
         return False, evidence, {}
     artifact = result.get("output_artifact")
     collected = result.get("output_collected_attempt") == job.attempt
-    if not collected and (job.dispatch_dir or job.attempt):
+    if not collected and (job.launch_protocol or job.attempt):
         evidence["error"] = "the current review report has not been collected"
         return False, evidence, {}
     saved = coordinator._review_dir(plan_id, job.short_id, job.attempt if collected else None) / Path(artifact or "-").name

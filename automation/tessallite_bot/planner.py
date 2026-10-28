@@ -223,6 +223,7 @@ def validate_jobs(
     known_extra_ids: set[str] | None = None,
     default_repository: str | None = None,
     authorized_placements: dict[str, dict[str, str]] | None = None,
+    existing_ids: set[str] | None = None,
 ) -> tuple[list[PlannedJob], list[str]]:
     """Validate the planner's job list against the configuration and the plan."""
     problems: list[str] = []
@@ -241,7 +242,7 @@ def validate_jobs(
             invalid_batch = True
             continue
         job_id = str(raw_job.get("id") or f"J{index + 1}")
-        if not valid_job_id(job_id) or reserved_job_id(job_id):
+        if not valid_job_id(job_id) or (reserved_job_id(job_id) and job_id not in (existing_ids or set())):
             problems.append(f"invalid job id {job_id!r}: use a safe 1-80 character path component that is not reserved for plan metadata")
             invalid_batch = True
             continue

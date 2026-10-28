@@ -1279,8 +1279,11 @@ class Coordinator:
                 if self._try_stop(job):
                     changed += 1
                 continue
-            if self._collect_job_result(plan, job):
+            collected = self._collect_job_result(plan, job)
+            if collected:
                 changed += 1
+                continue
+            if collected is None:
                 continue
             # no result yet.  An unreachable machine says nothing about the
             # worker: the job stays RUNNING (and keeps its branch) until the
@@ -1295,8 +1298,11 @@ class Coordinator:
                 continue
             # The worker is gone.  It writes its result and then exits, so look
             # once more: it may have finished between the two checks.
-            if self._collect_job_result(plan, job):
+            collected = self._collect_job_result(plan, job)
+            if collected:
                 changed += 1
+                continue
+            if collected is None:
                 continue
             path = self._write_result(
                 plan.id, job.short_id, job.machine, job.agent, "FAILED",
@@ -1330,12 +1336,28 @@ class Coordinator:
 
     def _dispatch_probe(self, job: JobView, *, stop: bool = False) -> str:
         machine = self.config.machines.get(job.machine)
-        if machine is None or not job.dispatch_dir:
+        if machine is None:
             return "unknown"
+        legacy = job.launch_protocol in {None, "legacy-fenced-v1"}
+        try:
+            folder = self._legacy_dispatch_dir(job, machine) or self._remote_job_dir(job.plan_id, machine, job.short_id)
+        except ConfigError:
+            return "unknown"
+        # Upgrade the probe, not the running worker. Old dispatches did not
+        # contain this recovery protocol, and current workers may predate it.
+        here = Path(__file__).resolve().parent
+        for source, destination in (("launch.py", "recovery/launch.py"), ("job_sweep.py", "recovery/job_sweep.py")):
+            code, _, _ = self._put_remote_file(machine, str(folder / destination), (here / source).read_bytes())
+            if code != 0:
+                return "unknown"
         expected = {"plan_id": job.plan_id, "job_id": job.short_id, "machine": job.machine,
-                    "attempt": job.attempt, "dispatch_id": Path(job.dispatch_dir).name}
-        command = (f"cd {shlex.quote(job.dispatch_dir)} && {shlex.quote(machine.python)} launch.py "
+                    "attempt": job.attempt, "dispatch_id": folder.name}
+        contract = {"repo": self.config.checkout(machine, job.repository), "branch": job.branch,
+                    "agent_name": job.agent}
+        command = (f"cd {shlex.quote(str(folder))} && {shlex.quote(machine.python)} recovery/launch.py "
                    f"{'stop' if stop else 'probe'} --identity {shlex.quote(json.dumps(expected))}")
+        if legacy:
+            command += f" --contract {shlex.quote(json.dumps(contract))}"
         code, out, _ = self._run_remote(machine, command)
         if code != 0:
             return "unknown"
@@ -1348,6 +1370,11 @@ class Coordinator:
         state = evidence.get("state")
         if state not in {"alive", "dead"}:
             return "unknown"
+        if legacy:
+            self.db.execute("UPDATE jobs SET dispatch_dir=?,launch_protocol='legacy-fenced-v1' WHERE id=?",
+                            (str(folder), job.id))
+            job.dispatch_dir = str(folder)
+            job.launch_protocol = "legacy-fenced-v1"
         # Retain exactly the verified reply with the local attempt evidence.
         (self._job_dir(job.plan_id, job.short_id) / "launch-evidence.json").write_text(
             json.dumps(evidence, sort_keys=True), encoding="utf-8")
@@ -1359,7 +1386,7 @@ class Coordinator:
         Only an answer from the machine proves the worker gone; an SSH failure
         or timeout proves nothing.
         """
-        if job.launch_protocol == "flock-v1":
+        if job.launch_protocol in {"flock-v1", "legacy-fenced-v1"} or not job.remote_pid:
             return self._dispatch_probe(job)
         machine = self.config.machines.get(job.machine)
         if machine is None or not job.remote_pid:
@@ -1469,8 +1496,8 @@ class Coordinator:
             encoding="utf-8",
         )
 
-    def _collect_job_result(self, plan: PlanView, job: JobView) -> bool:
-        """Fetch one job's result from the worker host, if it has produced one."""
+    def _collect_job_result(self, plan: PlanView, job: JobView) -> bool | None:
+        """True: collected; False: no valid result; None: collection pending."""
         machine = self.config.machines.get(job.machine)
         if machine is None:
             return False
@@ -1515,7 +1542,7 @@ class Coordinator:
             if code != 0:
                 # A terminal worker result does not prove its report reached us.
                 # Keep ownership and retry collection; never publish a stale report.
-                return False
+                return None
             name = Path(output_artifact).name
             review_dir = self._review_dir(plan.id, job.short_id, job.attempt)
             review_dir.mkdir(parents=True, exist_ok=True)
@@ -1531,8 +1558,17 @@ class Coordinator:
             code, encoded, _ = self._run_remote(
                 machine, f"base64 -w0 {shlex.quote(str(remote_patch))} 2>/dev/null"
             )
-            if code == 0:
-                (local_dir / Path(saved["patch"]).name).write_bytes(base64.b64decode(encoded.strip(), validate=True))
+            if code != 0:
+                return None
+            try:
+                patch = base64.b64decode(encoded.strip(), validate=True)
+            except ValueError:
+                return None
+            (local_dir / Path(saved["patch"]).name).write_bytes(patch)
+        # A result is written just before worker exit. Orphaned descendants can
+        # still write after a crash; publication must retain their reservation.
+        if job.launch_protocol and self._worker_state(job) != "dead":
+            return None
         # the agent's final message feeds the follow-up planning pass
         message = result.get("agent_message")
         if message:
@@ -1722,13 +1758,14 @@ class Coordinator:
     def _try_stop(self, job: JobView) -> bool:
         """Keep the RUNNING reservation until the worker confirms it is gone."""
         plan = self.plan(job.plan_id)
-        if plan is not None and self._collect_job_result(plan, job):
+        collected = self._collect_job_result(plan, job) if plan is not None else False
+        if collected:
             final = self.db.execute("SELECT state FROM jobs WHERE id = ?", (job.id,)).fetchone()
             if final["state"] in TERMINAL_STATES:
                 self.db.execute("UPDATE jobs SET stop_requested = 0 WHERE id = ?", (job.id,))
                 return True
         machine = self.config.machines.get(job.machine)
-        if job.launch_protocol == "flock-v1":
+        if job.launch_protocol in {"flock-v1", "legacy-fenced-v1"} or not job.remote_pid:
             self._dispatch_probe(job, stop=True)
         elif machine is not None and job.remote_pid:
             pid = int(job.remote_pid)
@@ -1740,11 +1777,14 @@ class Coordinator:
         if worker != "dead":
             self.db.execute("UPDATE jobs SET state = 'RUNNING' WHERE id = ?", (job.id,))
             return False
-        if plan is not None and self._collect_job_result(plan, job):
+        collected = self._collect_job_result(plan, job) if plan is not None else False
+        if collected:
             final = self.db.execute("SELECT state FROM jobs WHERE id = ?", (job.id,)).fetchone()
             if final["state"] in TERMINAL_STATES:
                 self.db.execute("UPDATE jobs SET stop_requested = 0 WHERE id = ?", (job.id,))
                 return True
+        if collected is None:
+            return False
         path = self._write_result(job.plan_id, job.short_id, job.machine, job.agent,
                                   "STOPPED", "worker termination confirmed after Stop")
         self.db.execute(
@@ -1829,7 +1869,8 @@ class Coordinator:
              "needs_approval": j.needs_approval if j.needs_approval is not None else
                  bool(j.approval or self.config.modes.get(j.mode) and self.config.modes[j.mode].writes),
              "operator": j.operator, "purpose": j.purpose}
-            for j in plan.jobs]}, authorized_text, authorized_placements=placements)
+            for j in plan.jobs]}, authorized_text, authorized_placements=placements,
+            existing_ids={j.short_id for j in plan.jobs})
         checked_by_id = {j.id: j for j in checked}
         constraints = self.constraints(plan_id)
         saved_plans.apply_constraints(self.config, checked, constraints)
@@ -1857,7 +1898,11 @@ class Coordinator:
             finished = (not uncertain and (job.state in {"FAILED", "BLOCKED"}
                         or (previous or {}).get("state") in TERMINAL_STATES or prepared.is_file()))
             if not finished and (job.remote_pid or job.state == "RUNNING" or uncertain):
-                if self._collect_job_result(plan, job):
+                collected = self._collect_job_result(plan, job)
+                if collected is None:
+                    resumed.append(f"{job.id} (result collection pending; ownership retained)")
+                    continue
+                if collected:
                     current = self.db.execute("SELECT * FROM jobs WHERE id = ?", (job.id,)).fetchone()
                     previous = self.job_result(self._job_view(current))
                     finished = (previous or {}).get("state") in TERMINAL_STATES
