@@ -38,7 +38,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 from . import (chief_merge, conversation, events, harness_limits, loop_adapters, loop_git, loop_questions,
-               merge_batch, merge_owner, roles, scenario_runs, service_state, team_names)
+               merge_batch, merge_owner, roles, scenario_runs, service_state, task_ledger, team_names)
 from .models import ConfigError
 from .tool_registry import ADAPTER_OUTCOMES
 
@@ -217,6 +217,7 @@ class LoopDriver:
                         self.coordinator, task["plan_id"], (task.get("context") or {}).get("head_sha"), task)
             except ConfigError as exc:
                 ok, evidence, patch = False, {"plan_id": task["plan_id"], "error": str(exc)}, {}
+            self._record_steps(task)
             if ok:
                 self._machine_answered(task, evidence)
                 self._finish(task, "ok", evidence, patch)
@@ -230,6 +231,16 @@ class LoopDriver:
                 self._retry_or_fail(task, str(evidence.get("error") or "the step did not succeed"), evidence)
             changed += 1
         return changed
+
+    def _record_steps(self, task: dict[str, Any]) -> None:
+        """The steps the agent reported go on the step's task (its work order)."""
+        steps = loop_adapters.reported_steps(self.coordinator, task["plan_id"])
+        with self.coordinator._lock:
+            work = task.get("work_task") or (task_ledger.by_source(
+                self.coordinator.db, f"scenario:{task['run_id']}:{task['step_index']}") or {}).get("id")
+            if work and steps:
+                task_ledger.record_steps(self.coordinator.db, work, steps)
+                self.coordinator.db.commit()
 
     def _capacity(self, adapter: str) -> int:
         limits = loop_adapters.settings().get("capacity", {})

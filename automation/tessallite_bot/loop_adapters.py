@@ -195,6 +195,7 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
                                           **base_args)
         text = _render("review", repository=task["project"], branch=task["branch"], head_sha=head,
                        base_sha=base, task=task["task"], severities=severities, diff=diff, earlier=earlier)
+    text += "\n" + cfg["prompts"]["steps_report"].strip()
     tool = coordinator.config.tools.get(task["tool"])
     job = {"id": "J1", "machine": "any", "agent": (tool.agent if tool and tool.agent else cfg["review_agent"]),
            "mode": cfg["review_mode"],
@@ -220,14 +221,23 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
     blocking = "/".join(policy.blocking_severities) if policy and policy.blocking_severities else "reported"
     rules = coordinator.config.repository(task["project"]).instructions.strip() or \
         "None beyond the repository's own instructions."
-    if task["context"].get("owner_change"):
+    if task["context"].get("change_request"):
+        # the owner's change on a new branch: no findings, only the change
+        request = task["context"]["change_request"]
+        text = _render("change_request", bot=operator.display_name, branch=task["branch"],
+                       repository=task["project"], source=request.get("source", ""),
+                       change=request.get("change", ""), project_rules=rules)
+    elif task["context"].get("owner_change"):
         # a converged branch sent back by the owner: only the owner's change, not its findings
         text = _render("fix_owner_change", bot=operator.display_name, branch=task["branch"],
                        repository=task["project"], target=scenario.integration_branch or "",
                        change=task["context"]["owner_change"], project_rules=rules)
     else:
+        review = current_review(coordinator, task)
+        report = (Path(review["report_path"]).read_text(encoding="utf-8", errors="replace") if review
+                  else settings()["prompts"]["fix_no_report"].strip())
         text = _render("fix", bot=operator.display_name, branch=task["branch"], repository=task["project"],
-                       task=task["task"], blocking=blocking, report=_report_text(task["context"]),
+                       task=task["task"], blocking=blocking, report=report,
                        project_rules=rules, hub_records=_records_note(coordinator, task))
     answered = task["context"].get("fixer_answer")
     if answered:
@@ -236,6 +246,7 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
         by = coordinator.config.chief.display_name if by == "chief" else by
         text += "\n" + _render("fix_answer", question=answered.get("question", ""),
                                answer=answered.get("answer", ""), by=by)
+    text += "\n" + cfg["prompts"]["steps_report"].strip()
     job = {"id": "J1", "operator": bot, "mode": cfg["fix_mode"], "branch": task["branch"],
            "branch_rule": "fixed", "repository": task["project"], "instructions": text, "purpose": "fix",
            # the Bot's first harness that no provider limit holds on its machine
@@ -300,6 +311,20 @@ def _hand_on(coordinator: "Coordinator", plan_id: str, saved: dict[str, Any] | N
     folder = coordinator.plan_dir(plan_id) / "J1"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "resume.json").write_text(json.dumps(resume), encoding="utf-8")
+
+
+STEP_LINE = re.compile(r"^\s*STEP\s+(.+?):\s*(done|failed|skipped)\b\s*(?:-\s*)?(.*)$", re.IGNORECASE | re.MULTILINE)
+
+
+def reported_steps(coordinator: "Coordinator", plan_id: str) -> list[dict[str, str]]:
+    """The steps an agent listed in its final message (STEP <step>: <state> - <note>)."""
+    plan = coordinator.plan(plan_id)
+    steps = []
+    for job in (plan.jobs if plan else []):
+        message = str((coordinator.job_result(job) or {}).get("agent_message") or "")
+        steps += [{"step": m.group(1).strip()[:120], "state": m.group(2).lower(), "note": m.group(3).strip()[:300]}
+                  for m in STEP_LINE.finditer(message)]
+    return steps
 
 
 def _report_text(context: dict[str, Any]) -> str:

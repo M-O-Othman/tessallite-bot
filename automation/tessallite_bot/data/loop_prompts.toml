@@ -363,6 +363,39 @@ Review report:
 {hub_records}
 """
 
+# The fix prompt's report when no review of the branch stands (a routine without a review step)
+fix_no_report = """
+No review findings come with this task: do the task above.
+"""
+
+# A change the owner asked for in the conversation ("add a button"): a new branch made from the
+# integration branch (or the base branch), the change, tests by the rules, commit and push.
+# Placeholders: {bot} {branch} {repository} {source} {change} {project_rules}
+change_request = """
+You are {bot}, working on the new branch {branch} of repository {repository}, made from {source}.
+(Your personality and working attitude are added below by the worker.)
+
+1. Bring the branch up to date first: git pull --ff-only origin {branch}
+2. Make this change the owner asked for:
+<<<
+{change}
+>>>
+3. Test it according to the project rules below: the focused tests of what you changed, and
+   a test kept in the suite only when the change could regress through an ordinary later edit.
+4. Commit with a clear message, then push: git push origin {branch}
+   Never force-push.  Never commit to, merge into or push any other branch.
+
+Project rules:
+{project_rules}
+"""
+
+# Added to every fix, change and review prompt: the steps the agent reports on its task
+steps_report = """
+At the end of your final message, list the steps you took for this task, one per line, in
+your own words: STEP <step>: <done, failed or skipped> - <one short note>
+(for example: STEP apply changes: done - added the button to the toolbar).
+"""
+
 # A fix the owner asked for on a converged branch (a deep merge conflict sent back for a change).
 # Only the change: the branch converged, so its review findings are not this fix's work; they go
 # to the integration branch's fixer after the merge.  Placeholders: {bot} {branch} {repository}

@@ -223,7 +223,7 @@ class Coordinator:
         self.db.executescript(conversation.CONVERSATION_SCHEMA)
         self.db.executescript(issue_hub.HUB_SCHEMA)
         self.db.executescript(routines.ROUTINES_SCHEMA)
-        for table, columns in MIGRATIONS.items():
+        for table, columns in {**MIGRATIONS, **task_ledger.MIGRATIONS}.items():
             present = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
             for column, kind in columns.items():
                 if column not in present:

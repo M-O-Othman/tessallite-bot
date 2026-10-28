@@ -1,3 +1,12 @@
+## FIXED: the web tests used the live service's state folder for their test machine
+
+`tests/test_web.py` gave its `localtest` machine no `remote_state_dir`, so it defaulted to
+`~/.local/share/tessallite-bot`, the state folder of the service running on the same computer.
+Test jobs wrote their folders there (six `T-...` job folders found in the live folder) and every
+test shared the live service's machine lock; with the suite in parallel, two tests contended
+for that lock and one failed now and then. Fix: the test machine's state folder is in the test's
+own temporary folder; the left-over test folders were removed.
+
 ## FIXED: merged branches stayed in the live network
 
 `web/static/live-network.js` drew every branch's newest routine run, a finished (merged) one as a

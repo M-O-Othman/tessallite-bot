@@ -60,6 +60,22 @@ CREATE TABLE IF NOT EXISTS work_task_history (
 );
 CREATE INDEX IF NOT EXISTS work_task_history_task ON work_task_history(task_id,id);
 """
+# The work order (owner, 28 Oct): the instruction, who takes it, optional context and the steps
+# the assignee reports.  Added to existing databases by the coordinator's migrations.
+MIGRATIONS = {"work_tasks": {
+    "instruction": "TEXT",
+    "assignee": "TEXT",
+    "context_json": "TEXT NOT NULL DEFAULT '{}'",
+    "steps_json": "TEXT NOT NULL DEFAULT '[]'",
+}}
+STEPS_KEPT = 60
+# what a routine run knows that a task may carry as context (all of it optional)
+RUN_CONTEXT = {
+    "commits": ("submitted_sha", "base_sha", "head_sha", "review_base"),
+    "findings": ("report_path", "counts"),
+    "change": ("change_request",),
+}
+
 STATES = frozenset({"QUEUED", "ASSIGNED", "RUNNING", "BLOCKED", "COMPLETED", "FAILED", "CANCELLED"})
 FINAL = frozenset({"COMPLETED", "CANCELLED"})
 ALLOWED = {
@@ -120,6 +136,8 @@ def _history(db: sqlite3.Connection, task_id: str, actor: str, action: str,
 def _row(row: sqlite3.Row) -> dict[str, Any]:
     result = dict(row)
     result["evidence"] = json.loads(result.pop("evidence_json"))
+    result["context"] = json.loads(result.pop("context_json", None) or "{}")
+    result["steps"] = json.loads(result.pop("steps_json", None) or "[]")
     return result
 
 
@@ -141,7 +159,9 @@ def create(db: sqlite3.Connection, *, title: str, project: str | None,
            scenario: str | None = None, run_id: int | None = None,
            branch: str | None = None, executor: str | None = None,
            machine: str | None = None, parent_id: str | None = None,
-           next_action: str | None = None, actor: str = "Chief of Staff") -> dict[str, Any]:
+           next_action: str | None = None, actor: str = "Chief of Staff",
+           instruction: str | None = None, assignee: str | None = None,
+           context: dict[str, Any] | None = None) -> dict[str, Any]:
     name = _safe(title, 200)
     accountable = _safe(owner, 100)
     if not name or not accountable:
@@ -163,12 +183,14 @@ def create(db: sqlite3.Connection, *, title: str, project: str | None,
     db.execute(
         "INSERT INTO work_tasks "
         "(id,source_type,source_key,project,scenario,run_id,branch,title,owner,executor,"
-        "machine,trigger_type,trigger_ref,parent_id,state,next_action,created_utc,updated_utc) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "machine,trigger_type,trigger_ref,parent_id,state,next_action,created_utc,updated_utc,"
+        "instruction,assignee,context_json) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (task_id, source_type, source_key, project, scenario, run_id, branch, name,
          accountable, _safe(executor, 100), _safe(machine, 100), trigger_type,
          _safe(trigger_ref, 250), parent_id, "QUEUED", _safe(next_action, 250),
-         timestamp, timestamp),
+         timestamp, timestamp, instruction if instruction is not None else title,
+         _safe(assignee, 100), _json(context or {})),
     )
     _history(db, task_id, actor, "created", "QUEUED",
              {"trigger": trigger_type, "trigger_ref": trigger_ref, "owner": accountable})
@@ -255,7 +277,42 @@ def scenario_step(db: sqlite3.Connection, *, run_id: int, index: int, project: s
                   scenario=scenario, run_id=run_id, branch=branch,
                   executor=tool, parent_id=parent_id, trigger_type=trigger_type,
                   trigger_ref=trigger_ref or event,
-                  next_action=f"Awaiting {tool}", actor="scenario engine")
+                  next_action=f"Awaiting {tool}", actor="scenario engine",
+                  instruction=task, assignee=tool)
+
+
+def run_context(project: str, branch: str, facts: dict[str, Any]) -> dict[str, Any]:
+    """A routine run's facts as a task's optional context: repository, branch, commits,
+    review findings and the requested change, each only when the run has it."""
+    context: dict[str, Any] = {"repository": project, "branch": branch}
+    for part, keys in RUN_CONTEXT.items():
+        found = {k: facts[k] for k in keys if facts.get(k) is not None}
+        if found:
+            context[part] = found
+    return context
+
+
+def set_context(db: sqlite3.Connection, task_id: str, context: dict[str, Any]) -> None:
+    db.execute("UPDATE work_tasks SET context_json = ?, updated_utc = ? WHERE id = ?",
+               (_json(context), _utc(), task_id))
+
+
+def record_steps(db: sqlite3.Connection, task_id: str, steps: list[dict[str, str]]) -> None:
+    """The steps the assignee reports (their names are the assignee's own)."""
+    if not steps:
+        return
+    kept = (get(db, task_id)["steps"] + steps)[-STEPS_KEPT:]   # retries add theirs; the latest are kept
+    db.execute("UPDATE work_tasks SET steps_json = ?, updated_utc = ? WHERE id = ?",
+               (json.dumps(kept, ensure_ascii=False), _utc(), task_id))
+    _history(db, task_id, "assignee", "steps", get(db, task_id)["state"], {"steps": steps})
+
+
+def work_order(db: sqlite3.Connection, task_id: str) -> dict[str, Any]:
+    """What the assignee is given: the instruction, who takes it and the optional context."""
+    task = get(db, task_id)
+    return {"id": task["id"], "instruction": task["instruction"] or task["title"],
+            "assignee": task["assignee"] or task["executor"], "context": task["context"],
+            "steps": task["steps"]}
 
 
 def record_job(coordinator: "Coordinator", job_id: str) -> dict[str, Any] | None:

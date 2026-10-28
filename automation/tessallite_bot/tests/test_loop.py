@@ -280,7 +280,7 @@ class FakeWork:
         self.counter = 0
 
     def plan(self, plan_id):
-        return SimpleNamespace(state="DONE") if plan_id in self.plans else None
+        return SimpleNamespace(state="DONE", jobs=[]) if plan_id in self.plans else None
 
     def start_review(self, coordinator, task):
         self.counter += 1

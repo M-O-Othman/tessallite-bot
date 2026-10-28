@@ -287,6 +287,9 @@ def claim(
             task_ledger.change(coordinator.db, task["id"], state="RUNNING",
                                executor=tool, progress="Tool accepted this step.",
                                next_action="Awaiting tool result", actor="scenario engine")
+            # the work order's optional context: what the run knows when the step starts
+            task_ledger.set_context(coordinator.db, task["id"], task_ledger.run_context(
+                run["project"], run["subject"], json.loads(run["context_json"])))
             events.record(coordinator.db, "scenario_tool_claimed", repository=run["project"],
                           branch=run["subject"], scenario=run["scenario"], run_id=run["id"],
                           event=run["event"], tool=tool)
@@ -297,7 +300,7 @@ def claim(
                 "tool": step["tool"], "outcomes": step["outcomes"],
                 "tool_contract": snapshot.get("tool_contracts", {}).get(step["tool"]),
                 "context": json.loads(run["context_json"]), "claim_token": token,
-                "step_index": run["transitions"],
+                "step_index": run["transitions"], "work_task": task["id"],
             }
         return None
 

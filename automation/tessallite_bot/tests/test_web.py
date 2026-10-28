@@ -63,6 +63,7 @@ def build_test_config(tmp: Path, token: str | None = None) -> Config:
     repo.mkdir(parents=True, exist_ok=True)
 
     token_line = f'token = "{token}"' if token else ""
+    remote_state = tmp / "remote-state"   # never the real service's state folder
 
     config_text = textwrap.dedent(
         f"""
@@ -139,6 +140,7 @@ def build_test_config(tmp: Path, token: str | None = None) -> Config:
         repo = "{repo}"
         agents = ["fakeagent"]
         python = "python3"
+        remote_state_dir = "{remote_state}"
 
         [web]
         host = "127.0.0.1"
