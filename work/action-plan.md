@@ -1,3 +1,39 @@
+# Action plan: tasks as the unit of work (owner, 28 Oct 2026)
+
+Status: waiting for Q2 to Q5 (docs/decisions/questions/questions_task-model.md); no code yet.
+
+Owner's model: a task is given to an agent and a tool, with the supporting information from the
+configuration; the loop is only the assignment of tasks, by the routine and the Chief of Staff.
+
+## Phase 1: the task record is the work order
+- work_tasks (task_ledger) carries what the assignee needs: kind (branch, change request, review,
+  fix, decision, merge, other), subject (a branch from its branching point to its tip, or the
+  owner's words), assignee (Bot or agent) and tool, the inputs taken from the configuration (the
+  tool's agent, prompt, rules, governing files), state, outcome and evidence.
+- No new table; the ledger stops being "not an executor".
+
+## Phase 2: tools take tasks
+- Each adapter (review, fix, Chief of Staff decision, merge, plan job) is given one task and
+  answers with its outcome and evidence on that task. Plans and jobs stay the transport to the
+  machines.
+
+## Phase 3: the loop assigns tasks
+- A routine step's outcome or the Chief of Staff's decision creates and assigns the next task.
+  A routine run is the chain of tasks of one subject; its state is read from them.
+- Decisions read the subject's tasks (its standing review, fixes since), never a commit (done
+  in 5cba24b and 22b0489 for decisions and merges).
+
+## Phase 4: change requests are tasks (per Q4)
+
+## Phase 5: the right panel, histories and the Chief's narration show tasks; runs in flight
+move per Q5; README, user guide, known issues.
+
+## Scope Guard
+| Item | Status |
+|---|---|
+| Q2-Q5 answered | open |
+| Phases 1-5 | not started |
+
 # Action plan: take bot-integration into main; lean test suite (owner, 2026-10-28 19:00)
 
 Owner: "apply all your advices"; "no ceremonial and theatrics tests"; "no tests against issues

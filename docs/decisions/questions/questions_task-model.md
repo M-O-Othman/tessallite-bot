@@ -1,6 +1,6 @@
 # Tasks as the unit the Bots are assigned (owner, 28 Oct 2026)
 
-Status: open, for the owner.
+Status: Q1 answered by the owner (28 Oct); Q2 to Q5 open.
 
 The owner: "the bots are supposed to be assigned tasks; tasks can be a branch (from branching
 point to tip), a change request (add a button) or whatever. I do not like the concept of a
@@ -27,6 +27,10 @@ commit: parallel lanes work and things can break."
 - B. Keep routine runs for branches and plans for change requests; only make both visible as
   tasks in the panel and the history.
 
+Answer (owner, 28 Oct): "the concept of task as unit of work: a task is given to an agent and
+a tool with supporting information from the configuration; the loop is simply the assignment of
+tasks based on the loop and the Chief of Staff's decisions." This is option A.
+
 ## Q2. Where commits remain
 
 Under either option, git still needs exact commits at two points: what a review read, and what
@@ -43,3 +47,16 @@ and goes back to review for only the new part.
 - A. One Bot works a task at a time; a second lane on the same branch is a separate task on its
   own branch, merged into the first by the Chief of Staff. Recommended.
 - B. Several Bots may work one branch task at once; the task records each Bot's part.
+
+## Q4. A change request ("add a button")
+
+- A. A change request is a task of its own kind: a fixer Bot implements it on a new branch;
+  that branch then becomes a branch task and follows its routine (review if the routine has
+  one, the Chief of Staff's decision, merge). Recommended.
+- B. As today: a plan the owner starts from the conversation, outside any routine.
+
+## Q5. Runs in flight at the change
+
+- A. At the deployment, each open routine run becomes its branch task, at the step it is in,
+  with its history; nothing is restarted. Recommended.
+- B. Runs in flight finish on the current code; only new work uses tasks.
