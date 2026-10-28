@@ -1,3 +1,14 @@
+## OPEN: a Chief of Staff decision step with no review report fails instead of deciding
+
+On VM 1 (28 Oct 17:35) `tessallite_bot_loop` was changed so that its first step,
+`branch_queued`, is a Chief of Staff decision (needs_review, needs_fix, ready_to_merge, unclear).
+`loop_adapters.decide` reads the run's review report first (`_report_text`) and raises "this step
+needs a saved review report, and the run has none" for a branch that has not been reviewed, so
+the step fails through its retries and a newly enrolled branch never reaches its review. The
+decision prompt also carries neither the branch tip nor the SHA the report covers, so the Chief
+cannot check "the exact current pushed commit" the step asks for (the merge still refuses a SHA
+other than the reviewed one, `loop_git`). Until fixed, a routine starts with the review step.
+
 ## FIXED: agents started subagents, each in a worktree of its own
 
 On 28 Oct the fixers' Codex and Claude sessions started subagents, and each subagent worked in an
