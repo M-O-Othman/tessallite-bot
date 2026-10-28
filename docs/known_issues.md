@@ -1,3 +1,14 @@
+## FIXED (2026-10-28): every merge was handled twice
+
+- On VM 1 at 14:07 the merge of `enhancement` into `bot-integration` recorded "enhancement merged;
+  waiting for review" twice. `loop_driver._run_threaded` applies a merge's consequences (untrust
+  the integration branch, open or extend the batch, queue its review) before the step is recorded,
+  so a crash cannot leave it trusted; `_finish` then applied them again. The batch had a guard
+  against the second pass (`merge_batch.note_merge`), the trust record did not.
+- Fixed: `_finish(..., handled=True)` for a merge skips the second pass. Guard:
+  `tests/test_merge_batch.py` `test_a_merge_untrusts_the_integration_branch_once` (fails without
+  the fix). Tier: T1.
+
 ## FIXED: a settings section the program does not read was accepted without a word
 
 `config.load` reads only the sections it knows and ignores any other top-level table, so a

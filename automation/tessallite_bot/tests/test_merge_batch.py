@@ -58,6 +58,15 @@ class TestMergeBatches(LoopCase):
         trust = scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")
         self.assertEqual((trust["trusted"], trust["sha"]), (True, SHA))
 
+    def test_a_merge_untrusts_the_integration_branch_once(self):
+        # seen on VM 1, 28 Oct: every merge recorded "merged; waiting for review" twice
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "task-a", sha=SHA, start_event="merge",
+                              context={"head_sha": SHA})
+        self.run_driver(BatchWork({"loop-integration": ["waived"]}))
+        reasons = [row["detail_json"] for row in self.coordinator.db.execute(
+            "SELECT detail_json FROM events WHERE kind = 'integration_trust' ORDER BY id")]
+        self.assertEqual(sum("task-a merged; waiting for review" in r for r in reasons), 1)
+
     def test_a_branch_ready_after_the_batch_closed_waits_for_the_review(self):
         scenario_runs.enqueue(self.coordinator, "loop", "default", "task-a", sha=SHA)
         fake = BatchWork({"task-a": ["ready"], "loop-integration": ["needs_fix"]})
@@ -177,7 +186,7 @@ class TestLateBranchesJoin(LoopCase):
         merge_batch.note_merge(self.coordinator, self.scenario, "default", branch="task-a",
                                merged_sha="d" * 40, start_sha=TRUSTED)
         merge_batch.note_merge(self.coordinator, self.scenario, "default", branch="task-a",
-                               merged_sha="d" * 40, start_sha=TRUSTED)   # the same merge, handled twice
+                               merged_sha="d" * 40, start_sha=TRUSTED)   # the same merge, recorded again
         self.assertTrue(merge_batch.close_if_done(self.coordinator, self.scenario, "default",
                                                   merging=False, waiting=False))
         # the review waits (a provider error); another branch becomes ready and may still join

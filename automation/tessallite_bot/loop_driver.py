@@ -104,8 +104,13 @@ class LoopDriver:
             self.coordinator.db.commit()
 
     def _finish(self, task: dict[str, Any], word_or_outcome: str, evidence: dict[str, Any],
-                patch: dict[str, Any] | None = None, *, literal: bool = False) -> None:
-        """Complete a step.  Adapters report 'ok'/'fail'; decisions report a declared outcome."""
+                patch: dict[str, Any] | None = None, *, literal: bool = False,
+                handled: bool = False) -> None:
+        """Complete a step.  Adapters report 'ok'/'fail'; decisions report a declared outcome.
+
+        ``handled``: the outcome's consequences were already applied (a merge applies them before
+        the step is recorded), so they are not applied a second time.
+        """
         outcome = word_or_outcome
         if not literal:
             words = ADAPTER_OUTCOMES[self._adapter(task["tool"]) or ""]
@@ -117,7 +122,8 @@ class LoopDriver:
             self._release(task, str(exc))
             return
         self._activity(task, f"{task['tool']} finished: {outcome}", outcome=outcome)
-        self._after_outcome(task, outcome, evidence, patch or {})
+        if not handled:
+            self._after_outcome(task, outcome, evidence, patch or {})
 
     def _after_outcome(self, task: dict[str, Any], outcome: str, evidence: dict[str, Any],
                        patch: dict[str, Any]) -> None:
@@ -599,7 +605,7 @@ class LoopDriver:
                 # untrust the integration branch and queue its review before the merge step is
                 # recorded done, so a crash in between can never leave it trusted
                 self._after_outcome(task, ADAPTER_OUTCOMES["git_merge"][0], evidence, {})
-                self._finish(task, "ok", evidence, {"merged_sha": evidence["merged_sha"]})
+                self._finish(task, "ok", evidence, {"merged_sha": evidence["merged_sha"]}, handled=True)
         except loop_adapters.ProviderError as exc:
             if self._decide_by_policy(task, exc.line):
                 return

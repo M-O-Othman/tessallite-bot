@@ -55,7 +55,7 @@ def note_merge(coordinator: "Coordinator", scenario: "ScenarioDefinition", proje
     if batch is not None:
         context = batch["context"]
         if context.get("batch_tip") == merged_sha:
-            return   # this merge is already recorded (the outcome is handled twice)
+            return   # this merge is already recorded
         scenario_runs.note(coordinator, batch["run_id"], {
             "batch_open": True, "batch_tip": merged_sha,
             "batch_branches": [*context.get("batch_branches", []), branch]})
