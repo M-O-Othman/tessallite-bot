@@ -504,16 +504,54 @@ def transient_error(result: dict[str, Any]) -> str:
 
 # -- decision (run in the driver's worker threads) ------------------------------
 
+def current_review(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any] | None:
+    """The branch's latest review task while it still stands: no fix task has pushed to the
+    branch since, in this run or an earlier run of the routine.  Parallel lanes move a branch,
+    so the task record decides, not a commit.  {"report_path", "counts", "head_sha"} or None."""
+    context = task["context"]
+    if context.get("report_path") and Path(context["report_path"]).is_file():
+        return {k: context.get(k) for k in ("report_path", "counts", "head_sha")}
+    tools = coordinator.config.tools
+    adapter = lambda tool: tools[tool].adapter if tool in tools else ""
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT h.tool, h.outcome, h.evidence_json, r.context_json FROM scenario_history h "
+            "JOIN scenario_runs r ON r.id = h.run_id WHERE r.scenario = ? AND r.project = ? AND r.subject = ? "
+            "ORDER BY h.id DESC", (task["scenario"], task["project"], task["branch"])).fetchall()
+    for tool, outcome, evidence_json, run_context in rows:
+        if adapter(tool) == "fixer_bot" and outcome == "pushed":
+            return None   # a fix landed after every earlier review: none of them stands
+        if adapter(tool) == "gpt_bridge" and outcome == "reported":
+            evidence = json.loads(evidence_json or "{}")
+            report = evidence.get("report")
+            if report and Path(report).is_file():
+                return {"report_path": report, "counts": evidence.get("counts"),
+                        "head_sha": json.loads(run_context or "{}").get("head_sha")}
+            return None
+    return None
+
+
 def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     config = coordinator.config
     scenario = config.scenarios[task["scenario"]]
-    report = _report_text(task["context"])
+    review = current_review(coordinator, task)
     outcomes = list(task["outcomes"])
+    if review is None:
+        # no review stands for the branch: an outcome the rules guard by findings needs one
+        policy = scenario.policy
+        guarded = set(policy.approving_outcomes + policy.clean_outcomes + policy.waiver_outcomes) if policy else set()
+        outcomes = [o for o in outcomes if o not in guarded]
+        if not outcomes:
+            raise ConfigError("this step needs a current review of the branch, and there is none")
+        report = settings()["prompts"]["decision_no_report"].strip()
+    else:
+        report = Path(review["report_path"]).read_text(encoding="utf-8", errors="replace")
     integration = bool(scenario.integration_branch and task["branch"] == scenario.integration_branch)
     prompt = _render(
         "decision", scenario=scenario.name, repository=task["project"], branch=task["branch"],
         integration_note=" (the scenario's integration branch)" if integration else "",
-        task=task["task"], outcomes=", ".join(outcomes), rules=_rules(scenario.policy), report=report,
+        task=task["task"], outcomes=", ".join(outcomes),
+        rules=_rules(scenario.policy), report=report,
     )
     folder = config.paths.local_work_dir / "decisions" / uuid.uuid4().hex
     folder.mkdir(parents=True, mode=0o700)
@@ -538,17 +576,22 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
     reason = str(answer.get("reason", ""))[:2000]
     claimed = answer.get("counts") if isinstance(answer.get("counts"), dict) else {}
     measured = severity_counts(report)
-    stated = task["context"].get("counts") or {}
+    stated = (review or {}).get("counts") or {}
     # the strictest of the report's stated totals, its labelled lines and the Chief of Staff's count
     counts = {s: max(measured[s], int(stated.get(s, 0) or 0), int(claimed.get(s, 0) or 0))
               for s in ALL_SEVERITIES}
     if chosen not in outcomes:
-        chosen, note = (scenario.policy.fallback_outcome if scenario.policy else ""), f"{chosen!r} is not a declared outcome"
+        fallback = scenario.policy.fallback_outcome if scenario.policy else ""
+        chosen, note = (fallback if fallback in outcomes else ""), f"{chosen!r} is not an allowed outcome"
         if not chosen:
             raise ConfigError(f"the Chief of Staff chose {answer.get('outcome')!r}, which this step does not declare")
     else:
         chosen, note = guard(scenario.policy, chosen, counts, reason)
     (folder / "decision.json").write_text(json.dumps(answer, indent=2), encoding="utf-8")
     evidence = {"decision": answer.get("outcome"), "final": chosen, "reason": reason, "counts": counts,
-                "overridden": note or None, "record": str(folder / "decision.json")}
+                "overridden": note or None, "record": str(folder / "decision.json"),
+                "report": review["report_path"] if review else None}
+    if review and review["report_path"] != task["context"].get("report_path"):
+        # an earlier run's review stands for this run: the next steps act on it
+        evidence["carried"] = review
     return chosen, evidence

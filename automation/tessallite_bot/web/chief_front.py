@@ -13,6 +13,7 @@ conversation, a facts snapshot and the action catalogue, and returns
 * ``run_plan``       becomes a plan preview card; the owner's Start work button starts it
 * ``design_routine`` is checked by the configuration loader and drawn as a routine card;
                      Save writes it, Change asks what to change, Discard drops it
+* ``show_routine``   draws a saved routine as it is now (no buttons)
 * ``ask_owner``      becomes a question card; the button sends its option's words as the
                      owner's reply
 * ``pause_work``     becomes a decision card; the owner's button drains the service (nothing new

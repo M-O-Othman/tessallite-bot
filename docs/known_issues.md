@@ -46,16 +46,22 @@ disk), and the suite carried ceremonial and duplicate tests. Fix: `tests/conftes
 test folders in `/dev/shm`; ceremonial, duplicate and cannot-regress tests removed; the suite
 runs in parallel (`pytest-xdist`, `-n auto` in `pyproject.toml`): about 22 s for 396 tests.
 
-## OPEN: a Chief of Staff decision step with no review report fails instead of deciding
+## FIXED: a Chief of Staff decision step with no review report fails instead of deciding
 
-On VM 1 (28 Oct 17:35) `tessallite_bot_loop` was changed so that its first step,
-`branch_queued`, is a Chief of Staff decision (needs_review, needs_fix, ready_to_merge, unclear).
-`loop_adapters.decide` reads the run's review report first (`_report_text`) and raises "this step
-needs a saved review report, and the run has none" for a branch that has not been reviewed, so
-the step fails through its retries and a newly enrolled branch never reaches its review. The
-decision prompt also carries neither the branch tip nor the SHA the report covers, so the Chief
-cannot check "the exact current pushed commit" the step asks for (the merge still refuses a SHA
-other than the reviewed one, `loop_git`). Until fixed, a routine starts with the review step.
+On VM 1 (28 Oct 17:35) the owner made `branch_queued` of `tessallite_bot_loop` a Chief of Staff
+decision. `loop_adapters.decide` required a review report on the run and raised without one, so a
+newly enrolled branch failed its first step; this lane put the step back on the review at 17:47,
+which undid the owner's change on the Automation page. Fix: the decision stands on the branch's
+latest review task while no fix task has pushed to the branch since, in this run or an earlier
+run of the routine (`loop_adapters.current_review`); an earlier run's review travels with the run
+to the next steps. With no standing review, only outcomes the rules do not guard by findings are
+offered, so an unreviewed branch cannot be sent to merge. The owner's change was restored.
+
+## FIXED: the Chief of Staff could not draw a saved routine again
+
+The chat drew a routine only as a proposal (`design_routine`, with Save, Change and Discard).
+Asked to show a saved routine, the Chief of Staff had no way to draw it. Fix: action
+`show_routine` draws the saved routine as it is now.
 
 ## FIXED: agents started subagents, each in a worktree of its own
 

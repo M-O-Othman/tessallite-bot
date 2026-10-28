@@ -504,6 +504,13 @@ class TestRoutineDesign(ConversationCase):
         self.assertFalse(routines.is_on(self.db, "review_only"), "a saved routine starts switched off")
         self.assertIn("switched off", self.entries()[-1]["text"])
 
+    def test_a_saved_routine_is_drawn_again_as_saved(self):
+        chief_front.decide(self.coordinator, self.propose(REVIEW_ONLY)["id"], "save")
+        with self.model_says("Here it is.", {"type": "show_routine", "name": "review_only"}):
+            chief_front.submit(self.coordinator, "default", "show me the review only flow", background=False)
+        drawn = self.entries()[-1]["cards"][0]["definition"]
+        self.assertEqual([s["event"] for s in drawn["steps"]], ["review", "decide"])
+
     def test_switched_on_only_when_the_owner_asked(self):
         card = self.propose(REVIEW_ONLY, switch_on=True)
         chief_front.decide(self.coordinator, card["id"], "save")

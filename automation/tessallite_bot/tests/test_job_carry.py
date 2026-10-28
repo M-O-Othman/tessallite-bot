@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import time
 from pathlib import Path
 
@@ -329,6 +330,40 @@ class TestProviderLimitWithAResetTime(LoopCase):
                 loop_adapters.decide(self.coordinator, task)
         self.assertIn("usage limit", caught.exception.line)
 
+    def test_a_decision_stands_on_the_branchs_latest_review_until_a_fix_is_pushed(self):
+        from unittest import mock
+        from types import SimpleNamespace
+        prompts = []
+
+        def chief(agent, context, cwd):
+            prompts.append(Path(context.prompt_file).read_text())
+            return SimpleNamespace(exit_code=0, timed_out=False, message='{"outcome": "ready", "reason": "fine"}')
+
+        def decide():
+            run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40, start_event="assess")
+            task = scenario_runs.claim(self.coordinator, "chief")
+            with mock.patch.object(harness_limits, "run_agent", chief):
+                outcome, evidence = loop_adapters.decide(self.coordinator, task)
+            self.coordinator.db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (run["id"],))
+            return run["id"], outcome, evidence
+
+        def history(run_id, tool, outcome, evidence):
+            self.coordinator.db.execute(
+                "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+                "VALUES (?,?,?,?,?,?,?)", (run_id, "now", "step", tool, outcome, "next", json.dumps(evidence)))
+            self.coordinator.db.commit()
+
+        first, outcome, _ = decide()   # never reviewed: approval is not offered
+        self.assertEqual(outcome, "needs_fix")
+        self.assertNotIn("ready", prompts[-1].split("Allowed outcomes")[1].splitlines()[0])
+        report = self.tmp / "report.md"
+        report.write_text("REVIEW_SEVERITIES: CRITICAL=0 HIGH=0 MEDIUM=0 LOW=0\n")
+        history(first, "review", "reported", {"report": str(report), "counts": {"HIGH": 0}})
+        _, outcome, evidence = decide()   # an earlier run's review stands for the branch
+        self.assertEqual((outcome, evidence["carried"]["report_path"]), ("ready", str(report)))
+        history(first, "fixer", "pushed", {})
+        _, outcome, _ = decide()   # a fix pushed since: the review no longer stands
+        self.assertEqual(outcome, "needs_fix")
 
 class TestPolicyDecidesWhenTheChiefIsUnavailable(LoopCase):
     def _decide(self, report_text: str, start: str = "assess", branch: str = "demo"):

@@ -189,6 +189,13 @@ It asks a few questions until it knows the project, the steps, where each outcom
 the rules, then shows the routine as a drawn flow with **Save**, **Change** and **Discard**.
 Nothing is saved until you press Save; a saved routine is switched off until you switch it on
 (Routines panel) or ask the Chief of Staff to. To change a routine, say what should change.
+Ask to see a routine ("show me the tessallite bot loop") and the Chief of Staff draws it as
+saved now.
+
+A Chief of Staff step that decides on review findings reads the branch's latest review while
+no fix has been pushed to the branch since, also from an earlier run of the routine. Without
+such a review it cannot choose an outcome that needs one (for example ready to merge); it can
+send the branch for review.
 
 **The Automation page** draws each routine as boxes and labelled arrows. Select a box to edit
 its task, who does it and where each outcome leads; with no box selected the side panel holds

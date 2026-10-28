@@ -15,6 +15,7 @@ from .. import (config_store, config_watch, conversation, loop_enrol, loop_git, 
                routine_design, routines, scenario_runs, service_state, team_names)
 from ..config import ConfigError
 from ..config_sections import model_value
+from ..scenario_defs import describe_scenario
 from . import chat
 from .routes_plans import run_preview
 
@@ -268,6 +269,22 @@ def _routine_card(coordinator: "Coordinator", project: str | None, action: dict[
          details={"routine": name})
 
 
+def _show_routine(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """Draw a saved routine as it is now; nothing to save or change."""
+    name = str(action.get("name") or "").strip()
+    scenario = coordinator.config.scenarios.get(name)
+    if scenario is None or (project and project not in scenario.projects):
+        known = ", ".join(s.name for s in coordinator.config.scenarios.values()
+                          if not project or project in s.projects) or "none"
+        say(coordinator, project, "chief", f"There is no routine named {name!r} here. Routines: {known}.")
+        return
+    state = "switched on" if routines.is_on(coordinator.db, name) else "switched off"
+    say(coordinator, project, "chief", f"The **{name.replace('_', ' ')}** routine as saved ({state}):",
+        cards=[{"type": "routine", "name": name, "definition": describe_scenario(scenario),
+                "tools": routine_design.catalogue(coordinator, project)["tools"]}],
+        details={"routine": name})
+
+
 def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[str, Any]],
            message: str) -> None:
     for action in actions[:MAX_ACTIONS]:
@@ -291,6 +308,8 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
             _model_card(coordinator, project, action)
         elif kind == "design_routine":
             _routine_card(coordinator, project, action)
+        elif kind == "show_routine":
+            _show_routine(coordinator, project, action)
         elif kind == "ask_owner":
             _question_card(coordinator, project, action)
         elif kind == "set_bot_roles":

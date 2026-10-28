@@ -101,6 +101,9 @@ actions = """
     instead of only in text: each option becomes a button, and pressing it sends its "say"
     words to you as the owner's message. Make each "say" a complete instruction you can act
     on. Put your recommendation first.
+{"type": "show_routine", "name": "<routine id>"}
+    Draw a saved routine as it is now, when the owner asks to see a routine, its flow or its
+    diagram. Use it instead of describing the steps in text.
 {"type": "design_routine", "name": "<routine id: letters, digits, _ or ->", "switch_on": false,
  "routine": {"description": "<one sentence>", "projects": ["<project id>"],
              "start_event": "<first step's name>", "integration_branch": "<branch or null>",
