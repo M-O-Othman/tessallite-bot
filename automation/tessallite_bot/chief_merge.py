@@ -40,9 +40,11 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
     scenario = config.scenarios[task["scenario"]]
     if not scenario.integration_branch:
         raise ConfigError(f"scenario {scenario.name!r} has no integration_branch to merge into")
-    sha = task["context"].get("head_sha")
+    # the branch as the run last recorded it: what its review read or its fix pushed, or, in a
+    # routine without either, the state it was enrolled at
+    sha = task["context"].get("head_sha") or task["context"].get("submitted_sha")
     if not sha:
-        raise ConfigError("the run has no reviewed SHA to merge")
+        raise ConfigError("the run has not recorded which state of the branch to merge")
     decided = {f: side for f, side in (task["context"].get("merge_resolutions") or {}).items() if side in SIDES}
     repo = loop_git.local_checkout(config, task["project"])
     work = config.paths.local_work_dir / "merges" / f"{task['run_id']}-{uuid.uuid4().hex[:8]}"

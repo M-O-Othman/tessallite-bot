@@ -184,11 +184,11 @@ class TestDeepConflicts(LoopCase):
         self.assertEqual((run["state"], run["event"], run["context"]["owner_change"]), ("QUEUED", "fix", "Round half up."))
 
     def test_new_commits_after_convergence_are_reviewed_alone_never_the_whole_branch(self):
-        from tessallite_bot.models import ConfigError
+        from tessallite_bot.loop_git import BranchMoved
         fake = BatchWork({})
 
         def moved(coordinator, task):
-            raise ConfigError("branch task-a moved after its review (aaaa reviewed, bbbb now)")
+            raise BranchMoved("branch task-a moved since this run recorded it")
         fake.merge = moved
         self.run_driver(fake, passes=2)
         self.assertEqual(fake.reviewed, [("task-a", SHA)], "the review starts from the converged commit")

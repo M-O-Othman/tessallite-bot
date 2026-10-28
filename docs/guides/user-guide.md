@@ -192,10 +192,11 @@ Nothing is saved until you press Save; a saved routine is switched off until you
 Ask to see a routine ("show me the tessallite bot loop") and the Chief of Staff draws it as
 saved now.
 
-A Chief of Staff step that decides on review findings reads the branch's latest review while
-no fix has been pushed to the branch since, also from an earlier run of the routine. Without
-such a review it cannot choose an outcome that needs one (for example ready to merge); it can
-send the branch for review.
+A routine need not contain a review. A Chief of Staff step reads the branch's latest review
+while no fix has been pushed to the branch since (also from an earlier run of the routine), and
+the routine's rules then hold it to that review's findings; with no such review it decides by
+the step's task. A merge takes the branch as the run last saw it and stops when another lane
+pushed to the branch since; the routine then starts again for the new work.
 
 **The Automation page** draws each routine as boxes and labelled arrows. Select a box to edit
 its task, who does it and where each outcome leads; with no box selected the side panel holds

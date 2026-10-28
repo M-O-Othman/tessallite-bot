@@ -71,10 +71,15 @@ class TestCleanMerge(AttendedMerge):
         self.assertEqual(len(self.prompts), 1, "the Chief of Staff attended the merge")
         self.assertEqual(result["resolved_by"], "none")
 
+
+    def test_a_routine_without_a_review_merges_the_branch_as_enrolled(self):
+        self.answers = [self.merged()]
+        result = self.attend(context={"head_sha": None, "submitted_sha": self.sha})
+        self.assertEqual(self.remote("loop-integration"), result["merged_sha"])
     def test_refuses_unreviewed_commits_and_protected_targets(self):
         with self.assertRaises(ConfigError) as drift:
             self.attend(sha="c" * 40)
-        self.assertIn("moved after its review", str(drift.exception))
+        self.assertIsInstance(drift.exception, loop_git.BranchMoved)
         repository = SimpleNamespace(protected_branches=("main",), base_branch="main")
         with mock.patch.object(type(self.config), "repository", lambda _self, name: repository):
             with self.assertRaises(ConfigError) as protected:

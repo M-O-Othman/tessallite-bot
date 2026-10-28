@@ -54,8 +54,10 @@ newly enrolled branch failed its first step; this lane put the step back on the 
 which undid the owner's change on the Automation page. Fix: the decision stands on the branch's
 latest review task while no fix task has pushed to the branch since, in this run or an earlier
 run of the routine (`loop_adapters.current_review`); an earlier run's review travels with the run
-to the next steps. With no standing review, only outcomes the rules do not guard by findings are
-offered, so an unreviewed branch cannot be sent to merge. The owner's change was restored.
+to the next steps. A routine need not review: without a standing review the Chief of Staff decides
+by the step's task. The merge step merges the branch as the run last recorded it (its review, its
+fix's push, or its enrolment) and refuses when another lane pushed since (`loop_git.BranchMoved`).
+The owner's change was restored.
 
 ## FIXED: the Chief of Staff could not draw a saved routine again
 

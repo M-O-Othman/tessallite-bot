@@ -14,7 +14,7 @@ from .branches import is_protected, protected_set, sanitize_ref
 from .config import Config
 from .models import ConfigError
 
-__all__ = ["local_checkout", "fetch", "remote_sha", "is_ancestor", "review_base", "review_diff", "OpenMerge",
+__all__ = ["BranchMoved", "local_checkout", "fetch", "remote_sha", "is_ancestor", "review_base", "review_diff", "OpenMerge",
            "open_merge", "take_side", "index_entries", "blob", "unstaged", "commit_and_push", "close_merge",
            "copy_branch", "prune_merge_worktrees"]
 
@@ -99,6 +99,11 @@ def review_diff(repo: str, base_branch: str, head_sha: str, limit: int, *, also:
     return base_sha, diff
 
 
+class BranchMoved(ConfigError):
+    """The branch moved since the run recorded it (another lane pushed): merging it now would
+    bring in work no step of the run has seen."""
+
+
 @dataclass
 class OpenMerge:
     """A merge into the integration branch, started in its own worktree and not committed.
@@ -120,8 +125,9 @@ def open_merge(config: Config, project: str, repo: str, work_dir: Path,
     """Start merging exactly ``source_sha`` into ``target`` in ``work_dir``, without committing.
 
     ``target`` is created from the project's base branch when it does not exist yet.  The
-    source branch must still point at the reviewed SHA: a push after the review means the merge
-    would include unreviewed commits.  ``close_merge`` must follow, whatever happens.
+    source branch must still point at ``source_sha``, the state the run last recorded: a push
+    since then (another lane) would bring in work the run has not seen.  ``close_merge`` must
+    follow, whatever happens.
     """
     repository = config.repository(project)
     protected = protected_set(repository.protected_branches, config.worker.protected_branches)
@@ -130,9 +136,9 @@ def open_merge(config: Config, project: str, repo: str, work_dir: Path,
     fetch(repo)
     current = remote_sha(repo, source_branch)
     if current != source_sha:
-        raise ConfigError(
-            f"branch {source_branch} moved after its review ({source_sha[:12]} reviewed, "
-            f"{(current or 'missing')[:12]} now); refusing to merge unreviewed commits"
+        raise BranchMoved(
+            f"branch {source_branch} moved since this run recorded it ({source_sha[:12]} recorded, "
+            f"{(current or 'missing')[:12]} now); refusing to merge work the run has not seen"
         )
     existing = remote_sha(repo, target)
     start = existing or remote_sha(repo, repository.base_branch)

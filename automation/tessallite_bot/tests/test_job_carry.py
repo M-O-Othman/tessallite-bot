@@ -330,7 +330,7 @@ class TestProviderLimitWithAResetTime(LoopCase):
                 loop_adapters.decide(self.coordinator, task)
         self.assertIn("usage limit", caught.exception.line)
 
-    def test_a_decision_stands_on_the_branchs_latest_review_until_a_fix_is_pushed(self):
+    def test_a_decision_is_bound_by_the_branchs_review_only_while_it_stands(self):
         from unittest import mock
         from types import SimpleNamespace
         prompts = []
@@ -353,17 +353,17 @@ class TestProviderLimitWithAResetTime(LoopCase):
                 "VALUES (?,?,?,?,?,?,?)", (run_id, "now", "step", tool, outcome, "next", json.dumps(evidence)))
             self.coordinator.db.commit()
 
-        first, outcome, _ = decide()   # never reviewed: approval is not offered
-        self.assertEqual(outcome, "needs_fix")
-        self.assertNotIn("ready", prompts[-1].split("Allowed outcomes")[1].splitlines()[0])
+        first, outcome, _ = decide()   # no review in the routine: the Chief decides by the step
+        self.assertEqual(outcome, "ready")
+        self.assertIn("No review of this branch stands", prompts[-1])
         report = self.tmp / "report.md"
-        report.write_text("REVIEW_SEVERITIES: CRITICAL=0 HIGH=0 MEDIUM=0 LOW=0\n")
-        history(first, "review", "reported", {"report": str(report), "counts": {"HIGH": 0}})
-        _, outcome, evidence = decide()   # an earlier run's review stands for the branch
-        self.assertEqual((outcome, evidence["carried"]["report_path"]), ("ready", str(report)))
+        report.write_text("- [HIGH] F1: a.py:1 - Broken. Why.\nREVIEW_SEVERITIES: CRITICAL=0 HIGH=1 MEDIUM=0 LOW=0\n")
+        history(first, "review", "reported", {"report": str(report), "counts": {"HIGH": 1}})
+        _, outcome, evidence = decide()   # an earlier run's review stands: its HIGH finding binds
+        self.assertEqual((outcome, evidence["carried"]["report_path"]), ("needs_fix", str(report)))
         history(first, "fixer", "pushed", {})
-        _, outcome, _ = decide()   # a fix pushed since: the review no longer stands
-        self.assertEqual(outcome, "needs_fix")
+        _, outcome, _ = decide()   # a fix pushed since: that review no longer stands
+        self.assertEqual(outcome, "ready")
 
 class TestPolicyDecidesWhenTheChiefIsUnavailable(LoopCase):
     def _decide(self, report_text: str, start: str = "assess", branch: str = "demo"):

@@ -675,7 +675,7 @@ class TestRecovery(LoopCase):
         scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
         task = self.claim()
         scenario_runs.restart(self.coordinator, task["run_id"], task["claim_token"],
-                              "branch demo moved after its review", "queued")
+                              "branch demo moved since this run recorded it", "queued")
         run = scenario_runs.list_runs(self.coordinator, "default")[0]
         self.assertEqual((run["state"], run["event"]), ("QUEUED", "queued"))
 

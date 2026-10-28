@@ -330,10 +330,10 @@ Answer with one JSON object and nothing else:
 {{"outcome": "<one allowed outcome>", "counts": {{"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}}, "reason": "<one or two plain sentences>"}}
 """
 
-# the decision's report section when no review of the branch stands (none yet, or a fix since)
+# the decision's report section when no review of the branch stands
 decision_no_report = """
-No current review of this branch: none was saved, or a fix was pushed after the last one.
-Outcomes that need review evidence are not offered.
+No review of this branch stands in this routine: the routine has none, none has run yet, or a
+fix was pushed after the last one. Decide by the step task.
 """
 
 fix = """

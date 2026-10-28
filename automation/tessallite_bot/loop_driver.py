@@ -704,8 +704,9 @@ class LoopDriver:
             self._retry_transient(task, str(exc), {"transient": exc.line,
                                                    "retry_at": moment.isoformat() if moment else None})
         except ConfigError as exc:
-            if adapter == "chief_merge" and "moved after its review" in str(exc):
-                # new commits since the converged review: only they are reviewed, never the whole branch
+            if adapter == "chief_merge" and isinstance(exc, loop_git.BranchMoved):
+                # new commits since the run recorded the branch: the routine starts again for
+                # them alone (a review reads only what is new), never the whole branch
                 definition = self.coordinator.config.scenarios[task["scenario"]]
                 scenario_runs.restart(self.coordinator, task["run_id"], task["claim_token"], str(exc),
                                       definition.start_event, {
