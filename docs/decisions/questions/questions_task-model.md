@@ -1,6 +1,6 @@
 # Tasks as the unit the Bots are assigned (owner, 28 Oct 2026)
 
-Status: Q1 answered by the owner (28 Oct); Q2 to Q5 open.
+Status: Q1 and Q2 answered by the owner (28 Oct); Q3 to Q6 open.
 
 The owner: "the bots are supposed to be assigned tasks; tasks can be a branch (from branching
 point to tip), a change request (add a button) or whatever. I do not like the concept of a
@@ -42,6 +42,10 @@ and goes back to review for only the new part.
 - A. As proposed. Recommended.
 - B. Other (owner to say).
 
+Answer (owner, 28 Oct): "commits, review findings, branches, repo are the task's optional
+context (information); the agent decides what tool to use for the task, and so on." A task is an
+instruction to an agent; the context is attached when there is any, and nothing requires it.
+
 ## Q3. Parallel lanes on one task
 
 - A. One Bot works a task at a time; a second lane on the same branch is a separate task on its
@@ -60,3 +64,11 @@ and goes back to review for only the new part.
 - A. At the deployment, each open routine run becomes its branch task, at the step it is in,
   with its history; nothing is restarted. Recommended.
 - B. Runs in flight finish on the current code; only new work uses tasks.
+
+## Q6. What a routine step names, now that the agent chooses its tool
+
+- A. A step names the task (its instruction), who takes it (a role, such as reviewer or fixer,
+  or a Bot) and its outcomes. The configuration lists the tools each agent may use; the agent
+  chooses among them. The guards stay inside the tools, whoever calls them (a merge only onto
+  the integration branch, never force-pushed, never onto a protected branch). Recommended.
+- B. A step may still pin one tool; without one the agent chooses.

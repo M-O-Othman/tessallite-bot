@@ -1,21 +1,23 @@
 # Action plan: tasks as the unit of work (owner, 28 Oct 2026)
 
-Status: waiting for Q2 to Q5 (docs/decisions/questions/questions_task-model.md); no code yet.
+Status: Q1 and Q2 answered; waiting for Q3 to Q6 (docs/decisions/questions/questions_task-model.md);
+no code yet.
 
-Owner's model: a task is given to an agent and a tool, with the supporting information from the
-configuration; the loop is only the assignment of tasks, by the routine and the Chief of Staff.
+Owner's model: a task is an instruction given to an agent, with supporting information from the
+configuration. Commits, review findings, branches and the repository are optional context. The
+agent decides which tool to use. The loop is only the assignment of tasks, by the routine and
+the Chief of Staff's decisions.
 
 ## Phase 1: the task record is the work order
-- work_tasks (task_ledger) carries what the assignee needs: kind (branch, change request, review,
-  fix, decision, merge, other), subject (a branch from its branching point to its tip, or the
-  owner's words), assignee (Bot or agent) and tool, the inputs taken from the configuration (the
-  tool's agent, prompt, rules, governing files), state, outcome and evidence.
-- No new table; the ledger stops being "not an executor".
+- work_tasks (task_ledger) carries: the instruction, the assignee (a Bot or agent), optional
+  context (repository, branch, commits, review findings, earlier tasks), the configuration's
+  supporting information for that agent (its tools, rules, governing files), state, outcome and
+  evidence. No new table; the ledger stops being "not an executor".
 
-## Phase 2: tools take tasks
-- Each adapter (review, fix, Chief of Staff decision, merge, plan job) is given one task and
-  answers with its outcome and evidence on that task. Plans and jobs stay the transport to the
-  machines.
+## Phase 2: agents take tasks and choose tools
+- The agent is given the task and the tools the configuration allows it (per Q6) and answers
+  with an outcome and evidence on the task. The guards stay inside the tools (merge target,
+  no force push, protected branches). Plans and jobs stay the transport to the machines.
 
 ## Phase 3: the loop assigns tasks
 - A routine step's outcome or the Chief of Staff's decision creates and assigns the next task.
@@ -31,7 +33,8 @@ move per Q5; README, user guide, known issues.
 ## Scope Guard
 | Item | Status |
 |---|---|
-| Q2-Q5 answered | open |
+| Q1, Q2 answered | done |
+| Q3-Q6 answered | open |
 | Phases 1-5 | not started |
 
 # Action plan: take bot-integration into main; lean test suite (owner, 2026-10-28 19:00)
