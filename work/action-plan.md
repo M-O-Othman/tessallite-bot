@@ -1,40 +1,57 @@
 # Action plan: tasks as the unit of work (owner, 28 Oct 2026)
 
-Status: Q1 and Q2 answered; waiting for Q3 to Q6 (docs/decisions/questions/questions_task-model.md);
-no code yet.
+Status: questions answered (docs/decisions/questions/questions_task-model.md); waiting for the
+owner's review of this plan before any code.
 
-Owner's model: a task is an instruction given to an agent, with supporting information from the
-configuration. Commits, review findings, branches and the repository are optional context. The
-agent decides which tool to use. The loop is only the assignment of tasks, by the routine and
-the Chief of Staff's decisions.
+Owner's model: a task is an instruction given to an agent, with supporting information from
+the configuration. Commits, review findings, branches and the repository are optional context.
+The agent decides which tools to use. The loop only assigns tasks, by the routine and the Chief
+of Staff's decisions. One Bot per task at a time; parallelism comes only from having several
+agents. The owner's commands to the Chief of Staff (stop the loop, retry, assign) are not tasks.
 
 ## Phase 1: the task record is the work order
-- work_tasks (task_ledger) carries: the instruction, the assignee (a Bot or agent), optional
-  context (repository, branch, commits, review findings, earlier tasks), the configuration's
-  supporting information for that agent (its tools, rules, governing files), state, outcome and
-  evidence. No new table; the ledger stops being "not an executor".
+- work_tasks (task_ledger) carries the instruction, the assignee (a Bot or agent), optional
+  context (repository, branch, its branching point, commits, review findings, the task it came
+  from), its steps, state, outcome and evidence. No new table; the ledger becomes the executor's
+  input instead of a record kept beside it.
+- A task's steps are free text the agent reports as it works (for example document
+  requirements, apply changes, test, deploy, raise a question); their names are not checked.
 
-## Phase 2: agents take tasks and choose tools
-- The agent is given the task and the tools the configuration allows it (per Q6) and answers
-  with an outcome and evidence on the task. The guards stay inside the tools (merge target,
-  no force push, protected branches). Plans and jobs stay the transport to the machines.
+## Phase 2: one way to give a task to an agent
+- The executor builds the agent's instructions from the task and its context plus what the
+  configuration gives that agent (agent rules, governing files, test rules, the tools it may
+  use), sends it through the existing plan and job transport, and records the agent's outcome,
+  steps and evidence on the task.
+- Reviews, fixes, Chief of Staff decisions and merges become tasks given this way; the
+  safety checks stay inside the code that pushes or merges (integration target, no force push,
+  protected branches, a branch moved by another lane since the task saw it).
+- A step "raise a question" becomes a question card for the owner; the answer goes back to the
+  same task.
 
 ## Phase 3: the loop assigns tasks
-- A routine step's outcome or the Chief of Staff's decision creates and assigns the next task.
-  A routine run is the chain of tasks of one subject; its state is read from them.
-- Decisions read the subject's tasks (its standing review, fixes since), never a commit (done
-  in 5cba24b and 22b0489 for decisions and merges).
+- A routine says, for each outcome, which task comes next and for whom (a role or a Bot); a
+  Chief of Staff decision chooses among them. A routine run is the chain of tasks for one piece
+  of work; the panel and histories read it from the tasks.
+- One Bot per task at a time: a Bot is assigned only when it has no running task.
 
-## Phase 4: change requests are tasks (per Q4)
+## Phase 4: change requests become tasks
+- The owner's request for a change ("add a button") becomes a task for a fixer Bot: create a
+  new branch from the current integration branch if one is defined, otherwise from main; apply
+  the change; test according to the rules; commit and push to the new branch. When it is
+  pushed, the branch enters the project's routine as its next task.
+- Commands (stop, pause, retry, assign, switch a routine) stay Chief of Staff actions, not tasks.
 
-## Phase 5: the right panel, histories and the Chief's narration show tasks; runs in flight
-move per Q5; README, user guide, known issues.
+## Phase 5: changes reach the next tasks
+- A saved change to routines or settings applies to tasks assigned after it; a running task
+  keeps what it started with and is not interrupted.
+- Right panel, branch history, Chief narration; README, user guide, known issues; tests that
+  can regress only.
 
 ## Scope Guard
 | Item | Status |
 |---|---|
-| Q1, Q2 answered | done |
-| Q3-Q6 answered | open |
+| Questions answered | done |
+| Plan reviewed by the owner | open |
 | Phases 1-5 | not started |
 
 # Action plan: take bot-integration into main; lean test suite (owner, 2026-10-28 19:00)

@@ -1,6 +1,6 @@
 # Tasks as the unit the Bots are assigned (owner, 28 Oct 2026)
 
-Status: Q1 and Q2 answered by the owner (28 Oct); Q3 to Q6 open.
+Status: answered by the owner (28 Oct); plan in work/action-plan.md.
 
 The owner: "the bots are supposed to be assigned tasks; tasks can be a branch (from branching
 point to tip), a change request (add a button) or whatever. I do not like the concept of a
@@ -52,6 +52,8 @@ instruction to an agent; the context is attached when there is any, and nothing 
   own branch, merged into the first by the Chief of Staff. Recommended.
 - B. Several Bots may work one branch task at once; the task records each Bot's part.
 
+Answer (owner): "one Bot per task at a time; parallelism is through the multiplicity of agents only."
+
 ## Q4. A change request ("add a button")
 
 - A. A change request is a task of its own kind: a fixer Bot implements it on a new branch;
@@ -59,11 +61,18 @@ instruction to an agent; the context is attached when there is any, and nothing 
   one, the Chief of Staff's decision, merge). Recommended.
 - B. As today: a plan the owner starts from the conversation, outside any routine.
 
+Answer (owner): requests to the Chief of Staff such as stop the loop, retry, or a task assignment
+are not tasks. "Add a button" becomes a task: create a new branch from the current integration
+branch if one is defined, otherwise from main; apply the change; test according to the rules;
+commit and push to the new branch.
+
 ## Q5. Runs in flight at the change
 
 - A. At the deployment, each open routine run becomes its branch task, at the step it is in,
   with its history; nothing is restarted. Recommended.
 - B. Runs in flight finish on the current code; only new work uses tasks.
+
+Answer (owner): the updates are picked up by the next tasks; tasks already running are not interrupted.
 
 ## Q6. What a routine step names, now that the agent chooses its tool
 
@@ -72,3 +81,6 @@ instruction to an agent; the context is attached when there is any, and nothing 
   chooses among them. The guards stay inside the tools, whoever calls them (a merge only onto
   the integration branch, never force-pushed, never onto a protected branch). Recommended.
 - B. A step may still pin one tool; without one the agent chooses.
+
+Answer (owner): a task can have steps; their names are not a concern. Known steps include
+document requirements, apply changes, test, deploy, raise a question.
