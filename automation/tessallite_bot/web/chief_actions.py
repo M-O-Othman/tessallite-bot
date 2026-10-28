@@ -11,7 +11,8 @@ import re
 import threading
 from typing import TYPE_CHECKING, Any
 
-from .. import config_store, config_watch, service_state, conversation, loop_enrol, loop_git, loop_questions, routine_design, routines, scenario_runs, team_names
+from .. import (config_store, config_watch, conversation, loop_enrol, loop_git, loop_questions, merge_owner,
+               routine_design, routines, scenario_runs, service_state, team_names)
 from ..config import ConfigError
 from ..config_sections import model_value
 from . import chat
@@ -300,6 +301,45 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
             _pause_card(coordinator, project, action.get("restart") is True)
         elif kind == "resume_work":
             _resume(coordinator, project)
+        elif kind == "request_branch_change":
+            _change_card(coordinator, project, action)
+        elif kind == "retry_held":
+            _held_card(coordinator, project, action)
+
+
+def _change_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """The owner described a change for a branch waiting at its merge: confirm before a fixer gets it."""
+    branch, change = str(action.get("branch") or "").strip(), str(action.get("change") or "").strip()
+    waiting = {w["branch"]: w for w in merge_owner.waiting(coordinator, project)}
+    if branch not in waiting or not change:
+        names = ", ".join(waiting) or "none"
+        say(coordinator, project, "chief", f"No branch I know of waits for a change with that name (waiting: {names}). "
+             "Tell me the branch and the change.")
+        return
+    say(coordinator, project, "decision",
+         f"Send **{branch}** back to a fixer with this change, instead of choosing a side?\n\n> {change[:1500]}",
+         decision={"options": [
+             {"id": "yes", "label": "Send it", "action": {"type": "branch_change", "run_id": waiting[branch]["run_id"],
+                                                         "change": change[:4000]}},
+             {"id": "no", "label": "Not now", "action": {"type": "none"}},
+         ]}, details={"branch": branch})
+
+
+def _held_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """The owner says a provider limit has ended: offer the held branches again."""
+    branch = str(action.get("branch") or "").strip() or None
+    held = [h for h in scenario_runs.held(coordinator, project) if not branch or h["branch"] == branch]
+    if not held:
+        say(coordinator, project, "chief", "No branch is held by a provider limit.")
+        return
+    names = ", ".join(f"**{h['branch']}**" for h in held)
+    say(coordinator, project, "decision",
+         f"{names} {'is' if len(held) == 1 else 'are'} held by a provider limit until "
+         f"{held[0]['held_until'][:16].replace('T', ' ')} UTC. Retry {'it' if len(held) == 1 else 'them'} now?",
+         decision={"options": [
+             {"id": "yes", "label": "Retry now", "action": {"type": "retry_held", "branch": branch}},
+             {"id": "no", "label": "Not now", "action": {"type": "none"}},
+         ]})
 
 
 def _pause_card(coordinator: "Coordinator", project: str | None, restart: bool) -> None:
@@ -391,6 +431,31 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
         threading.Thread(target=respond, daemon=True, kwargs={"source": "answer"}, args=(
             coordinator, project,
             f"On **{run['subject']}** the owner answered the fixer's question: {action['answer']}")).start()
+    elif kind == "merge_side":
+        say(coordinator, project, "chief",
+            merge_owner.choose(coordinator, int(action["run_id"]), str(action["file"]), str(action["side"])))
+    elif kind == "merge_change":
+        say(coordinator, project, "chief", merge_owner.change_pending(coordinator, int(action["run_id"])))
+    elif kind == "branch_change":
+        say(coordinator, project, "chief",
+            merge_owner.request_change(coordinator, int(action["run_id"]), str(action["change"])))
+    elif kind == "integration_round":
+        run = merge_owner.another_round(coordinator, int(action["run_id"]))
+        say(coordinator, project, "chief", f"**{run['subject']}** gets another fix round; merges still wait.")
+    elif kind == "integration_trust_as_is":
+        run = scenario_runs.get(coordinator, int(action["run_id"]))
+        repo = loop_git.local_checkout(coordinator.config, run["project"])
+        loop_git.fetch(repo)
+        tip = loop_git.remote_sha(repo, run["subject"])
+        if tip is None:
+            raise ValueError(f"{run['subject']} is not on the remote")
+        merge_owner.trust_as_is(coordinator, run["id"], tip)
+        say(coordinator, project, "chief", f"**{run['subject']}** is trusted as it is; merges continue.")
+    elif kind == "retry_held":
+        released = scenario_runs.clear_holds(coordinator, project, action.get("branch") or None)
+        say(coordinator, project, "chief",
+            ("Released " + ", ".join(f"**{b}**" for b in released) + "; each starts at its next turn.")
+            if released else "No branch was held any more.")
     elif kind == "drain_service":
         from .chief_front import _prompts   # data/chief_prompts.toml [service]
 

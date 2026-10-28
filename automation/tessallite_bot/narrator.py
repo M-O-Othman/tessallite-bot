@@ -116,6 +116,7 @@ def sentence(coordinator: "Coordinator", event: dict[str, Any],
         "routine": (str(detail.get("scenario") or "").replace("_", " ") or words["routine_fallback"]),
         "integration": (scenario.integration_branch if scenario and scenario.integration_branch
                         else words["integration_fallback"]),
+        "chief": coordinator.config.chief.display_name,
         "severities": _severities(evidence.get("counts"), words),
         "reason": str(evidence.get("error") or detail.get("reason") or detail.get("error")
                       or words["reason_fallback"])[:240],

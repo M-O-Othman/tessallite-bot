@@ -1,0 +1,169 @@
+"""The Chief of Staff attends every merge into the integration branch (owner, 28 Oct 2026).
+
+Software starts the merge of the converged commit in a worktree of its own and does not commit
+it.  The Chief of Staff, in code mode in that worktree, classifies every conflicted file (and
+every file both sides changed): a straightforward conflict it resolves, tests and stages; a deep
+one (contradicting work) goes to the owner, who keeps one side per file or sends the branch back
+for a change (merge_owner.py).  The branch is not reviewed again: its findings follow it to the
+integration branch, whose review runs after the merge.
+
+Software then checks the Chief's work before it commits and pushes: no unmerged path and no
+conflict marker is left, no file outside the conflicted and owner-decided ones changed, an
+owner-decided file is exactly the chosen side, and a conflict the Chief resolved passed its
+focused tests.  Prompt: data/loop_prompts.toml [prompts] chief_merge.
+"""
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from typing import TYPE_CHECKING, Any
+
+from . import harness_limits, loop_adapters, loop_git
+from .models import AgentContext, ConfigError
+from .planner import _extract_json
+
+if TYPE_CHECKING:
+    from .coordinator import Coordinator
+
+__all__ = ["attend"]
+
+MARKER = re.compile(r"^(<{7}|>{7})( |$)", re.MULTILINE)
+SIDES = ("branch", "integration")
+
+
+def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
+    """Merge the run's converged commit; evidence of the merge, or ``owner_decision`` with the
+    deep files.  Raises ConfigError for a merge that cannot be done now (retried), and
+    loop_adapters.ProviderError when the Chief's model is refused."""
+    config = coordinator.config
+    scenario = config.scenarios[task["scenario"]]
+    if not scenario.integration_branch:
+        raise ConfigError(f"scenario {scenario.name!r} has no integration_branch to merge into")
+    sha = task["context"].get("head_sha")
+    if not sha:
+        raise ConfigError("the run has no reviewed SHA to merge")
+    decided = {f: side for f, side in (task["context"].get("merge_resolutions") or {}).items() if side in SIDES}
+    repo = loop_git.local_checkout(config, task["project"])
+    work = config.paths.local_work_dir / "merges" / f"{task['run_id']}-{uuid.uuid4().hex[:8]}"
+    merge = None
+    try:
+        merge = loop_git.open_merge(config, task["project"], repo, work, source_branch=task["branch"],
+                                    source_sha=sha, target=scenario.integration_branch)
+        facts = {"target": merge.target, "source_sha": sha, "start_sha": merge.start, "created": merge.created,
+                 "conflicts": merge.conflicted, "overlap": merge.overlap, "decided": decided}
+        if merge.already_merged:
+            return {**facts, "merged_sha": merge.start, "note": "the integration branch already has this commit"}
+        for path, side in decided.items():
+            loop_git.take_side(merge, path, side)
+        guarded = {p: e for p, e in loop_git.index_entries(merge).items()
+                   if p not in merge.conflicted and p not in decided}
+        verdict = _ask_chief(coordinator, task, merge, decided)
+        facts.update(record=verdict["record"], tests=verdict["tests"], reason=verdict["reason"])
+        deep = _deep_files(verdict, merge.conflicted, decided)
+        if deep:
+            return {**facts, "owner_decision": True, "files": deep}
+        problem = _check(merge, guarded, decided, verdict)
+        if problem:
+            # the Chief could not settle it cleanly: the owner decides, nothing is merged
+            return {**facts, "owner_decision": True, "reason": problem,
+                    "files": [_unclassified(p, problem) for p in merge.conflicted if p not in decided]
+                    or [_unclassified(p, problem) for p in merge.overlap]}
+        message = f"Merge {task['branch']} ({sha[:12]}) into {merge.target} [{scenario.name}]"
+        return {**facts, "merged_sha": loop_git.commit_and_push(merge, message),
+                "resolved_by": "chief" if set(merge.conflicted) - set(decided) else
+                               "owner" if decided else "none"}
+    finally:
+        loop_git.close_merge(repo, merge, work)
+
+
+def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_git.OpenMerge",
+               decided: dict[str, str]) -> dict[str, Any]:
+    config = coordinator.config
+
+    def listed(paths) -> str:
+        return "\n".join(f"- {p}" for p in paths) or "- none"
+
+    prompt = loop_adapters._render(
+        "chief_merge", branch=task["branch"], source_sha=merge.source_sha, target=merge.target,
+        target_sha=merge.start, conflicted=listed(merge.conflicted), overlap=listed(merge.overlap),
+        decided=listed(f"{p} ({side})" for p, side in sorted(decided.items())),
+        project_rules=config.repository(task["project"]).instructions.strip() or "None.",
+        governing_files=", ".join(config.worker.governing_files) or "the repository's governing files")
+    folder = config.paths.local_work_dir / "merge-decisions" / uuid.uuid4().hex
+    folder.mkdir(parents=True, mode=0o700)
+    (folder / "prompt.txt").write_text(prompt, encoding="utf-8")
+    work = str(merge.work)
+    _, run = harness_limits.run_chief(config, lambda agent: AgentContext(
+        repo=work, mode="code", plan_id="merge", job_id=task["branch"],
+        prompt_file=str(folder / "prompt.txt"), message_file=str(folder / "message.txt"),
+        log_file=str(folder / "agent.log"), plan_file=str(folder / "prompt.txt"),
+        sandbox=agent.sandbox_by_mode.get("code", ""),
+    ), cwd=work)
+    if run.exit_code != 0 or run.timed_out:
+        log = folder / "agent.log"
+        line = loop_adapters._provider_line(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "")
+        if line:
+            raise loop_adapters.ProviderError(line)
+        raise ConfigError(f"the Chief of Staff could not attend the merge (exit {run.exit_code})")
+    try:
+        answer = _extract_json(run.message)
+    except (ValueError, json.JSONDecodeError):
+        raise ConfigError("the Chief of Staff did not answer the merge with a JSON object") from None
+    (folder / "verdict.json").write_text(json.dumps(answer, indent=2), encoding="utf-8")
+    tests = answer.get("tests") if isinstance(answer.get("tests"), dict) else {}
+    files = [f for f in answer.get("files") or [] if isinstance(f, dict) and str(f.get("file") or "").strip()]
+    return {
+        "outcome": str(answer.get("outcome") or ""),
+        "files": [{key: str(f.get(key) or "").strip()[:600]
+                   for key in ("file", "kind", "why", "branch_side", "integration_side")} for f in files],
+        "tests": {"run": str(tests.get("run") or "")[:400], "passed": tests.get("passed") is True,
+                  "summary": str(tests.get("summary") or "")[:600]},
+        "reason": str(answer.get("reason") or "")[:1500],
+        "record": str(folder / "verdict.json"),
+    }
+
+
+def _deep_files(verdict: dict[str, Any], conflicted: list[str], decided: dict[str, str]) -> list[dict[str, str]]:
+    """The files the owner must decide: every one the Chief called deep, and every conflicted
+    file it did not classify; all open conflicted files when it asked for the owner without naming one."""
+    named = {f["file"]: f for f in verdict["files"]}
+    deep = [f for f in verdict["files"] if f["kind"] != "straightforward" and f["file"] not in decided]
+    deep += [_unclassified(p, "the Chief of Staff did not classify this file")
+             for p in conflicted if p not in named and p not in decided]
+    if not deep and verdict["outcome"] != "merged":
+        deep = [_unclassified(p, verdict["reason"] or "the Chief of Staff asked for the owner's decision")
+                for p in conflicted if p not in decided]
+    return deep
+
+
+def _unclassified(path: str, why: str) -> dict[str, str]:
+    return {"file": path, "kind": "deep", "why": why, "branch_side": "see the branch", "integration_side":
+            "see the integration branch"}
+
+
+def _check(merge: "loop_git.OpenMerge", guarded: dict[str, tuple[str, str, str]], decided: dict[str, str],
+           verdict: dict[str, Any]) -> str:
+    """What is wrong with the Chief's resolution, or '' when software may commit it."""
+    entries = loop_git.index_entries(merge)
+    open_paths = sorted(p for p, (_, _, stage) in entries.items() if stage != "0")
+    if open_paths:
+        return f"unmerged files are left: {', '.join(open_paths[:10])}"
+    changed = sorted(p for p, e in guarded.items() if entries.get(p) != e)
+    added = sorted(set(entries) - set(guarded) - set(merge.conflicted) - set(decided))
+    if changed or added:
+        return f"files outside the conflicts changed: {', '.join((changed + added)[:10])}"
+    left = loop_git.unstaged(merge)
+    if left:
+        return f"changes were left unstaged: {', '.join(left[:10])}"
+    for path in merge.conflicted:
+        file = merge.work / path
+        if path in entries and file.is_file() and MARKER.search(file.read_text(encoding="utf-8", errors="replace")):
+            return f"conflict markers are left in {path}"
+    for path, side in decided.items():
+        if (entries.get(path) or (None, None))[1] != loop_git.blob(merge, side, path):
+            return f"{path} is not the {side} version the owner chose"
+    if set(merge.conflicted) - set(decided) and not verdict["tests"]["passed"]:
+        return "the focused tests of the resolved files did not pass" + (
+            f": {verdict['tests']['summary']}" if verdict["tests"]["summary"] else "")
+    return ""

@@ -1,3 +1,85 @@
+## FIXED: agents started subagents, each in a worktree of its own
+
+On 28 Oct the fixers' Codex and Claude sessions started subagents, and each subagent worked in an
+isolated worktree of its own: work outside the job's worktree, more disk and more provider use.
+Nothing told an agent to work alone, and both harnesses allow subagents by default (Codex feature
+`multi_agent`, Claude Code tool `Agent`). Fix: every agent call gets `[workspace] agent_rules`
+(`data/roles.toml`): the worker adds it to every job prompt (fixes and GPT reviews,
+`worker.py`), `harness_limits.run_chief` to every Chief of Staff call; the shipped Codex harness
+runs with `--disable multi_agent` and Claude Code with `--disallowedTools=Agent`; the 28 Oct
+migration adds both to a live settings file.
+
+## FIXED: job worktrees and the harnesses' own files filled the disk
+
+On 28 Oct cleo's `/work` was 96% full with 42 GB in one Bot's `scratch` folder: the project rules
+told every fixer to keep temporary files, caches and test-container data in `../scratch`, shared
+by all of the Bot's jobs and never emptied. Fix: each job gets `scratch/<plan>_<job>` (TMPDIR
+points there, the agent is told its path, `data/roles.toml` `[workspace]`), removed when the job
+ends (`job_sweep.remove_scratch`); older entries are swept after `kept_worktree_hours`; the
+project rules name the job's folder.
+On 28 Oct `/media/oz/work` was 99% full: 16 GB of finished fix worktrees on linuxOX
+(`worktrees/bots/*/P-*_J1`, one full Tessallite checkout each, 41 of them). 16 were stopped by
+files a test container wrote as root: `git worktree remove` failed with "Permission denied", git
+kept its record, and `job_sweep.remove_orphaned_worktree` then refused because git still knew the
+worktree (it assumed git drops its record first; it does not). One finished job left untracked
+files, which git refuses without `--force`. Worktrees kept for unsaved work (a 22 MB patch over
+`wip_patch_max_bytes`) or left without a result were never reclaimed. Codex's own
+`~/.codex/thread_history_1.sqlite` (2.2 GB) and Claude Code's `~/.claude/projects` grew with
+every job. Fix: `worker.py` saves a finished job's leftovers to `wip.patch` and then removes the
+worktree; `job_sweep.remove_left_worktree` removes a folder git accepted removing (or that git
+dropped) through `leftover_cleanup_image`, then prunes git's record; `sweep_kept_worktrees`
+removes kept worktrees after `[worker] kept_worktree_hours` (48) at the next job on the machine;
+the shipped Codex and Claude harnesses run with `--ephemeral` and `--no-session-persistence`.
+
+## FIXED: a converged branch that conflicts is sent through fixes and full reviews again
+
+`merge_into_integration` is a plain git merge by the controller; a conflict goes to
+`resolve_conflicts`, a fixer on the full fix instruction (`loop_adapters.start_fix`,
+`data/loop_prompts.toml` `fix_conflict`), which also works on the report's MEDIUM findings, and
+then to `branch_queued`, a full review. The re-review waited up to 4 h, the integration branch
+moved, and the merge conflicted again: OPTIMIZER 3 times, FIELDLIST 2 times (26-27 Oct). The
+re-review also measured the integration branch's merged code as the branch's own change and
+reported other branches' findings against it. Fix (owner's decision, 28 Oct;
+docs/decisions/questions/questions_merge-flow.md): the Chief of Staff attends every merge
+(`chief_merge.py`); a straightforward conflict it resolves and tests, a deep one goes to the
+owner (`merge_owner.py`); no full review of a converged branch; the merged branch's MEDIUM and
+LOW records go to the integration fixer, and the integration branch is trusted only once
+converged. `resolve_conflicts`, `fix_conflict` and `loop_git.merge_into` are gone.
+
+## FIXED: a routine can give a step to a role that does not allow it
+
+`data/roles.toml` gives `merge` to the Chief of Staff only, but the routine's `resolve_conflicts`
+step tells a fixer to merge the integration branch. Roles guide by prompt only; nothing checks a
+step's tool against the roles of the member who runs it. Fix: `data/roles.toml` `[step_actions]`
+names the action each step adapter needs and who carries it out; `roles.check_steps` refuses a
+routine that breaks it when the settings load. Merges are the Chief of Staff's (`chief_merge`).
+
+## FIXED: asking the Chief of Staff to retry held branches offers buttons that always fail
+
+`data/chief_prompts.toml` describes `enrol_branch` as the way to retry a blocked run, but a
+branch whose run is queued (held by a provider limit) is refused as "already active"; there is
+no action that clears `hold_until`. Seen 28 Oct: two rounds of nine failing cards. Fix: the
+Chief's facts list `held_runs`; its action `retry_held` offers them on a card and **Retry now**
+clears the holds (`scenario_runs.clear_holds`); `enrol_branch` is described for stopped runs only.
+
+## FIXED: a run held by a provider limit waits although another Bot could take it
+
+`LoopDriver._acceptor` (`loop_driver.py`) refuses a run with a future `hold_until` before it
+looks for a free Bot. Holds recorded before `harness_limits.py` (27 Oct) kept nine runs waiting
+until 2 Nov although the limit had ended; they were cleared by hand on 28 Oct. Fix:
+`LoopDriver._hold_bypassed` lets a held fix go when a Bot has a harness no limit holds, and a held
+Chief of Staff step when one of its harnesses is free; the in-memory pause after a hold is
+`harness_switch_retry_seconds`, not the whole limit.
+
+## FIXED: a machine that cannot receive jobs keeps being given them
+
+On 28 Oct alex's WSL stopped answering (`0x8007274c`); from 12:57 to 13:22 the loop sent a fix
+there about every 3 minutes, each failed delivery used one of that branch's provider or machine
+error retries (`max_transient_attempts`), and the branches were tried one after another. Fix: a
+machine error uses none of the branch's retries; `machine_fault_limit` failed deliveries in a row
+set the machine aside for `machine_set_aside_seconds` (`LoopDriver._machine_failed`), its Bots
+get no fixes meanwhile, and the Chief of Staff tells the owner once.
+
 ## OPEN: fix rounds can add more blocking findings than they remove
 
 On VM 1 (28 Oct) each fix round of `bot-integration` added about 960 lines, and the review after

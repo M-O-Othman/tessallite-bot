@@ -313,14 +313,17 @@ A Bot is given fixes only when one of its roles allows the action `address_findi
 ### Tools: `[tools.<id>]`
 
 A tool is a named action a routine step uses. Each tool is backed by one of four built-in
-adapters, which fix what the tool can report:
+adapters, which fix what the tool can report. The member who carries out a step must hold the
+action it needs (`[step_actions]` in `data/roles.toml`: `chief_merge` needs the Chief of Staff's
+`merge`, `fixer_bot` a Bot role with `address_findings`); a routine that breaks this is refused
+when the settings load:
 
 | Adapter | Does | Reports |
 |---|---|---|
 | `gpt_bridge` | Reviews one exact commit with a review harness | `reported`, `failed` |
 | `chief_of_staff` | Asks the Chief of Staff to decide on a report | The outcomes the step declares |
 | `fixer_bot` | Gives the work to the next free fixer Bot | `pushed`, `failed` |
-| `git_merge` | Merges the reviewed commit into the integration branch | `merged`, `failed`, and optionally `conflict` |
+| `chief_merge` | The Chief of Staff merges the converged commit into the integration branch: resolves a straightforward conflict, asks the owner about a deep one | `merged`, `failed`, and optionally `change_requested` |
 
 | Field | Meaning |
 |---|---|
@@ -381,26 +384,22 @@ every step; they are left out of the picture.
 ```
 ┌───────────────┐         ┌───────────────────────┐         ┌────────────────────────┐ merged
 │ branch_queued │────────►│ chief_assesses_branch │────────►│ merge_into_integration │──► $done
-└───┴───┴───────┘reported └─────┬─────────────────┘         └─────┬──────────────────┘
-    ▲   ▲                       │                  ready_to_merge │
-    │   │                       │ needs_fix                       │
-    │   │                       │                                 │ conflict
-    │   │                       ▼                                 ▼
-    │   │   pushed        ┌───────────────────────┐         ┌────────────────────────┐
-    │   └─────────────────┤ fix_branch            │         │ resolve_conflicts      │
-    │                     └───────────────────────┘         └─────┬──────────────────┘
-    │                                                             │
-    │                 pushed: the branch is reviewed again        │
-    └─────────────────────────────────────────────────────────────┘
+└───┴───────────┘reported └─────┬─────────────────┘         └─────┬──────────────────┘
+    ▲                           │                  ready_to_merge │
+    │                           │ needs_fix                       │ change_requested
+    │                           ▼                                 │ (the owner's change
+    │   pushed            ┌───────────────────────┐               │  on a deep conflict)
+    └─────────────────────┤ fix_branch            │◄──────────────┘
+                          └───────────────────────┘
 
 
 
-┌────────────────────┐        ┌────────────────────────────┐ trusted
+┌────────────────────┐        ┌────────────────────────────┐ trusted (converged)
 │ integration_review │───────►│ chief_assesses_integration │──► $done
 └─────────┴──────────┘reported└─────────┬──────────────────┘
           ▲                             │
           │                             │ needs_fix, or
-          │                             │ trusted_with_findings
+          │                             │ converging
           │                             ▼
           │   pushed          ┌────────────────────────────┐
           └───────────────────┤ fix_integration            │
@@ -408,8 +407,11 @@ every step; they are left out of the picture.
 
 ```
 
-A merge queues the integration branch's review at `integration_review`. Until that review is
-trusted, nothing else merges.
+The Chief of Staff attends every merge; a straightforward conflict it resolves, a deep one waits
+for the owner's decision at the merge step. A converged branch is not reviewed again; after a
+`change_requested` fix only the change is reviewed. A merge queues the integration branch's
+review at `integration_review`. Until the integration branch has converged and is trusted,
+nothing else merges.
 
 ```toml
 [scenarios.tessallite_loop]
@@ -423,7 +425,7 @@ integration_branch = "integration-work"
 blocking_severities = ["CRITICAL", "HIGH"]
 minor_severities = ["MEDIUM", "LOW"]
 approving_outcomes = ["ready_to_merge", "trusted"]
-trust_outcomes = ["trusted", "trusted_with_findings"]
+trust_outcomes = ["trusted"]
 fallback_outcome = "needs_fix"
 integration_start_event = "integration_review"
 merge_requires_trusted_integration = true
@@ -445,14 +447,9 @@ tool = "fixer_bot"
 outcomes = { pushed = "branch_queued", failed = "$blocked" }
 
 [scenarios.tessallite_loop.steps.merge_into_integration]
-task = "Merge the exact reviewed commit into the integration branch."
-tool = "integration_merge"
-outcomes = { merged = "$done", conflict = "resolve_conflicts", failed = "$blocked" }
-
-[scenarios.tessallite_loop.steps.resolve_conflicts]
-task = "Merge the integration branch into this branch, resolve the conflicts, run the focused tests of the conflicted files, push."
-tool = "fixer_bot"
-outcomes = { pushed = "branch_queued", failed = "$blocked" }
+task = "The Chief of Staff merges the exact converged commit into the integration branch; a deep conflict goes to the owner."
+tool = "integration_merge"   # adapter = "chief_merge"
+outcomes = { merged = "$done", change_requested = "fix_branch", failed = "$blocked" }
 
 [scenarios.tessallite_loop.steps.integration_review]
 task = "Deep review of the integration branch: everything merged since it was last trusted."
@@ -460,9 +457,9 @@ tool = "tessallite_review"
 outcomes = { reported = "chief_assesses_integration", failed = "$blocked" }
 
 [scenarios.tessallite_loop.steps.chief_assesses_integration]
-task = "No CRITICAL or HIGH means trusted; MEDIUM or LOW findings are fixed while it stays trusted."
+task = "Trusted only once converged: no finding and every carried record closed; otherwise a fix round while merges wait."
 tool = "chief_of_staff"
-outcomes = { trusted = "$done", trusted_with_findings = "fix_integration", needs_fix = "fix_integration", unclear = "$pause" }
+outcomes = { trusted = "$done", converging = "fix_integration", needs_fix = "fix_integration", unclear = "$pause" }
 
 [scenarios.tessallite_loop.steps.fix_integration]
 task = "Fix the integration branch findings, run focused tests, commit and push."

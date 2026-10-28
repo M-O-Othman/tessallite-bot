@@ -45,9 +45,9 @@ adapter = "fixer_bot"
 enabled = true
 
 [tools.integration_merge]
-label = "Integration merge"
-description = "Software-controlled merge of the reviewed source SHA into the configured integration branch."
-adapter = "git_merge"
+label = "Chief of Staff merge"
+description = "The Chief of Staff merges the exact converged SHA into the scenario's integration branch, only while that branch is trusted; resolves straightforward conflicts and asks the owner about deep ones. Never force-pushes."
+adapter = "chief_merge"
 enabled = true
 
 [scenarios.workday_loop]
@@ -98,6 +98,8 @@ task = "Merge only the exact reviewed source SHA into the configured integration
 tool = "integration_merge"
 [scenarios.workday_loop.steps.merge_branch.outcomes]
 merged = "$done"
+# owner, 28 Oct: a deep conflict the owner sends back for a change
+change_requested = "fix_branch"
 failed = "$blocked"
 [scenarios.workday_loop.steps.merge_branch.required_evidence]
 merged = ["target", "merged_sha", "source_sha"]

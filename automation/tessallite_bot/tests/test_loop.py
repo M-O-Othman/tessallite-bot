@@ -1,4 +1,4 @@
-"""The scenario loop: configured policy, generic driver flow, integration trust, software merge."""
+"""The scenario loop: configured policy, generic driver flow, integration trust, git facts."""
 from __future__ import annotations
 
 import dataclasses
@@ -14,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tessallite_bot import loop_adapters, loop_driver, loop_git, scenario_runs
+from tessallite_bot import chief_merge, loop_adapters, loop_driver, loop_git, scenario_runs
 from tessallite_bot.config import load_config
 from tessallite_bot.coordinator import Coordinator
 from tessallite_bot.tests.helpers import switch_on_routines
@@ -60,7 +60,7 @@ enabled = true
 [tools.merger]
 label = "Merge"
 description = "Merge"
-adapter = "git_merge"
+adapter = "chief_merge"
 enabled = true
 
 [scenarios.loop]
@@ -306,7 +306,8 @@ class TestDriverFlow(LoopCase):
     def run_driver(self, fake: FakeWork, passes: int = 30) -> loop_driver.LoopDriver:
         driver = loop_driver.LoopDriver(self.coordinator)
         patches = [mock.patch.object(loop_adapters, name, getattr(fake, name)) for name in
-                   ("start_review", "start_fix", "collect_review", "collect_fix", "decide", "merge")]
+                   ("start_review", "start_fix", "collect_review", "collect_fix", "decide")]
+        patches.append(mock.patch.object(chief_merge, "attend", fake.merge))
         patches.append(mock.patch.object(self.coordinator, "plan", fake.plan))
         # the integration branch's tip is the commit the loop last recorded (nobody pushes outside it)
         patches.append(mock.patch.object(
@@ -366,48 +367,31 @@ def _git(*args: str, cwd: Path | None = None) -> str:
     return done.stdout.strip()
 
 
-class TestSoftwareMerge(LoopCase):
+def git_origin(tmp: Path) -> tuple[Path, str]:
+    """A bare origin with main (a.txt) and task-one (adds b.txt), and a clone: (clone, task-one's SHA)."""
+    origin = tmp / "origin.git"
+    _git("init", "--bare", "-b", "main", str(origin))
+    repo = tmp / "clone"
+    _git("clone", str(origin), str(repo))
+    for key, value in (("user.email", "t@example.invalid"), ("user.name", "Test")):
+        _git("config", key, value, cwd=repo)
+    (repo / "a.txt").write_text("base\n")
+    _git("add", ".", cwd=repo)
+    _git("commit", "-m", "base", cwd=repo)
+    _git("push", "origin", "HEAD:refs/heads/main", cwd=repo)
+    _git("checkout", "-b", "task-one", cwd=repo)
+    (repo / "b.txt").write_text("task\n")
+    _git("add", ".", cwd=repo)
+    _git("commit", "-m", "task", cwd=repo)
+    _git("push", "origin", "task-one", cwd=repo)
+    return repo, _git("rev-parse", "HEAD", cwd=repo)
+
+
+class TestGitFacts(LoopCase):
     def setUp(self):
         super().setUp()
-        origin = self.tmp / "origin.git"
-        _git("init", "--bare", "-b", "main", str(origin))
-        self.repo = self.tmp / "clone"
-        _git("clone", str(origin), str(self.repo))
-        for key, value in (("user.email", "t@example.invalid"), ("user.name", "Test")):
-            _git("config", key, value, cwd=self.repo)
-        (self.repo / "a.txt").write_text("base\n")
-        _git("add", ".", cwd=self.repo)
-        _git("commit", "-m", "base", cwd=self.repo)
-        _git("push", "origin", "HEAD:refs/heads/main", cwd=self.repo)
-        _git("checkout", "-b", "task-one", cwd=self.repo)
-        (self.repo / "b.txt").write_text("task\n")
-        _git("add", ".", cwd=self.repo)
-        _git("commit", "-m", "task", cwd=self.repo)
-        _git("push", "origin", "task-one", cwd=self.repo)
-        self.sha = _git("rev-parse", "HEAD", cwd=self.repo)
+        self.repo, self.sha = git_origin(self.tmp)
         self.config = self.coordinator.config
-
-    def merge(self, target: str, sha: str | None = None):
-        repository = SimpleNamespace(protected_branches=("main",), base_branch="main")
-        with mock.patch.object(type(self.config), "repository", lambda _self, name: repository):
-            return loop_git.merge_into(self.config, "default", str(self.repo), self.tmp / "wt",
-                                       source_branch="task-one", source_sha=sha or self.sha,
-                                       target=target, message="merge")
-
-    def test_merges_the_reviewed_commit_into_a_new_integration_branch(self):
-        result = self.merge("loop-integration")
-        self.assertTrue(result["created"])
-        _git("fetch", "origin", cwd=self.repo)
-        self.assertEqual(_git("rev-parse", "origin/loop-integration", cwd=self.repo), result["merged_sha"])
-        _git("merge-base", "--is-ancestor", self.sha, "origin/loop-integration", cwd=self.repo)
-
-    def test_refuses_unreviewed_commits_and_protected_targets(self):
-        with self.assertRaises(ConfigError) as drift:
-            self.merge("loop-integration", sha="c" * 40)
-        self.assertIn("moved after its review", str(drift.exception))
-        with self.assertRaises(ConfigError) as protected:
-            self.merge("main")
-        self.assertIn("protected", str(protected.exception))
 
     def copy(self, source: str, target: str):
         repository = SimpleNamespace(protected_branches=("main",), base_branch="main")

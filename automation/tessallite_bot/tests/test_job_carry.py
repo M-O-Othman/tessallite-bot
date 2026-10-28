@@ -120,7 +120,7 @@ class TestProviderErrorRetry(LoopCase):
         driver._retry_transient(task, evidence["error"], evidence)
         context = scenario_runs.get(self.coordinator, run["id"])["context"]
         self.assertNotIn(f"attempts:{task['event']}", context)
-        self.assertEqual(context[f"transient:{task['event']}"], 1)
+        self.assertNotIn(f"transient:{task['event']}", context, "the machine's fault uses none of the branch's retries")
         pause = driver._cooldown[task["run_id"]] - time.monotonic()
         self.assertLessEqual(pause, float(loop_adapters.settings()["machine_retry_after_seconds"]))
         self.assertEqual(loop_adapters.machine_error("agent exited with code 1"), "")   # a real failure stays one
@@ -202,30 +202,91 @@ class TestRecoveryKeepsBotsFree(LoopCase):
         self.assertEqual(scenario_runs.get(self.coordinator, run["id"])["state"], "QUEUED")
 
 
-class TestOrphanedWorktree(ConfigDrivenTestCase):
-    def test_only_a_worktree_git_has_dropped_is_removed_through_a_container(self):
+class TestLeftWorktrees(ConfigDrivenTestCase):
+    """Job worktrees never pile up: leftovers are saved and removed, root-owned files go through the
+    cleanup image, and worktrees kept for unsaved work go after the retention (28 Oct 2026: 16 GB)."""
+    _make_repo = test_orchestrator.TestWorkerRepositoryGuards._make_repo
+    _base_payload = test_orchestrator.TestWorkerRepositoryGuards._payload
+    _payload = TestWorkerCarriesAndCleans._payload
+
+    @staticmethod
+    def git(repo, *args) -> str:
+        import subprocess
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout
+
+    def docker(self, calls):
         import shutil
+        import subprocess
+
+        def run(*args):   # stands in for `docker run ... rm -rf /leftover/<name>` as root
+            calls.append(args)
+            target = Path(args[args.index("-v") + 1].split(":")[0]) / args[-1].rsplit("/", 1)[-1]
+            subprocess.run(["chmod", "-R", "u+w", str(target)], check=False)
+            shutil.rmtree(target)
+            return 0, ""
+        return run
+
+    def test_a_finished_job_with_leftover_files_saves_them_and_its_worktree_goes(self):
+        repo = self._make_repo("repo-left", "https://example.invalid/mirror.git")
+        agent = write_executable(self.tmp / "messy-agent", "#!/bin/sh\necho output > test-run.log\nexit 0\n")
+        result = execute_job(self._payload(repo, "T-4", str(agent)), self.tmp / "job-4")
+        self.assertEqual(result["state"], "DONE")
+        self.assertTrue(result["worktree_removed"])
+        self.assertEqual(result["leftover_wip"]["files"], ["test-run.log"])
+        self.assertTrue((self.tmp / "job-4" / result["leftover_wip"]["patch"]).is_file())
+        self.assertFalse(Path(result["worktree"]).exists())
+
+    def test_files_git_cannot_delete_go_through_the_cleanup_image_and_git_forgets_the_worktree(self):
         from unittest import mock
         from tessallite_bot import job_sweep
-        root = self.tmp
-        known, orphan = root / "known", root / "orphan"
-        (root / "meta").mkdir(exist_ok=True)
-        for folder, gitdir in ((known, root / "meta"), (orphan, root / "gone")):
-            folder.mkdir()
-            (folder / ".git").write_text(f"gitdir: {gitdir}\n")
-        calls = []
-        def docker(*args):   # stands in for `docker run ... rm -rf`, which removes the root-owned files
-            calls.append(args)
-            shutil.rmtree(orphan)
-            return 0, ""
-        with mock.patch.object(job_sweep, "_docker", docker):
-            self.assertFalse(job_sweep.remove_orphaned_worktree(str(known), "alpine:3.20")["removed"])
-            self.assertIn("set [worker] leftover_cleanup_image",
-                          job_sweep.remove_orphaned_worktree(str(orphan), "")["error"])
-            self.assertTrue(job_sweep.remove_orphaned_worktree(str(orphan), "alpine:3.20")["removed"])
-        self.assertTrue(known.exists())
+        repo = self._make_repo("repo-root", "https://example.invalid/mirror.git")
+        # a folder the job's user cannot write, as a test container's root-owned output is
+        agent = write_executable(self.tmp / "root-agent",
+                                 "#!/bin/sh\nmkdir -p build && echo x > build/egg && chmod 555 build\nexit 0\n")
+        payload = self._payload(repo, "T-5", str(agent))
+        payload["worker"]["leftover_cleanup_image"] = "alpine:3.20"
+        calls: list = []
+        with mock.patch.object(job_sweep, "_docker", self.docker(calls)):
+            result = execute_job(payload, self.tmp / "job-5")
+        self.assertTrue(result["worktree_removed"], result.get("worktree_kept"))
         self.assertEqual(len(calls), 1)
-        self.assertIn("--network", calls[0])
+        self.assertNotIn(result["worktree"], self.git(repo, "worktree", "list"))
+        payload["worker"]["leftover_cleanup_image"] = ""
+        payload["plan_id"] = "T-6"
+        kept = execute_job(payload, self.tmp / "job-6")
+        self.assertFalse(kept["worktree_removed"])
+        self.assertIn("set [worker] leftover_cleanup_image", kept["worktree_kept"])
+        __import__("subprocess").run(["chmod", "-R", "u+w", kept["worktree"]], check=False)   # tmp cleanup
+
+    def test_a_worktree_git_still_holds_for_its_work_is_not_removed_without_release(self):
+        from tessallite_bot import job_sweep
+        folder = self.tmp / "known"
+        (self.tmp / "meta").mkdir()
+        folder.mkdir()
+        (folder / ".git").write_text(f"gitdir: {self.tmp / 'meta'}\n")
+        self.assertFalse(job_sweep.remove_left_worktree(str(self.tmp), str(folder), "alpine:3.20")["removed"])
+        self.assertTrue(folder.exists())
+
+    def test_worktrees_kept_past_the_retention_are_swept_and_the_current_one_never(self):
+        import os
+        from unittest import mock
+        from tessallite_bot import job_sweep
+        repo = self._make_repo("repo-sweep-kept", "https://example.invalid/mirror.git")
+        space, jobs = self.tmp / "space", self.tmp / "state" / "jobs"
+        for name in ("P-1_J1", "P-2_J1", "P-3_J1"):
+            self.git(repo, "worktree", "add", "--detach", str(space / name))
+        (jobs / "P-1" / "J1").mkdir(parents=True)
+        (jobs / "P-1" / "J1" / "result.json").write_text("{}")
+        old = time.time() - 72 * 3600
+        os.utime(jobs / "P-1" / "J1" / "result.json", (old, old))   # ended three days ago
+        os.utime(space / "P-3_J1", (old, old))                       # no result: left by a crash
+        with mock.patch.object(job_sweep, "_docker", self.docker([])):
+            swept = job_sweep.sweep_kept_worktrees(repo, str(space), str(jobs), 48, "alpine:3.20",
+                                                   current=str(space / "P-3_J1"))
+        self.assertEqual(swept, ["P-1_J1"])
+        self.assertTrue((space / "P-2_J1").exists(), "recent: kept")
+        self.assertTrue((space / "P-3_J1").exists(), "the job about to run")
+        self.assertEqual(job_sweep.sweep_kept_worktrees(repo, str(space), str(jobs), 0, "", ""), [])
 
 
 USAGE_LIMIT = ("ERROR: You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase "
@@ -299,3 +360,49 @@ class TestPolicyDecidesWhenTheChiefIsUnavailable(LoopCase):
                             branch="loop-integration")
         self.assertEqual((held["state"], held["event"]), ("QUEUED", "integration_assess"))
         self.assertTrue(held["context"]["hold_until"])
+
+
+class TestJobScratch(ConfigDrivenTestCase):
+    """Each job keeps its temporary files in a scratch folder of its own, gone when the job ends."""
+    _make_repo = test_orchestrator.TestWorkerRepositoryGuards._make_repo
+    _base_payload = test_orchestrator.TestWorkerRepositoryGuards._payload
+    _payload = TestWorkerCarriesAndCleans._payload
+
+    def test_the_agent_is_told_its_scratch_folder_its_temp_files_go_there_and_it_is_removed(self):
+        from tessallite_bot import roles
+        repo = self._make_repo("repo-scratch", "https://example.invalid/mirror.git")
+        seen = self.tmp / "seen.txt"
+        agent = write_executable(self.tmp / "scratch-agent",
+                                 f"#!/bin/sh\necho \"$TMPDIR\" > {seen}\nmkdir -p \"$TMPDIR/cache\"\n"
+                                 "head -c 1000 /dev/zero > \"$TMPDIR/cache/blob\"\nexit 0\n")
+        payload = self._payload(repo, "T-7", str(agent))
+        payload["scratch_note"] = roles.scratch_note()
+        result = execute_job(payload, self.tmp / "job-7")
+        self.assertEqual(seen.read_text().strip(), str(Path(result["scratch"], "tmp")))
+        self.assertIn(result["scratch"], (self.tmp / "job-7" / "prompt.txt").read_text())
+        self.assertTrue(result["scratch_removed"])
+        self.assertFalse(Path(result["scratch"]).exists())
+
+    def test_every_job_agent_is_told_to_work_alone(self):
+        from tessallite_bot import roles
+        repo = self._make_repo("repo-alone", "https://example.invalid/mirror.git")
+        agent = write_executable(self.tmp / "alone-agent", "#!/bin/sh\nexit 0\n")
+        payload = self._payload(repo, "T-8", str(agent))
+        payload["agent_rules"] = roles.agent_rules()
+        execute_job(payload, self.tmp / "job-8")
+        self.assertIn(roles.agent_rules(), (self.tmp / "job-8" / "prompt.txt").read_text())
+
+    def test_a_stale_scratch_entry_is_swept_and_a_recent_one_kept(self):
+        import os
+        from tessallite_bot import job_sweep
+        space = self.tmp / "space"
+        old, new = space / "scratch" / "faza3-old", space / "scratch" / "P-9_J1"
+        for folder in (old, new):
+            (folder / "tmp").mkdir(parents=True)
+            (folder / "tmp" / "f").write_text("x")
+        past = time.time() - 72 * 3600
+        for item in (old / "tmp" / "f", old / "tmp", old):
+            os.utime(item, (past, past))
+        swept = job_sweep.sweep_kept_worktrees(str(self.tmp), str(space), str(self.tmp / "jobs"), 48, "", "")
+        self.assertEqual(swept, ["scratch/faza3-old"])
+        self.assertTrue(new.exists())

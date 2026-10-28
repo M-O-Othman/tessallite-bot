@@ -1,8 +1,10 @@
 """Roles: the kinds of work a team member takes on (data/roles.toml, extended by the configuration).
 
 A Bot holds one or more roles; the Chief of Staff holds the pinned ``chief_of_staff`` role.
-A role's actions guide by prompt (the member is told what its roles allow); they are not
-enforced in code.  Modes and tools are named so work can go to a member that has them.
+A role's actions guide by prompt (the member is told what its roles allow).  Two are enforced:
+a routine fix goes only to a Bot whose roles allow addressing findings, and a routine step whose
+adapter needs an action (data/roles.toml [step_actions]) its executor's roles do not hold is
+refused when the settings load.  Modes and tools are named so work can go to a member that has them.
 """
 from __future__ import annotations
 
@@ -19,7 +21,7 @@ if TYPE_CHECKING:
     from .config_sections import OperatorConfig
 
 __all__ = ["RoleConfig", "CHIEF_ROLE", "DEFAULT_BOT_ROLES", "parse_roles", "guidance", "chief_guidance",
-           "can_fix", "document_path", "read_document", "write_document", "document_limit"]
+           "can_fix", "check_steps", "scratch_note", "agent_rules", "document_path", "read_document", "write_document", "document_limit"]
 
 ROLES_FILE = Path(__file__).resolve().parent / "data" / "roles.toml"
 CHIEF_ROLE = "chief_of_staff"
@@ -84,6 +86,36 @@ def parse_roles(raw_actions: Any, raw_roles: Any) -> tuple[dict[str, str], dict[
 def can_fix(config: "Config", bot: "OperatorConfig") -> bool:
     """May this Bot be given a routine's fix: does one of its roles allow addressing findings?"""
     return any(FIX_ACTION in config.roles[name].actions for name in bot.roles if name in config.roles)
+
+
+def scratch_note() -> str:
+    """What a job with a worktree is told about its own scratch folder ({scratch}: its path)."""
+    return str(load_toml(ROLES_FILE).get("workspace", {}).get("scratch_note", "")).strip()
+
+
+def agent_rules() -> str:
+    """The rules every agent call is given (no subagents, no other worktrees)."""
+    return str(load_toml(ROLES_FILE).get("workspace", {}).get("agent_rules", "")).strip()
+
+
+def check_steps(config: "Config") -> None:
+    """Every enabled routine step's adapter action is held by the member who carries it out."""
+    needs = load_toml(ROLES_FILE).get("step_actions", {})
+    bot_actions = {a for role in config.roles.values() if not role.pinned for a in role.actions}
+    for scenario in config.scenarios.values():
+        if not scenario.enabled:
+            continue
+        for step in scenario.steps.values():
+            tool = config.tools.get(step.tool)
+            need = needs.get(tool.adapter) if tool else None
+            if not need:
+                continue
+            held = set(config.roles[CHIEF_ROLE].actions) if need["executor"] == "chief" else bot_actions
+            if need["action"] not in held:
+                who = "the Chief of Staff's role" if need["executor"] == "chief" else "no Bot role"
+                raise ConfigError(
+                    f"[scenarios.{scenario.name}.steps.{step.event}] uses tool {tool.name!r}, which needs "
+                    f"the action {need['action']!r}, and {who} holds it")
 
 
 def document_path(config: "Config", role: str) -> Path:

@@ -486,20 +486,107 @@ def pause(coordinator: "Coordinator", run_id: int, claim_token: str, reason: str
         coordinator.db.commit()
 
 
-def requeue(coordinator: "Coordinator", run_id: int, facts: dict[str, Any]) -> dict[str, Any]:
-    """A paused run goes back to the queue at its step, with ``facts`` added to its context."""
+def requeue(coordinator: "Coordinator", run_id: int, facts: dict[str, Any], *,
+            event: str | None = None, outcome: str | None = None) -> dict[str, Any]:
+    """A paused run goes back to the queue, with ``facts`` added to its context: at its own step,
+    or at ``event`` as the paused step's ``outcome`` (an owner's decision chose it)."""
     with coordinator._lock:
         run = _get(coordinator, run_id)
         if run["state"] != "PAUSED":
             raise ConfigError(f"run {run_id} is {run['state'].lower()}, not waiting for an answer")
         context = {**json.loads(run["context_json"]), **facts}
+        snapshot = _definition(run)
+        turns = run["transitions"]
+        if event is not None and event != run["event"]:
+            step = next(s for s in snapshot["steps"] if s["event"] == run["event"])
+            following = next((s for s in snapshot["steps"] if s["event"] == event), None)
+            if following is None or step["outcomes"].get(outcome or "") != event:
+                raise ConfigError(f"{run['event']!r} has no outcome {outcome!r} leading to {event!r}")
+            turns += 1
+            moment = _now()
+            coordinator.db.execute(
+                "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (run_id, moment, run["event"], step["tool"], outcome, event,
+                 json.dumps({"decided_by": "owner"})))
+            task_ledger.scenario_step(
+                coordinator.db, run_id=run_id, index=turns, project=run["project"], scenario=run["scenario"],
+                branch=run["subject"], event=event, task=following["task"], tool=following["tool"],
+                trigger_type="outcome", trigger_ref=outcome)
+            events.record(coordinator.db, "scenario_outcome", repository=run["project"], branch=run["subject"],
+                          scenario=run["scenario"], run_id=run_id, event=run["event"], tool=step["tool"],
+                          outcome=outcome, next_event=event)
         coordinator.db.execute(
-            "UPDATE scenario_runs SET state = 'QUEUED', context_json = ?, updated_utc = ? WHERE id = ?",
-            (json.dumps(context, sort_keys=True), _now(), run_id))
+            "UPDATE scenario_runs SET state = 'QUEUED', event = ?, transitions = ?, context_json = ?, "
+            "updated_utc = ? WHERE id = ?",
+            (event or run["event"], turns, json.dumps(context, sort_keys=True), _now(), run_id))
         events.record(coordinator.db, "scenario_enqueued", repository=run["project"], branch=run["subject"],
-                      scenario=run["scenario"], run_id=run_id, event=run["event"], resumed=True)
+                      scenario=run["scenario"], run_id=run_id, event=event or run["event"], resumed=True)
         coordinator.db.commit()
         return _row(_get(coordinator, run_id))
+
+
+def update_paused(coordinator: "Coordinator", run_id: int, facts: dict[str, Any]) -> None:
+    """Add facts to a run that waits for the owner, which keeps waiting (a decision in parts)."""
+    with coordinator._lock:
+        run = _get(coordinator, run_id)
+        if run["state"] != "PAUSED":
+            raise ConfigError(f"run {run_id} is {run['state'].lower()}, not waiting for an answer")
+        context = {**json.loads(run["context_json"]), **facts}
+        coordinator.db.execute("UPDATE scenario_runs SET context_json = ?, updated_utc = ? WHERE id = ?",
+                               (json.dumps(context, sort_keys=True), _now(), run_id))
+        coordinator.db.commit()
+
+
+def finish_paused(coordinator: "Coordinator", run_id: int, reason: str) -> dict[str, Any]:
+    """The owner ended a waiting run (it is done as it is)."""
+    with coordinator._lock:
+        run = _get(coordinator, run_id)
+        if run["state"] != "PAUSED":
+            raise ConfigError(f"run {run_id} is {run['state'].lower()}, not waiting for an answer")
+        moment = _now()
+        coordinator.db.execute("UPDATE scenario_runs SET state = 'DONE', transitions = transitions + 1, "
+                               "updated_utc = ? WHERE id = ?", (moment, run_id))
+        coordinator.db.execute(
+            "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (run_id, moment, run["event"], "owner", "closed_by_owner", "$done", json.dumps({"reason": reason[:500]})))
+        for task in coordinator.db.execute(
+                "SELECT id FROM work_tasks WHERE run_id = ? AND state NOT IN ('COMPLETED','CANCELLED')",
+                (run_id,)).fetchall():
+            task_ledger.change(coordinator.db, task["id"], state="COMPLETED", outcome="closed_by_owner",
+                               completion=reason[:200], evidence={"decided_by": "owner", "reason": reason[:500]},
+                               next_action="Workflow complete", actor="owner")
+        coordinator.db.commit()
+        return _row(_get(coordinator, run_id))
+
+
+def clear_holds(coordinator: "Coordinator", project: str | None = None, branch: str | None = None) -> list[str]:
+    """Waiting runs held by a provider limit are offered again now (the owner says it has ended);
+    the branches released."""
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT id, subject, context_json FROM scenario_runs WHERE state = 'QUEUED' "
+            "AND json_extract(context_json, '$.hold_until') IS NOT NULL"
+            + (" AND project = ?" if project else "") + (" AND subject = ?" if branch else ""),
+            tuple(v for v in (project, branch) if v)).fetchall()
+        for row in rows:
+            context = json.loads(row["context_json"])
+            context.pop("hold_until", None)
+            coordinator.db.execute("UPDATE scenario_runs SET context_json = ?, updated_utc = ? WHERE id = ?",
+                                   (json.dumps(context, sort_keys=True), _now(), row["id"]))
+        coordinator.db.commit()
+        return [row["subject"] for row in rows]
+
+
+def held(coordinator: "Coordinator", project: str | None = None) -> list[dict[str, str]]:
+    """Waiting runs held by a provider limit, with the time it ends (facts for the Chief of Staff)."""
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT subject, json_extract(context_json, '$.hold_until') AS until FROM scenario_runs "
+            "WHERE state = 'QUEUED' AND json_extract(context_json, '$.hold_until') IS NOT NULL"
+            + (" AND project = ?" if project else ""), (project,) if project else ()).fetchall()
+    return [{"branch": row["subject"], "held_until": row["until"]} for row in rows]
 
 
 def resume(coordinator: "Coordinator", scenario: str, project: str, branch: str) -> dict[str, Any] | None:
@@ -534,13 +621,15 @@ def resume(coordinator: "Coordinator", scenario: str, project: str, branch: str)
 
 
 def restart(coordinator: "Coordinator", run_id: int, claim_token: str, reason: str,
-            start_event: str) -> None:
-    """Send a claimed run back to a review step (the branch moved after its review)."""
+            start_event: str, facts: dict[str, Any] | None = None) -> None:
+    """Send a claimed run back to a review step (the branch moved after its review), with
+    ``facts`` added (what the next review covers)."""
     with coordinator._lock:
         run = _get(coordinator, run_id)
         context = json.loads(run["context_json"])
         for stale in ("report_path", "counts", "head_sha", "loop_plan", "decision"):
             context.pop(stale, None)
+        context.update(facts or {})
         moment = _now()
         updated = coordinator.db.execute(
             "UPDATE scenario_runs SET state = 'QUEUED', event = ?, transitions = transitions + 1, "

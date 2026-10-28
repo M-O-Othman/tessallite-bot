@@ -145,7 +145,7 @@ defaults_file = "~/.codex/config.toml"
 default_model_key = "model"
 default_effort_key = "model_reasoning_effort"
 command = "codex"
-args = ["exec", "--skip-git-repo-check", "-C", "{repo}", "-s", "{sandbox}",
+args = ["exec", "--ephemeral", "--disable", "multi_agent", "--skip-git-repo-check", "-C", "{repo}", "-s", "{sandbox}",
         "--output-last-message", "{message_file}", "-"]
 prompt_via = "stdin"
 message_file = true
@@ -164,7 +164,7 @@ code = "danger-full-access"
 
 [agents.claude]
 command = "claude"
-args = ["-p"]
+args = ["-p", "--no-session-persistence", "--disallowedTools=Agent"]
 prompt_via = "stdin"
 message_file = false
 timeout_seconds = 3600
@@ -210,7 +210,7 @@ defaults_file = "~/.codex/config.toml"
 default_model_key = "model"
 default_effort_key = "model_reasoning_effort"
 command = "codex"
-args = ["exec", "--skip-git-repo-check", "-C", "{repo}", "-s", "{sandbox}",
+args = ["exec", "--ephemeral", "--disable", "multi_agent", "--skip-git-repo-check", "-C", "{repo}", "-s", "{sandbox}",
         "--output-last-message", "{message_file}", "-"]
 prompt_via = "stdin"
 message_file = true
@@ -367,7 +367,7 @@ review_by = "repository"
 review_repository = "M-O-Othman/File-Commander-mirror"
 instructions = """
 Push with `git push origin HEAD:<branch>` to git.tessallite.io; never force-push.
-Keep temporary files in a folder next to your worktree (../scratch), never in /tmp.
+Scratch space: keep temporary files, caches and test work directories in this job's scratch folder (named at the end of these instructions; TMPDIR points there), never in /tmp, your home directory or the worktree.
 """
 
 # The Tessallite workspace, as on the linuxOX controller. GPT reads the change in the
@@ -385,7 +385,7 @@ branch_pattern = "bot/{plan_id}-{task}"
 instructions = """
 Follow the repository's CLAUDE.md / AGENTS.md: the pinned fix rules, protected engines and issue rules apply to every change.
 Tests: no CI runs on this machine; do not run scripts/run-like-ci.sh. Prove the fix with the smallest test that shows it: run only the affected tests in a disposable container on the Deploy daemon (the docker command already points there), for example `docker run --rm -v "$PWD:/workspace" -w /workspace python:3.12 bash -c '<install what the tests need> && python -m pytest <the affected test files>'`. When the tests need a database, start a throwaway `postgres:15` on a network of your own (`docker network create <yours>`, `docker run -d --rm --network <yours> ...`) and remove both when done. Always use --rm. Push only when that test passes, and say in your final message the exact command that ran and how it ended.
-Scratch space: keep temporary files and caches in a folder next to your worktree (../scratch), never in /tmp or your home directory.
+Scratch space: keep temporary files, caches and test work directories in this job's scratch folder (named at the end of these instructions; TMPDIR points there), never in /tmp, your home directory or the worktree.
 Do not use sleep or timeout to wait in commands.
 Push with `git push origin HEAD:<branch>` to git.tessallite.io; never force-push.
 """
@@ -527,9 +527,9 @@ description = "Review report whose findings must be fixed"
 required = true
 
 [tools.integration_merge]
-label = "Merge into integration branch"
-description = "Merge the exact reviewed SHA into the scenario's integration branch, only while that branch is trusted. Never force-pushes."
-adapter = "git_merge"
+label = "Chief of Staff merge"
+description = "The Chief of Staff merges the exact converged SHA into the scenario's integration branch, only while that branch is trusted; resolves straightforward conflicts and asks the owner about deep ones. Never force-pushes."
+adapter = "chief_merge"
 enabled = true
 projects = ["sample", "tessallite", "tessallite_bot"]
 
@@ -587,10 +587,12 @@ pushed = "branch_queued"
 failed = "$blocked"
 
 [scenarios.workday_loop.steps.merge_into_integration]
-task = "Merge the exact reviewed SHA into the integration branch, only while the integration branch is trusted; the integration branch then gets its own review run"
+task = "The Chief of Staff merges the exact converged SHA into the integration branch, only while it is trusted: a straightforward conflict it resolves without a review; a deep one goes to the owner, who keeps a side or sends the branch back for a change. The integration branch then gets its own review run"
 tool = "integration_merge"
 [scenarios.workday_loop.steps.merge_into_integration.outcomes]
 merged = "$done"
+# owner, 28 Oct: a deep conflict the owner sends back for a change
+change_requested = "fix_branch"
 failed = "$blocked"
 
 [scenarios.workday_loop.steps.integration_review]
@@ -694,11 +696,13 @@ pushed = "branch_queued"
 failed = "$blocked"
 
 [scenarios.tessallite_loop.steps.merge_into_integration]
-task = "Merge the exact reviewed SHA into the integration branch, only while the integration branch is trusted; the integration branch then gets its own review run"
+task = "The Chief of Staff merges the exact converged SHA into the integration branch, only while it is trusted: a straightforward conflict it resolves without a review; a deep one goes to the owner, who keeps a side or sends the branch back for a change. The integration branch then gets its own review run"
 tool = "integration_merge"
 
 [scenarios.tessallite_loop.steps.merge_into_integration.outcomes]
 merged = "$done"
+# owner, 28 Oct: a deep conflict the owner sends back for a change
+change_requested = "fix_branch"
 failed = "$blocked"
 
 [scenarios.tessallite_loop.steps.integration_review]
@@ -743,7 +747,7 @@ This is the bot's own code. Follow its CLAUDE.md / AGENTS.md and docs/SPEC.md.
 Never touch the running bot: not /root/tessallite-bot, not its configuration or state (~/.config/tessallite-bot, ~/.local/share/tessallite-bot), and never restart its service. Work only in your worktree; main is protected and changes reach it only when the owner promotes bot-integration.
 Tests: no CI runs on this machine. Run the full suite in a disposable container on the Deploy daemon (the docker command already points there): `docker run --rm -v "$PWD:/w" -w /w python:3.12 bash -c 'pip install -q -e ".[test]" && cd automation && python -m pytest -q tessallite_bot/tests'`. Always use --rm. Push only when it passes, and say in your final message the exact command that ran and how it ended.
 Code and tests name no machine, host or person (a test enforces it).
-Scratch space: keep temporary files in a folder next to your worktree (../scratch), never in /tmp or your home directory.
+Scratch space: keep temporary files, caches and test work directories in this job's scratch folder (named at the end of these instructions; TMPDIR points there), never in /tmp, your home directory or the worktree.
 Do not use sleep or timeout to wait in commands.
 Push with `git push origin HEAD:<branch>` to git.tessallite.io; never force-push.
 """
@@ -799,8 +803,8 @@ minor_severities = ["MEDIUM", "LOW"]
 approving_outcomes = ["ready_to_merge", "trusted"]
 clean_outcomes = []
 waiver_outcomes = []
-# trusted_with_findings: no CRITICAL or HIGH, MEDIUM/LOW left; trusted, and a fixer fixes them
-trust_outcomes = ["trusted", "trusted_with_findings"]
+# converging: no CRITICAL or HIGH, but MEDIUM/LOW or carried records open; a fix round, merges wait
+trust_outcomes = ["trusted"]
 fallback_outcome = "needs_fix"
 integration_start_event = "integration_review"
 merge_requires_trusted_integration = true
@@ -831,20 +835,13 @@ pushed = "branch_queued"
 failed = "$blocked"
 
 [scenarios.tessallite_bot_loop.steps.merge_into_integration]
-task = "Merge the exact reviewed SHA into the integration branch, only while the integration branch is trusted; the integration branch then gets its own review run"
+task = "The Chief of Staff merges the exact converged SHA into the integration branch, only while it is trusted: a straightforward conflict it resolves without a review; a deep one goes to the owner, who keeps a side or sends the branch back for a change. The integration branch then gets its own review run"
 tool = "integration_merge"
 
 [scenarios.tessallite_bot_loop.steps.merge_into_integration.outcomes]
 merged = "$done"
-conflict = "resolve_conflicts"
-failed = "$blocked"
-
-[scenarios.tessallite_bot_loop.steps.resolve_conflicts]
-task = "Next free fixer Bot merges bot-integration into the branch, resolves the conflicts, runs the focused tests of the conflicted files and pushes; the branch is then reviewed again"
-tool = "fixer_bot"
-
-[scenarios.tessallite_bot_loop.steps.resolve_conflicts.outcomes]
-pushed = "branch_queued"
+# owner, 28 Oct: a deep conflict the owner sends back for a change
+change_requested = "fix_branch"
 failed = "$blocked"
 
 [scenarios.tessallite_bot_loop.steps.integration_review]
@@ -861,8 +858,8 @@ tool = "chief_of_staff"
 
 [scenarios.tessallite_bot_loop.steps.chief_assesses_integration.outcomes]
 trusted = "$done"
-# MEDIUM/LOW findings are fixed while bot-integration is trusted (at most max_minor_fix_rounds)
-trusted_with_findings = "fix_integration"
+# owner, 28 Oct: trusted only once converged; until then a fix round, and merges wait
+converging = "fix_integration"
 needs_fix = "fix_integration"
 unclear = "$pause"
 

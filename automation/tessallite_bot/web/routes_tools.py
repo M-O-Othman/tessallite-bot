@@ -56,7 +56,7 @@ def list_tools(request: Request) -> dict[str, Any]:
             "gpt_bridge": "Scenario step: review job by the configured review agent",
             "chief_of_staff": "Scenario step: decision by the planner, checked against the scenario policy",
             "fixer_bot": "Scenario step: a free fixer Bot fixes, self-reviews, commits and pushes",
-            "git_merge": "Scenario step: software merges the reviewed commit into the integration branch",
+            "chief_merge": "Scenario step: the Chief of Staff merges the converged commit into the integration branch and resolves straightforward conflicts; deep ones go to the owner",
         },
     }
 

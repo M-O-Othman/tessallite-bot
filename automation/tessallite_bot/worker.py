@@ -43,6 +43,10 @@ except ImportError:  # direct execution from a copied directory
 
 __all__ = ["main", "execute_job"]
 
+# git's words when it refuses to remove a worktree with changes, and when it could not delete files
+DIRTY_REFUSAL = "contains modified or untracked files"
+DELETE_FAILURE = "failed to delete"
+
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -408,6 +412,17 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             # Existing machine-only jobs retain their original worktree paths.
             workdir = str(base_space / f"{payload.get('plan_id')}_{payload.get('job_id')}")
             Path(workdir).parent.mkdir(parents=True, exist_ok=True)
+            # worktrees kept for their unsaved work (or left by a crash) go after the retention
+            swept = job_sweep.sweep_kept_worktrees(
+                repo, str(base_space), str(job_dir.parent.parent),
+                float(worker_cfg.get("kept_worktree_hours", 48)),
+                str(worker_cfg.get("leftover_cleanup_image") or ""), workdir)
+            if swept:
+                result["swept_worktrees"] = swept
+            # the job's own scratch folder, removed when it ends (temporary files point there)
+            scratch = str(base_space / job_sweep.SCRATCH / Path(workdir).name)
+            Path(scratch, "tmp").mkdir(parents=True, exist_ok=True)
+            result["scratch"] = scratch
             if create_branch:
                 # a new branch, started from the configured base (or the current commit)
                 base = branch_policy.get("base_ref") or sha
@@ -516,6 +531,10 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             prompt_text += "\n\nBot-specific guidance (subject to job mode and repository safety rules):\n" + bot_guidance
         if result.get("resume"):
             prompt_text += "\n\n" + _resume_note(resume, result["resume"])
+        if result.get("scratch") and payload.get("scratch_note"):
+            prompt_text += "\n\n" + str(payload["scratch_note"]).strip().replace("{scratch}", result["scratch"])
+        if str(payload.get("agent_rules") or "").strip():
+            prompt_text += "\n\n" + str(payload["agent_rules"]).strip()
         prompt_file.write_text(prompt_text, encoding="utf-8")
 
         agent = AgentConfig(
@@ -551,7 +570,11 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         sweep["roots"] = [own_space or workdir]
         if worker_cfg.get("remove_job_containers", True):
             sweep["containers"] = job_sweep.running_containers()
-        run = run_agent(agent, context, cwd=workdir, env={job_sweep.MARKER: sweep["token"]})
+        job_env = {job_sweep.MARKER: sweep["token"]}
+        if result.get("scratch"):
+            temp = str(Path(result["scratch"], "tmp"))
+            job_env.update(TMPDIR=temp, TMP=temp, TEMP=temp, TESSALLITE_BOT_SCRATCH=result["scratch"])
+        run = run_agent(agent, context, cwd=workdir, env=job_env)
         result["cleanup"] = _end_job_processes(sweep, worker_cfg)
         record(["<agent>", agent.name], run.exit_code, run.stderr[-2000:])
 
@@ -731,17 +754,36 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         if payload.get("cleanup_worktree") and result.get("worktree") and removable:
             force = ["--force"] if result.get("state") == "FAILED" else []
             code, out = _git(repo, "worktree", "remove", *force, result["worktree"])
+            released = bool(force)
+            if code != 0 and not force and DIRTY_REFUSAL in out:
+                # the job pushed its work; what git refuses over is left over beyond the last commit
+                # (test output, uncommitted edits): saved to the job folder, then the worktree goes
+                head = _git(result["worktree"], "rev-parse", "HEAD")[1].strip()
+                kept = save_wip(result["worktree"], head, job_dir,
+                                int(worker_cfg.get("wip_patch_max_bytes", 5_000_000)))
+                if kept is not None:
+                    result["leftover_wip"] = kept
+                if not (kept or {}).get("error"):
+                    code, out = _git(repo, "worktree", "remove", "--force", result["worktree"])
+                    released = True
             if code != 0:
-                # git drops its record first; files a container wrote as root can then stop the
-                # rest, leaving a folder nothing would ever remove
-                leftover = job_sweep.remove_orphaned_worktree(result["worktree"],
-                                                              str(worker_cfg.get("leftover_cleanup_image") or ""))
+                # files a test container wrote as root stop git from deleting the folder, and git
+                # then keeps its record: the folder goes through the cleanup image
+                leftover = job_sweep.remove_left_worktree(repo, result["worktree"],
+                                                          str(worker_cfg.get("leftover_cleanup_image") or ""),
+                                                          released=released or DELETE_FAILURE in out)
                 code = 0 if leftover["removed"] else code
                 if leftover.get("error"):
                     out = f"{out}\n{leftover['error']}"
             result["worktree_removed"] = code == 0
             if code != 0:
                 result["worktree_kept"] = out[-500:]
+        if result.get("scratch"):
+            # scratch is never work: it goes whatever the outcome
+            gone = job_sweep.remove_scratch(result["scratch"], str(worker_cfg.get("leftover_cleanup_image") or ""))
+            result["scratch_removed"] = gone["removed"]
+            if gone.get("error"):
+                result["scratch_kept"] = gone["error"]
 
 
 def _write_result(result: dict[str, Any], path: Path) -> None:

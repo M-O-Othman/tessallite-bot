@@ -196,14 +196,16 @@ the reason; **Discard changes** goes back to the saved routine.
    Staff). A switched-off routine keeps its queue and starts nothing.
 4. At its turn the loop runs the routine: for example GPT reviews the branch, the Chief of
    Staff reads the report and decides, a free fixer Bot fixes, self-reviews, commits and
-   pushes, and the branch is reviewed again until it converges; then software merges it into
-   the scenario's integration branch. Only a Bot holding a role that addresses findings
-   (Fixer) is given a fix; a reviewer or business analyst never is.
+   pushes, and the branch is reviewed again until it converges; then the Chief of Staff merges
+   it into the scenario's integration branch (see "The Chief of Staff attends every merge").
+   Only a Bot holding a role that addresses findings (Fixer) is given a fix; a reviewer or
+   business analyst never is.
 5. After a merge, the integration branch is untrusted: it is reviewed first, and nothing else
    merges into it until the Chief of Staff marks it trusted. Which findings stop trust is the
-   routine's policy: with `trusted` among `approving_outcomes` (the Tessallite loop), only
-   CRITICAL and HIGH findings stop it, and the next converged branch merges while MEDIUM and LOW
-   findings remain; with `trusted` among `clean_outcomes`, any finding stops it.
+   routine's policy: with `trusted` among `approving_outcomes`, only CRITICAL and HIGH findings
+   stop it; with `trusted` among `clean_outcomes`, any finding stops it. A routine whose
+   integration assessment declares `converging` (the Tessallite loops) trusts it only once it
+   has converged (see "The integration branch converges before it is trusted").
    Each integration review covers only what arrived since the previous one: the merge it
    follows, or, after a fix round, the fixer's commits.
 6. A branch's first review covers all its own work; after a fix round, a branch (the integration
@@ -247,12 +249,41 @@ branches already in it follow the new steps and outcomes from their next step on
 whose current step the change removed keeps the routine it started with. Tool contracts already
 pinned to a run stay as they were.
 
-**A branch that conflicts with the integration branch.** A merge step that declares the outcome
-`conflict` sends such a branch to that outcome's step instead of retrying the merge (a conflict
-does not go away by waiting). In the Tessallite loop it goes to `resolve_conflicts`: the next
-free fixer merges the integration branch into the branch, resolves the conflicted files (named
-in its instructions), runs their focused tests and pushes; the branch is then reviewed again
-and merges. Without the outcome, a conflicting merge is retried and then stops.
+**The Chief of Staff attends every merge.** A merge into the integration branch is never left
+to software alone. Software starts the merge of the converged commit in a worktree of its own
+on the controller and does not commit it; the Chief of Staff (`[planner] agent`, then
+`[planner] fallback_agents`) works in that worktree in code mode:
+
+- It classifies every conflicted file, and every file both sides changed. *Straightforward*:
+  both sides add independent content (index or list entries, imports, translations,
+  documentation, a generated file such as a checksum manifest, which it regenerates).
+  *Deep*: the two sides change the same logic in different ways, one deletes what the other
+  changes, migration order, or anything it is not sure of.
+- A straightforward conflict it resolves, keeping both sides, stages, and tests with the
+  focused tests of the resolved files. The merge is then committed and pushed without a new
+  review of the branch.
+- Before committing, software checks the work: no unmerged file and no conflict marker is
+  left, no file outside the conflicted ones changed, nothing was left unstaged, and the
+  focused tests passed. When a check fails, nothing is merged and the owner decides.
+- A deep conflict goes to you: one decision card per file, with what each side does. Keep the
+  branch's version, keep the integration branch's version, or **Send the branch back for a
+  change**. When every file is decided, the Chief of Staff completes the merge with those
+  versions. After "Send back", describe the change in the chat; the Chief of Staff shows it on a
+  card to confirm. A fixer then makes only that change (the merge step's `change_requested`
+  outcome), only the change is reviewed, and the branch goes back to the merge.
+
+A converged branch is never given a full review again. When it moved after its review (someone
+pushed), only the new commits are reviewed. The prompt is `chief_merge` in
+`data/loop_prompts.toml`; the card texts are `[merge_owner]` there.
+
+**The integration branch converges before it is trusted.** After a merge the integration branch
+is reviewed. Its fixer is given every open tracker record it carries: the merged branches' open
+MEDIUM and LOW records, and the integration branch's own earlier and new records. The
+integration branch is trusted, and merges continue, only when its review has no CRITICAL, HIGH,
+MEDIUM or LOW finding and every carried record is closed. Until then the trust decision becomes
+`converging` (a fix round, `fix_integration` in the Tessallite loops) and merges wait. A tracker
+that cannot be reached counts as not converged. After `max_integration_cycles` (3) rounds
+without converging, the run waits for you: **Trust it as it is**, or **Another fix round**.
 
 The Chief of Staff and the review service remain tools, not fixer Bots. Their recorded
 activities appear in the live work panel; fixer Bots retain their personalities and avatars
@@ -277,12 +308,6 @@ A fix job is also given the open tracker records near its work: earlier records 
 branch, and records of branches already merged (and of the integration branch) in the folders its
 findings touch. The fixer addresses those within its task, as it would an issue it finds while
 working, and updates their records (`max_nearby_records` in `data/loop_prompts.toml`).
-
-The integration branch's MEDIUM and LOW findings are fixed while it is trusted: a trust decision
-that leaves them goes to `trusted_with_findings` (in the Tessallite loop, to `fix_integration`),
-the branch stays trusted, and merges wait for that one fix and its review. At most
-`max_minor_fix_rounds` (2) such rounds per batch, so reviews that keep finding new minor findings
-cannot hold merges back for ever.
 
 Fixers run focused tests: the tests of the code they changed and of its direct callers and
 consumers. A full suite or whole CI job runs only when the change carries a risk focused tests
@@ -315,6 +340,11 @@ Only when every harness is limited does a step wait for the limit, as below.
 A provider error that says when the limit ends (Codex: "You've hit your usage limit ... try
 again at Nov 2nd, 2026 6:04 AM.") holds the run until that time instead of retrying every 30
 minutes, and does not use a retry; the hold is kept on the run, so a restart does not try earlier.
+The hold stops only the harness that refused: a held fix is taken as soon as a Bot has a harness
+no limit holds, and a held Chief of Staff step as soon as one of its harnesses is free. When the
+limit has ended early (credits added, the account reset), tell the Chief of Staff, for example
+"the limit has reset, retry the held branches": it lists them on a card, and **Retry now**
+offers them again at once.
 The Chief of Staff's decisions get the same treatment: a refused decision is a provider error,
 not a failed attempt. While the Chief of Staff's model is unavailable, a decision the routine's
 rules settle on their own is taken by them and recorded as "decided by the routine's rules":
@@ -344,11 +374,34 @@ worktree is removed once its work is saved in `wip.patch`; it is kept only when 
 could not be saved (for example larger than `[worker] wip_patch_max_bytes`). A step whose job
 never reached its machine (the task could not be delivered, the worker could not start, the
 machine did not answer; `machine_errors` in `data/loop_prompts.toml`) does not use one of the
-branch's attempts either: it counts as a machine error and is offered again after
-`machine_retry_after_seconds` (300), to any free member. When a test
-container wrote files as root into the worktree, git removes its own record of the worktree
-but not those files; with `[worker] leftover_cleanup_image` set (for example `alpine:3.20`)
-the worker removes the rest through that image, and only for a folder git no longer knows.
+branch's attempts or provider-error retries: it is the machine's fault, and the step is offered
+again after `machine_retry_after_seconds` (300), to any free member. A machine that fails to
+receive `machine_fault_limit` (3) jobs in a row is set aside for `machine_set_aside_seconds`
+(15 minutes): its Bots get no fixes meanwhile, their work goes to the other machines, and the
+Chief of Staff tells you once. A finished job's worktree is removed even when files are left in
+it beyond its last commit (test output, uncommitted edits): they are saved first as
+`wip.patch` in the job folder (`leftover_wip` in its result). When a test container wrote files
+as root into the worktree, git cannot delete them and keeps its record of the worktree; with
+`[worker] leftover_cleanup_image` set (for example `alpine:3.20`) the worker removes the folder
+through that image and git's record with it. A worktree kept for unsaved work (larger than
+`wip_patch_max_bytes`) or left by a crash is removed at the next job on that machine once it is
+`[worker] kept_worktree_hours` (48) old.
+
+Each job with a worktree has a scratch folder of its own, `scratch/<plan>_<job>` next to the
+job worktrees: the agent is told its path, `TMPDIR` points to its `tmp` folder, and it is removed
+when the job ends, whatever the outcome (root-owned files through `leftover_cleanup_image`).
+Anything in `scratch` older than `kept_worktree_hours` is swept at the next job. Before, every
+Bot shared one `../scratch` folder that nothing emptied (42 GB on cleo by 28 Oct). The text the
+agent gets is `[workspace] scratch_note` in `data/roles.toml`.
+
+The harnesses keep no session files of their own for the jobs: Codex runs with `--ephemeral`
+and Claude Code with `--no-session-persistence` (the `args` of `[agents.codex]` and
+`[agents.claude]`); both grew by gigabytes in `~/.codex` and `~/.claude/projects` before.
+
+Every agent works alone. Each prompt (fix, review, GPT review, Chief of Staff call) ends with
+`[workspace] agent_rules` from `data/roles.toml`: no subagents, no other worktrees or clones.
+The shipped harnesses also switch subagents off: Codex with `--disable multi_agent`, Claude Code
+with `--disallowedTools=Agent`.
 
 ## 2. The conversation with the Chief of Staff
 

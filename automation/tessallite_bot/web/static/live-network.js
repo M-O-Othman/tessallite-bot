@@ -120,7 +120,7 @@ export function renderNetwork(container, data, chief, options = {}) {
     if (!working(e)) continue;
     lit.add('branch:' + e.branch);
     if (e.adapter === 'gpt_bridge') lit.add('review');
-    if (e.adapter === 'git_merge') { lit.add('merge'); if (integration) lit.add('branch:' + integration.branch); }
+    if (e.adapter === 'chief_merge') { lit.add('merge'); if (integration) lit.add('branch:' + integration.branch); }
     if (e.adapter === 'fixer_bot' && e.bot) lit.add('bot:' + e.bot);
   }
   for (const b of bots) if (b.status === 'Working') lit.add('bot:' + b.id);
@@ -135,7 +135,7 @@ export function renderNetwork(container, data, chief, options = {}) {
     if (e.adapter === 'gpt_bridge') edge(svg, at.review, branch, true);
     else if (e.adapter === 'chief_of_staff') edge(svg, at.chief, branch, true);
     else if (e.adapter === 'fixer_bot' && at['bot:' + e.bot]) edge(svg, at['bot:' + e.bot], branch, true);
-    else if (e.adapter === 'git_merge') {
+    else if (e.adapter === 'chief_merge') {
       edge(svg, at.merge, branch, true);
       if (integration && integration.branch !== e.branch) edge(svg, branch, at['branch:' + integration.branch], true);
     }

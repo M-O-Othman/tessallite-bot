@@ -151,3 +151,27 @@ class TestNearbyRecords(HubCase):
     def test_an_unreachable_tracker_lists_nothing(self):
         self.hub.with_suffix(".down").write_text("")
         self.assertEqual(issue_hub.open_records(self.coordinator, "default", "task-a", REPORT.format(sha=SHA)), [])
+
+
+class TestCarriedRecords(HubCase):
+    def test_the_integration_branch_carries_its_own_records_and_the_merged_branches_minor_ones(self):
+        merged = issue_hub.register(self.coordinator, "default", "merged-branch",
+                                    "- [MEDIUM] F1: shared/impact.py:9 - Left over. Why.\n"
+                                    "- [HIGH] F2: shared/other.py:1 - Blocking one. Why.\n", plan_id="P-1", head_sha=SHA)
+        other = issue_hub.register(self.coordinator, "default", "not-merged",
+                                   "- [LOW] F1: x/y.py:1 - Elsewhere. Why.\n", plan_id="P-2", head_sha=SHA)
+        own = issue_hub.register(self.coordinator, "default", "loop-integration",
+                                 "- [LOW] F1: a/b.py:1 - Integration one. Why.\n", plan_id="P-3", head_sha=SHA)
+        carried = issue_hub.carried(self.coordinator, "default", integration="loop-integration",
+                                    merged=["merged-branch"], severities=("MEDIUM", "LOW"))
+        ids = {r["issue_id"] for r in carried}
+        self.assertEqual(ids, {merged["F1"], own["F1"]})
+        self.assertNotIn(other["F1"], ids)
+        task = {"project": "default", "scenario": "loop", "branch": "loop-integration",
+                "context": {"hub_records": {}, "batch_branches": ["merged-branch"]}}
+        note = loop_adapters._records_note(self.coordinator, task)
+        self.assertIn("Fix every one", note)
+        self.assertIn(merged["F1"], note)
+        self.hub.with_suffix(".down").write_text("")
+        self.assertIsNone(issue_hub.carried(self.coordinator, "default", integration="loop-integration",
+                                            merged=["merged-branch"], severities=("MEDIUM", "LOW")))

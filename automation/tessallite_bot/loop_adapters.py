@@ -1,11 +1,12 @@
-"""The four generic scenario tool adapters.
+"""The generic scenario tool adapters.
 
 * ``gpt_bridge``      review job: the configured review agent reviews one exact SHA.
 * ``fixer_bot``       fixer job: a Bot fixes, self-reviews, commits and pushes.
 * ``chief_of_staff``  decision: the planner AI picks one declared outcome; the
                       scenario policy (configuration) overrides a decision that
                       breaks the owner's rules.
-* ``git_merge``       software merges the exact reviewed SHA into the integration branch.
+* ``chief_merge``     the Chief of Staff attends the merge of the converged SHA into the
+                      integration branch (chief_merge.py).
 
 Review and fixer work are ordinary coordinator plans, so they use the same
 placement, Bot identities, branch protection and live network as every other job.
@@ -214,20 +215,20 @@ def _earlier_review(context: dict[str, Any], cfg: dict[str, Any]) -> str:
 def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str:
     cfg = settings()
     operator = coordinator.config.operators[bot]
-    policy = coordinator.config.scenarios[task["scenario"]].policy
+    scenario = coordinator.config.scenarios[task["scenario"]]
+    policy = scenario.policy
     blocking = "/".join(policy.blocking_severities) if policy and policy.blocking_severities else "reported"
-    report = _report_text(task["context"])
-    rules = coordinator.config.repository(task["project"]).instructions.strip()
-    text = _render("fix", bot=operator.display_name, branch=task["branch"], repository=task["project"],
-                   task=task["task"], blocking=blocking, report=report,
-                   project_rules=rules or "None beyond the repository's own instructions.",
-                   hub_records=_records_note(coordinator, task))
-    conflict = task["context"].get("merge_conflict")
-    if conflict:
-        # this fix resolves the branch's conflicts with the integration branch
-        text += "\n" + _render("fix_conflict", branch=task["branch"], target=conflict["target"],
-                               target_sha=conflict.get("target_sha") or "", files="\n".join(
-                                   f"- {name}" for name in conflict.get("files") or []) or "- (git did not name them)")
+    rules = coordinator.config.repository(task["project"]).instructions.strip() or \
+        "None beyond the repository's own instructions."
+    if task["context"].get("owner_change"):
+        # a converged branch sent back by the owner: only the owner's change, not its findings
+        text = _render("fix_owner_change", bot=operator.display_name, branch=task["branch"],
+                       repository=task["project"], target=scenario.integration_branch or "",
+                       change=task["context"]["owner_change"], project_rules=rules)
+    else:
+        text = _render("fix", bot=operator.display_name, branch=task["branch"], repository=task["project"],
+                       task=task["task"], blocking=blocking, report=_report_text(task["context"]),
+                       project_rules=rules, hub_records=_records_note(coordinator, task))
     answered = task["context"].get("fixer_answer")
     if answered:
         # the previous attempt's question and the answer it was given (Chief of Staff or owner)
@@ -259,14 +260,31 @@ def _records_note(coordinator: "Coordinator", task: dict[str, Any]) -> str:
         note = cfg["fix_records"].strip().format(records=lines)
     report_path = task["context"].get("report_path")
     report = Path(report_path).read_text(encoding="utf-8", errors="replace") if report_path and Path(report_path).is_file() else ""
-    conflict = task["context"].get("merge_conflict") or {}
+    carried = [r for r in carried_records(coordinator, task) or [] if r["issue_id"] not in set(records.values())]
+    if carried:
+        # the integration branch: every carried record is this fix's work
+        note += "\n\n" + cfg["fix_carried"].strip().format(records=_listed(carried))
     nearby = issue_hub.open_records(coordinator, task["project"], task["branch"], report,
-                                    skip=set(records.values()), extra_files=conflict.get("files") or [])
+                                    skip=set(records.values()) | {r["issue_id"] for r in carried})
     if nearby:
-        listed = "\n".join(f"- {r['issue_id']} [{r['severity']}] {r['refs'] or '-'}: {r['title']}"
-                           + ("" if r["own"] else f" (from {r['branch']})") for r in nearby)
-        note += "\n\n" + cfg["fix_nearby"].strip().format(records=listed)
+        note += "\n\n" + cfg["fix_nearby"].strip().format(records=_listed(nearby))
     return note
+
+
+def _listed(records: list[dict[str, Any]]) -> str:
+    return "\n".join(f"- {r['issue_id']} [{r['severity']}] {r['refs'] or '-'}: {r['title']}"
+                     + ("" if r.get("own") else f" (from {r['branch']})") for r in records)
+
+
+def carried_records(coordinator: "Coordinator", task: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """The open tracker records the integration branch carries: the merged branches' minor ones
+    and its own (earlier and new).  [] for any other branch; None when the tracker cannot be read."""
+    scenario = coordinator.config.scenarios.get(task.get("scenario") or "")
+    if scenario is None or not scenario.integration_branch or task["branch"] != scenario.integration_branch:
+        return []
+    minor = scenario.policy.minor_severities if scenario.policy else ("MEDIUM", "LOW")
+    return issue_hub.carried(coordinator, task["project"], integration=task["branch"],
+                             merged=list(task["context"].get("batch_branches") or []), severities=minor)
 
 
 def _hand_on(coordinator: "Coordinator", plan_id: str, saved: dict[str, Any] | None, cfg: dict[str, Any]) -> None:
@@ -322,8 +340,7 @@ def collect_review(coordinator: "Coordinator", plan_id: str, head_sha: str | Non
         evidence.update({"report": str(saved), "error": f"the review report is not readable: {problem}"})
         return False, evidence, {}
     evidence.update({"report": str(saved), "counts": counts, "machine": job.machine})
-    # a new review is of the branch as it is now: an earlier merge conflict is settled
-    facts: dict[str, Any] = {"report_path": str(saved), "counts": counts, "merge_conflict": None}
+    facts: dict[str, Any] = {"report_path": str(saved), "counts": counts}
     if task is not None:
         records, problem = issue_hub.register_report(coordinator, task["project"], task["branch"], str(saved),
                                                      plan_id=plan_id, head_sha=head_sha)
@@ -391,12 +408,14 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
     # the earlier review described the old SHA; the next review must start fresh
     # one more cycle in the loop (it sets the branch's priority); the question and answer are spent
     facts = {"head_sha": pushed, "report_path": None, "counts": None, "resume_from": None,
-             "fixer_question": None, "fixer_answer": None,
+             "fixer_question": None, "fixer_answer": None, "owner_change": None,
              "cycles": int(task["context"].get("cycles", 0)) + 1}
     if reviewed:
         # the next review covers the fix only, with the report it answers; measuring the whole
         # branch again every round made each review larger than the last
-        facts.update(review_base=reviewed, previous_report=task["context"].get("report_path"))
+        # (an owner's change answers no report: its review covers only the change)
+        facts.update(review_base=reviewed, previous_report=None if task["context"].get("owner_change")
+                     else task["context"].get("report_path"))
     return True, evidence, facts
 
 
@@ -483,7 +502,7 @@ def transient_error(result: dict[str, Any]) -> str:
     return ""
 
 
-# -- decision and merge (run in the driver's worker threads) -------------------
+# -- decision (run in the driver's worker threads) ------------------------------
 
 def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     config = coordinator.config
@@ -533,20 +552,3 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
     evidence = {"decision": answer.get("outcome"), "final": chosen, "reason": reason, "counts": counts,
                 "overridden": note or None, "record": str(folder / "decision.json")}
     return chosen, evidence
-
-
-def merge(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
-    config = coordinator.config
-    scenario = config.scenarios[task["scenario"]]
-    if not scenario.integration_branch:
-        raise ConfigError(f"scenario {scenario.name!r} has no integration_branch to merge into")
-    sha = task["context"].get("head_sha")
-    if not sha:
-        raise ConfigError("the run has no reviewed SHA to merge")
-    repo = loop_git.local_checkout(config, task["project"])
-    work = config.paths.local_work_dir / "merges" / f"{task['run_id']}-{uuid.uuid4().hex[:8]}"
-    return loop_git.merge_into(
-        config, task["project"], repo, work, source_branch=task["branch"], source_sha=sha,
-        target=scenario.integration_branch,
-        message=f"Merge {task['branch']} ({sha[:12]}) into {scenario.integration_branch} [{scenario.name}]",
-    )

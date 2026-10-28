@@ -42,7 +42,7 @@ from .config_sections import (
     parse_schedules,
 )
 from .models import AgentConfig, ConfigError
-from .roles import RoleConfig, parse_roles
+from .roles import RoleConfig, check_steps, parse_roles
 from .scenario_defs import ScenarioDefinition, parse_scenarios
 from .tool_registry import ADAPTER_OUTCOMES, ToolDefinition, parse_tools
 
@@ -166,6 +166,8 @@ class WorkerConfig:
     # when git has already dropped it but files written as root by a test container remain;
     # empty: such leftovers stay and are reported
     leftover_cleanup_image: str = ""
+    # a job worktree kept for unsaved work (or left by a crash) is removed after this many hours
+    kept_worktree_hours: float = 48.0
 
 
 @dataclass(frozen=True)
@@ -567,6 +569,7 @@ def _parse_worker(raw: dict[str, Any]) -> WorkerConfig:
         job_process_grace_seconds=_float(raw, "job_process_grace_seconds", where, 10.0),
         wip_patch_max_bytes=_int(raw, "wip_patch_max_bytes", where, 5_000_000),
         leftover_cleanup_image=_str(raw, "leftover_cleanup_image", where, ""),
+        kept_worktree_hours=_float(raw, "kept_worktree_hours", where, 48.0),
     )
 
 
@@ -837,6 +840,7 @@ def _cross_validate(config: Config) -> None:
                 )
             if tool and tool.projects and any(p not in tool.projects for p in scenario.projects):
                 raise ConfigError(f"[scenarios.{scenario.name}] tool {tool.name!r} excludes a selected project")
+    check_steps(config)
 
 
 def _cross_validate_fleet(config: Config) -> None:

@@ -1,21 +1,22 @@
-"""Git facts and the integration merge, done by software on the controller's own checkout.
+"""Git facts and the integration merge, on the controller's own checkout.
 
-The loop driver never asks an AI to merge or to decide which commit was reviewed:
-it reads exact SHAs from the remote, builds the review diff, and merges the exact
-reviewed SHA without force.  Every function fails closed with a ConfigError.
+Software reads exact SHAs from the remote, builds the review diff, and prepares, checks,
+commits and pushes the merge of the exact reviewed SHA, never with force.  The Chief of Staff
+attends every merge in between (chief_merge.py).  Every function fails closed with a ConfigError.
 """
 from __future__ import annotations
 
-import re
-
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 from .branches import is_protected, protected_set, sanitize_ref
 from .config import Config
 from .models import ConfigError
 
-__all__ = ["local_checkout", "fetch", "remote_sha", "is_ancestor", "review_base", "review_diff", "merge_into", "copy_branch", "prune_merge_worktrees"]
+__all__ = ["local_checkout", "fetch", "remote_sha", "is_ancestor", "review_base", "review_diff", "OpenMerge",
+           "open_merge", "take_side", "index_entries", "blob", "unstaged", "commit_and_push", "close_merge",
+           "copy_branch", "prune_merge_worktrees"]
 
 
 def _git(repo: str, *args: str) -> tuple[int, str]:
@@ -98,25 +99,29 @@ def review_diff(repo: str, base_branch: str, head_sha: str, limit: int, *, also:
     return base_sha, diff
 
 
-class MergeConflict(ConfigError):
-    """The branch does not merge cleanly into the integration branch."""
+@dataclass
+class OpenMerge:
+    """A merge into the integration branch, started in its own worktree and not committed.
 
-    def __init__(self, source: str, target: str, target_sha: str, output: str) -> None:
-        self.source, self.target, self.target_sha = source, target, target_sha
-        self.files = sorted(set(re.findall(r"^CONFLICT \([^)]*\): .*? in (\S+)$", output, re.MULTILINE)))
-        listed = ", ".join(self.files[:20]) + (" and more" if len(self.files) > 20 else "")
-        super().__init__(f"merge of {source} into {target} has conflicts in {listed or 'files git did not name'}")
+    ``ours`` is the integration branch's tip (``start``); ``theirs`` the branch's reviewed commit.
+    """
+    work: Path
+    target: str
+    source_sha: str
+    start: str
+    created: bool
+    conflicted: list[str]
+    overlap: list[str]
+    already_merged: bool = False
 
 
-def merge_into(
-    config: Config, project: str, repo: str, work_dir: Path,
-    *, source_branch: str, source_sha: str, target: str, message: str,
-) -> dict[str, str | bool]:
-    """Merge exactly ``source_sha`` into ``target`` and push without force.
+def open_merge(config: Config, project: str, repo: str, work_dir: Path,
+               *, source_branch: str, source_sha: str, target: str) -> OpenMerge:
+    """Start merging exactly ``source_sha`` into ``target`` in ``work_dir``, without committing.
 
-    ``target`` is created from the project's base branch when it does not exist
-    yet.  The source branch must still point at the reviewed SHA: a push after
-    the review means the merge would include unreviewed commits.
+    ``target`` is created from the project's base branch when it does not exist yet.  The
+    source branch must still point at the reviewed SHA: a push after the review means the merge
+    would include unreviewed commits.  ``close_merge`` must follow, whatever happens.
     """
     repository = config.repository(project)
     protected = protected_set(repository.protected_branches, config.worker.protected_branches)
@@ -135,17 +140,74 @@ def merge_into(
         raise ConfigError(f"neither origin/{target} nor origin/{repository.base_branch} exists")
     work_dir.parent.mkdir(parents=True, exist_ok=True)
     _must(repo, "worktree", "add", "--detach", str(work_dir), start)
-    try:
-        code, out = _git(str(work_dir), "merge", "--no-ff", "--no-edit", "-m", message, source_sha)
-        if code != 0:
-            _git(str(work_dir), "merge", "--abort")
-            raise MergeConflict(source_branch, target, start, out)
-        merged = _must(str(work_dir), "rev-parse", "HEAD")
-        _must(str(work_dir), "push", "origin", f"HEAD:refs/heads/{target}")
-    finally:
-        _git(repo, "worktree", "remove", str(work_dir))
-    return {"target": target, "merged_sha": merged, "created": existing is None,
-            "source_sha": source_sha, "start_sha": start}
+    opened = OpenMerge(work_dir, target, source_sha, start, existing is None, [], [])
+    if is_ancestor(repo, source_sha, start):
+        opened.already_merged = True   # nothing to merge: the integration branch has it already
+        return opened
+    _git(str(work_dir), "merge", "--no-ff", "--no-commit", source_sha)
+    opened.conflicted = _names(_git(str(work_dir), "diff", "--name-only", "--diff-filter=U")[1])
+    base = _must(str(work_dir), "merge-base", start, source_sha)
+    both = set(_names(_must(str(work_dir), "diff", "--name-only", f"{base}..{start}")))
+    opened.overlap = sorted(both & set(_names(_must(str(work_dir), "diff", "--name-only", f"{base}..{source_sha}")))
+                            - set(opened.conflicted))
+    return opened
+
+
+def _names(text: str) -> list[str]:
+    return sorted({line.strip() for line in text.splitlines() if line.strip()})
+
+
+def take_side(merge: OpenMerge, path: str, side: str) -> None:
+    """The owner's choice for one file: the integration branch's version or the branch's."""
+    ref = merge.start if side == "integration" else merge.source_sha
+    work = str(merge.work)
+    if _git(work, "cat-file", "-e", f"{ref}:{path}")[0] == 0:
+        _must(work, "checkout", ref, "--", path)
+        _must(work, "add", "--", path)
+    else:
+        _must(work, "rm", "-f", "--ignore-unmatch", "--", path)   # that side deleted the file
+
+
+def index_entries(merge: OpenMerge) -> dict[str, tuple[str, str, str]]:
+    """{path: (mode, blob, stage)} of the merge's index; an unmerged path keeps its highest stage."""
+    entries: dict[str, tuple[str, str, str]] = {}
+    for line in _must(str(merge.work), "ls-files", "-s").splitlines():
+        meta, _, path = line.partition("\t")
+        mode, blob, stage = meta.split()
+        entries[path] = (mode, blob, stage)
+    return entries
+
+
+def blob(merge: OpenMerge, side: str, path: str) -> str | None:
+    ref = merge.start if side == "integration" else merge.source_sha
+    code, out = _git(str(merge.work), "rev-parse", "--verify", "--quiet", f"{ref}:{path}")
+    return out if code == 0 else None
+
+
+def unstaged(merge: OpenMerge) -> list[str]:
+    """Tracked files changed in the worktree but not staged (left out of the commit)."""
+    return _names(_must(str(merge.work), "diff", "--name-only"))
+
+
+def commit_and_push(merge: OpenMerge, message: str) -> str:
+    """Commit the attended merge, check its parents, and push without force."""
+    work = str(merge.work)
+    if merge.already_merged:
+        return merge.start
+    _must(work, "commit", "--no-edit", "-m", message)
+    merged = _must(work, "rev-parse", "HEAD")
+    parents = _must(work, "rev-list", "--parents", "-n", "1", merged).split()[1:]
+    if parents != [merge.start, merge.source_sha]:
+        raise ConfigError("the merge commit's parents are not the integration tip and the reviewed commit")
+    _must(work, "push", "origin", f"HEAD:refs/heads/{merge.target}")
+    return merged
+
+
+def close_merge(repo: str, merge: OpenMerge | None, work_dir: Path) -> None:
+    """Drop whatever was not committed and remove the worktree."""
+    if merge is not None and not merge.already_merged:
+        _git(str(work_dir), "merge", "--abort")
+    _git(repo, "worktree", "remove", "--force", str(work_dir))
 
 
 def copy_branch(config: Config, project: str, source: str, target: str) -> dict[str, str]:

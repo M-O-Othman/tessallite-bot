@@ -1,3 +1,55 @@
+# Action plan: merge flow attended by the Chief of Staff (owner, 2026-10-28)
+
+Status: answered (A to Q1-Q7, docs/decisions/questions/questions_merge-flow.md); phases 1-5
+implemented and tested; phase 6 deployment below.
+
+## Phase 1: the Chief of Staff attends every merge
+- New step tool `chief_merge` (adapter `chief_merge`) replaces `integration_merge` in the
+  routines: the Chief of Staff merges the exact converged SHA into the integration branch in a
+  merge worktree (Q1), classifies each conflict (Q2), resolves a straightforward one, runs the
+  focused tests and pushes. Outcomes: `merged`, `owner_decision`, `failed`.
+- Software checks before the push: the merge's parents are the integration tip and the
+  converged SHA; nothing outside the conflicted files changed; the focused tests passed.
+- Prompt text in data/loop_prompts.toml; nothing hard-coded.
+
+## Phase 2: deep conflicts go to the owner
+- Decision card per conflicted file (Q3): keep the branch's version, keep the integration
+  branch's version, or send the branch for a change (owner's text).
+- Winner chosen: the Chief of Staff completes the merge with that side; no review.
+- Change requested: the branch goes to a fixer with the owner's text; then the review in Q6,
+  then `chief_merge` again.
+
+## Phase 3: findings follow the merge to the integration branch
+- After `merged`, the integration review runs (existing step).
+- `fix_integration` receives the carried findings: the merged branches' open LOW and MEDIUM
+  Issue Hub records and the integration branch's earlier and new findings.
+- The integration loop ends when the integration branch has converged (Q4); merges wait (Q5).
+
+## Phase 4: no full review of a converged branch
+- Remove `resolve_conflicts -> branch_queued` from the shipped routines, the template and the
+  live configuration; a converged branch goes only to `chief_merge`.
+- Runs in flight move per Q7.
+
+## Phase 5: defects found on 28 Oct (docs/known_issues.md)
+- Role check: a routine step whose tool needs an action (merge, address_findings) that the
+  executing role does not hold is refused when the configuration loads.
+- Chief action to retry held runs (clears `hold_until` after the owner confirms); the
+  `enrol_branch` description no longer says it retries an active run.
+- A run held by a provider limit is accepted when another free Bot or harness can take it.
+- A machine that fails to receive jobs several times in a row is set aside for a pause; its
+  failures do not use the branches' retry budget.
+
+- Disk (owner, 28 Oct): a scratch folder per job, removed with the job; finished worktrees
+  removed even with root-owned files; kept worktrees swept after 48 h; harnesses without session
+  files (`--ephemeral`, `--no-session-persistence`).
+- No subagents (owner, 28 Oct): every agent prompt (jobs, GPT reviews, Chief calls) ends with
+  `[workspace] agent_rules`; Codex `--disable multi_agent`, Claude `--disallowedTools=Agent`.
+
+## Phase 6: tests, documentation, deployment
+- Tests against behaviour for every phase; full suite green.
+- README, user guide, help pages, docs/architecture/loop-and-routines.md, known issues.
+- Deploy to linuxOX and VM 1 with a clean restart (`tessallite-bot service drain --restart`).
+
 # Action plan: UI fixes (owner, 2026-10-26 21:40)
 
 1. Findings chart in Tessallite colours: an ordered scale from mint (LOW) through green to gold

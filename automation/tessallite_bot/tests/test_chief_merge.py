@@ -1,0 +1,154 @@
+"""The Chief of Staff attends every merge; software checks the work before it commits (owner, 28 Oct 2026)."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from tessallite_bot import chief_merge, harness_limits, loop_git
+from tessallite_bot.agents import AgentRun
+from tessallite_bot.models import ConfigError
+from tessallite_bot.tests.test_loop import LoopCase, _git, git_origin
+
+
+class AttendedMerge(LoopCase):
+    """origin: main (a.txt), task-one (adds b.txt); helpers make the integration branch and conflicts."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo, self.sha = git_origin(self.tmp)
+        self.config = self.coordinator.config
+        self.answers: list[dict] = []
+        self.edits = None          # what the Chief does in the merge worktree before it answers
+        self.prompts: list[str] = []
+
+    def chief(self, config, context_for, cwd):
+        agent = SimpleNamespace(sandbox_by_mode={"code": "danger-full-access"})
+        context = context_for(agent)
+        with open(context.prompt_file, encoding="utf-8") as handle:
+            self.prompts.append(handle.read())
+        if self.edits:
+            self.edits(cwd)
+        return agent, AgentRun([], 0, "", "", json.dumps(self.answers.pop(0)), False)
+
+    def attend(self, branch: str = "task-one", sha: str | None = None, context: dict | None = None):
+        repository = SimpleNamespace(protected_branches=("main",), base_branch="main", instructions="")
+        task = {"run_id": 1, "scenario": "loop", "project": "default", "branch": branch,
+                "context": {"head_sha": sha or self.sha, **(context or {})}}
+        with mock.patch.object(type(self.config), "repository", lambda _self, name: repository), \
+                mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)), \
+                mock.patch.object(harness_limits, "run_chief", self.chief):
+            return chief_merge.attend(self.coordinator, task)
+
+    def integration_with(self, name: str, text: str) -> str:
+        """loop-integration from main with one more commit that writes ``name``."""
+        _git("checkout", "-B", "loop-integration", "main", cwd=self.repo)
+        (self.repo / name).write_text(text)
+        _git("add", ".", cwd=self.repo)
+        _git("commit", "-m", f"integration {name}", cwd=self.repo)
+        _git("push", "-f", "origin", "loop-integration", cwd=self.repo)
+        return _git("rev-parse", "HEAD", cwd=self.repo)
+
+    def remote(self, branch: str) -> str | None:
+        _git("fetch", "origin", cwd=self.repo)
+        return loop_git.remote_sha(str(self.repo), branch)
+
+    @staticmethod
+    def merged(**extra) -> dict:
+        return {"outcome": "merged", "files": [], "tests": {"run": "", "passed": True, "summary": ""},
+                "reason": "clean", **extra}
+
+
+class TestCleanMerge(AttendedMerge):
+    def test_even_a_clean_merge_is_attended_then_committed_with_both_parents(self):
+        self.answers = [self.merged()]
+        result = self.attend()
+        self.assertTrue(result["created"])
+        self.assertEqual(self.remote("loop-integration"), result["merged_sha"])
+        parents = _git("rev-list", "--parents", "-n", "1", result["merged_sha"], cwd=self.repo).split()[1:]
+        self.assertEqual(parents[1], self.sha)
+        self.assertEqual(len(self.prompts), 1, "the Chief of Staff attended the merge")
+        self.assertEqual(result["resolved_by"], "none")
+
+    def test_refuses_unreviewed_commits_and_protected_targets(self):
+        with self.assertRaises(ConfigError) as drift:
+            self.attend(sha="c" * 40)
+        self.assertIn("moved after its review", str(drift.exception))
+        repository = SimpleNamespace(protected_branches=("main",), base_branch="main")
+        with mock.patch.object(type(self.config), "repository", lambda _self, name: repository):
+            with self.assertRaises(ConfigError) as protected:
+                loop_git.open_merge(self.config, "default", str(self.repo), self.tmp / "wt",
+                                    source_branch="task-one", source_sha=self.sha, target="main")
+        self.assertIn("protected", str(protected.exception))
+        self.assertIsNone(self.remote("loop-integration"))
+        self.assertEqual(self.prompts, [], "nothing to attend")
+
+
+class TestConflicts(AttendedMerge):
+    def setUp(self):
+        super().setUp()
+        self.start = self.integration_with("b.txt", "integration\n")   # task-one writes b.txt too
+
+    def test_a_straightforward_conflict_is_resolved_tested_and_merged_without_a_review(self):
+        def resolve(cwd):
+            (Path(cwd) / "b.txt").write_text("integration\ntask\n")
+            _git("add", "b.txt", cwd=Path(cwd))
+        self.edits = resolve
+        self.answers = [self.merged(files=[{"file": "b.txt", "kind": "straightforward", "why": "two entries"}])]
+        result = self.attend()
+        self.assertEqual(result["conflicts"], ["b.txt"])
+        self.assertEqual(result["resolved_by"], "chief")
+        self.assertIn("- b.txt", self.prompts[0])
+        self.assertEqual(_git("show", f"{result['merged_sha']}:b.txt", cwd=self.repo), "integration\ntask")
+
+    def test_a_deep_conflict_goes_to_the_owner_and_nothing_is_merged(self):
+        self.answers = [{"outcome": "owner_decision", "files": [{
+            "file": "b.txt", "kind": "deep", "why": "both rewrite the same rule",
+            "branch_side": "adds task", "integration_side": "adds integration"}], "tests": {}, "reason": "deep"}]
+        result = self.attend()
+        self.assertTrue(result["owner_decision"])
+        self.assertEqual([f["file"] for f in result["files"]], ["b.txt"])
+        self.assertEqual(self.remote("loop-integration"), self.start)
+
+    def test_a_resolution_that_changes_other_files_or_fails_its_tests_goes_to_the_owner(self):
+        def overreach(cwd):
+            (Path(cwd) / "b.txt").write_text("integration\ntask\n")
+            (Path(cwd) / "a.txt").write_text("rewritten\n")
+            _git("add", "b.txt", "a.txt", cwd=Path(cwd))
+        self.edits = overreach
+        self.answers = [self.merged(files=[{"file": "b.txt", "kind": "straightforward"}])]
+        result = self.attend()
+        self.assertTrue(result["owner_decision"])
+        self.assertIn("outside the conflicts", result["reason"])
+        self.assertEqual(self.remote("loop-integration"), self.start)
+
+        def resolve(cwd):
+            (Path(cwd) / "b.txt").write_text("integration\ntask\n")
+            _git("add", "b.txt", cwd=Path(cwd))
+        self.edits = resolve
+        self.answers = [self.merged(files=[{"file": "b.txt", "kind": "straightforward"}],
+                                    tests={"run": "pytest", "passed": False, "summary": "1 failed"})]
+        result = self.attend()
+        self.assertTrue(result["owner_decision"])
+        self.assertIn("tests", result["reason"])
+
+    def test_an_unclassified_conflict_or_a_left_marker_is_never_merged(self):
+        self.answers = [self.merged()]   # "merged" without naming the conflicted file
+        self.assertTrue(self.attend()["owner_decision"])
+
+        def markers(cwd):
+            (Path(cwd) / "b.txt").write_text("<<<<<<< HEAD\nintegration\n=======\ntask\n>>>>>>> x\n")
+            _git("add", "b.txt", cwd=Path(cwd))
+        self.edits = markers
+        self.answers = [self.merged(files=[{"file": "b.txt", "kind": "straightforward"}])]
+        result = self.attend()
+        self.assertTrue(result["owner_decision"])
+        self.assertIn("conflict markers", result["reason"])
+
+    def test_the_owners_side_is_taken_exactly(self):
+        self.answers = [self.merged()]
+        result = self.attend(context={"merge_resolutions": {"b.txt": "integration"}})
+        self.assertEqual(result["resolved_by"], "owner")
+        self.assertIn("b.txt (integration)", self.prompts[0])
+        self.assertEqual(_git("show", f"{result['merged_sha']}:b.txt", cwd=self.repo), "integration")

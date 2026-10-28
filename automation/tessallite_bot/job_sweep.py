@@ -17,9 +17,10 @@ from pathlib import Path
 from typing import Any
 
 __all__ = ["MARKER", "marked_processes", "stop_marked", "running_containers", "remove_job_containers",
-           "remove_orphaned_worktree"]
+           "remove_left_worktree", "remove_scratch", "sweep_kept_worktrees"]
 
 MARKER = "TESSALLITE_BOT_JOB"
+SCRATCH = "scratch"   # the folder, next to the job worktrees, that holds each job's scratch folder
 
 
 def marked_processes(token: str) -> list[int]:
@@ -127,25 +128,105 @@ def remove_job_containers(before: set[str] | None, roots: list[str]) -> dict[str
     return report
 
 
-def remove_orphaned_worktree(path: str, image: str) -> dict[str, Any]:
-    """Remove a worktree folder git has already let go of, files owned by root included.
+def remove_left_worktree(repo: str, path: str, image: str, *, released: bool = False) -> dict[str, Any]:
+    """Remove what is left of a job's worktree, files owned by root included, then git's record.
 
-    Only an orphan is touched: its ``.git`` file points at worktree metadata that no longer
-    exists, so git holds nothing of it and it can carry no commit.  A worktree git still knows
-    (for example one kept for its uncommitted changes) is never removed here.
+    Removed only when it can carry no work: git has let go of it (its ``.git`` file points at
+    worktree metadata that no longer exists), or ``released``: git accepted removing it (its own
+    checks for changes passed, or the work was saved first) and only files it could not delete
+    stopped it.  When git refuses to delete a folder it keeps its record, so a worktree stopped
+    by a test container's root-owned files is never an orphan by itself.
     """
+    folder = Path(path)
+    if folder.exists():
+        marker = folder / ".git"
+        try:
+            gitdir = marker.read_text(encoding="utf-8").strip().removeprefix("gitdir:").strip() if marker.is_file() else ""
+        except OSError:
+            gitdir = ""
+        if not released and (not gitdir or Path(gitdir).exists()):
+            return {"removed": False, "error": "git still knows this worktree; left as it is"}
+        if not image:
+            return {"removed": False, "error": "files owned by another user remain; set [worker] leftover_cleanup_image"}
+        code, out = _docker("run", "--rm", "--network", "none", "-v", f"{folder.parent}:/leftover",
+                            image, "rm", "-rf", f"/leftover/{folder.name}")
+        if code != 0 or folder.exists():
+            return {"removed": False, "error": out[-300:] or "the folder is still there"}
+    subprocess.run(["git", "-C", repo, "worktree", "prune"], capture_output=True, text=True, check=False)
+    return {"removed": True}
+
+
+def _newest(folder: Path, limit: int = 2000) -> float:
+    """The latest modification time among a folder's first entries (a job still writing is recent)."""
+    newest = folder.lstat().st_mtime
+    if folder.is_dir():
+        try:
+            for count, item in enumerate(folder.rglob("*")):
+                if count >= limit:
+                    break
+                newest = max(newest, item.lstat().st_mtime)
+        except OSError:
+            pass   # a folder a container made unreadable: what was read so far decides
+    return newest
+
+
+def remove_scratch(path: str, image: str) -> dict[str, Any]:
+    """Remove a job's scratch folder, files a test container wrote as root included."""
+    import shutil
     folder = Path(path)
     if not folder.exists():
         return {"removed": True}
-    marker = folder / ".git"
-    try:
-        gitdir = marker.read_text(encoding="utf-8").strip().removeprefix("gitdir:").strip() if marker.is_file() else ""
-    except OSError:
-        gitdir = ""
-    if not gitdir or Path(gitdir).exists():
-        return {"removed": False, "error": "git still knows this worktree; left as it is"}
-    if not image:
-        return {"removed": False, "error": "files owned by another user remain; set [worker] leftover_cleanup_image"}
-    code, out = _docker("run", "--rm", "--network", "none", "-v", f"{folder.parent}:/leftover",
-                        image, "rm", "-rf", f"/leftover/{folder.name}")
-    return {"removed": code == 0 and not folder.exists(), **({"error": out[-300:]} if code else {})}
+    shutil.rmtree(folder, ignore_errors=True)
+    if folder.exists() and image:
+        _docker("run", "--rm", "--network", "none", "-v", f"{folder.parent}:/leftover",
+                image, "rm", "-rf", f"/leftover/{folder.name}")
+    if folder.exists():
+        return {"removed": False, "error": "files owned by another user remain"
+                + ("" if image else "; set [worker] leftover_cleanup_image")}
+    return {"removed": True}
+
+
+def sweep_kept_worktrees(repo: str, space: str, jobs_root: str, hours: float, image: str,
+                         current: str) -> list[str]:
+    """Remove job worktrees in ``space`` kept longer than ``hours`` (a failed job whose work could not
+    be saved, or one left by a crash), so kept folders cannot fill the disk; the names removed.
+
+    The age is from the job's result (when the job ended), else from the folder.  ``current``, the
+    folder of the job about to run, is never touched; a job runs at most its harness's timeout,
+    far less than the retention, so a running job's folder is never old enough.
+    """
+    if hours <= 0 or not Path(space).is_dir():
+        return []
+    limit = time.time() - hours * 3600
+    removed = []
+    # scratch folders: a job's own goes when it ends; what is older than the retention is left over
+    # (a crash, or the Bot-wide scratch folder of earlier versions)
+    for entry in sorted((Path(space) / SCRATCH).glob("*")):
+        try:
+            if _newest(entry) > limit:
+                continue
+            if entry.is_dir():
+                gone = remove_scratch(str(entry), image)["removed"]
+            else:
+                entry.unlink()
+                gone = True
+        except OSError:
+            continue
+        if gone:
+            removed.append(f"{SCRATCH}/{entry.name}")
+    for folder in sorted(Path(space).glob("P-*_*")):
+        if str(folder) == current or not folder.is_dir():
+            continue
+        plan, _, job = folder.name.rpartition("_")
+        result = Path(jobs_root) / plan / job / "result.json"
+        try:
+            ended = result.stat().st_mtime if result.is_file() else folder.stat().st_mtime
+        except OSError:
+            continue
+        if ended > limit:
+            continue
+        done = subprocess.run(["git", "-C", repo, "worktree", "remove", "--force", str(folder)],
+                              capture_output=True, text=True, check=False)
+        if done.returncode == 0 or remove_left_worktree(repo, str(folder), image, released=True)["removed"]:
+            removed.append(folder.name)
+    return removed

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from .agents import run_agent
+from .roles import agent_rules
 
 if TYPE_CHECKING:
     from .agents import AgentRun
@@ -105,6 +106,17 @@ def has_free_harness(config: "Config", operator: "OperatorConfig") -> bool:
     return any(not limited(config, operator.machine, name) for name in bot_harnesses(config, operator))
 
 
+def with_rules(prompt_file: str) -> None:
+    """Add the rules every agent call is given to a Chief call's prompt, once."""
+    rules = agent_rules()
+    path = Path(prompt_file)
+    if not rules or not path.is_file():
+        return
+    text = path.read_text(encoding="utf-8")
+    if rules not in text:
+        path.write_text(text.rstrip() + "\n\n" + rules + "\n", encoding="utf-8")
+
+
 def run_chief(config: "Config", context_for: Callable[["AgentConfig"], "AgentContext"],
               cwd: str) -> tuple["AgentConfig", "AgentRun"]:
     """Run one Chief of Staff call; a provider refusal moves it to the next harness.
@@ -118,6 +130,7 @@ def run_chief(config: "Config", context_for: Callable[["AgentConfig"], "AgentCon
     for index, name in enumerate(names):
         agent = config.agent(name)
         context = context_for(agent)
+        with_rules(context.prompt_file)
         run = run_agent(agent, context, cwd=cwd)
         if run.exit_code == 0 and not run.timed_out:
             return agent, run

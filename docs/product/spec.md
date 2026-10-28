@@ -214,12 +214,17 @@ Configuration of the `branch_convergence` pack, Tessallite profile:
   command, commits and pushes. Accepted only if: the push is a fast-forward of the reviewed
   SHA on the same branch, and test evidence (command, exit code, log path) is recorded.
   A new push invalidates the previous review.
-- **Merge**: software merges the exact reviewed SHA into the integration branch, never
-  force-pushes, refuses on drift. A conflict creates a resolution task: the branch takes
-  the latest integration changes, resolves, pushes, and is reviewed again.
+- **Merge**: the Chief of Staff attends every merge of the exact converged SHA into the
+  integration branch (owner, 28 Oct 2026); software never force-pushes and refuses on drift.
+  A straightforward conflict the Chief of Staff resolves and tests, without a new review of
+  the branch; a deep one (contradicting work) goes to the owner, who keeps a side per file or
+  sends the branch back for a change they define. A converged branch is never fully reviewed
+  again.
 - **Integration trust**: after each merge the integration branch is untrusted, blocks
-  further merges and is reviewed with priority. Remaining findings of the merged branch are
-  carried over to the integration branch's open findings. Whether the Chief of Staff may
+  further merges and is reviewed with priority. Remaining findings of the merged branch (its
+  MEDIUM and LOW) are carried over to the integration branch's fixer with the integration
+  branch's own findings, old and new; the review loop ends when the integration branch has
+  converged. Whether the Chief of Staff may
   declare remaining MEDIUM and LOW findings insignificant and mark the integration branch
   trusted is a setting of each project's own scenario (`waiver_outcomes` in its policy):
   one scenario may allow it with a written reason shown in the conversation, another may

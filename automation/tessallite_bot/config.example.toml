@@ -173,9 +173,14 @@ remove_job_containers = true
 wip_patch_max_bytes = 5000000
 
 # A test container that wrote files as root into a worktree stops git from
-# removing it; git has then already dropped its record. With an image here the
-# worker removes such an orphaned folder through Docker. Empty: it stays.
+# deleting it, and git then keeps its record. With an image here the worker
+# removes such a folder through Docker once git has accepted removing it (or the
+# job's leftovers are saved). Empty: it stays and is reported.
 # leftover_cleanup_image = "alpine:3.20"
+
+# A worktree kept for unsaved work (larger than wip_patch_max_bytes) or left by a
+# crash is removed at the next job on the machine once it is this many hours old.
+kept_worktree_hours = 48
 
 # --------------------------------------------------------------------------
 # [dispatch] — scheduling behaviour
@@ -234,8 +239,12 @@ requires_named_branch = true
 # --------------------------------------------------------------------------
 [agents.codex]
 command = "codex"
+# --ephemeral: no session files kept in ~/.codex for every job (they grow by gigabytes)
+# --disable multi_agent: no subagents (each would work in a worktree of its own)
 args = [
   "exec",
+  "--ephemeral",
+  "--disable", "multi_agent",
   "--skip-git-repo-check",
   "-C", "{repo}",
   "-s", "{sandbox}",
@@ -262,7 +271,9 @@ code = "workspace-write"
 
 [agents.claude]
 command = "claude"
-args = ["-p"]
+# --no-session-persistence: no transcript kept in ~/.claude/projects for every job
+# --disallowedTools=Agent: no subagents (each would work in a worktree of its own)
+args = ["-p", "--no-session-persistence", "--disallowedTools=Agent"]
 prompt_via = "stdin"
 message_file = false
 timeout_seconds = 3600
@@ -520,7 +531,7 @@ recent_plans = 10
 # enabled = true
 #
 # [tools.integration_merge]
-# label = "Merge into integration branch"
-# description = "Merge the exact reviewed commit into the routine's integration branch; never forced."
-# adapter = "git_merge"    # reports: merged, failed
+# label = "Chief of Staff merge"
+# description = "The Chief of Staff merges the converged commit into the routine's integration branch; never forced."
+# adapter = "chief_merge"  # reports: merged, failed; change_requested when the step declares it
 # enabled = true

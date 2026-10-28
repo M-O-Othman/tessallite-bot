@@ -52,6 +52,12 @@ Then tell the Chief of Staff what you want: "build a routine that reviews every 
 designs a routine with you; "add branch my-task to the loop" queues a branch. A routine runs
 only while its switch is on (Routines panel).
 
+The Chief of Staff attends every merge into the integration branch: it resolves a
+straightforward conflict without a new review of the branch, and asks you about a deep one (keep
+a side per file, or send the branch back for a change you describe). A converged branch is never
+reviewed again in full; its open findings follow it to the integration branch, which is trusted,
+and takes the next merge, only once it has converged.
+
 Every finding of a loop review is registered in the project's Issue Hub as soon as the review
 is read, and the fixer is given the record IDs (`issue_hub_project` on the project;
 `tessallite-bot hub-sync` registers findings missed while the Hub was down).
@@ -59,7 +65,9 @@ is read, and the fixer is given the record IDs (`issue_hub_project` on the proje
 A fix stopped by a provider error (capacity, rate or usage limit) keeps its unfinished work
 for the next attempt and does not use up the step's attempts; a harness out of usage is left
 until its limit ends, and the Bot (or the Chief of Staff, `[planner] fallback_agents`) carries on
-with its next allowed harness. Every process and container a job starts ends with the job. See
+with its next allowed harness. Every process and container a job starts ends with the job, and
+so does the job's scratch folder. Every agent works alone: no subagents and no other worktrees
+(the prompt says so and the shipped Codex and Claude harnesses switch subagents off). See
 the [user guide](docs/guides/user-guide.md).
 
 Run it as a service with [`deploy/systemd/tessallite-bot-web.service`](deploy/systemd/tessallite-bot-web.service)

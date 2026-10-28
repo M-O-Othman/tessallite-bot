@@ -65,8 +65,10 @@ provider_limit_hold_seconds = 1800
 harness_switch_retry_seconds = 60
 # A step whose job never reached its machine (the task could not be delivered, the worker
 # could not be started, the machine did not answer) is the machine's fault, not the step's:
-# it counts against max_transient_attempts too, and the step is offered again after
-# machine_retry_after_seconds, to any free member.  Matched against the job's error.
+# it does not use the branch's max_transient_attempts, and the step is offered again after
+# machine_retry_after_seconds, to any free member.  A machine that fails to receive
+# machine_fault_limit jobs in a row is set aside for machine_set_aside_seconds: no fix is
+# given to its Bots meanwhile (the owner is told once).  Matched against the job's error.
 machine_errors = [
   "^cannot deliver ",
   "^cannot start worker ",
@@ -75,6 +77,8 @@ machine_errors = [
   "^the worker process is gone",   # killed by its host (a machine or WSL restart) before writing a result
 ]
 machine_retry_after_seconds = 300
+machine_fault_limit = 3
+machine_set_aside_seconds = 900
 # A fixer that stops before pushing (it finished, but left its fix unpushed, usually with a
 # question) is answered by the Chief of Staff; the owner is asked only when the Chief cannot
 # answer with high confidence or the answer changes the product, the architecture or the ways of
@@ -95,12 +99,14 @@ max_queue_wait_minutes = 90
 # approves: the approval) is taken by those rules and recorded as such; one that needs judgment
 # (a waiver) waits for the Chief of Staff.
 policy_decides_when_chief_unavailable = true
-# A trust decision that leaves MEDIUM/LOW findings goes to the step's "<outcome>_with_findings"
-# outcome when the step declares it (for example trusted_with_findings -> fix_integration): the
-# branch is trusted, and a fixer fixes the minor findings.  At most max_minor_fix_rounds such
-# rounds per run, then the outcome stays as decided.
-with_findings_suffix = "_with_findings"
-max_minor_fix_rounds = 2
+# The integration branch is trusted only when it has converged (owner, 28 Oct 2026): its review
+# has no blocking finding and no minor one, and every carried tracker record is closed (the
+# merged branches' open MEDIUM and LOW records and the integration branch's own open records).
+# Until then a trust decision becomes the step's converging_outcome (a fix round, merges wait).
+# After max_integration_cycles such rounds the run waits for the owner, who trusts it as it is or
+# gives it another round.  A tracker that cannot be reached counts as not converged.
+converging_outcome = "converging"
+max_integration_cycles = 3
 
 # The project's issue tracker (repository issue_hub_project): every finding of a loop review is
 # registered when the review is read (issue_hub.py).  The record is written from this template;
@@ -148,13 +154,22 @@ update their records with the fix and evidence; leave the others as they are:
 {records}
 """
 fix_no_records = "None of the findings has a tracker record yet; register them as the project's rules require."
+# The integration branch's fixer: every carried record must be fixed and closed before the
+# integration branch is trusted.  Placeholder {records}, one "- Bug-N [SEVERITY] file:line: title (from branch)" a line.
+fix_carried = """
+Open tracker records carried to the integration branch (the merged branches' MEDIUM and LOW
+findings and the integration branch's earlier and new findings).  Fix every one, update each
+record with the fix and evidence, and close it when the evidence holds.  The integration branch
+is trusted, and merges continue, only when all of them are closed:
+{records}
+"""
 
 # How many tasks of each adapter run at the same time.  Fixer Bots are limited by
 # the number of free Bots instead: each Bot works on one task at a time.
 [capacity]
 gpt_bridge = 1
 chief_of_staff = 1
-git_merge = 1
+chief_merge = 1
 
 [prompts]
 # The Chief of Staff answers a fixer that stopped before pushing.  It runs read-only in the
@@ -303,18 +318,6 @@ Answer with one JSON object and nothing else:
 {{"outcome": "<one allowed outcome>", "counts": {{"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}}, "reason": "<one or two plain sentences>"}}
 """
 
-# Added to a fix whose branch did not merge into the integration branch (merge outcome
-# "conflict").  Placeholders: {branch} {target} {target_sha} {files}
-fix_conflict = """
-This fix is a merge-conflict resolution.  {branch} conflicts with the integration branch
-{target} (at {target_sha}) in:
-{files}
-Merge origin/{target} into {branch} (git fetch origin; git merge origin/{target}), resolve each
-conflict so that both sides' intent is kept, run the focused tests of the conflicted files, then
-commit the merge and push {branch}.  Do not rebase and do not force-push.  Fix review findings
-only if the review report below still asks for them.
-"""
-
 fix = """
 You are {bot}, a fixer on branch {branch} of repository {repository}.
 (Your personality and working attitude are added below by the worker.)
@@ -339,3 +342,102 @@ Review report:
 >>>
 {hub_records}
 """
+
+# A fix the owner asked for on a converged branch (a deep merge conflict sent back for a change).
+# Only the change: the branch converged, so its review findings are not this fix's work; they go
+# to the integration branch's fixer after the merge.  Placeholders: {bot} {branch} {repository}
+# {target} {change} {project_rules}
+fix_owner_change = """
+You are {bot}, a fixer on branch {branch} of repository {repository}.
+(Your personality and working attitude are added below by the worker.)
+
+{branch} has converged: its review found nothing that blocks a merge.  Merging it into
+{target} met a conflict the owner settled by asking for this change on {branch}:
+<<<
+{change}
+>>>
+
+1. Bring the branch up to date first: git pull --ff-only origin {branch}
+2. Make exactly this change on {branch}, nothing else.  Do not merge {target} or any other
+   branch into {branch}, and do not work on review findings.
+3. Run the focused tests of what you changed.
+4. Commit with a clear message, then push: git push origin {branch}
+   Never force-push.  Never commit to, merge into or push any other branch.
+
+Project rules:
+{project_rules}
+"""
+
+# The Chief of Staff attends a merge into the integration branch.  It runs in a merge worktree
+# on the controller, with the merge started (git merge --no-commit) and not committed; software
+# commits and pushes only after checking its answer.  Placeholders: {branch} {source_sha}
+# {target} {target_sha} {conflicted} {overlap} {decided} {project_rules} {governing_files}
+chief_merge = """
+You are the Chief of Staff.  You attend the merge of branch {branch} (commit {source_sha})
+into the integration branch {target} (at {target_sha}).  The current directory is a worktree
+where "git merge --no-commit {source_sha}" has run.  {branch} has converged: its review found
+nothing that blocks a merge.
+
+Files git could not merge (conflicted):
+{conflicted}
+Files both sides changed that git merged without a conflict (check that the result keeps both
+intents):
+{overlap}
+Files the owner already decided (leave them exactly as they are):
+{decided}
+
+For every conflicted file, and every both-sides file whose merged result contradicts one side,
+decide its kind:
+- straightforward: both sides add independent content (index or list entries, imports,
+  translations, documentation, a generated file such as a checksum manifest, which you
+  regenerate), and the resolution keeps both sides with no change of meaning.
+- deep: the two sides change the same logic in different ways, one side deletes what the other
+  changes, migration order, or anything you are not sure of.
+
+If every such file is straightforward: resolve each conflicted file in place, keeping both
+sides, and stage it with "git add <file>".  Change no other file.  Run the focused tests of the
+resolved files (read {governing_files} for how this project runs its tests).  Do not commit,
+merge, rebase or push: software does that after checking your work.
+
+If any file is deep: change nothing and answer owner_decision.  The owner decides each deep file.
+
+Project rules:
+{project_rules}
+
+Answer with one JSON object and nothing else:
+{{"outcome": "merged" or "owner_decision",
+  "files": [{{"file": "<path>", "kind": "straightforward" or "deep", "why": "<one sentence>",
+             "branch_side": "<what {branch} does there, one sentence>",
+             "integration_side": "<what {target} does there, one sentence>"}}],
+  "tests": {{"run": "<the command you ran, or empty>", "passed": true or false, "summary": "<one sentence>"}},
+  "reason": "<one or two plain sentences>"}}
+List every conflicted file in "files".
+"""
+
+# The owner's decision cards around merging (merge_owner.py).  Placeholders as named.
+[merge_owner]
+# one card per deep file: {branch} {target} {file} {why} {branch_side} {integration_side}
+deep_file = """
+**{branch}** and **{target}** change `{file}` in ways that contradict each other: {why}
+
+- {branch}: {branch_side}
+- {target}: {integration_side}
+
+Which version should the merge keep?
+"""
+keep_branch = "Keep {branch}'s version"
+keep_integration = "Keep {target}'s version"
+send_back = "Send {branch} back for a change"
+# after "Send back": the owner writes the change in the chat
+ask_change = "What should change on **{branch}**? Describe it in your next message and I will send it to a fixer; the merge waits for it."
+recorded = "Noted for `{file}`. {left}"
+left_some = "{count} more file(s) of **{branch}** still need your decision."
+left_none = "Every file of **{branch}** is decided; I am merging it now."
+change_sent = "**{branch}** goes back to a fixer with your change; after it, only the change is reviewed, then I merge it."
+# the integration branch did not converge in max_integration_cycles rounds: {branch} {rounds} {open}
+not_converged = """
+**{branch}** has not converged after {rounds} fix rounds: {open} finding(s) or tracker record(s)
+are still open, so nothing more merges into it.  Trust it as it is, or give it another round?
+"""
+trust_as_is = "Trust it as it is"
+another_round = "Another fix round"

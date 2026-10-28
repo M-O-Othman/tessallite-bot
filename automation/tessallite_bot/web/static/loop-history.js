@@ -73,7 +73,7 @@ const STEP_WORDS = {
   gpt_bridge: { reported: 'Reviewed', failed: 'Review failed' },
   chief_of_staff: {},
   fixer_bot: { pushed: 'Fix pushed', failed: 'Fix failed' },
-  git_merge: { merged: 'Merged into the integration branch', failed: 'Merge failed' },
+  chief_merge: { merged: 'Merged into the integration branch', failed: 'Merge failed', change_requested: 'Sent back for the owner\'s change' },
 };
 
 function when(utc) {
@@ -89,6 +89,10 @@ function describe(e) {
     const words = STEP_WORDS[e.adapter] || {};
     if (e.adapter === 'gpt_bridge' && e.outcome === 'reported') return ['Reviewed', said(ev.counts)];
     if (e.adapter === 'chief_of_staff') return [chiefName + ' decided: ' + String(ev.final || e.outcome).replace(/_/g, ' '), ev.reason || ''];
+    if (e.adapter === 'chief_merge' && e.outcome === 'merged') {
+      const how = { chief: chiefName + ' resolved the conflicts', owner: 'merged with your choices', none: 'no conflict' };
+      return ['Merged by ' + chiefName, (how[ev.resolved_by] || '') + ((ev.conflicts || []).length ? ': ' + ev.conflicts.join(', ') : '')];
+    }
     if (e.adapter === 'fixer_bot' && e.outcome === 'pushed')
       return ['Fix pushed' + (ev.bot ? ' by ' + ev.bot : ''), (ev.previous_sha || '').slice(0, 8) + ' → ' + (ev.pushed_sha || '').slice(0, 8)];
     return [words[e.outcome] || (e.step + ': ' + e.outcome).replace(/_/g, ' '), ev.error || ''];
@@ -103,6 +107,7 @@ function describe(e) {
     return [head, 'Question: ' + (d.question || '').slice(-600) + '\n' + answer];
   }
   if (e.kind === 'fixer_answered') return ['You answered', d.answer || ''];
+  if (e.kind === 'merge_owner_asked') return ['Merge needs your decision', (d.files || []).join(', ')];
   return [e.kind, ''];
 }
 

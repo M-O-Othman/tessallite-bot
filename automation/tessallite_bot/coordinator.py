@@ -833,9 +833,14 @@ class Coordinator:
                 "job_process_grace_seconds": self.config.worker.job_process_grace_seconds,
                 "wip_patch_max_bytes": self.config.worker.wip_patch_max_bytes,
                 "leftover_cleanup_image": self.config.worker.leftover_cleanup_image,
+                "kept_worktree_hours": self.config.worker.kept_worktree_hours,
             },
             # an earlier attempt's unfinished work, left by the loop in the job folder
             "resume": self._resume_work(plan, job),
+            # where the job keeps its temporary files (data/roles.toml [workspace])
+            "scratch_note": roles.scratch_note(),
+            # every agent works alone (data/roles.toml [workspace] agent_rules)
+            "agent_rules": roles.agent_rules(),
             "agent": {
                 "name": agent.name,
                 "command": agent.command,

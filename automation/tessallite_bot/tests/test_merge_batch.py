@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 
-from tessallite_bot import merge_batch, scenario_runs
+from tessallite_bot import merge_batch, merge_owner, scenario_runs
 from tessallite_bot.config import load_config
 from tessallite_bot.tests import test_loop
 from tessallite_bot.tests.test_loop import SHA, FakeWork, LoopCase
@@ -95,61 +95,113 @@ class TestMergeBatches(LoopCase):
         self.assertIsNone(merge_batch.open_batch(self.coordinator, scenario, "default"))
 
 
-class ConflictWork(BatchWork):
-    """The first merge of each branch conflicts; after a fixer resolves it, it merges."""
+class DeepWork(BatchWork):
+    """The first attended merge of each branch finds a deep conflict in app/models.py."""
 
     def __init__(self, decisions):
         super().__init__(decisions)
-        self.conflicted: set[str] = set()
-        self.fix_prompts: list[str] = []
+        self.asked: set[str] = set()
+        self.seen: list[dict] = []
+        self.fix_contexts: list[dict] = []
 
     def merge(self, coordinator, task):
-        from tessallite_bot.loop_git import MergeConflict
-        if task["branch"] not in self.conflicted:
-            self.conflicted.add(task["branch"])
-            raise MergeConflict(task["branch"], "loop-integration", self.tip,
-                                "CONFLICT (content): Merge conflict in app/models.py\n")
+        self.seen.append(dict(task["context"].get("merge_resolutions") or {}))
+        if task["branch"] not in self.asked:
+            self.asked.add(task["branch"])
+            return {"owner_decision": True, "target": "loop-integration", "source_sha": SHA, "start_sha": self.tip,
+                    "reason": "contradicting rules", "files": [{
+                        "file": "app/models.py", "kind": "deep", "why": "both change the rule",
+                        "branch_side": "rounds up", "integration_side": "rounds down"}]}
         return super().merge(coordinator, task)
 
     def start_fix(self, coordinator, task, bot):
-        self.fix_prompts.append(task["context"].get("merge_conflict"))
+        self.fix_contexts.append(dict(task["context"]))
         return super().start_fix(coordinator, task, bot)
 
 
-class TestMergeConflicts(LoopCase):
+class TestDeepConflicts(LoopCase):
     run_driver = test_loop.TestDriverFlow.run_driver
     states = test_loop.TestDriverFlow.states
 
     def setUp(self):
         super().setUp()
         source = self.coordinator.config.source
-        text = source.read_text()
-        text = text.replace('[scenarios.loop.steps.merge.outcomes]\n',
-                            '[scenarios.loop.steps.merge.outcomes]\nconflict = "resolve"\n', 1)
-        text += ('\n[scenarios.loop.steps.resolve]\ntask = "Resolve conflicts"\ntool = "fixer"\n'
-                 '[scenarios.loop.steps.resolve.outcomes]\npushed = "queued"\nfailed = "$blocked"\n')
-        source.write_text(text)
+        source.write_text(source.read_text().replace(
+            '[scenarios.loop.steps.merge.outcomes]\n',
+            '[scenarios.loop.steps.merge.outcomes]\nchange_requested = "fix"\n', 1))
         self.coordinator.config = load_config(source)
         scenario_runs.set_trust(self.coordinator, "loop", "default", "loop-integration",
                                 trusted=True, sha=TRUSTED, reason="test")
+        self.run = scenario_runs.enqueue(self.coordinator, "loop", "default", "task-a", sha=SHA, start_event="merge",
+                                         context={"head_sha": SHA, "report_path": "r"})
 
-    def test_a_conflicting_merge_goes_to_a_fixer_then_is_reviewed_and_merged(self):
-        scenario_runs.enqueue(self.coordinator, "loop", "default", "task-a", sha=SHA, start_event="merge",
-                              context={"head_sha": SHA})
-        fake = ConflictWork({"task-a": ["ready"], "loop-integration": ["waived"]})
+    def cards(self):
+        return [e for e in test_loop.conversation_entries(self.coordinator) if e["kind"] == "decision"]
+
+    def test_the_owner_keeps_a_side_and_the_chief_merges_without_a_review(self):
+        fake = DeepWork({"loop-integration": ["waived"]})
+        self.run_driver(fake, passes=4)
+        self.assertEqual(self.states()["task-a"], ("PAUSED", "merge"))
+        card = self.cards()[-1]
+        self.assertIn("app/models.py", card["text"])
+        actions = [o["action"] for o in card["decision"]["options"]]
+        self.assertEqual([a["type"] for a in actions], ["merge_side", "merge_side", "merge_change"])
+        said = merge_owner.choose(self.coordinator, self.run["id"], "app/models.py", "integration")
+        self.assertIn("merging it now", said)
         self.run_driver(fake)
         self.assertEqual(fake.merged, ["task-a"])
-        self.assertEqual(fake.fix_prompts, [{"target": "loop-integration", "target_sha": TRUSTED,
-                                             "files": ["app/models.py"]}])
+        self.assertEqual(fake.seen[-1], {"app/models.py": "integration"})
+        self.assertEqual(self.states()["task-a"], ("DONE", "merge"))
+        self.assertEqual([b for b, _ in fake.reviewed if b == "task-a"], [], "a converged branch is not reviewed")
+
+    def test_a_change_the_owner_asks_for_goes_to_a_fixer_then_only_the_change_is_reviewed(self):
+        fake = DeepWork({"task-a": ["ready"], "loop-integration": ["waived"]})
+        self.run_driver(fake, passes=4)
+        with self.assertRaises(ValueError):
+            merge_owner.request_change(self.coordinator, self.run["id"], "  ")
+        merge_owner.request_change(self.coordinator, self.run["id"], "Round half up, as the spec says.")
+        self.run_driver(fake)
+        self.assertEqual(fake.fix_contexts[0]["owner_change"], "Round half up, as the spec says.")
+        self.assertIsNone(fake.fix_contexts[0].get("merge_question"))
+        self.assertEqual(fake.merged, ["task-a"])
         self.assertEqual(self.states()["task-a"], ("DONE", "merge"))
 
-    def test_the_conflict_instructions_name_the_files_and_forbid_rebasing(self):
+    def test_the_chat_buttons_and_the_chiefs_change_card_carry_the_owners_decision(self):
+        from tessallite_bot.web import chief_actions, chief_front
+        fake = DeepWork({"task-a": ["ready"], "loop-integration": ["waived"]})
+        self.run_driver(fake, passes=4)
+        facts = chief_front._facts(self.coordinator, "default")
+        self.assertEqual(facts["merge_decisions"][0]["files_waiting"], ["app/models.py"])
+        change = self.cards()[-1]["decision"]["options"][2]["action"]
+        chief_actions.carry_out(self.coordinator, "default", change)
+        said = test_loop.conversation_entries(self.coordinator)[-1]["text"]
+        self.assertIn("Describe it", said)
+        chief_actions.apply(self.coordinator, "default", [{"type": "request_branch_change", "branch": "task-a",
+                                                          "change": "Round half up."}], "round half up on task-a")
+        confirm = self.cards()[-1]["decision"]["options"][0]["action"]
+        self.assertEqual(confirm["type"], "branch_change")
+        chief_actions.carry_out(self.coordinator, "default", confirm)
+        run = scenario_runs.get(self.coordinator, self.run["id"])
+        self.assertEqual((run["state"], run["event"], run["context"]["owner_change"]), ("QUEUED", "fix", "Round half up."))
+
+    def test_new_commits_after_convergence_are_reviewed_alone_never_the_whole_branch(self):
+        from tessallite_bot.models import ConfigError
+        fake = BatchWork({})
+
+        def moved(coordinator, task):
+            raise ConfigError("branch task-a moved after its review (aaaa reviewed, bbbb now)")
+        fake.merge = moved
+        self.run_driver(fake, passes=2)
+        self.assertEqual(fake.reviewed, [("task-a", SHA)], "the review starts from the converged commit")
+        self.assertEqual(scenario_runs.get(self.coordinator, self.run["id"])["context"]["previous_report"], "r")
+
+    def test_the_change_only_instruction_forbids_merging_and_findings_work(self):
         from tessallite_bot import loop_adapters
-        text = loop_adapters._render("fix_conflict", branch="task-a", target="loop-integration",
-                                     target_sha=TRUSTED, files="- app/models.py")
-        self.assertIn("- app/models.py", text)
-        self.assertIn("git merge origin/loop-integration", text)
-        self.assertIn("Do not rebase", text)
+        text = loop_adapters._render("fix_owner_change", bot="Ada", branch="task-a", repository="default",
+                                     target="loop-integration", change="Round half up.", project_rules="None.")
+        self.assertIn("Round half up.", text)
+        self.assertIn("Do not merge loop-integration", text)
+        self.assertIn("do not work on review findings", text)
 
 
 class TestRoutineChangesReachOpenRuns(LoopCase):
@@ -160,12 +212,12 @@ class TestRoutineChangesReachOpenRuns(LoopCase):
         source = self.coordinator.config.source
         source.write_text(source.read_text().replace(
             '[scenarios.loop.steps.merge.outcomes]\n',
-            '[scenarios.loop.steps.merge.outcomes]\nconflict = "fix"\n', 1))
+            '[scenarios.loop.steps.merge.outcomes]\nchange_requested = "fix"\n', 1))
         self.coordinator.config = load_config(source)
         self.assertEqual(scenario_runs.adopt_definition(self.coordinator, self.coordinator.config.scenarios["loop"]), 1)
         new = scenario_runs.get(self.coordinator, run["id"])["snapshot"]
         merge = next(s for s in new["steps"] if s["event"] == "merge")
-        self.assertEqual(merge["outcomes"]["conflict"], "fix")
+        self.assertEqual(merge["outcomes"]["change_requested"], "fix")
         self.assertEqual(new["tool_contracts"], old["tool_contracts"])
         self.assertEqual(scenario_runs.adopt_definition(self.coordinator, self.coordinator.config.scenarios["loop"]), 0)
 
@@ -211,7 +263,7 @@ class TestLateBranchesJoin(LoopCase):
 class TestQueueFairness(LoopCase):
     def test_a_branch_waiting_past_the_limit_goes_before_branches_with_more_cycles(self):
         old = scenario_runs.enqueue(self.coordinator, "loop", "default", "new-branch", sha=SHA)
-        busy = scenario_runs.enqueue(self.coordinator, "loop", "default", "busy-branch", sha=SHA,
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "busy-branch", sha=SHA,
                                      context={"cycles": 3})
         with self.coordinator._lock:   # new-branch has waited two hours at its step
             self.coordinator.db.execute("UPDATE scenario_runs SET updated_utc = '2026-01-01T00:00:00+00:00' "
@@ -254,34 +306,62 @@ class TestBatchWaitsForADecision(LoopCase):
         self.assertIsNone(merge_batch.open_batch(self.coordinator, scenario, "default"))
 
 
-class TestIntegrationMinorFindings(LoopCase):
+class TestIntegrationConverges(LoopCase):
     def setUp(self):
         super().setUp()
         source = self.coordinator.config.source
-        text = source.read_text()
-        text = text.replace('trust_outcomes = ["trusted", "waived"]',
-                            'trust_outcomes = ["trusted", "waived", "trusted_with_findings"]', 1)
-        text = text.replace('[scenarios.loop.steps.integration_assess.outcomes]\n',
-                            '[scenarios.loop.steps.integration_assess.outcomes]\n'
-                            'trusted_with_findings = "integration_fix"\n', 1)
-        source.write_text(text)
+        source.write_text(source.read_text().replace(
+            '[scenarios.loop.steps.integration_assess.outcomes]\n',
+            '[scenarios.loop.steps.integration_assess.outcomes]\nconverging = "integration_fix"\nunclear = "$pause"\n', 1))
         self.coordinator.config = load_config(source)
-
-    def test_minor_findings_go_to_a_fixer_while_trusted_and_stop_after_the_cap(self):
         from tessallite_bot import loop_driver
-        driver = loop_driver.LoopDriver(self.coordinator)
-        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "loop-integration", sha=SHA,
-                                    start_event="integration_assess", context={"head_sha": SHA})
-        task = scenario_runs.claim(self.coordinator, "chief")
-        minor = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 2, "LOW": 0}
-        self.assertEqual(driver._with_findings(task, "trusted", minor),
-                         ("trusted_with_findings", {"minor_fix_rounds": 1}))
-        self.assertEqual(driver._with_findings(task, "trusted", dict.fromkeys(minor, 0)), ("trusted", {}))
-        task["context"]["minor_fix_rounds"] = 2   # the cap is reached: trusted, done
-        self.assertEqual(driver._with_findings(task, "trusted", minor), ("trusted", {}))
-        del task["context"]["minor_fix_rounds"]
-        outcome, extra = driver._with_findings(task, "trusted", minor)
-        driver._finish(task, outcome, {"reason": "ok"}, extra, literal=True)
-        state = scenario_runs.get(self.coordinator, run["id"])
-        self.assertEqual(state["event"], "integration_fix")
-        self.assertTrue(scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")["trusted"])
+        self.driver = loop_driver.LoopDriver(self.coordinator)
+        self.run = scenario_runs.enqueue(self.coordinator, "loop", "default", "loop-integration", sha=SHA,
+                                         start_event="integration_assess",
+                                         context={"head_sha": SHA, "batch_branches": ["task-a"]})
+        self.task = scenario_runs.claim(self.coordinator, "chief")
+
+    def converging(self, counts, carried):
+        from unittest import mock
+        from tessallite_bot import loop_adapters
+        with mock.patch.object(loop_adapters, "carried_records", lambda c, t: carried):
+            return self.driver._converging(self.task, "trusted", counts)
+
+    def test_trusted_only_when_nothing_is_left_open(self):
+        none = dict.fromkeys(("CRITICAL", "HIGH", "MEDIUM", "LOW"), 0)
+        minor = {**none, "MEDIUM": 2}
+        record = [{"issue_id": "Bug-1", "severity": "LOW", "title": "t", "refs": "a.py", "branch": "task-a"}]
+        self.assertEqual(self.converging(none, []), ("trusted", {}))
+        self.assertEqual(self.converging(minor, []), ("converging", {"integration_fix_rounds": 1}))
+        self.assertEqual(self.converging(none, record), ("converging", {"integration_fix_rounds": 1}),
+                         "a merged branch's open LOW record keeps it untrusted")
+        self.assertEqual(self.converging(none, None)[0], "converging", "an unreachable tracker is not converged")
+        outcome, extra = self.converging(minor, [])
+        self.driver._finish(self.task, outcome, {"reason": "ok"}, extra, literal=True)
+        self.assertEqual(scenario_runs.get(self.coordinator, self.run["id"])["event"], "integration_fix")
+        self.assertFalse(scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")["trusted"],
+                         "merges wait until it has converged")
+
+    def test_after_the_cycles_the_owner_trusts_it_as_it_is_or_gives_another_round(self):
+        from tessallite_bot import loop_adapters
+        cycles = int(loop_adapters.settings()["max_integration_cycles"])
+        self.task["context"]["integration_fix_rounds"] = cycles
+        minor = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 1, "LOW": 0}
+        outcome, extra = self.converging(minor, [])
+        self.assertEqual(outcome, "unclear")
+        self.driver._finish(self.task, outcome, {"reason": "not converged"}, extra, literal=True)
+        self.driver._after_decision(self.task, extra)
+        card = [e for e in test_loop.conversation_entries(self.coordinator) if e["kind"] == "decision"][-1]
+        self.assertEqual([o["action"]["type"] for o in card["decision"]["options"]],
+                         ["integration_round", "integration_trust_as_is"])
+        queued = merge_owner.another_round(self.coordinator, self.run["id"])
+        self.assertEqual((queued["state"], queued["event"]), ("QUEUED", "integration_fix"))
+        self.assertEqual(queued["context"]["integration_fix_rounds"], 0)
+        with self.coordinator._lock:
+            self.coordinator.db.execute("UPDATE scenario_runs SET state = 'PAUSED', event = 'integration_assess' "
+                                        "WHERE id = ?", (self.run["id"],))
+            self.coordinator.db.commit()
+        done = merge_owner.trust_as_is(self.coordinator, self.run["id"], "d" * 40)
+        self.assertEqual(done["state"], "DONE")
+        trust = scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")
+        self.assertEqual((trust["trusted"], trust["sha"]), (True, "d" * 40))

@@ -19,18 +19,19 @@ MAX_TOOLS = 100
 MAX_FIELDS = 24
 # Trusted installed controller-side runners, not hardcoded scenario workflows.
 # The scenario loop adapters (tessallite_bot.loop_driver) run only as scenario steps.
-SCENARIO_ADAPTERS = frozenset({"gpt_bridge", "fixer_bot", "chief_of_staff", "git_merge"})
+SCENARIO_ADAPTERS = frozenset({"gpt_bridge", "fixer_bot", "chief_of_staff", "chief_merge"})
 CONNECTED_ADAPTERS = frozenset({"archive_zip"}) | SCENARIO_ADAPTERS
 # The outcome each scenario adapter reports on success and on failure.  A step that
 # uses the adapter must declare both; a chief_of_staff step chooses among its own.
 ADAPTER_OUTCOMES = {
     "gpt_bridge": ("reported", "failed"),
     "fixer_bot": ("pushed", "failed"),
-    "git_merge": ("merged", "failed"),
+    "chief_merge": ("merged", "failed"),
 }
 # outcomes an adapter reports only when the step declares them; otherwise the case is retried
 OPTIONAL_OUTCOMES = {
-    "git_merge": ("conflict",),   # the branch conflicts with the integration branch
+    # the owner sent the branch back for a change instead of choosing a side of a deep conflict
+    "chief_merge": ("change_requested",),
 }
 
 @dataclass(frozen=True)

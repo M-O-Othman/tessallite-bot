@@ -96,7 +96,19 @@ gcloud secrets versions access latest --secret TESSALLITE_BOT_VM1_WEB_TOKEN --pr
 ```
 
 The script is idempotent: run it again after every change to this folder. It never
-overwrites `config.toml` or `.env` once they exist.
+overwrites `config.toml` or `.env` once they exist, so a change to the shipped routines reaches
+an existing `config.toml` only through its migration in `deploy/migrations/` (back the file up
+first; each migration changes nothing when run twice). The 28 Oct 2026 one moves the routines to
+the merge the Chief of Staff attends, the fixers to a scratch folder per job, and the Codex and
+Claude harnesses to `--ephemeral` and `--no-session-persistence`, and switches their subagents
+off (`--disable multi_agent`, `--disallowedTools=Agent`):
+
+```bash
+$VM sudo docker exec Elkabeer sh -c 'cp ~/.config/tessallite-bot/config.toml ~/.config/tessallite-bot/config.toml.bak-20261028 && \
+  /root/.venvs/tessallite-bot/bin/python /root/tessallite-bot/deploy/migrations/2026-10-28-attended-merge.py ~/.config/tessallite-bot/config.toml'
+```
+
+Check the checkout path inside Elkabeer before running it (`setup.sh` names it).
 
 ## Restart
 
@@ -245,11 +257,12 @@ no size limit. The routine follows the linuxOX Tessallite loop:
 
 - every ready branch merges into `bot-integration` together, and one review covers the batch
   (`merge_in_batches`);
-- a branch that conflicts with `bot-integration` goes to a fixer, who merges `bot-integration`
-  into it, resolves the conflicts and pushes; the branch is reviewed again (`resolve_conflicts`);
-- an integration review that leaves only MEDIUM or LOW findings trusts `bot-integration` and
-  sends those findings to a fixer (`trusted_with_findings`); merges wait for that fix and its
-  review, at most two such rounds per batch.
+- the Chief of Staff attends every merge: it resolves a straightforward conflict without a new
+  review of the branch, and a deep one goes to the owner, who keeps a side per file or sends the
+  branch back for a change (`change_requested`);
+- `bot-integration` is trusted only once it has converged: while its review leaves MEDIUM or LOW
+  findings, or carried tracker records of the merged branches are open, it goes to a fixer
+  (`converging`) and merges wait; after three such rounds the owner decides.
 
 ## Issue Hub
 

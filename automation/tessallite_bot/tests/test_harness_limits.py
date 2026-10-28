@@ -69,6 +69,21 @@ class TestChiefOfStaff(HarnessCase):
         self.assertEqual(run.call_count, 1, "the failure goes back to the caller as it is")
         self.assertIsNone(harness_limits.limited(self.coordinator.config, harness_limits.CONTROLLER, "fakeplanner"))
 
+    def test_every_chief_call_is_told_to_work_alone_once_even_on_the_next_harness(self):
+        from tessallite_bot import roles
+        prompts: list[str] = []
+
+        def run(agent, context, cwd):
+            prompts.append(Path(context.prompt_file).read_text())
+            return self._runner({"fakeplanner"}, [])(agent, context, cwd)
+        with mock.patch.object(harness_limits, "run_agent", side_effect=run):
+            harness_limits.run_chief(self.coordinator.config, _context(self.tmp), str(self.tmp))
+        self.assertIn("subagents", roles.agent_rules())
+        self.assertEqual(len(prompts), 2)
+        for prompt in prompts:
+            self.assertTrue(prompt.startswith("question"))
+            self.assertEqual(prompt.count(roles.agent_rules()), 1)
+
 
 class TestFixers(HarnessCase):
     def _two_harnesses(self, name: str) -> None:

@@ -28,7 +28,7 @@ from .models import ConfigError
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["HUB_SCHEMA", "Finding", "parse", "register", "register_report", "sync_open_runs", "open_records"]
+__all__ = ["HUB_SCHEMA", "Finding", "parse", "register", "register_report", "sync_open_runs", "open_records", "carried"]
 
 PROMPTS_FILE = Path(__file__).parent / "data" / "loop_prompts.toml"
 
@@ -224,39 +224,70 @@ def sync_open_runs(coordinator: "Coordinator", project: str | None = None) -> li
     return lines
 
 
+def _open_items(coordinator: "Coordinator", project: str) -> list[dict[str, Any]]:
+    """Every open loop-review record of the project (raises HubError)."""
+    repository = coordinator.config.repository(project)
+    cfg = _settings()
+    selectors = ["--project", repository.issue_hub_project,
+                 "--repository", repository.issue_hub_repository or repository.issue_hub_project]
+    answer = _run([*repository.issue_hub_command, *selectors, "find", *selectors, "--status", "OPEN",
+                   "--tag", "loop-review", "--limit", str(int(cfg.get("open_records_scan", 500)))],
+                  int(cfg.get("timeout_seconds", 60)))
+    return list(answer.get("items") or [])
+
+
+def _record(item: dict[str, Any], branch: str) -> dict[str, Any]:
+    return {"issue_id": str(item.get("issue_id", "")), "severity": str(item.get("severity", "")),
+            "title": str(item.get("title", "")), "refs": str(item.get("refs") or ""),
+            "branch": str(item.get("branch") or ""), "own": item.get("branch") == branch}
+
+
+def carried(coordinator: "Coordinator", project: str, *, integration: str, merged: list[str],
+            severities: tuple[str, ...]) -> list[dict[str, Any]] | None:
+    """The open records the integration branch carries after a merge (owner, 28 Oct 2026): every
+    open record of the integration branch, and the merged branches' open records of ``severities``
+    (their MEDIUM and LOW; nothing blocking reached the merge).  [] without a tracker; None when
+    the tracker cannot be read, so the integration branch is not taken as converged."""
+    if not coordinator.config.repository(project).issue_hub_project:
+        return []
+    try:
+        items = _open_items(coordinator, project)
+    except HubError:
+        return None
+    wanted = {s.upper() for s in severities}
+    found = [_record(item, integration) for item in items
+             if item.get("issue_id") and (item.get("branch") == integration or (
+                 item.get("branch") in merged and str(item.get("severity", "")).upper() in wanted))]
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+    return sorted(found, key=lambda r: (order.get(r["severity"], 4), r["issue_id"]))
+
+
 def open_records(coordinator: "Coordinator", project: str, branch: str, report: str,
-                 *, skip: set[str] = frozenset(), extra_files: list[str] = ()) -> list[dict[str, Any]]:
+                 *, skip: set[str] = frozenset()) -> list[dict[str, Any]]:
     """Open loop-review records near a fix: this branch's, and other branches' (merged ones and the
     integration branch) whose file is in a folder this branch's findings touch.
 
     The fixer addresses those within its task, the way it would an issue it finds while working.
-    ``skip``: records already named in the report.  Never raises: a tracker that cannot be reached
-    leaves the list empty, and the fix starts anyway.
+    ``skip``: records already named elsewhere in the prompt.  Never raises: a tracker that cannot
+    be reached leaves the list empty, and the fix starts anyway.
     """
-    repository = coordinator.config.repository(project)
-    if not repository.issue_hub_project:
+    if not coordinator.config.repository(project).issue_hub_project:
         return []
     cfg = _settings()
-    selectors = ["--project", repository.issue_hub_project,
-                 "--repository", repository.issue_hub_repository or repository.issue_hub_project]
     try:
-        answer = _run([*repository.issue_hub_command, *selectors, "find", *selectors, "--status", "OPEN",
-                       "--tag", "loop-review", "--limit", str(int(cfg.get("open_records_scan", 500)))],
-                      int(cfg.get("timeout_seconds", 60)))
+        items = _open_items(coordinator, project)
     except HubError:
         return []
-    folders = {_folder(f.location) for f in parse(report)} | {_folder(f) for f in extra_files}
+    folders = {_folder(f.location) for f in parse(report)}
     folders.discard("")
     near = []
-    for item in answer.get("items") or []:
+    for item in items:
         issue_id = str(item.get("issue_id", ""))
         if not issue_id or issue_id in skip:
             continue
-        own = item.get("branch") == branch
-        if own or _folder(str(item.get("refs") or "")) in folders:
-            near.append({"issue_id": issue_id, "severity": str(item.get("severity", "")),
-                         "title": str(item.get("title", "")), "refs": str(item.get("refs") or ""),
-                         "branch": str(item.get("branch") or ""), "own": own})
+        record = _record(item, branch)
+        if record["own"] or _folder(record["refs"]) in folders:
+            near.append(record)
     order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
     near.sort(key=lambda r: (not r["own"], order.get(r["severity"], 4), r["issue_id"]))
     return near[:int(cfg.get("max_nearby_records", 20))]

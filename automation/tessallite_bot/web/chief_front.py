@@ -35,7 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import config_watch, conversation, roles, routine_design, routines, team_names
+from .. import config_watch, conversation, merge_owner, roles, routine_design, routines, scenario_runs, team_names
 from ..config import ConfigError
 from ..loop_adapters import ProviderError, retry_at
 from ..content import load_toml
@@ -94,6 +94,9 @@ def _facts(coordinator: "Coordinator", project: str | None) -> dict[str, Any]:
         {k: r[k] for k in ("id", "title", "state", "queued", "running", "blocked")}
         for r in routines.rows(coordinator, project)
     ]
+    # waiting for the owner: a merge decision; or for a provider's limit to end
+    facts["merge_decisions"] = merge_owner.waiting(coordinator, project)
+    facts["held_runs"] = scenario_runs.held(coordinator, project)
     return facts
 
 
