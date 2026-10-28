@@ -569,6 +569,12 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             "read_only_violation": False,
         }
 
+        # Clear outputs from direct/legacy invocations before writing current inputs.
+        # output_file may itself be prompt.txt.
+        (job_dir / "agent-message.txt").unlink(missing_ok=True)
+        if agent_cfg.get("output_file"):
+            (job_dir / agent_cfg["output_file"]).unlink(missing_ok=True)
+
         # -- 3. prompt -----------------------------------------------------
         prompt_file = job_dir / "prompt.txt"
         prompt_content = agent_cfg.get("prompt_content", "full")
@@ -616,11 +622,6 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             plan_file=str(payload.get("plan_file", "")),
             sandbox=agent_cfg.get("sandbox", ""),
         )
-
-        # Also protect direct/legacy invocations that reuse a job directory.
-        Path(context.message_file).unlink(missing_ok=True)
-        if agent.output_file:
-            (job_dir / agent.output_file).unlink(missing_ok=True)
 
         # -- 4. run the agent ---------------------------------------------
         # every process the agent starts carries the job marker, so none can outlive the job

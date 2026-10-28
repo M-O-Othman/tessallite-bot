@@ -238,7 +238,11 @@ def collect_review(coordinator: "Coordinator", plan_id: str,
             evidence.update(transient=machine_error(evidence["error"]), machine_fault=True)
         return False, evidence, {}
     artifact = result.get("output_artifact")
-    saved = coordinator.plan_dir(plan_id) / "reviews" / job.short_id / Path(artifact or "-").name
+    collected = result.get("output_collected_attempt") == job.attempt
+    if not collected and (job.dispatch_dir or job.attempt):
+        evidence["error"] = "the current review report has not been collected"
+        return False, evidence, {}
+    saved = coordinator._review_dir(plan_id, job.short_id, job.attempt if collected else None) / Path(artifact or "-").name
     if not artifact or not saved.is_file() or not saved.read_text(encoding="utf-8", errors="replace").strip():
         evidence["error"] = "the review produced no report; an empty review is not an approval"
         return False, evidence, {}

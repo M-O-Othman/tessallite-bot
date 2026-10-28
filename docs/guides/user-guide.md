@@ -251,8 +251,12 @@ policy blocks preserve unfinished edits and local commits for the next attempt. 
 attempt removes the restored changes, later attempts respect that removal.
 Local commits also survive an unchanged retry followed by a move to another machine.
 Dynamic branches keep their original naming date when resumed after midnight.
-Resume retains ownership when a worker's launch reply is lost and waits for its result.
-After a team handover, retries use the replacement Bot's machine. Work saved after a
+Resume retains ownership when a worker's launch reply is lost until a result or verified
+dispatch evidence establishes whether it is still running. Once the machine answers,
+new dispatches that never started or died without a result can be stopped and retried.
+Each review attempt must deliver its own report before it can complete.
+After a team handover, retries use the replacement Bot's machine, including older
+handovers with verified job-linked history. Work saved after a
 successful push is restored on that pushed commit; unrelated branch changes block it.
 An empty plan must be amended or replanned before Resume can proceed.
 

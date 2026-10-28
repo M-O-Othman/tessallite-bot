@@ -63,6 +63,8 @@ def test_bug12681_lost_launch_reply_retains_ownership_and_rejects_stale_results(
             launched.append(command)
             # The remote accepted the launch; only the SSH acknowledgement was lost.
             return 255, "", "connection lost after launch"
+        if "launch.py probe" in command:
+            return 255, "", "connection unavailable"
         return remote_run(machine, command, *args, **kwargs)
 
     with mock.patch.object(co, "_run_remote", side_effect=lose_reply):
@@ -72,11 +74,13 @@ def test_bug12681_lost_launch_reply_retains_ownership_and_rejects_stale_results(
     assert first.state == "RUNNING" and first.remote_pid is None
     restarted = Coordinator(co.config)
     try:
-        restarted.resume(p.id)
+        with mock.patch.object(restarted, "_run_remote", side_effect=lose_reply):
+            restarted.resume(p.id)
         current = restarted.plan(p.id).jobs[0]
         assert current.state == "RUNNING" and current.attempt == 0
         contender = plan(restarted, mode="code", branch="feature")
-        with mock.patch.object(restarted, "_dispatch") as dispatch:
+        with mock.patch.object(restarted, "_run_remote", side_effect=lose_reply), \
+                mock.patch.object(restarted, "_dispatch") as dispatch:
             restarted.tick()
         dispatch.assert_not_called()
         assert restarted.plan(contender.id).jobs[0].state == "QUEUED"
@@ -233,9 +237,10 @@ def test_bug12682_failed_review_then_empty_success_stays_blocked(co, worker_case
     assert not (co.plan_dir(p.id) / "J1" / "review.txt").read_text().strip()
 
 
-@pytest.mark.parametrize("short_id", ["J.1", "_J1"])
+@pytest.mark.parametrize("short_id", ["J.1", "_J1", "-J1", ".J1"])
 @pytest.mark.parametrize("state", ["DONE", "RUNNING"])
 def test_bug12683_baseline_ids_survive_startup_listing_and_collection(co, short_id, state):
+    """Also guards Bug-12706: all bounded historical leading characters survive."""
     p = plan(co)
     folder = co.plan_dir(p.id) / short_id
     (co.plan_dir(p.id) / "J1").rename(folder)

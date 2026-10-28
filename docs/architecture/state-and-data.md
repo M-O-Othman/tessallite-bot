@@ -21,7 +21,7 @@ does not follow `--config`.
 
 | Table | Written by | Holds |
 |---|---|---|
-| `plans`, `jobs` | coordinator | every dispatched plan and job, state, machine, Bot, branch, SHAs; exact dispatch folder and authorized handover placement |
+| `plans`, `jobs` | coordinator | every dispatched plan and job, state, machine, Bot, branch, SHAs; exact dispatch folder, launch protocol and authorized handover placement |
 | `events` | coordinator, scenario runs, loop driver, task ledger | append-only observed facts; the narrator's source |
 | `conversation_entries`, `conversation_state` | conversation, narrator, Chief of Staff | the conversation per project, decision cards, the narrator cursor, the "thinking" flag |
 | `routine_switches` | routines | the owner's on/off switch per routine |
@@ -41,3 +41,8 @@ target where it would).
 | `checkouts.<project>` | a dedicated clone used only by the bot |
 | `worktree_root` | one fresh worktree per job, removed after the job when `cleanup_worktree` is true |
 | `remote_state_dir` | the copied worker code, job payloads, logs and results |
+
+Each new dispatch retains `launch.json` and a worker-held `launch.lock` beside its payload.
+Verified probe replies are saved locally as `launch-evidence.json` and archived with the
+attempt on retry. Reports are retained separately per attempt. Plan metadata names and
+the `planner-` namespace cannot be new job IDs; invalid identifier batches queue no work.

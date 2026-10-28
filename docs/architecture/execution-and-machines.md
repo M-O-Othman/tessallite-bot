@@ -19,6 +19,14 @@
    Resume shares the scheduler's file lock, so separate controller processes cannot
    replace an attempt while its result is being collected.
 
+New dispatches run through `launch.py`, which records the dispatch identity, process
+birth time and boot identity before executing the worker. The worker inherits its
+launch lock. Collection, Stop and Resume can therefore verify a live worker or fence
+an unowned dispatch even when the launch acknowledgement contained no PID. A delayed
+launch refuses a fenced dispatch. Stop signals only the verified process using a
+stable process handle. An unreachable machine or mismatched evidence retains ownership.
+Older dispatches retain their original PID/result recovery rules.
+
 ## Machines
 
 | Setting | Meaning |
@@ -43,6 +51,11 @@ A Bot (`[operators.<id>]`) works on one machine with its preferred harness; when
 applies. `Config.operator_harness` is the one rule for which harness a Bot uses.
 
 ## Reviews
+
+Collected reports live under `reviews/<job>/attempt-<number>/`. The controller records
+successful transfer on the current result before publishing completion; a failed transfer
+cannot approve a review using an older report. Baseline completed reviews retain their
+original report location when they have neither a dispatch identity nor a retry attempt.
 
 A review step runs the review tool's harness (`[tools.<id>].agent`, else
 `review_agent` in `data/loop_prompts.toml`) on any machine that has it. The project's own
@@ -90,3 +103,6 @@ clears message/output artifacts even for direct invocations that reuse an older 
 An authorized team handover atomically records the replacement machine intent and its
 placement evidence; Resume validates that evidence through the planner and retains the
 saved plan's other limits.
+Upgrades reconstruct older handovers only from the job-linked task's team-change history
+and the retired Bot record, with the current replacement Bot, machine and harness all
+matching the stored job. Unrelated or inconsistent history supplies no authorization.

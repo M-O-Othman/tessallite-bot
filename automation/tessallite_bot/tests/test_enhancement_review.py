@@ -243,12 +243,11 @@ def test_f5_write_boundary_rejects_a_symlink_outside_the_plan(co, tmp_path):
     assert (outside / "instructions.txt").read_text() == "preserve this"
 
 
-def test_f5_a_dependency_on_a_rejected_id_is_blocked(co):
+def test_f5_a_dependency_on_a_rejected_id_rejects_the_whole_batch(co):
     jobs, errors = validate_jobs(co.config, {"jobs": [job("J1", depends_on=["../bad"]), job("../bad")]}, "inspect")
     assert errors
-    assert len(jobs) == 1
-    assert jobs[0].state == "BLOCKED"
-    assert "unknown job" in jobs[0].problems[0]
+    assert any("unknown job" in problem for problem in errors)
+    assert jobs == []  # Bug-12708: no partial batch can become runnable.
 
 
 def test_f6_amendment_reserves_ids_for_the_whole_batch(co):

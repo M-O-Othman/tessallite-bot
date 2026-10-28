@@ -205,7 +205,15 @@ def _mentions(text: str, needle: str) -> bool:
 
 def valid_job_id(value: str) -> bool:
     """Job IDs are single bounded path components, also used after a colon in DB keys."""
-    return re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}", value) is not None
+    return value not in {".", ".."} and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", value) is not None
+
+
+def reserved_job_id(value: str) -> bool:
+    """Names owned by plan metadata, including future planning passes."""
+    return value.casefold() in {
+        "original-workplan.md", "constraints.json", "interpreted-jobs.json", "passes.json",
+        "interpretation-error.txt", "followup-error.txt", "amendments", "reviews", "planner",
+    } or value.casefold().startswith("planner-")
 
 
 def validate_jobs(
@@ -225,17 +233,21 @@ def validate_jobs(
 
     jobs: list[PlannedJob] = []
     seen_ids: set[str] = set()
+    invalid_batch = False
 
     for index, raw_job in enumerate(raw_jobs):
         if not isinstance(raw_job, dict):
             problems.append(f"job #{index + 1} is not an object")
+            invalid_batch = True
             continue
         job_id = str(raw_job.get("id") or f"J{index + 1}")
-        if not valid_job_id(job_id):
-            problems.append(f"invalid job id {job_id!r}: use 1-80 letters, digits, underscores, dots or hyphens; start with a letter, digit or underscore")
+        if not valid_job_id(job_id) or reserved_job_id(job_id):
+            problems.append(f"invalid job id {job_id!r}: use a safe 1-80 character path component that is not reserved for plan metadata")
+            invalid_batch = True
             continue
         if job_id in seen_ids:
             problems.append(f"duplicate job id {job_id!r}")
+            invalid_batch = True
             continue
         seen_ids.add(job_id)
 
@@ -479,7 +491,7 @@ def validate_jobs(
             f"planner returned {len(jobs)} jobs, more than the configured maximum "
             f"({config.validation.max_jobs_per_plan})"
         )
-    return jobs, problems
+    return ([] if invalid_batch else jobs), problems
 
 
 # --------------------------------------------------------------------------
