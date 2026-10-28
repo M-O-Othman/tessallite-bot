@@ -4,9 +4,9 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest import mock
 
-from tessallite_bot import loop_adapters, scenario_runs, task_ledger
+from tessallite_bot import change_requests, loop_adapters, loop_enrol, loop_git, scenario_runs, task_ledger
 from tessallite_bot.loop_driver import LoopDriver
-from tessallite_bot.tests.test_loop import LoopCase
+from tessallite_bot.tests.test_loop import LoopCase, _git, git_origin
 
 
 class TestWorkOrder(LoopCase):
@@ -69,3 +69,36 @@ class TestOneTaskPerBot(LoopCase):
         with mock.patch.object(self.coordinator, "_dispatch", return_value=None) as dispatch:
             self.coordinator._dispatch_ready(self.coordinator.plan("P-y"))
         dispatch.assert_not_called()
+
+
+class TestChangeRequest(LoopCase):
+    def test_a_change_is_made_on_a_new_branch_from_integration_then_enters_the_routine(self):
+        repo, _ = git_origin(self.tmp)
+        _git("checkout", "-B", "loop-integration", "main", cwd=repo)
+        _git("push", "origin", "loop-integration", cwd=repo)
+        real = self.coordinator.config.repository("default")
+        repository = SimpleNamespace(name=real.name, protected_branches=("main",), base_branch="main", instructions="")
+        sent = []
+        with mock.patch.object(type(self.coordinator.config), "repository", lambda _self, name: repository), \
+                mock.patch.object(loop_git, "local_checkout", lambda config, project: str(repo)), \
+                mock.patch.object(loop_adapters, "_start_plan",
+                                  lambda coordinator, project, text, job: sent.append(job) or "P-c"):
+            started = change_requests.start(self.coordinator, "default", "Add a button to the toolbar")
+            _git("fetch", "origin", cwd=repo)
+            self.assertEqual(loop_git.remote_sha(str(repo), started["branch"]),
+                             loop_git.remote_sha(str(repo), "loop-integration"))
+        self.assertTrue(started["branch"].startswith("change-add-a-button-to-"))
+        self.assertEqual((sent[0]["branch"], sent[0]["operator"]), (started["branch"], "ada"))
+
+        job = SimpleNamespace(id="P-c:J1")
+        plan = SimpleNamespace(id="P-c", state="DONE", jobs=[job])
+        enrolled = []
+        with mock.patch.object(self.coordinator, "plan", lambda _id: plan), \
+                mock.patch.object(self.coordinator, "job_result", lambda _j: {
+                    "end_sha": "f" * 40, "agent_message": "STEP apply changes: done - button added"}), \
+                mock.patch.object(loop_enrol, "enrol", lambda c, routine, project, branch: enrolled.append(
+                    (routine, branch))):
+            self.assertEqual(change_requests.follow(self.coordinator), 1)
+        task = task_ledger.get(self.coordinator.db, started["task"])
+        self.assertEqual((task["state"], enrolled), ("COMPLETED", [("loop", started["branch"])]))
+        self.assertEqual(task["steps"][0]["step"], "apply changes")

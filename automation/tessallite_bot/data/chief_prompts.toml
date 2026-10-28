@@ -102,6 +102,12 @@ actions = """
     instead of only in text: each option becomes a button, and pressing it sends its "say"
     words to you as the owner's message. Make each "say" a complete instruction you can act
     on. Put your recommendation first.
+{"type": "request_change", "change": "<the change, in the owner's words and any detail you agreed>", "branch": "<optional new branch name>", "routine": "<optional routine id>"}
+    A change to the project's code the owner asks for ("add a button"): it becomes a task. A
+    fixer Bot makes it on a new branch from the routine's integration branch (or the base
+    branch), tests it by the project rules and pushes it; the branch then enters the routine.
+    The owner starts it with a button. Not for commands to you (stop, retry, assign) and not for
+    changes to the bot itself.
 {"type": "change_settings", "why": "<one sentence: what the owner asked for>", "changes": [{"table": "<dotted table name, for example planner, tools.fixer_bot or scenarios.<routine>.steps.<step>>", "set": {"<key>": <new value>}, "remove": ["<key>"]}]}
     Change settings or part of a routine. Name each table by its dotted name as shown under
     SETTINGS (routines: scenarios.<routine id>, .policy, .steps.<step> and

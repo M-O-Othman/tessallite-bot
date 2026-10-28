@@ -11,7 +11,7 @@ import re
 import threading
 from typing import TYPE_CHECKING, Any
 
-from .. import (config_store, config_watch, conversation, loop_enrol, loop_git, loop_questions, merge_owner,
+from .. import (change_requests, config_store, config_watch, conversation, loop_enrol, loop_git, loop_questions, merge_owner,
                routine_design, routines, scenario_runs, service_state, settings_change, team_names)
 from ..config import ConfigError
 from ..config_sections import model_value
@@ -285,6 +285,22 @@ def _show_routine(coordinator: "Coordinator", project: str | None, action: dict[
         details={"routine": name})
 
 
+def _change_request_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """The owner's change as a task, ready to start: a new branch, a fixer Bot, tests, push."""
+    change = str(action.get("change") or "").strip()
+    if not project or not change:
+        say(coordinator, project, "chief", "Which project, and what should change?")
+        return
+    say(coordinator, project, "decision",
+        f"Start this change as a task? A fixer Bot makes it on a new branch, tests it and pushes it:\n> {change}",
+        decision={"options": [
+            {"id": "start", "label": "Start", "action": {"type": "start_change", "change": change,
+                                                        "branch": action.get("branch"),
+                                                        "routine": action.get("routine")}},
+            {"id": "discard", "label": "Discard", "action": {"type": "none"}},
+        ]})
+
+
 def _settings_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
     """Show a settings change as before and after, with Save and Discard; nothing is saved yet."""
     changes = action.get("changes")
@@ -331,6 +347,8 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
             _show_routine(coordinator, project, action)
         elif kind == "change_settings":
             _settings_card(coordinator, project, action)
+        elif kind == "request_change":
+            _change_request_card(coordinator, project, action)
         elif kind == "ask_owner":
             _question_card(coordinator, project, action)
         elif kind == "set_bot_roles":
@@ -517,6 +535,12 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
              f"Done. **{team_names.bot_token(action['bot'])}** uses {harness} with "
              f"{model or 'its default model'}"
              f"{' at ' + effort + ' effort' if effort else ''} from its next task.")
+    elif kind == "start_change":
+        started = change_requests.start(coordinator, project, action["change"], branch=action.get("branch"),
+                                        routine=action.get("routine"))
+        say(coordinator, project, "chief",
+            f"{started['bot']} is making the change on **{started['branch']}** (from {started['source']})."
+            + (f" Once pushed it goes into the {started['routine'].replace('_', ' ')}." if started["routine"] else ""))
     elif kind == "save_settings":
         saved = settings_change.save(coordinator, action["changes"])
         say(coordinator, project, "chief",

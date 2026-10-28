@@ -37,7 +37,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from . import (chief_merge, conversation, events, harness_limits, loop_adapters, loop_git, loop_questions,
+from . import (change_requests, chief_merge, conversation, events, harness_limits, loop_adapters, loop_git, loop_questions,
                merge_batch, merge_owner, roles, scenario_runs, service_state, task_ledger, team_names)
 from .models import ConfigError
 from .tool_registry import ADAPTER_OUTCOMES
@@ -69,8 +69,9 @@ class LoopDriver:
     # -- public ------------------------------------------------------------
     def tick(self) -> int:
         """One pass; returns the number of steps started or finished."""
+        followed = change_requests.follow(self.coordinator)   # a pushed change enters its routine
         if not any(s.enabled for s in self.coordinator.config.scenarios.values()):
-            return 0
+            return followed
         if not self._recovered:
             self._recover()
             self._recovered = True
