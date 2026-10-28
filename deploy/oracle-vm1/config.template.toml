@@ -565,7 +565,7 @@ integration_start_event = "integration_review"
 merge_requires_trusted_integration = true
 
 [scenarios.workday_loop.steps.branch_queued]
-task = "GPT deep review of the exact pushed SHA; save findings classified by severity"
+task = "GPT deep review of the exact pushed SHA; save findings classified by severity. Do not suggest test requirements that are theatrical or ceremonial (asserting constants, wording, markup, that a function exists, or what a mock was told to return), that repeat an existing test, or that test a behaviour that cannot regress once the code is applied."
 tool = "gpt_review"
 [scenarios.workday_loop.steps.branch_queued.outcomes]
 reported = "chief_assesses_branch"
@@ -596,7 +596,7 @@ change_requested = "fix_branch"
 failed = "$blocked"
 
 [scenarios.workday_loop.steps.integration_review]
-task = "GPT deep review of the new integration branch SHA; it has priority over every other queued branch"
+task = "GPT deep review of the new integration branch SHA; it has priority over every other queued branch. Do not suggest test requirements that are theatrical or ceremonial (asserting constants, wording, markup, that a function exists, or what a mock was told to return), that repeat an existing test, or that test a behaviour that cannot regress once the code is applied."
 tool = "gpt_review"
 [scenarios.workday_loop.steps.integration_review.outcomes]
 reported = "chief_assesses_integration"
@@ -718,6 +718,7 @@ task = "Chief of Staff decides: no CRITICAL or HIGH findings means trusted, so t
 tool = "chief_of_staff"
 
 [scenarios.tessallite_loop.steps.chief_assesses_integration.outcomes]
+converging = "fix_integration"
 trusted = "$done"
 needs_fix = "fix_integration"
 unclear = "$pause"

@@ -2,7 +2,7 @@
 
 Usage: python3 2026-10-28-attended-merge.py FILE...   (back the file up first; running it twice changes nothing)
 """
-import re, sys, tomllib
+import json, re, sys, tomllib
 
 MERGE_TOOL = '''label = "Chief of Staff merge"
 description = "The Chief of Staff merges the exact converged SHA into the scenario's integration branch, only while that branch is trusted; resolves straightforward conflicts and asks the owner about deep ones. Never force-pushes."
@@ -59,10 +59,27 @@ def migrate(text: str) -> str:
                         'args = ["exec", "--ephemeral", "--disable", "multi_agent", "--skip-git-repo-check",')
     text = text.replace('args = ["-p", "--no-session-persistence"]', 'args = ["-p", "--no-session-persistence", "--disallowedTools=Agent"]')
     text = _converging(text)
-    # reviews do not ask for ceremonial tests (owner, 28 Oct)
-    text = re.sub(r'(task = "[^"\n]*\b[Rr]eview\b[^"\n]*(?:tests|test coverage)[^"\n]*)"',
-                  lambda m: m.group(0) if REVIEW_TEST_RULE in m.group(0) else m.group(1) + " " + REVIEW_TEST_RULE + '"', text)
+    text = _review_test_rule(text)
     tomllib.loads(text)
+    return text
+
+
+def _review_test_rule(text: str) -> str:
+    """Reviews do not ask for ceremonial tests (owner, 28 Oct): the rule goes on every step whose
+    tool is a review (adapter gpt_bridge) and off any other step an earlier run gave it to."""
+    data = tomllib.loads(text)
+    reviews = {n for n, t in (data.get("tools") or {}).items() if t.get("adapter") == "gpt_bridge"}
+    for name, scenario in (data.get("scenarios") or {}).items():
+        for event, step in (scenario.get("steps") or {}).items():
+            task = step.get("task")
+            if not isinstance(task, str) or '"' in task or "\\" in task:
+                continue
+            bare = task.replace(" " + REVIEW_TEST_RULE, "")
+            wanted = (bare.rstrip(".") + ". " + REVIEW_TEST_RULE) if step.get("tool") in reviews else bare
+            if wanted != task:
+                head = f"[scenarios.{name}.steps.{event}]\n"
+                text = re.sub(re.escape(head) + r'((?:(?!\n\[).)*?)task = "' + re.escape(task) + '"',
+                              lambda m: head + m.group(1) + 'task = "' + wanted + '"', text, count=1, flags=re.S)
     return text
 
 
@@ -82,10 +99,11 @@ def _converging(text: str) -> str:
         header = f"[scenarios.{name}.steps.{decision}.outcomes]\n"
         text = text.replace(header, f'{header}converging = "{outcomes["needs_fix"]}"\n', 1)
         # converging covers the minor findings (and carried records); trusted stays an approval
-        text = re.sub(rf'(\[scenarios\.{name}\.policy\](?:(?!\n\[).)*?)clean_outcomes = \["trusted"\]',
-                      r'\1clean_outcomes = []', text, count=1, flags=re.S)
-        text = re.sub(rf'(\[scenarios\.{name}\.policy\](?:(?!\n\[).)*?)approving_outcomes = \["ready_to_merge"\]',
-                      r'\1approving_outcomes = ["ready_to_merge", "trusted"]', text, count=1, flags=re.S)
+        for key, keep in (("clean_outcomes", [o for o in policy.get("clean_outcomes", []) if o != "trusted"]),
+                          ("approving_outcomes", list(dict.fromkeys(policy.get("approving_outcomes", []) + ["trusted"])))):
+            line = key + " = " + json.dumps(keep)
+            text = re.sub(rf'(\[scenarios\.{name}\.policy\](?:(?!\n\[).)*?){key} = \[[^\]\n]*\]',
+                          lambda m: m.group(1) + line, text, count=1, flags=re.S)
     return text
 
 for path in sys.argv[1:]:

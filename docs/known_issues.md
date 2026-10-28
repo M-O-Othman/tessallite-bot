@@ -1,3 +1,15 @@
+## FIXED: the 28 Oct settings migration could leave "trusted" without a severity guard
+
+`deploy/migrations/2026-10-28-attended-merge.py` moved `trusted` out of `clean_outcomes` but added
+it to `approving_outcomes` only when that list was exactly `["ready_to_merge"]`. A routine with
+another approving outcome (the sample seed's `["ready"]`, linuxOX `workday_loop_seed`) then let
+the Chief of Staff answer `trusted` with HIGH findings open. The same migration chose the steps
+that get the review test rule by their wording, so it put the rule on two fixer steps and missed
+reviews whose task does not mention tests; and joined it without a full stop. Fix: the lists are
+edited as lists; the rule goes on every step whose tool is a review (adapter `gpt_bridge`) and
+off every other step. The shipped seed and the VM 1 template were brought to the migrated form
+(the template's `tessallite_loop` lacked `converging`).
+
 ## FIXED: ending a job could stop another run of the same job id
 
 `worker.py` marked a job's processes with `TESSALLITE_BOT_JOB=<plan>:<job>` and stopped every

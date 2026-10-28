@@ -60,8 +60,8 @@ description = "Sample workday: queued branch, review, Chief-of-Staff decision, f
 [scenarios.workday_loop.policy]
 blocking_severities = ["CRITICAL", "HIGH"]
 minor_severities = ["MEDIUM", "LOW"]
-approving_outcomes = ["ready"]
-clean_outcomes = ["trusted"]
+approving_outcomes = ["ready", "trusted"]
+clean_outcomes = []
 waiver_outcomes = []
 trust_outcomes = ["trusted"]
 fallback_outcome = "needs_fix"
@@ -69,7 +69,7 @@ integration_start_event = "integration_review"
 merge_requires_trusted_integration = true
 
 [scenarios.workday_loop.steps.branch_queued]
-task = "Review the exact pushed commit on this sample branch and report CRITICAL/HIGH/MEDIUM/LOW findings."
+task = "Review the exact pushed commit on this sample branch and report CRITICAL/HIGH/MEDIUM/LOW findings. Do not suggest test requirements that are theatrical or ceremonial (asserting constants, wording, markup, that a function exists, or what a mock was told to return), that repeat an existing test, or that test a behaviour that cannot regress once the code is applied."
 tool = "gpt_review"
 [scenarios.workday_loop.steps.branch_queued.outcomes]
 reported = "chief_assesses"
@@ -85,7 +85,7 @@ needs_fix = "fix_branch"
 ready = "merge_branch"
 
 [scenarios.workday_loop.steps.fix_branch]
-task = "Assign an available fixer. Address reported findings, run a self deep review and the relevant affected-service tests, commit and push the changed branch. The newly pushed SHA must be reviewed again. Do not suggest test requirements that are theatrical or ceremonial (asserting constants, wording, markup, that a function exists, or what a mock was told to return), that repeat an existing test, or that test a behaviour that cannot regress once the code is applied."
+task = "Assign an available fixer. Address reported findings, run a self deep review and the relevant affected-service tests, commit and push the changed branch. The newly pushed SHA must be reviewed again."
 tool = "fixer_bot"
 [scenarios.workday_loop.steps.fix_branch.outcomes]
 pushed = "branch_queued"
@@ -105,7 +105,7 @@ failed = "$blocked"
 merged = ["target", "merged_sha", "source_sha"]
 
 [scenarios.workday_loop.steps.integration_review]
-task = "Give this integration branch priority. Review its exact new SHA before allowing another merge."
+task = "Give this integration branch priority. Review its exact new SHA before allowing another merge. Do not suggest test requirements that are theatrical or ceremonial (asserting constants, wording, markup, that a function exists, or what a mock was told to return), that repeat an existing test, or that test a behaviour that cannot regress once the code is applied."
 tool = "gpt_review"
 [scenarios.workday_loop.steps.integration_review.outcomes]
 reported = "integration_assesses"
@@ -117,11 +117,12 @@ reported = ["report", "counts"]
 task = "Chief of Staff: the integration branch is trusted only when every CRITICAL/HIGH/MEDIUM/LOW finding is resolved. No severity waivers in this sample scenario."
 tool = "chief_of_staff"
 [scenarios.workday_loop.steps.integration_assesses.outcomes]
+converging = "integration_fix"
 needs_fix = "integration_fix"
 trusted = "$done"
 
 [scenarios.workday_loop.steps.integration_fix]
-task = "Assign a fixer to resolve every remaining integration finding, self-review, run affected-service tests, commit/push, and re-review integration at its new SHA. Do not suggest test requirements that are theatrical or ceremonial (asserting constants, wording, markup, that a function exists, or what a mock was told to return), that repeat an existing test, or that test a behaviour that cannot regress once the code is applied."
+task = "Assign a fixer to resolve every remaining integration finding, self-review, run affected-service tests, commit/push, and re-review integration at its new SHA."
 tool = "fixer_bot"
 [scenarios.workday_loop.steps.integration_fix.outcomes]
 pushed = "integration_review"
