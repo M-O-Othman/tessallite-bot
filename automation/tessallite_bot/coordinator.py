@@ -1236,6 +1236,8 @@ class Coordinator:
             owner = self._branch_writer(job.branch, plan.id, job.id, job.repository)
             if owner:
                 continue
+            if fleet.operator_busy(self.db, job.operator, job.id):
+                continue   # its Bot is on another task; this one waits for it
             placement = fleet.place_job(
                 self.db, self.config, job.machine, job.agent, job.repository, job.requires or [], allowed
             )

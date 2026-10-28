@@ -41,3 +41,31 @@ class TestWorkOrder(LoopCase):
         self.assertIn("No review findings come with this task", sent[0])
         self.assertIn("add a button to the toolbar", sent[1])
         self.assertNotIn("Review report", sent[1])
+
+
+class TestOneTaskPerBot(LoopCase):
+    def test_a_bot_running_any_job_is_not_given_another_task(self):
+        driver = LoopDriver(self.coordinator)
+        free = driver._free_bot("default", "loop")
+        self.assertIsNotNone(free)
+        self.coordinator.db.execute("INSERT INTO plans (id, revision, raw_plan_path, state, created_utc) "
+                                    "VALUES ('P-x', 1, 'x', 'RUNNING', 'now')")
+        self.coordinator.db.execute(
+            "INSERT INTO jobs (id, plan_id, machine, agent, branch, mode, depends_on_json, state, operator) "
+            "VALUES ('P-x:J1', 'P-x', 'localtest', 'fakeagent', NULL, 'code', '[]', 'RUNNING', ?)", (free,))
+        self.coordinator.db.commit()
+        self.assertNotEqual(driver._free_bot("default", "loop"), free)
+
+    def test_a_job_for_a_bot_on_another_task_waits(self):
+        db = self.coordinator.db
+        for plan, state in (("P-x", "RUNNING"), ("P-y", "RUNNING")):
+            db.execute("INSERT INTO plans (id, revision, raw_plan_path, state, created_utc) "
+                       "VALUES (?, 1, 'x', ?, 'now')", (plan, state))
+        db.execute("INSERT INTO jobs (id, plan_id, machine, agent, branch, mode, depends_on_json, state, operator) "
+                   "VALUES ('P-x:J1', 'P-x', 'localtest', 'fakeagent', NULL, 'code', '[]', 'RUNNING', 'ada')")
+        db.execute("INSERT INTO jobs (id, plan_id, machine, agent, branch, mode, depends_on_json, state, operator) "
+                   "VALUES ('P-y:J1', 'P-y', 'localtest', 'fakeagent', NULL, 'read', '[]', 'QUEUED', 'ada')")
+        db.commit()
+        with mock.patch.object(self.coordinator, "_dispatch", return_value=None) as dispatch:
+            self.coordinator._dispatch_ready(self.coordinator.plan("P-y"))
+        dispatch.assert_not_called()

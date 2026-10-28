@@ -87,8 +87,14 @@ class LoopDriver:
         return changed
 
     def busy_bots(self) -> set[str]:
+        """Bots with a task now: one in this loop, or any job running for them (from the
+        conversation, a saved plan, another routine).  One Bot works one task at a time."""
         with self._mutex:
-            return {t["bot"] for t in self._inflight.values() if t.get("bot")}
+            busy = {t["bot"] for t in self._inflight.values() if t.get("bot")}
+        with self.coordinator._lock:
+            busy |= {row[0] for row in self.coordinator.db.execute(
+                "SELECT DISTINCT operator FROM jobs WHERE operator IS NOT NULL AND state = 'RUNNING'")}
+        return busy
 
     def reassign(self, leaving: str, plans: dict[str, str]) -> None:
         """A Bot left the team: a fix whose waiting job moved (plan id -> new Bot) follows it."""
