@@ -140,7 +140,7 @@ class TestNarrator(ConversationCase):
 class TestLoopBoard(ConversationCase):
     def board(self):
         from tessallite_bot.operations import _scenario_run
-        runs = [_scenario_run(r) for r in scenario_runs.list_runs(self.coordinator, "default")]
+        runs = [_scenario_run(self.coordinator, r) for r in scenario_runs.list_runs(self.coordinator, "default")]
         return narrator.loop_board(self.coordinator, runs)
 
     def test_each_branch_is_one_plain_line(self):
