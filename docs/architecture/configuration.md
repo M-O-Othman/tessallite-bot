@@ -497,15 +497,17 @@ to start from, switched off.
 | Automation page | Tools and routines, drawn as steps |
 | Chief of Staff in chat | Any change described in words; it proposes, you press the button |
 | Setup Wizard | A first configuration |
-| Text editor | Anything; restart the service afterwards, because it reads the file at start |
+| Text editor | Anything; the service loads the changed file before its next action |
 
 Every change made through the program is checked before it is saved: the file must read
 correctly, every reference must exist, every routine step must link only to declared steps
 or endings, and rules may name only declared outcomes. A broken change is refused with the
 section and field named, and the file on disk stays as it was. Each save through the
 program first keeps a copy of the previous file; Settings > Advanced lists the copies and
-restores one. When you edit the file by hand, keep a copy yourself; the service refuses to
-start on a broken file and says why.
+restores one. A file edited by hand is checked the same way when the service loads it: a
+broken file is not used, the running settings stay in force, and the reason is recorded once.
+A section the program does not read is named at start and on every Settings page, so a
+leftover or misspelt section does not pass unnoticed.
 
-Routines in progress keep running under the definition they started with; a changed routine
-is adopted at the next step.
+A changed routine applies to the branches already in it from their next step; a branch whose
+current step was removed finishes that step under the definition it had.
