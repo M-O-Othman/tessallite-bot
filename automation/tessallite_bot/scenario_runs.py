@@ -365,12 +365,6 @@ def complete(
             if updated.rowcount != 1:
                 coordinator.db.rollback()
                 raise ConfigError("scenario task was already completed or claimed elsewhere")
-            coordinator.db.execute(
-                "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
-                "VALUES (?,?,?,?,?,?,?)",
-                (run_id, now, run["event"], step["tool"], outcome, target,
-                 json.dumps(evidence, sort_keys=True, default=str)),
-            )
             recorded = task_ledger.by_source(coordinator.db, f"scenario:{run_id}:{run['transitions']}")
             if recorded is None:
                 recorded = task_ledger.scenario_step(
@@ -379,6 +373,13 @@ def complete(
                     branch=run["subject"], event=step["event"],
                     task=step["task"], tool=step["tool"],
                 )
+            coordinator.db.execute(
+                "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (run_id, now, run["event"], step["tool"], outcome, target,
+                 # the step's task (its work order) is named, so its history can show the task's steps
+                 json.dumps({**evidence, "work_task": recorded["id"]}, sort_keys=True, default=str)),
+            )
             factual = dict(evidence)
             if isinstance(factual.get("counts"), dict) and factual.get("report"):
                 factual["head_sha"] = merged_context.get("head_sha")

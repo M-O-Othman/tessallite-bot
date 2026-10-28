@@ -1,7 +1,6 @@
 # Action plan: tasks as the unit of work (owner, 28 Oct 2026)
 
-Status: questions answered (docs/decisions/questions/questions_task-model.md); waiting for the
-owner's review of this plan before any code.
+Status: implemented 28 Oct (d7084bd to this commit); owner said "proceed".
 
 Owner's model: a task is an instruction given to an agent, with supporting information from
 the configuration. Commits, review findings, branches and the repository are optional context.
@@ -51,8 +50,13 @@ agents. The owner's commands to the Chief of Staff (stop the loop, retry, assign
 | Item | Status |
 |---|---|
 | Questions answered | done |
-| Plan reviewed by the owner | open |
-| Phases 1-5 | not started |
+| Plan reviewed by the owner | done ("proceed") |
+| Chief of Staff changes settings (owner's addition) | done (d7084bd) |
+| Phase 1 work order, Phase 2 steps, fixes without review | done (e20a01c) |
+| Phase 3 one Bot one task | done (bfffa3c) |
+| Phase 4 change requests | done (8a3d710) |
+| Phase 5 history shows steps; docs | done |
+| Deploy linuxOX, VM 1 | open |
 
 # Action plan: take bot-integration into main; lean test suite (owner, 2026-10-28 19:00)
 

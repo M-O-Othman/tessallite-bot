@@ -117,8 +117,12 @@ function historyTable(entries) {
     const findings = (e.findings || []).length ? `<details><summary>${e.findings.length} finding${e.findings.length === 1 ? '' : 's'}</summary><ul>`
       + e.findings.map((f) => `<li><span class="sev-label">${esc(f.severity)}</span> ${esc(f.id)} <code>${esc(f.where)}</code> ${esc(f.title)}</li>`).join('')
       + '</ul></details>' : '';
+    // the steps the Bot or reviewer reported on its task, in its own words
+    const steps = (e.task_steps || []).length ? `<details><summary>${e.task_steps.length} step${e.task_steps.length === 1 ? '' : 's'}</summary><ul>`
+      + e.task_steps.map((t) => `<li><strong>${esc(t.step)}</strong>: ${esc(t.state)}${t.note ? ' - ' + esc(t.note) : ''}</li>`).join('')
+      + '</ul></details>' : '';
     return `<tr><td class="nowrap">${esc(when(e.utc))}</td><td><strong>${esc(what)}</strong>`
-      + (more ? `<div class="history-more">${esc(more)}</div>` : '') + findings + '</td></tr>';
+      + (more ? `<div class="history-more">${esc(more)}</div>` : '') + findings + steps + '</td></tr>';
   });
   return `<table class="history-table"><thead><tr><th>When</th><th>What happened</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
 }

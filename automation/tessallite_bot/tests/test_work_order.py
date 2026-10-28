@@ -4,7 +4,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest import mock
 
-from tessallite_bot import change_requests, loop_adapters, loop_enrol, loop_git, scenario_runs, task_ledger
+from tessallite_bot import change_requests, loop_adapters, loop_history, loop_enrol, loop_git, scenario_runs, task_ledger
 from tessallite_bot.loop_driver import LoopDriver
 from tessallite_bot.tests.test_loop import LoopCase, _git, git_origin
 
@@ -29,6 +29,11 @@ class TestWorkOrder(LoopCase):
             LoopDriver(self.coordinator)._record_steps(task)
         steps = task_ledger.work_order(self.coordinator.db, task["work_task"])["steps"]
         self.assertEqual([(s["step"], s["state"]) for s in steps], [("apply changes", "done"), ("deploy", "skipped")])
+        scenario_runs.complete(self.coordinator, task["run_id"], task["claim_token"], "reported",
+                               {"report": "r", "counts": {}})
+        history = loop_history.branch_history(self.coordinator, "default", "loop", "demo")
+        shown = [e for e in history["entries"] if e["kind"] == "step"][-1]
+        self.assertEqual([s["step"] for s in shown["task_steps"]], ["apply changes", "deploy"])
 
     def test_a_fix_needs_no_review_and_a_change_request_carries_only_the_change(self):
         sent = []

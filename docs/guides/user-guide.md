@@ -178,6 +178,25 @@ executor/machine, completed tasks, blockages and next assignments.
 The optional per-outcome evidence gates (`required_evidence` on a routine step) can require
 structured proof before the routine advances.
 
+**Tasks are the unit of work.** A task is an instruction given to one agent (a Bot, the reviewer
+or the Chief of Staff), with what the configuration gives that agent (its rules, the project's
+rules, the tools it may use). Commits, review findings, branches and the repository are optional
+context: a task carries them when there are any. The agent decides how to do the task and
+reports its steps in its own words (document requirements, apply changes, test, deploy, raise a
+question, ...); the steps show in the branch's history. The loop only assigns tasks: a routine
+step's outcome, or the Chief of Staff's decision, gives the next task to the next agent. One Bot
+works one task at a time, whatever it came from; more work at once comes only from more agents.
+A Bot whose job you started from the conversation is not given a routine's task until that job
+ends.
+
+**A change you ask for is a task.** Tell the Chief of Staff "add a button to the toolbar": it
+offers the change as a task (**Start**, **Discard**). A free fixer Bot makes a new branch from the
+routine's integration branch (from the base branch when the project has no routine with one),
+makes the change, tests it by the project rules and pushes it. The branch then enters the routine
+like any other. Commands to the Chief of Staff (stop the loop, retry, assign a Bot, switch a
+routine) are not tasks. The new branch is named by `change_branch` in
+`data/loop_prompts.toml`.
+
 ## 1c. The automation loop (scenarios)
 
 A routine (scenario) is a flow you configure: each step gives one task to a tool or the

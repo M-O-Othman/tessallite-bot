@@ -31,6 +31,11 @@ holding it sees in every turn (Settings, Roles).
 The Chief of Staff can change settings and routines from the conversation: it shows each change
 before and after, and nothing is saved until you press Save (`settings_change.py`).
 
+Work is done in tasks: an instruction given to one agent, with optional context (repository,
+branch, commits, review findings). The loop assigns them; one Bot works one task at a time. A
+change you ask for ("add a button") is a task on a new branch that then enters its routine
+(`change_requests.py`).
+
 ## Quick start
 
 ```bash
