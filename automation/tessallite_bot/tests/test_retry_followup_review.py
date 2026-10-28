@@ -20,7 +20,7 @@ from tessallite_bot.tests.test_enhancement_review import co, job, plan
 from tessallite_bot.tests.test_loop import _git
 from tessallite_bot.tests.test_orchestrator import write_executable
 from tessallite_bot.tests.test_retry_review import worker_case
-from tessallite_bot.tests.test_retry_upgrade_review import run_attempt, writing_case
+from tessallite_bot.tests.test_retry_upgrade_review import run_attempt, run_supervised, writing_case
 
 
 @pytest.mark.parametrize("change", ["unchanged", "edit", "revert"])
@@ -102,8 +102,7 @@ def test_bug12655_stop_between_git_allocation_and_ownership_record_can_resume(co
         "    return result\n"
         "worker._git = stop_after_allocation\n"
         "sys.exit(worker.main(sys.argv[1:]))\n")
-    completed = subprocess.run([sys.executable, "-c", hook, "--payload", str(payload_file)],
-                               capture_output=True, text=True, check=False)
+    completed = run_supervised(remote, hook)
     assert completed.returncode == 1, completed.stderr
     first = json.loads((remote / "result.json").read_text())
     assert first["state"] == "STOPPED" and not first["agent_started"]

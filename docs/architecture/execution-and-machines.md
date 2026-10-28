@@ -16,14 +16,20 @@
 5. The coordinator polls the recorded folder and validates the plan, job, machine, attempt
    and dispatch identity before collecting the result and finishing the job. Losing the
    launch reply retains the RUNNING reservation until termination can be established.
-   Resume shares the scheduler's file lock, so separate controller processes cannot
+   Stop and Resume share the scheduler's file lock, so separate controller processes cannot
    replace an attempt while its result is being collected.
 
 New dispatches run through `launch.py`, which records the dispatch identity, process
-birth time and boot identity before executing the worker. The worker inherits its
-launch lock and an environment marker inherited by Git, hooks and agent descendants.
-Collection, Stop and Resume inspect the complete marked process set as well as the
-worker's birth evidence. A released lock alone cannot release ownership. A delayed
+birth time and boot identity before executing the worker. A per-dispatch Linux child
+subreaper supervises the worker and adopts detached descendants when their parents
+exit. Both retain the launch lock; Git, hooks and agents also inherit a dispatch
+marker. The detached launcher acknowledges the worker PID only after saving its birth
+receipt. The supervisor reaps the whole child tree and records completion under the
+recovery lock. Collection, Stop and Resume inspect this kernel membership evidence
+alongside process births and markers, including nondumpable detached writers whose
+worker and agent died before the first probe. Unrelated unreadable processes do not
+join the supervised child tree. Losing the supervisor without its completion receipt
+retains ownership until a verified boot boundary. A released lock alone cannot release ownership. A delayed
 launch refuses a fenced dispatch. Stop uses stable process handles to signal verified
 descendants and the worker; repeated probes track newly forked descendants until
 the worker acknowledges evidence capture, then preserve its new capture Git processes
@@ -31,14 +37,14 @@ while escalating the recorded execution descendants. An unreachable machine or m
 ownership. Recovery probes are shipped separately from a running worker's modules.
 
 Historical launch receipts retain process birth and session evidence after worker
-SIGKILL. Recovery verifies surviving checkout Git by its command and unique allocation
-target or dispatch directory and includes its descendants, even before an agent marker exists. A session
-number without independently verified membership cannot authorize termination or Stop.
-Process scans establish owned candidates through ancestry, historical sessions and
-cached birth receipts before requiring access to protected process environments;
-unrelated unreadable environments do not block recovery. Owned unreadable processes
-retain the reservation. Resume verifies dispatch termination even for terminal results
-inherited from earlier collectors.
+SIGKILL. Recovery can signal independently verified checkout Git, hooks and marked
+agents, but these scans cannot reconstruct complete historical membership after
+parents exit. Without a supervisor completion receipt, the dispatch stays unknown
+through collection, Stop, restart and Resume, even after known children are gone.
+A verified boot boundary proves historical cleanup; receiptless recovery records its
+first observed boot so a later boot can also establish cleanup. A session number or
+empty marker scan never authorizes release. Resume applies this rule to terminal
+results inherited from earlier collectors as well.
 
 For older launches without a PID, recovery first verifies the dispatch payload against
 the persisted identity, checkout, branch and harness. It atomically fences the old

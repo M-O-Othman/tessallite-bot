@@ -323,7 +323,10 @@ def test_bug12685_upgrade_collects_old_home_result_log_and_work(co, worker_case,
         assert co.job_result(j)["error"] == result["error"]
         assert "old worker log" in co.logs(p.id)
         assert (co.plan_dir(p.id) / "J1" / "wip.patch").read_bytes() == (legacy / "wip.patch").read_bytes()
-        co.resume(p.id)
+        # This artifact fixture has no running dispatch. Supply complete cleanup
+        # evidence explicitly; historical result files alone no longer prove it.
+        with mock.patch.object(co, "_dispatch_probe", return_value="dead"):
+            co.resume(p.id)
         assert co._resume_work(co.plan(p.id), co.plan(p.id).jobs[0])["required"]
         receipt = co.plan_dir(p.id) / "J1" / "attempts" / "0" / "prepared.json"
         assert json.loads(receipt.read_text())["dispatch_dir"] == str(legacy)
@@ -407,7 +410,11 @@ def test_bug12673_stop_process_group_during_checkout_hook_can_resume(co, worker_
     payload = co._payload(p, p.jobs[0], "inspect feature", "continue", machine)
     payload_file = remote / "payload.json"
     payload_file.write_text(json.dumps(payload))
-    process = subprocess.Popen([sys.executable, "-m", "tessallite_bot.worker", "--payload", str(payload_file)],
+    from tessallite_bot import coordinator
+    for name in coordinator.WORKER_MODULES:
+        source = Path(coordinator.__file__).parent / name
+        (remote / name).write_bytes(source.read_bytes())
+    process = subprocess.Popen([sys.executable, "-m", "tessallite_bot.launch", "run"], cwd=remote,
                                start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         # A pipe lets the parent wait for the actual hook, without timing guesses.

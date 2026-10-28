@@ -94,7 +94,7 @@ def test_bug12705_pidless_launch_recovers_after_reconnection_and_restart(co, fai
         (folder / "worker.py").write_text("raise SystemExit(23)\n")
         completed = subprocess.run([sys.executable, "launch.py", "run"], cwd=folder, check=False)
         assert completed.returncode == 23
-        assert json.loads((folder / "launch.json").read_text())["state"] == "running"
+        assert json.loads((folder / "launch.json").read_text())["children_reaped"] is True
     with mock.patch.object(co, "_run_remote", return_value=(255, "", "offline")):
         if recovery == "stop":
             assert "awaiting termination" in co.stop(p.id)[0]

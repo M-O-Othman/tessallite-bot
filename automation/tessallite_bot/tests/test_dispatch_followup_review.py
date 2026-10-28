@@ -40,7 +40,13 @@ def _base_launch(co, p):
         return original(machine, destination, content)
 
     with mock.patch.object(co, "_put_remote_file", side_effect=historical):
-        return _lose_ack(co, p)
+        original_run = co._run_remote
+        def start_old(machine, command, *args, **kwargs):
+            command = command.replace("launch.py start < /dev/null",
+                                      "launch.py run < /dev/null > agent.log 2>&1 & echo $!")
+            return original_run(machine, command, *args, **kwargs)
+        with mock.patch.object(co, "_run_remote", side_effect=start_old):
+            return _lose_ack(co, p)
 
 
 def _configure_agent(co, path):
@@ -113,8 +119,14 @@ def test_bug12746_stop_catches_hook_child_forked_after_snapshot_and_resume_succe
             co.stop(p.id)
             folder = Path(co.plan(p.id).jobs[0].dispatch_dir)
             descendant = int((folder / "child-pid").read_text())
-            pids.append(descendant)
-            handles.append(os.pidfd_open(descendant))
+            # The supervisor can reap an escalated child before Stop returns.
+            try:
+                child_handle = os.pidfd_open(descendant)
+            except ProcessLookupError:
+                pass
+            else:
+                pids.append(descendant)
+                handles.append(child_handle)
             assert select.select([capture_ready], [], [], 15)[0]
             capture_pid = int(os.read(capture_ready, 4096))
             pids.append(capture_pid)
@@ -189,7 +201,11 @@ def test_bug12747_actual_base_collection_then_upgrade_retains_surviving_agent(co
             _exit(handle)
         restarted.tick()
         restarted.resume(p.id)
-        assert restarted.plan(p.id).jobs[0].attempt == 1
+        # This historical collector erased the launch birth. Empty scans cannot
+        # certify that no unobserved detached checkout child remains.
+        assert restarted.plan(p.id).jobs[0].attempt == 0
+        assert restarted.plan(p.id).jobs[0].state == "RUNNING"
+        assert restarted._worker_state(restarted.plan(p.id).jobs[0]) == "unknown"
     finally:
         _dispose(pids, handles)
         os.close(ready)
@@ -281,7 +297,8 @@ def test_bug12749_actual_base_launcher_checkout_survives_worker_crash_and_upgrad
         restarted.tick()
         hook.unlink()
         restarted.resume(p.id)
-        assert restarted.plan(p.id).jobs[0].attempt == 1
+        assert restarted.plan(p.id).jobs[0].attempt == 0
+        assert restarted._worker_state(restarted.plan(p.id).jobs[0]) == "unknown"
     finally:
         _dispose(pids, handles)
         os.close(ready)
@@ -319,7 +336,7 @@ def test_bug12748_nondumpable_process_only_blocks_its_own_dispatch(co, worker_ca
             handles.extend(os.pidfd_open(value) for value in pids[1:])
             with pytest.raises(PermissionError):
                 Path(f"/proc/{descendant}/environ").read_bytes()
-            assert co._worker_state(co.plan(p.id).jobs[0]) == "unknown"
+            assert co._worker_state(co.plan(p.id).jobs[0]) == "alive"
             # The owned unreadable child changes session and then outlives both
             # its ancestry roots and the controller that observed that ancestry.
             for value, handle in zip(pids[:2], handles[:2]):
@@ -332,12 +349,8 @@ def test_bug12748_nondumpable_process_only_blocks_its_own_dispatch(co, worker_ca
         current = restarted.plan(p.id).jobs[0]
         assert current.state == ("RUNNING" if owned else "DONE")
         if owned:
-            assert restarted._worker_state(current) == "unknown"
+            assert restarted._worker_state(current) == "alive"
             restarted.stop(p.id)
-            restarted.resume(p.id)
-            assert restarted.plan(p.id).jobs[0].state == "RUNNING"
-            assert restarted.plan(p.id).jobs[0].attempt == 0
-            os.kill(descendant, signal.SIGKILL)
             _exit(handles[2])
             restarted.tick()
             restarted.resume(p.id)

@@ -254,6 +254,9 @@ Dynamic branches keep their original naming date when resumed after midnight.
 Resume retains ownership when a worker's launch reply is lost until a result or verified
 dispatch evidence establishes whether it is still running. Once the machine answers,
 new dispatches that never started or died without a result can be stopped and retried.
+After an upgrade, older jobs may retain their reservation even after Stop because their
+remaining processes cannot all be verified. Resume keeps that reservation; a confirmed
+restart of the worker's operating system establishes that those older processes ended.
 Each review attempt must deliver its own report before it can complete.
 After a team handover, retries use the replacement Bot's machine, including older
 handovers with verified job-linked history. Work saved after a

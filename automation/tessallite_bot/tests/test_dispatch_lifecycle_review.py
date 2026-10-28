@@ -24,7 +24,7 @@ from tessallite_bot.tests.test_retry_upgrade_review import writing_case
 @pytest.mark.parametrize("failure", ["never_started", "died_without_result"])
 @pytest.mark.parametrize("recovery", ["collection", "stop", "resume"])
 @pytest.mark.parametrize("recorded_folder", [True, False])
-def test_bug12717_baseline_pidless_upgrade_reconnect_fences_and_recovers(co, failure, recovery, recorded_folder):
+def test_bug12717_baseline_pidless_upgrade_fences_but_retains_unproven_ownership(co, failure, recovery, recorded_folder):
     machine = co.config.machine("localtest")
     machine = replace(machine, remote_state_dir=str(co.config.paths.state_root / "remote"))
     co.config = replace(co.config, machines={machine.name: machine})
@@ -65,11 +65,12 @@ def test_bug12717_baseline_pidless_upgrade_reconnect_fences_and_recovers(co, fai
             restarted.resume(p.id)
         else:
             restarted._collect_results(restarted.plan(p.id))
-            assert restarted.plan(p.id).jobs[0].state == ("STOPPED" if recovery == "stop" else "FAILED")
-            restarted.resume(p.id)
+        restarted.resume(p.id)
         current = restarted.plan(p.id).jobs[0]
-        assert current.state == "QUEUED" and current.attempt == 1
-        assert json.loads((folder / "launch.json").read_text())["state"] == "terminated"
+        assert current.state == "RUNNING" and current.attempt == 0
+        assert restarted._worker_state(current) == "unknown"
+        assert fleet.branch_owner(restarted.db, restarted.config, "default", "feature", "other") == current.id
+        assert json.loads((folder / "launch.json").read_text())["state"] == "running"
         delayed = subprocess.run([sys.executable, "worker.py", "--payload", "payload.json"], cwd=folder)
         assert delayed.returncode == 1
     finally:
@@ -96,7 +97,8 @@ def _lose_ack(co, p, *, baseline=False):
 
     def lose(m, command, *args, **kwargs):
         if baseline and "nohup setsid" in command:
-            command = command.replace("launch.py run", "worker.py --payload payload.json")
+            command = command.replace("launch.py start < /dev/null",
+                                      "worker.py --payload payload.json < /dev/null > agent.log 2>&1 & echo $!")
         reply = original(m, command, *args, **kwargs)
         if "nohup setsid" in command:
             assert reply[0] == 0, reply
@@ -136,11 +138,18 @@ def test_bug12718_coordinator_stop_interrupts_checkout_hook_and_resume_succeeds(
         co.tick()
         current = co.plan(p.id).jobs[0]
         result = co.job_result(current)
-        assert current.state == "STOPPED" and result["worktree"] and result["branch"] == "feature"
+        if baseline:
+            assert current.state == "RUNNING" and current.stop_requested
+            result = json.loads((co._job_dir(p.id, "J1") / "pending-result.json").read_text())["result"]
+        assert current.state == ("RUNNING" if baseline else "STOPPED") and result["worktree"] and result["branch"] == "feature"
         assert result["end_sha"] and "wip" in result
         hook.unlink()
         co.resume(p.id)
         retried = co.plan(p.id)
+        if baseline:
+            assert retried.jobs[0].state == "RUNNING" and retried.jobs[0].attempt == 0
+            assert co._worker_state(retried.jobs[0]) == "unknown"
+            return
         assert retried.jobs[0].state == "QUEUED" and retried.jobs[0].attempt == 1
         assert co._dispatch(retried, retried.jobs[0]) is None
         pid2 = co.plan(p.id).jobs[0].remote_pid
@@ -433,9 +442,11 @@ def test_bug12717_repeated_legacy_stop_preserves_worker_during_terminal_capture(
         os.write(release, b"x")
         _exit(handle)
         co.tick()
-        assert co.plan(p.id).jobs[0].state == "STOPPED"
+        assert co.plan(p.id).jobs[0].state == "RUNNING"
+        assert co.plan(p.id).jobs[0].stop_requested
         co.resume(p.id)
-        assert co.plan(p.id).jobs[0].attempt == 1
+        assert co.plan(p.id).jobs[0].attempt == 0
+        assert co._worker_state(co.plan(p.id).jobs[0]) == "unknown"
     finally:
         if process.poll() is None:
             process.kill()
@@ -446,8 +457,12 @@ def test_bug12717_repeated_legacy_stop_preserves_worker_during_terminal_capture(
 
 def test_bug12719_marker_scan_rejects_process_birth_changed_while_reading_environment(tmp_path):
     from tessallite_bot import job_sweep
-    process = subprocess.Popen([sys.executable, '-c', 'import signal; signal.pause()'],
-                               env={**os.environ, job_sweep.MARKER: str(tmp_path)})
+    ready_path = tmp_path / "ready"
+    ready = _fifo(ready_path)
+    process = subprocess.Popen([sys.executable, '-c',
+        f"import signal; open({str(ready_path)!r},'w').write('ready'); signal.pause()"],
+        env={**os.environ, job_sweep.MARKER: str(tmp_path)})
+    _ready(ready)
     birth = job_sweep.process_birth(process.pid)
     original = job_sweep.process_birth
     reads = 0
@@ -467,6 +482,7 @@ def test_bug12719_marker_scan_rejects_process_birth_changed_while_reading_enviro
     finally:
         process.kill()
         process.wait()
+        os.close(ready)
 
 
 def test_bug12717_legacy_stop_does_not_signal_process_merely_mentioning_worker(co, tmp_path):
@@ -484,7 +500,9 @@ def test_bug12717_legacy_stop_does_not_signal_process_merely_mentioning_worker(c
     co.db.commit()
     try:
         co.stop(p.id)
-        assert co.plan(p.id).jobs[0].state == "STOPPED"
+        assert co.plan(p.id).jobs[0].state == "RUNNING"
+        assert co.plan(p.id).jobs[0].stop_requested
+        assert co._worker_state(co.plan(p.id).jobs[0]) == "unknown"
         assert process.poll() is None
     finally:
         if process.poll() is None:

@@ -73,6 +73,13 @@ def writing_case(co, worker_case, tmp_path, branch_kind):
     return machine, p
 
 
+def run_supervised(remote, source):
+    """Exercise worker fault hooks under the production child supervisor."""
+    (remote / "worker.py").write_text(source)
+    return subprocess.run([sys.executable, "-m", "tessallite_bot.launch", "run"], cwd=remote,
+                          capture_output=True, text=True, check=False)
+
+
 def run_attempt(co, p, machine, script, *, stop=False, late_stop=False):
     agent = write_executable(co.config.paths.state_root / "test-agent", script)
     co.config = replace(co.config, agents={**co.config.agents, "fakeagent": replace(
@@ -83,18 +90,17 @@ def run_attempt(co, p, machine, script, *, stop=False, late_stop=False):
         remote.mkdir(parents=True, exist_ok=True)
         payload_file = remote / "payload.json"
         payload_file.write_text(json.dumps(payload))
-        command = [sys.executable, "-m", "tessallite_bot.worker", "--payload", str(payload_file)]
+        source = "import sys\nfrom tessallite_bot import worker\nsys.exit(worker.main(sys.argv[1:]))\n"
         if late_stop:
-            command = [sys.executable, "-c", "import os, signal, sys\n"
+            source = ("import os, signal, sys\n"
                 "from tessallite_bot import worker\n"
                 "original = worker.save_wip\n"
                 "def during_capture(*args):\n"
                 "    os.kill(os.getpid(), signal.SIGTERM)\n"
                 "    return original(*args)\n"
                 "worker.save_wip = during_capture\n"
-                "sys.exit(worker.main(sys.argv[1:]))\n", "--payload", str(payload_file)]
-        completed = subprocess.run(command,
-                                   capture_output=True, text=True, check=False)
+                "sys.exit(worker.main(sys.argv[1:]))\n")
+        completed = run_supervised(remote, source)
         assert completed.returncode == (0 if late_stop else 1), completed.stderr
         result = json.loads((remote / "result.json").read_text())
     else:

@@ -42,7 +42,10 @@ target where it would).
 | `worktree_root` | one fresh worktree per job, removed after the job when `cleanup_worktree` is true |
 | `remote_state_dir` | the copied worker code, job payloads, logs and results |
 
-Each new dispatch retains `launch.json` and a worker-held `launch.lock` beside its payload.
+Each new dispatch retains `launch.json` and a supervisor/worker-held `launch.lock` beside
+its payload. The receipt includes worker and supervisor process births and the supervisor's
+`children_reaped` completion certificate. Historical recovery retains its boot identity;
+a missing certificate or an empty old termination receipt cannot prove complete cleanup.
 Verified probe replies are saved locally as `launch-evidence.json` and archived with the
 attempt on retry. Reports are retained separately per attempt. Plan metadata names and
 the `planner-` namespace cannot be new job IDs; invalid identifier batches queue no work.

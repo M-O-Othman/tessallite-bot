@@ -302,11 +302,13 @@ tessallite-bot stop P-20261024-003 --job J2     # stop one job
 tessallite-bot resume P-20261024-003            # re-open it
 ```
 
-`resume` inspects before it acts: a saved terminal result takes precedence over an old
-process id; an unfinished worker that is still alive or unreachable retains ownership.
+`resume` inspects before it acts: a saved terminal result must also have verified
+dispatch termination; a worker that is alive or whose termination is uncertain retains ownership.
 If the launch reply was lost, the job keeps ownership until its dispatch evidence proves
 the worker finished or never started. It can then fail or stop normally and be resumed.
-An unreachable machine keeps ownership until it answers again.
+An unreachable machine keeps ownership until it answers again. Older dispatches without
+complete process evidence stay reserved through Stop and Resume, even when known processes
+have ended. A verified operating-system restart establishes historical cleanup.
 Failed, blocked and stopped work is revalidated against the workplan and amendments.
 Saved-plan limits on repositories, machines, branches, writes and approval still apply.
 Explicit machine assignments and approval requirements still apply; a recorded original `any`

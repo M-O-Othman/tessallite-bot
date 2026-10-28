@@ -7,6 +7,7 @@ Legacy recovery fences the original entry point before inspecting processes.
 from __future__ import annotations
 
 import argparse
+import ctypes
 import fcntl
 import json
 import os
@@ -72,6 +73,9 @@ def _processes(expected: dict, receipt: dict, *, legacy: bool) -> tuple[list[dic
     proof = {birth["pid"]: birth for birth in receipt.get("members", []) if _live(birth)}
     roots = [root for root in _roots(receipt) if _live(root)]
     proof.update({root["pid"]: root for root in roots})
+    guardian = receipt.get("guardian")
+    if guardian and _live(guardian):
+        proof[guardian["pid"]] = guardian
     parents = {}
     sessions = {}
     payload = json.loads(Path("payload.json").read_text())
@@ -87,8 +91,6 @@ def _processes(expected: dict, receipt: dict, *, legacy: bool) -> tuple[list[dic
             continue
         allocation = False
         try:
-            if entry.stat().st_uid != os.geteuid():
-                continue
             stat = (entry / "stat").read_text().rsplit(")", 1)[1].split()
             if stat[0] == "Z":
                 continue
@@ -97,6 +99,10 @@ def _processes(expected: dict, receipt: dict, *, legacy: bool) -> tuple[list[dic
                      "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip()}
             parents[pid] = (int(stat[1]), birth)
             sessions[pid] = int(stat[3])
+            # Nondumpable processes can expose root-owned /proc directories even
+            # to their launching user. Keep public ancestry before UID filtering.
+            if entry.stat().st_uid != os.geteuid():
+                continue
             argv = [os.fsdecode(arg) for arg in (entry / "cmdline").read_bytes().rstrip(b"\0").split(b"\0")]
             if (legacy and len(argv) >= 4 and Path(argv[1]).name == "worker.py" and argv[2] == "--payload"
                     and Path(argv[1]).resolve() == Path.cwd() / "worker.py"
@@ -161,7 +167,8 @@ def _processes(expected: dict, receipt: dict, *, legacy: bool) -> tuple[list[dic
         for token, marker in ((f"{expected['plan_id']}:{expected['job_id']}", job_sweep.MARKER),
                               (str(Path.cwd()), MARKER)):
             try:
-                marked = job_sweep.marked_process_evidence(token, marker=marker, strict=True, candidates=candidates)
+                marked = job_sweep.marked_process_evidence(token, marker=marker,
+                    strict=not bool(guardian and _live(guardian)), candidates=candidates)
             except OSError:
                 # Preserve already verified ancestry before returning unknown.
                 # A later worker crash must not hide an unreadable detached child.
@@ -171,7 +178,20 @@ def _processes(expected: dict, receipt: dict, *, legacy: bool) -> tuple[list[dic
         descendants()
     if any(pid not in proof and _live(birth) for pid, birth in historical_candidates.items()):
         raise ValueError("historical session membership cannot be verified")
-    return [birth for birth in proof.values() if _live(birth)], roots
+    return [birth for birth in proof.values() if _live(birth) and birth != guardian], roots
+
+
+def _historical_empty(receipt: dict) -> bool:
+    """Only a boot boundary certifies cleanup without historical supervision.
+
+    Detached children can shed markers, parents, sessions and readable metadata.
+    No later process scan can reconstruct that missing membership history.
+    """
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    births = _roots(receipt)
+    previous = receipt.get("recovery_boot")
+    return bool((births and all(birth["boot"] != boot for birth in births))
+                or (previous and previous != boot))
 
 
 def _capturing(root: dict) -> bool:
@@ -189,16 +209,78 @@ def _capturing(root: dict) -> bool:
     return bool(int(ignored, 16) & (1 << (signal.SIGTERM - 1)))
 
 
-def run() -> None:
+def run(ready: int | None = None) -> int:
     expected = identity(json.loads(Path("payload.json").read_text()))
     with open("launch.lock", "a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if Path("launch.json").exists():
             raise SystemExit(1)
-        _save({**expected, "state": "running", **_birth(os.getpid())})
-        os.set_inheritable(lock.fileno(), True)
-        env = {**os.environ, MARKER: str(Path.cwd())}
-        os.execve(sys.executable, [sys.executable, "worker.py", "--payload", "payload.json"], env)
+        # Kernel reparenting retains detached and nondumpable grandchildren even
+        # when both worker and agent die before the first recovery probe.
+        if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER
+            raise OSError(ctypes.get_errno(), "cannot supervise dispatch children")
+        guardian = _birth(os.getpid())
+        reader, writer = os.pipe()
+        pid = os.fork()
+        if pid == 0:
+            os.close(writer)
+            if ready is not None:
+                os.close(ready)
+            if os.read(reader, 1) != b"x":
+                os._exit(1)
+            os.close(reader)
+            os.set_inheritable(lock.fileno(), True)
+            env = {**os.environ, MARKER: str(Path.cwd())}
+            os.execve(sys.executable, [sys.executable, "worker.py", "--payload", "payload.json"], env)
+        os.close(reader)
+        receipt = {**expected, "state": "running", **_birth(pid), "guardian": guardian}
+        _save(receipt)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        os.write(writer, b"x")
+        os.close(writer)
+        if ready is not None:
+            try:
+                os.write(ready, str(pid).encode())
+            except BrokenPipeError:
+                pass  # Losing the SSH acknowledgement must not end supervision.
+            finally:
+                os.close(ready)
+        status = 0
+        while True:
+            try:
+                child, code = os.waitpid(-1, 0)
+                if child == pid:
+                    status = os.waitstatus_to_exitcode(code)
+            except ChildProcessError:
+                break
+        # Serialize the completion certificate with probes. ECHILD is kernel
+        # evidence that no descendant remains, irrespective of markers/sessions.
+        with open("recovery.lock", "a+") as recovery:
+            fcntl.flock(recovery, fcntl.LOCK_EX)
+            current = json.loads(Path("launch.json").read_text())
+            _save({**current, "children_reaped": True})
+        return status if status >= 0 else 128 - status
+
+
+def start() -> int:
+    """Detach the supervisor, acknowledging the actual worker only after fencing."""
+    reader, writer = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        os.close(reader)
+        with open("agent.log", "ab", buffering=0) as log:
+            os.dup2(log.fileno(), 1)
+            os.dup2(log.fileno(), 2)
+            code = run(writer)
+        os._exit(code)
+    os.close(writer)
+    with os.fdopen(reader, "rb") as reply:
+        worker = reply.read()
+    if not worker:
+        os.waitpid(pid, 0)
+        return 1
+    print(worker.decode())
+    return 0
 
 
 def probe(expected: dict, *, stop: bool = False, contract: dict | None = None) -> dict:
@@ -221,19 +303,23 @@ def probe(expected: dict, *, stop: bool = False, contract: dict | None = None) -
                 temporary.write_text("raise SystemExit('dispatch fenced by recovery')\n", encoding="utf-8")
                 os.replace(temporary, entry)
                 Path("legacy-fenced").touch()
+        if legacy or receipt:
+            receipt.setdefault("recovery_boot", Path("/proc/sys/kernel/random/boot_id").read_text().strip())
         owned = False
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             owned = True
-        if owned and (receipt.get("state") != "running" or not receipt.get("pid") or not _live(receipt)):
+        guardian = receipt.get("guardian")
+        guardian_live = bool(guardian and _live(guardian))
+        if owned and not guardian_live and (receipt.get("state") != "running" or not receipt.get("pid") or not _live(receipt)):
             return {**expected, "state": "unknown"}
         members, roots = _processes(expected, receipt, legacy=legacy)
         if not members and not owned:
             # Recheck after the process-table traversal. In particular, a
             # baseline agent may have forked and exited during the first scan.
             members, roots = _processes(expected, receipt, legacy=legacy)
-        if members or owned:
+        if members or owned or guardian_live:
             # Persist birth evidence before signalling so subsequent probes can
             # finish terminating the same hooks without interrupting cleanup Git.
             receipt = {**receipt, **expected, "state": "running", "members": members, "roots": roots}
@@ -268,20 +354,29 @@ def probe(expected: dict, *, stop: bool = False, contract: dict | None = None) -
                         _signal(birth, signal.SIGKILL if time.time() - receipt["stop_sent"] >= grace else signal.SIGTERM)
             _save(receipt)
             return {**expected, "state": "alive", "pid": receipt.get("pid")}
+        complete = receipt.get("children_reaped") is True or (not guardian and _historical_empty(receipt))
+        if guardian and guardian["boot"] != Path("/proc/sys/kernel/random/boot_id").read_text().strip():
+            complete = True
+        if not complete and (receipt or legacy):
+            _save({**receipt, **expected, "state": "running", "members": [], "roots": roots})
+            return {**expected, "state": "unknown"}
         # Lock ownership alone cannot exclude orphaned agents. Only an empty
         # verified process set permits the permanent fence and ownership release.
-        _save({**receipt, **expected, "state": "terminated", "members": [], "roots": roots})
+        _save({**receipt, **expected, "state": "terminated", "members": [], "roots": roots,
+               "children_reaped": True})
         return {**expected, "state": "dead"}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("run", "probe", "stop"))
+    parser.add_argument("action", choices=("run", "start", "probe", "stop"))
     parser.add_argument("--identity")
     parser.add_argument("--contract")
     args = parser.parse_args()
     if args.action == "run":
-        run()
+        return run()
+    elif args.action == "start":
+        return start()
     else:
         expected = json.loads(args.identity)
         try:

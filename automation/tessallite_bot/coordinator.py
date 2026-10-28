@@ -200,8 +200,8 @@ def _text(raw: bytes) -> str:
 def _start_command(machine: MachineConfig, folder: str, unit: str) -> str:
     """Start the worker in ``folder`` so it outlives the SSH session; prints the worker's pid.
 
-    The worker leads its own process group either way, so Stop can end the worker and the
-    agent it started together.
+    The launcher supervises the worker's entire child tree. The detached launch
+    acknowledges the worker PID; a user unit reports its supervisor PID.
     """
     run = f"{shlex.quote(machine.python)} launch.py run < /dev/null > agent.log 2>&1"
     if machine.worker_launch == "systemd-user":
@@ -213,10 +213,10 @@ def _start_command(machine: MachineConfig, folder: str, unit: str) -> str:
                 f"systemd-run --user --collect --quiet --unit={unit} --setenv=PATH "
                 f"-p WorkingDirectory={shlex.quote(folder)} /bin/sh -c {shlex.quote('exec ' + run)} "
                 f"&& systemctl --user show -p MainPID --value {unit}")
-    # "cd || exit;" and not "cd &&": with "&&" the "&" backgrounds the whole list in a subshell
-    # that holds the SSH channel open until the worker ends (the start then times out) and "$!"
-    # names that subshell instead of the worker.
-    return f"cd {shlex.quote(folder)} || exit 1; nohup setsid {run} & echo $!"
+    # start detaches a child supervisor and acknowledges only after the worker's
+    # birth receipt is durable. Its log descriptors do not hold the SSH channel.
+    start = f"{shlex.quote(machine.python)} launch.py start < /dev/null"
+    return f"cd {shlex.quote(folder)} || exit 1; nohup setsid {start}"
 
 
 class Coordinator:
@@ -1820,8 +1820,11 @@ class Coordinator:
 
     def stop(self, plan_id: str, job_id: str | None = None) -> list[str]:
         """Stop a plan or one job; remote workers are terminated if possible."""
-        with self._lock:
-            return self._stop(plan_id, job_id)
+        with self._scheduler_lock(blocking=True) as lock:
+            if not lock.acquired:
+                raise ConfigError("cannot lock the coordinator for Stop; try again")
+            with self._lock:
+                return self._stop(plan_id, job_id)
 
     def _stop(self, plan_id: str, job_id: str | None = None) -> list[str]:
         affected: list[str] = []
