@@ -257,6 +257,14 @@ class TestLiveNetworkFeed(LoopCase):
         run = feed["scenario_runs"][0]
         self.assertEqual((run["state"], run["tool_label"], run["adapter"]), ("RUNNING", "Review", "gpt_bridge"))
         self.assertNotIn("snapshot", run)
+        # a run started before its tool changed shows the tool as the driver runs it now
+        row = self.coordinator.db.execute("SELECT id, snapshot_json FROM scenario_runs").fetchone()
+        snapshot = json.loads(row["snapshot_json"])
+        snapshot["tool_contracts"]["review"].update(adapter="git_merge", label="Old")
+        self.coordinator.db.execute("UPDATE scenario_runs SET snapshot_json = ? WHERE id = ?",
+                                    (json.dumps(snapshot), row["id"]))
+        run = operations.summary(self.coordinator, "default")["scenario_runs"][0]
+        self.assertEqual((run["tool_label"], run["adapter"]), ("Review", "gpt_bridge"))
         bots = {b["id"]: b for b in feed["operators"]}
         self.assertEqual(bots["ada"]["personality"], "Calm")
 

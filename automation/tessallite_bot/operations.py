@@ -154,15 +154,18 @@ def _job_card(coordinator: "Coordinator", row: dict[str, Any], facts: dict[str, 
     }
 
 
-def _scenario_run(run: dict[str, Any]) -> dict[str, Any]:
-    """A run without its snapshot, plus the tool its current step uses (for the live network)."""
+def _scenario_run(coordinator: "Coordinator", run: dict[str, Any]) -> dict[str, Any]:
+    """A run without its snapshot, plus the tool its current step uses (for the live network).
+    The tool as configured now, which is what the loop driver runs; the contract pinned to the
+    run only for a tool no longer configured."""
     snapshot = run.get("snapshot") or {}
     step = next((s for s in snapshot.get("steps", []) if s.get("event") == run.get("event")), {})
     tool = step.get("tool", "")
     contract = (snapshot.get("tool_contracts") or {}).get(tool) or {}
+    live = coordinator.config.tools.get(tool)
     item = {k: v for k, v in run.items() if k != "snapshot"}
-    item.update(tool=tool, tool_label=contract.get("label") or tool, adapter=contract.get("adapter", ""),
-                task=step.get("task", ""))
+    item.update(tool=tool, tool_label=(live.label if live else contract.get("label")) or tool,
+                adapter=live.adapter if live else contract.get("adapter", ""), task=step.get("task", ""))
     return item
 
 
@@ -337,7 +340,7 @@ def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) 
         task_brief = task_ledger.brief(coordinator.db, project)
         task_brief["narration"] = task_ledger.narration(task_brief)
         work_items = task_ledger.list_tasks(coordinator.db, project=project, limit=60)
-    runs = [_scenario_run(run) for run in scenario_runs.list_runs(coordinator, project, limit=40)]
+    runs = [_scenario_run(coordinator, run) for run in scenario_runs.list_runs(coordinator, project, limit=40)]
     team = _operators(coordinator, rows, index, unreachable, project)
     today = _now().date().isoformat()
     day_events = [e for e in events.recent(coordinator.db, project, 500) if e["utc"].startswith(today)]

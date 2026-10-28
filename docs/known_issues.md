@@ -1,3 +1,11 @@
+## FIXED: the live network showed a changed tool as it was when the run started
+
+`operations._scenario_run` took a step's adapter and label from the tool contract pinned in the
+run's snapshot, while the loop driver runs the tool as configured now. After the 28 Oct migration
+(`integration_merge` from `git_merge` to `chief_merge`), a branch being merged by the Chief of Staff
+was drawn without its merge connection and read "Waiting for its review". Fix: the feed uses the
+configured tool; the pinned contract only for a tool no longer configured.
+
 ## FIXED: a restart asked while paused dropped the pause
 
 `service_state.request` replaced a pause with the restart request, and the restart cleared it, so
