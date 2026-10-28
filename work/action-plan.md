@@ -40,13 +40,13 @@ that can not regress if the code is applied"; the suite must be fast.
 | Item | Status |
 |---|---|
 | VM 1 first step | done |
-| VM 1 drain | requested |
-| bot-integration merged, resolved | open |
-| verification docs dropped | open |
-| ceremonial tests removed | open |
-| suite fast | open |
-| linuxOX deploy | open |
-| VM 1 deploy | open |
+| VM 1 drain | done (paused) |
+| bot-integration merged, resolved | open: docs/decisions/questions/questions_bot-integration.md |
+| verification docs dropped | done on port/bot-integration |
+| ceremonial tests removed | done (main 3e8b0cd) |
+| suite fast | done (397 tests, about 20 s on an idle machine) |
+| linuxOX deploy | done: migration, Chief fallback, runs 6 and 23 to the Chief's merge, restart requested |
+| VM 1 deploy | done: code 3db8e27, migration, tessallite_loop off; paused until Q1 is answered |
 
 # Action plan: merge flow attended by the Chief of Staff (owner, 2026-10-28)
 
