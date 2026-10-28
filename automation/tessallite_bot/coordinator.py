@@ -20,6 +20,7 @@ import shlex
 import sqlite3
 import subprocess
 import threading
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -76,6 +77,8 @@ MIGRATIONS = {
         "attempt": "INTEGER NOT NULL DEFAULT 0",
         "machine_intent": "TEXT",
         "needs_approval": "INTEGER",
+        "dispatch_dir": "TEXT",
+        "placement_json": "TEXT",
     },
 }
 
@@ -91,15 +94,16 @@ def _now() -> str:
 
 
 class _FileLock:
-    """Exclusive, non-blocking file lock.
+    """Exclusive file lock; scheduler passes are non-blocking by default.
 
     Used so that two schedulers (for example the web console's background
     tick and a separate ``tessallite-bot watch`` process) never dispatch the same job
     at the same time.  If the lock is held, the caller simply skips this pass.
     """
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, blocking: bool = False) -> None:
         self.path = Path(path)
+        self.blocking = blocking
         self._handle = None
         self.acquired = False
 
@@ -107,7 +111,7 @@ class _FileLock:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             handle = open(self.path, "a+")
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | (0 if self.blocking else fcntl.LOCK_NB))
         except OSError:
             self.acquired = False
             return self
@@ -147,6 +151,7 @@ class JobView:
     attempt: int = 0
     machine_intent: str | None = None
     needs_approval: bool | None = None
+    dispatch_dir: str | None = None
 
     @property
     def short_id(self) -> str:
@@ -241,6 +246,14 @@ class Coordinator:
             for column, kind in columns.items():
                 if column not in present:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        # Older dispatchers stored a controller diagnostic as BLOCKED when the
+        # launch reply was lost. Restore its reservation before fleet admission.
+        for row in self.db.execute("SELECT * FROM jobs WHERE state='BLOCKED'").fetchall():
+            job = self._job_view(row)
+            result = self.job_result(job) or {}
+            if str(result.get("error") or "").startswith("cannot start worker on "):
+                self.db.execute("UPDATE jobs SET state='RUNNING' WHERE id=?", (job.id,))
+                self.db.execute("UPDATE plans SET state='RUNNING' WHERE id=? AND state!='STOPPED'", (job.plan_id,))
         task_ledger.reconcile_jobs(self)  # idempotent backfill after migrations
         self.db.commit()
 
@@ -572,13 +585,30 @@ class Coordinator:
             else:
                 # Upgrade compatibility: use the persisted job creation time
                 # (including amendments), or the plan's time for older ledgers.
-                existing = self.db.execute("SELECT id FROM jobs WHERE id=?", (f"{plan_id}:{job.id}",)).fetchone()
+                existing = self.db.execute("SELECT * FROM jobs WHERE id=?", (f"{plan_id}:{job.id}",)).fetchone()
                 created = self.db.execute("SELECT created_utc FROM work_tasks WHERE source_key=?",
                                           (f"job:{plan_id}:{job.id}",)).fetchone() if existing else None
                 if existing and created is None:
                     created = self.db.execute("SELECT created_utc FROM plans WHERE id=?", (plan_id,)).fetchone()
                 values["date"] = (datetime.fromisoformat(created["created_utc"]).astimezone(timezone.utc)
                                   if created else datetime.now(timezone.utc)).strftime("%Y%m%d")
+                if existing and existing["branch"]:
+                    # A blocked job may first have received its name days after
+                    # creation. Match the persisted branch against recorded run
+                    # dates, rather than publishing an incorrect creation date.
+                    dates = [values["date"]]
+                    for event in self.db.execute(
+                            "SELECT utc FROM events WHERE job_id=? AND branch=? AND kind='job_started' ORDER BY id",
+                            (existing["id"], existing["branch"])):
+                        dates.append(datetime.fromisoformat(event["utc"]).astimezone(timezone.utc).strftime("%Y%m%d"))
+                    result = self.job_result(self._job_view(existing)) or {}
+                    if (self._result_matches(self._job_view(existing), result) and result.get("started_utc")):
+                        dates.append(datetime.fromisoformat(result["started_utc"]).astimezone(timezone.utc).strftime("%Y%m%d"))
+                    matches = [date for date in dict.fromkeys(dates)
+                               if render_branch_name(pattern, {**values, "date": date}) == existing["branch"]]
+                    if not matches:
+                        raise ValueError("the recorded dynamic branch has no matching historical derivation date")
+                    values["date"] = matches[0]
             name = render_branch_name(pattern, values)
         except (OSError, ValueError, TypeError) as exc:
             job.problems.append(str(exc))
@@ -729,6 +759,7 @@ class Coordinator:
             attempt=row["attempt"],
             machine_intent=row["machine_intent"],
             needs_approval=bool(row["needs_approval"]) if row["needs_approval"] is not None else None,
+            dispatch_dir=row["dispatch_dir"],
         )
 
     def job_result(self, job: JobView) -> dict[str, Any] | None:
@@ -1006,7 +1037,7 @@ class Coordinator:
                     "sha256": digest, "required": True}
 
         resume = verified(wip) if wip.get("patch") else None
-        if resume and job.branch_rule == "dynamic" and wip.get("head"):
+        if resume and wip.get("head"):
             resume["head"] = verified(wip["head"])
         archive.mkdir(parents=True, exist_ok=True)
         # retry-error.txt describes the latest preparation/validation failure.
@@ -1034,7 +1065,14 @@ class Coordinator:
         if previous.get("worktree") and previous.get("end_sha"):
             identity = {key: previous.get(key) for key in
                         ("plan_id", "job_id", "machine", "branch", "worktree", "end_sha", "attempt")}
-        evidence = {"resume": resume, "identity": identity}
+            # Baseline workers did not emit branch/attempt. The worker still
+            # proves the expected worktree, local branch and exact tip before
+            # accepting this legacy identity.
+            if ("branch" not in previous and "attempt" not in previous and job.attempt == 0
+                    and previous.get("plan_id") == plan.id and previous.get("job_id") == job.short_id
+                    and previous.get("machine") == job.machine):
+                identity.update(branch=job.branch, attempt=0)
+        evidence = {"resume": resume, "identity": identity, "dispatch_dir": job.dispatch_dir}
         atomic_json(prepared, evidence)
         activate(evidence)
 
@@ -1078,7 +1116,9 @@ class Coordinator:
         prompt = self._build_prompt(plan, job, plan_text)
         try:
             payload = self._payload(plan, job, plan_text, prompt, machine)
-            remote_dir = self._remote_job_dir(plan.id, machine, job.short_id)
+            remote_dir = (self._remote_state_dir(machine) / "jobs" / plan.id / job.short_id
+                          / f"attempt-{job.attempt}-{uuid.uuid4().hex}")
+            payload["dispatch_id"] = remote_dir.name
         except ConfigError as exc:
             return str(exc)
         remote_dir_str = str(remote_dir)
@@ -1105,10 +1145,23 @@ class Coordinator:
             if code != 0:
                 return f"cannot deliver {module} to {machine.name}: {err.strip()[:400]}"
 
-        start_command = _start_command(machine, remote_dir_str, f"tessallite-bot-{plan.id}-{job.short_id}")
+        # Commit ownership before a launch can reach the machine. A failed SSH
+        # reply cannot prove that the detached worker did not start.
+        self.db.execute(
+            "UPDATE jobs SET state='RUNNING', remote_pid=NULL, dispatch_dir=?, result_path=? WHERE id=?",
+            (remote_dir_str, str(job_dir / "result.json"), job.id),
+        )
+        self.db.commit()
+        job.dispatch_dir = remote_dir_str
+        start_command = _start_command(machine, remote_dir_str, f"tessallite-bot-{plan.id}-{job.short_id}-{remote_dir.name}")
         code, out, err = self._run_remote(machine, start_command)
         if code != 0:
-            return f"cannot start worker on {machine.name}: {err.strip()[:400]}"
+            (job_dir / "launch-error.txt").write_text(
+                f"worker launch acknowledgement unavailable; ownership retained: {err.strip()[:400]}",
+                encoding="utf-8")
+            self._event("job_started", job, plan.id, launch_uncertain=True)
+            self.db.commit()
+            return None
         pid_text = out.strip().splitlines()[-1].strip() if out.strip() else ""
         try:
             remote_pid = int(pid_text)
@@ -1199,9 +1252,9 @@ class Coordinator:
         self.emit(event[terminal], plan.id, f"plan {plan.id} ended {terminal}")
         return 1
 
-    def _scheduler_lock(self):
-        """Exclusive, non-blocking scheduler lock (never blocks the caller)."""
-        return _FileLock(self.config.paths.state_root / "coordinator.lock")
+    def _scheduler_lock(self, *, blocking: bool = False):
+        """Serialize dispatch and retry; only explicit commands wait for the lock."""
+        return _FileLock(self.config.paths.state_root / "coordinator.lock", blocking=blocking)
 
     def _collect_results(self, plan: PlanView) -> int:
         changed = 0
@@ -1306,7 +1359,43 @@ class Coordinator:
 
     def _remote_job_dir(self, plan_id: str, machine: MachineConfig, short_id: str) -> Path:
         self._job_dir(plan_id, short_id)
+        row = self.db.execute("SELECT dispatch_dir, machine FROM jobs WHERE id=?",
+                              (f"{plan_id}:{short_id}",)).fetchone()
+        if row and row["dispatch_dir"] and row["machine"] == machine.name:
+            return Path(row["dispatch_dir"])
         return self._remote_state_dir(machine) / "jobs" / plan_id / short_id
+
+    def _result_matches(self, job: JobView, result: Any) -> bool:
+        if not isinstance(result, dict):
+            return False
+        if any(result.get(key) != value for key, value in
+               (("plan_id", job.plan_id), ("job_id", job.short_id), ("machine", job.machine))):
+            return False
+        if job.dispatch_dir and re.fullmatch(r"attempt-[0-9]+-[0-9a-f]{32}", Path(job.dispatch_dir).name):
+            return (result.get("attempt") == job.attempt
+                    and result.get("dispatch_id") == Path(job.dispatch_dir).name)
+        # A baseline result can only belong to the original attempt.
+        return result.get("attempt", 0) == job.attempt
+
+    def _legacy_dispatch_dir(self, job: JobView, machine: MachineConfig) -> Path | None:
+        """Recover the old controller-expanded location only with its payload proof."""
+        if job.dispatch_dir or job.attempt:
+            return None
+        legacy = Path(machine.remote_state_dir).expanduser() / "jobs" / job.plan_id / job.short_id
+        code, out, _ = self._run_remote(machine, f"cat {shlex.quote(str(legacy / 'payload.json'))} 2>/dev/null")
+        if code != 0:
+            return None
+        try:
+            payload = json.loads(out)
+        except (ValueError, TypeError):
+            return None
+        if (not self._result_matches(job, payload) or payload.get("branch") != job.branch
+                or payload.get("repo") != self.config.checkout(machine, job.repository)
+                or payload.get("agent_name") != job.agent):
+            return None
+        self.db.execute("UPDATE jobs SET dispatch_dir=? WHERE id=?", (str(legacy), job.id))
+        job.dispatch_dir = str(legacy)
+        return legacy
 
     def _fetch_live_log(self, plan: PlanView, job: JobView) -> None:
         """Copy the running agent's log so far, for the logs card and stream."""
@@ -1346,8 +1435,12 @@ class Coordinator:
         machine = self.config.machines.get(job.machine)
         if machine is None:
             return False
+        current = self.db.execute("SELECT attempt, machine, dispatch_dir FROM jobs WHERE id=?", (job.id,)).fetchone()
+        if (current is None or current["attempt"] != job.attempt or current["machine"] != job.machine
+                or current["dispatch_dir"] != job.dispatch_dir):
+            return False
         try:
-            remote_dir = self._remote_job_dir(plan.id, machine, job.short_id)
+            remote_dir = self._legacy_dispatch_dir(job, machine) or self._remote_job_dir(plan.id, machine, job.short_id)
         except ConfigError:
             return False
         result_file = remote_dir / self.config.worker.result_file
@@ -1359,6 +1452,8 @@ class Coordinator:
         try:
             result = json.loads(out)
         except json.JSONDecodeError:
+            return False
+        if not self._result_matches(job, result) or result.get("state") not in TERMINAL_STATES | {"QUEUED"}:
             return False
         local_dir = self._job_dir(plan.id, job.short_id)
         local_dir.mkdir(parents=True, exist_ok=True)
@@ -1649,8 +1744,13 @@ class Coordinator:
 
     def resume(self, plan_id: str) -> list[str]:
         """Re-open a stopped plan, inspecting running workers before relaunching."""
-        with self._lock:
-            return self._resume(plan_id)
+        # Share tick's cross-process lock: collection must finish publishing its
+        # evidence before another controller can archive it and replace the attempt.
+        with self._scheduler_lock(blocking=True) as lock:
+            if not lock.acquired:
+                raise ConfigError("cannot lock the coordinator for Resume; try again")
+            with self._lock:
+                return self._resume(plan_id)
 
     def _resume(self, plan_id: str) -> list[str]:
         plan = self.plan(plan_id)
@@ -1664,6 +1764,16 @@ class Coordinator:
         authorized_text = self.plan_workplan_path(plan).read_text(encoding="utf-8")
         for amendment in sorted((self.plan_dir(plan_id) / "amendments").glob("*.md")):
             authorized_text += "\n" + amendment.read_text(encoding="utf-8")
+        placements = {}
+        for j in plan.jobs:
+            placement = self.db.execute("SELECT placement_json FROM jobs WHERE id=?", (j.id,)).fetchone()[0]
+            if placement:
+                try:
+                    evidence = json.loads(placement)
+                except ValueError:
+                    continue
+                if isinstance(evidence, dict):
+                    placements[j.short_id] = {key: evidence.get(key) for key in ("operator", "machine", "agent")}
         checked, _ = validate_jobs(self.config, {"jobs": [
             {"id": j.short_id, "machine": j.machine_intent or j.machine, "agent": j.agent, "mode": j.mode,
              "repository": j.repository, "branch": None if j.branch_rule == "dynamic" else j.branch,
@@ -1672,7 +1782,7 @@ class Coordinator:
              "needs_approval": j.needs_approval if j.needs_approval is not None else
                  bool(j.approval or self.config.modes.get(j.mode) and self.config.modes[j.mode].writes),
              "operator": j.operator, "purpose": j.purpose}
-            for j in plan.jobs]}, authorized_text)
+            for j in plan.jobs]}, authorized_text, authorized_placements=placements)
         checked_by_id = {j.id: j for j in checked}
         constraints = self.constraints(plan_id)
         saved_plans.apply_constraints(self.config, checked, constraints)
@@ -1696,9 +1806,10 @@ class Coordinator:
             # A saved terminal result is stronger evidence than the old PID, which
             # can still be exiting or can have been recycled by the operating system.
             prepared = self._job_dir(plan.id, job.short_id) / "attempts" / str(job.attempt) / "prepared.json"
-            finished = (job.state in {"FAILED", "BLOCKED"}
-                        or (previous or {}).get("state") in TERMINAL_STATES or prepared.is_file())
-            if not finished and job.remote_pid:
+            uncertain = str((previous or {}).get("error") or "").startswith("cannot start worker on ")
+            finished = (not uncertain and (job.state in {"FAILED", "BLOCKED"}
+                        or (previous or {}).get("state") in TERMINAL_STATES or prepared.is_file()))
+            if not finished and (job.remote_pid or job.state == "RUNNING" or uncertain):
                 if self._collect_job_result(plan, job):
                     current = self.db.execute("SELECT * FROM jobs WHERE id = ?", (job.id,)).fetchone()
                     previous = self.job_result(self._job_view(current))
@@ -1707,7 +1818,7 @@ class Coordinator:
                 self.db.execute("UPDATE jobs SET state = 'DONE' WHERE id = ?", (job.id,))
                 resumed.append(f"{job.id} (result found, job closed)")
                 continue
-            worker = self._worker_state(job) if not finished and (job.remote_pid or job.state == "RUNNING") else "dead"
+            worker = self._worker_state(job) if not finished and (job.remote_pid or job.state == "RUNNING" or uncertain) else "dead"
             if worker != "dead":
                 self.db.execute("UPDATE jobs SET state = 'RUNNING' WHERE id = ?", (job.id,))
                 note = "worker still running, re-adopted" if worker == "alive" else "worker unreachable; ownership retained"
@@ -1746,7 +1857,7 @@ class Coordinator:
             attempt = job.attempt + (job.state != "QUEUED" or finished)
             self.db.execute(
                 "UPDATE jobs SET state = 'QUEUED', machine = ?, branch = ?, approval = ?, needs_approval = ?, "
-                "remote_pid = NULL, result_path = NULL, stop_requested = 0, attempt = ? WHERE id = ?",
+                "remote_pid = NULL, result_path = NULL, dispatch_dir = NULL, stop_requested = 0, attempt = ? WHERE id = ?",
                 (validated.machine, branch, approval, int(validated.needs_approval), attempt, job.id),
             )
             resumed.append(f"{job.id} (re-queued)")

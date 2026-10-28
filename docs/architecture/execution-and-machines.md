@@ -7,12 +7,17 @@
 2. It builds a payload: instructions, the Bot's persona and instructions, the harness command
    and arguments (with the Bot's own model and effort inserted), branch policy and worker
    settings.
-3. It copies `worker.py`, `agents.py` and `models.py` to the machine's `remote_state_dir` and
-   starts the worker over SSH (or `/bin/sh` for a `local` machine).
+3. It copies the worker modules and payload to a unique dispatch folder under the machine's
+   `remote_state_dir`. It records that exact folder and reserves ownership before starting
+   the worker over SSH (or `/bin/sh` for a `local` machine).
 4. The worker takes the checkout lock, verifies the remote and branch, creates a dedicated
    worktree when the machine has `create_worktree`, runs the harness, records branch evidence
    and writes `result.json`.
-5. The coordinator polls, collects the result, records events and finishes the job.
+5. The coordinator polls the recorded folder and validates the plan, job, machine, attempt
+   and dispatch identity before collecting the result and finishing the job. Losing the
+   launch reply retains the RUNNING reservation until termination can be established.
+   Resume shares the scheduler's file lock, so separate controller processes cannot
+   replace an attempt while its result is being collected.
 
 ## Machines
 
@@ -57,13 +62,31 @@ continues polling that plan. A plan belonging to an earlier step is not adopted.
 
 Stop, policy blocks and failures capture unfinished work and branch identity before
 worktree cleanup and terminal result publication. Resume revalidates the saved-plan
-constraints. Worktree allocation defers TERM until its ownership metadata is recorded.
+constraints. Worktree allocation defers TERM in the worker until its ownership metadata
+is recorded; Git and checkout hooks still receive TERM. A failed checkout that registered
+the requested new worktree retains verified ownership for terminal capture.
 Dynamic branch derivation inputs are persisted per job; retries validate them against
 the current policy using the original UTC date. Jobs from older versions use the
 persisted job creation time, falling back to the plan creation time for older ledgers.
+If a blocked legacy job first received its branch later, its recorded launch events or
+matching worker result supply the actual naming date. The derived name must equal the
+persisted branch before the inputs are saved.
 Retry preparation archives the old attempt and publishes an atomic receipt
 before changing active resume metadata; a restart before the database attempt increment
 replays the receipt. The mutable `retry-error.txt` diagnostic is excluded from immutable
 attempt evidence. An executed attempt replaces its input snapshot even when its output
 is empty; cumulative snapshots retain the original base across inherited local commits,
 and dispatch failures retain the unconsumed input.
+
+Baseline results without branch/attempt fields can recover the original dynamic branch
+only when the job, machine, expected worktree and local branch tip match. Baseline dispatch
+folders at the former controller-expanded home path are adopted only after their payload
+matches the persisted job, agent, checkout and branch. The verified location is then saved
+for log, result and patch collection. New launches use the worker's resolved home.
+
+Both cumulative and head patches travel on all writing retries. The actual starting SHA
+selects the matching patch; unrelated branch drift blocks restoration. Each invocation
+clears message/output artifacts even for direct invocations that reuse an older folder.
+An authorized team handover atomically records the replacement machine intent and its
+placement evidence; Resume validates that evidence through the planner and retains the
+saved plan's other limits.

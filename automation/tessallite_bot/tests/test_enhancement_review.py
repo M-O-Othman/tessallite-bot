@@ -293,11 +293,14 @@ def test_f7_remote_home_is_resolved_on_the_worker(co):
         co._collect_job_result(p, p.jobs[0])
         co._fetch_live_log(p, p.jobs[0])
     root = Path("/home/workeruser/.local/share/tessallite-bot")
-    assert str(root / "jobs" / p.id / "J1" / "payload.json") in deliveries
+    dispatch_root = Path(co.plan(p.id).jobs[0].dispatch_dir)
+    assert dispatch_root.parent == root / "jobs" / p.id / "J1"
+    assert dispatch_root.name.startswith("attempt-0-")
+    assert str(dispatch_root / "payload.json") in deliveries
     import json
     payload = json.loads(next(body for path, body in deliveries.items() if path.endswith("payload.json")))
     assert payload["lock_path"] == str(root / "machine.lock")
-    assert any(str(root / "jobs" / p.id / "J1" / "result.json") in cmd for cmd in commands)
+    assert any(str(dispatch_root / "result.json") in cmd for cmd in commands)
     assert all("/root/.local/share/tessallite-bot" not in cmd for cmd in commands)
 
 

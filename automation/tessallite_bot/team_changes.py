@@ -92,8 +92,11 @@ def hand_on(coordinator: "Coordinator", plan: dict[str, Any], loop: "LoopDriver 
     with coordinator._lock:
         for move in plan["moves"]:
             bot = config.operators[move["to"]]
-            db.execute("UPDATE jobs SET operator = ?, machine = ?, agent = ? WHERE id = ? AND state = 'QUEUED'",
-                       (bot.name, bot.machine, config.operator_harness(bot), move["job"]))
+            harness = config.operator_harness(bot)
+            evidence = json.dumps({"from": bot_id, "operator": bot.name, "machine": bot.machine, "agent": harness})
+            db.execute("UPDATE jobs SET operator=?, machine=?, machine_intent=?, agent=?, placement_json=? "
+                       "WHERE id=? AND state='QUEUED'",
+                       (bot.name, bot.machine, bot.machine, harness, evidence, move["job"]))
         for item in plan["tasks"]:
             task_ledger.change(db, item["task"], owner=item["to"], executor=item["to"],
                                progress=f"Handed over from {plan['name']}, who left the team",

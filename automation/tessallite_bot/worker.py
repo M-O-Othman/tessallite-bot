@@ -48,12 +48,15 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _git(repo: str, *args: str, check: bool = False) -> tuple[int, str]:
+def _git(repo: str, *args: str, check: bool = False, unblock_term: bool = False) -> tuple[int, str]:
     completed = subprocess.run(
         ["git", "-C", repo, *args],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         check=False,
+        # Allocation defers TERM in the worker until ownership is recorded.
+        # Git and its hooks must still be stoppable by the group's TERM.
+        preexec_fn=(lambda: signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})) if unblock_term else None,
     )
     output = completed.stdout.decode("utf-8", "replace").strip()
     if check and completed.returncode != 0:
@@ -291,6 +294,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         "started_utc": _now(),
         "finished_utc": None,
         "attempt": int(payload.get("attempt", 0)),
+        "dispatch_id": payload.get("dispatch_id"),
         "agent_started": False,
     }
 
@@ -406,7 +410,6 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
 
         # -- 2b. optional dedicated worktree --------------------------------
         workdir = repo
-        continuing_branch = False
         own_space = ""   # the folder only this job (or its Bot) works in
         worktree_root = payload.get("worktree_root")
         create_worktree = bool(payload.get("create_worktree"))
@@ -447,7 +450,6 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
                         result["state"], result["error"] = "BLOCKED", why
                         return result
                     wt_args = ["worktree", "add", workdir, wanted_branch]
-                    continuing_branch = True
                 else:
                     wt_args = ["worktree", "add", "-b", wanted_branch, workdir, base]
             elif wanted_branch:
@@ -473,9 +475,18 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             # the worktree we actually created; failed allocation claims nothing.
             old_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
             try:
-                code, wt_out = _git(repo, *wt_args)
+                existed = Path(workdir).exists()
+                code, wt_out = _git(repo, *wt_args, unblock_term=True)
+                allocation_code = code
                 record(["git", "-C", repo, *wt_args], code, wt_out)
-                if code != 0:
+                # A checkout hook may be killed after Git has registered the
+                # worktree. Claim only a newly allocated, registered path with
+                # the branch we asked for, even when Git reports that failure.
+                registered = _git(repo, "worktree", "list", "--porcelain")[1]
+                actual_branch = _git(workdir, "branch", "--show-current")[1] if Path(workdir).is_dir() else None
+                allocated = (not existed and f"worktree {Path(workdir).resolve()}\n" in registered
+                             and actual_branch == (wanted_branch or ""))
+                if code != 0 and not allocated:
                     result["state"] = "BLOCKED"
                     result["error"] = f"cannot create the dedicated worktree: {wt_out}"
                     return result
@@ -485,12 +496,16 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
                 result["start_sha"] = wt_sha if code == 0 else result["start_sha"]
                 result["end_sha"] = result["start_sha"]
                 result["branch"] = _git(workdir, "branch", "--show-current")[1]
+                if allocation_code != 0:
+                    result["state"] = "BLOCKED"
+                    result["error"] = f"dedicated worktree checkout did not finish: {wt_out}"
+                    return result
             finally:
                 signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
 
         # an earlier attempt's unfinished work, applied uncommitted on the same start commit
         resume = payload.get("resume") or None
-        if resume and continuing_branch and resume.get("head"):
+        if resume and (resume.get("head") or {}).get("base_sha") == result.get("start_sha"):
             resume = resume["head"]
         if resume and use_worktree and writes:
             result["resume"] = apply_resume(workdir, result.get("start_sha"), resume, job_dir)
@@ -601,6 +616,11 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             plan_file=str(payload.get("plan_file", "")),
             sandbox=agent_cfg.get("sandbox", ""),
         )
+
+        # Also protect direct/legacy invocations that reuse a job directory.
+        Path(context.message_file).unlink(missing_ok=True)
+        if agent.output_file:
+            (job_dir / agent.output_file).unlink(missing_ok=True)
 
         # -- 4. run the agent ---------------------------------------------
         # every process the agent starts carries the job marker, so none can outlive the job

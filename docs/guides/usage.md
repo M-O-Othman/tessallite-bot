@@ -298,12 +298,14 @@ tessallite-bot resume P-20261024-003            # re-open it
 
 `resume` inspects before it acts: a saved terminal result takes precedence over an old
 process id; an unfinished worker that is still alive or unreachable retains ownership.
+If the launch reply was lost, the job also keeps ownership while waiting for its result.
 Failed, blocked and stopped work is revalidated against the workplan and amendments.
 Saved-plan limits on repositories, machines, branches, writes and approval still apply.
 Explicit machine assignments and approval requirements still apply; a recorded original `any`
 assignment may move to another eligible machine. Older writing jobs without recorded
 approval intent require approval before retrying. A plan without jobs must be amended
 or replanned first.
+An authorized team handover carries the replacement Bot's machine assignment into retries.
 
 Before retrying, the previous result, log and unfinished patches are preserved under
 `attempts/`. Saved work is verified and handed to the new worktree; a missing, damaged
@@ -312,11 +314,17 @@ its tip and worktree match recorded previous-attempt ownership. A branch held by
 worktree is left for its owner.
 The date in a dynamic branch name stays at its original UTC derivation date, so a retry
 after midnight keeps the authorized branch.
+Older jobs recover their naming date from recorded execution evidence when naming first
+happened after creation. Safe historical job IDs containing dots or starting with an
+underscore remain usable after upgrades. Existing jobs keep their verified artifact location
+even when controller and worker home directories differ.
 Stop and policy blocks also save unfinished edits and local commits, including commits
 inherited by an unchanged retry before moving to another machine. Retry preparation
 can be replayed after a restart. Once an attempt runs, its resulting work replaces the
 earlier snapshot, including when it deliberately removes all restored changes; an attempt
 that never starts retains the work waiting for it.
+If the previous attempt pushed a commit before failing, retry restores subsequent edits
+on that exact pushed commit. An unrelated branch change still blocks restoration.
 
 ---
 

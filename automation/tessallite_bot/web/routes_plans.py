@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from ..coordinator import Coordinator, JobView, PlanView
+from ..models import ConfigError
 from ..operations import project_of_plan
 
 router = APIRouter(prefix="/api/plans", tags=["plans"])
@@ -357,7 +358,10 @@ def resume_plan(plan_id: str, request: Request) -> dict[str, Any]:
     plan = coordinator.plan(plan_id)
     if plan is None:
         raise HTTPException(status_code=404, detail=f"Plan {plan_id!r} not found")
-    resumed = coordinator.resume(plan_id)
+    try:
+        resumed = coordinator.resume(plan_id)
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     return {"plan_id": plan_id, "resumed": resumed}
 
 

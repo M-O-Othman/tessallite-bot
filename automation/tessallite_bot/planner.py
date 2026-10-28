@@ -205,7 +205,7 @@ def _mentions(text: str, needle: str) -> bool:
 
 def valid_job_id(value: str) -> bool:
     """Job IDs are single bounded path components, also used after a colon in DB keys."""
-    return re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", value) is not None
+    return re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}", value) is not None
 
 
 def validate_jobs(
@@ -214,6 +214,7 @@ def validate_jobs(
     plan_text: str,
     known_extra_ids: set[str] | None = None,
     default_repository: str | None = None,
+    authorized_placements: dict[str, dict[str, str]] | None = None,
 ) -> tuple[list[PlannedJob], list[str]]:
     """Validate the planner's job list against the configuration and the plan."""
     problems: list[str] = []
@@ -231,7 +232,7 @@ def validate_jobs(
             continue
         job_id = str(raw_job.get("id") or f"J{index + 1}")
         if not valid_job_id(job_id):
-            problems.append(f"invalid job id {job_id!r}: use 1-80 letters, digits, underscores or hyphens")
+            problems.append(f"invalid job id {job_id!r}: use 1-80 letters, digits, underscores, dots or hyphens; start with a letter, digit or underscore")
             continue
         if job_id in seen_ids:
             problems.append(f"duplicate job id {job_id!r}")
@@ -342,6 +343,8 @@ def validate_jobs(
             if (
                 config.validation.require_plan_mentions_machine
                 and not _mentions(plan_text, machine.name)
+                and not (operator and (authorized_placements or {}).get(job_id) ==
+                         {"operator": operator.name, "machine": machine.name, "agent": agent_name})
                 # the owner may name the machine by any of its aliases ("machine 1")
                 and not any(
                     _mentions(plan_text, alias)
