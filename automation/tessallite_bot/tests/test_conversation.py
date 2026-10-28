@@ -187,6 +187,27 @@ class TestLoopBoard(ConversationCase):
         counts = {e["branch"]: e["reviews"] for e in self.board()}
         self.assertEqual(counts, {"demo-1": 2, "demo-2": 1})
 
+    def test_clearing_completed_branches_hides_them_but_the_day_keeps_them(self):
+        from tessallite_bot import operations
+        merged = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-1", sha="f" * 40)
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-2", sha="e" * 40)
+        today = operations._now().date().isoformat()
+        self.db.execute("UPDATE scenario_runs SET state = 'DONE', updated_utc = ? WHERE id = ?",
+                        (operations._now().isoformat(), merged["id"]))
+        self.db.execute(
+            "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+            "VALUES (?,?,?,?,?,?,?)", (merged["id"], operations._now().isoformat(), "merge", "merge", "merged", "$done", "{}"))
+        self.db.commit()
+        self.assertEqual({e["branch"]: e["tone"] for e in self.board()}, {"demo-1": "done", "demo-2": "waiting"})
+        self.assertEqual(operations.clear_completed(self.coordinator, "default"), 1)
+        self.assertEqual([e["branch"] for e in self.board()], ["demo-2"])
+        self.assertEqual(operations._merged_today(self.coordinator, "default", today), ["demo-1"])
+        # a branch that completes after the clearing shows again
+        self.db.execute("UPDATE scenario_runs SET updated_utc = ? WHERE id = ?",
+                        ((operations._now() + timedelta(seconds=1)).isoformat(), merged["id"]))
+        self.db.commit()
+        self.assertIn("demo-1", [e["branch"] for e in self.board()])
+
 
 class TestRoutineSwitch(ConversationCase):
     def test_routines_start_off_and_the_queue_waits_until_switched_on(self):

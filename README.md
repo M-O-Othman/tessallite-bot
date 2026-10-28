@@ -25,7 +25,8 @@ holding it sees in every turn (Settings, Roles).
 - **Centre:** the conversation with the Chief of Staff, with the loop's progress told as short
   event lines, and questions for you as buttons.
 - **Right:** the live network of the team at work, routines with their switches, what needs
-  you, what is running, the branches in the loop and what comes next.
+  you, what is running, the branches in the loop (completed ones marked, with Clear completed)
+  and what comes next.
 
 ## Quick start
 

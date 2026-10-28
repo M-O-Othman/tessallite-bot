@@ -154,8 +154,11 @@ configuration. It adds and updates; it never deletes anything, and running work 
   cycles, reviews, findings raised, fixes pushed, retries and questions; a larger chart with a
   legend; and every step in order, with each review's findings and each question with its answer
   and who gave it.
-  The live network draws the branches still in a routine; a merged branch leaves it (its card
-  stays under Live work).
+  The live network draws the branches still in a routine; a merged branch leaves it. Under
+  Branches in the loop a finished branch is marked completed and merged (or completed, for an
+  integration branch that passed its review). Clear completed removes the finished branches
+  from the panel; nothing is deleted: their histories stay, and the summary still counts the
+  branches merged today. A branch that finishes later shows again until the next clearing.
   The Automation link opens the routines, drawn as flows, and the reusable Tools. The large animated network is not
   the default screen. Work statuses reflect actual jobs and evidence rather than sample data.
   Precise timestamps, commit ids, host paths and database references are in Details only.

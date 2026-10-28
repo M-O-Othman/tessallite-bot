@@ -20,7 +20,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
-from . import events, harness_defaults, narrator, scenario_runs, task_ledger
+from . import conversation, events, harness_defaults, narrator, scenario_runs, task_ledger
 from .agents import harness_model
 from .config import ConfigError
 
@@ -152,6 +152,34 @@ def _job_card(coordinator: "Coordinator", row: dict[str, Any], facts: dict[str, 
         "last_event": facts.get("last_event"),
         "error": facts.get("error"),
     }
+
+
+def _merged_today(coordinator: "Coordinator", project: str | None, today: str) -> list[str]:
+    """Branches merged today, from the routine history (clearing the panel does not touch it)."""
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT DISTINCT r.subject FROM scenario_history h JOIN scenario_runs r ON r.id = h.run_id "
+            "WHERE h.outcome = 'merged' AND h.utc >= ? AND (? IS NULL OR r.project = ?) ORDER BY r.subject",
+            (today, project, project)).fetchall()
+    return [row[0] for row in rows]
+
+
+def clear_completed(coordinator: "Coordinator", project: str | None) -> int:
+    """The owner clears completed branches from the right panel: runs finished so far are left
+    out of the loop board.  Nothing is deleted; histories and the day's counts keep them."""
+    if project:
+        coordinator.config.repository(project)   # an unknown project is refused
+    names = [project] if project else [p["id"] for p in projects(coordinator)]
+    moment = _now().isoformat()
+    with coordinator._lock:
+        hidden = coordinator.db.execute(
+            "SELECT COUNT(*) FROM scenario_runs WHERE state = 'DONE' AND project IN (%s)"
+            % ",".join("?" * len(names)), names).fetchone()[0] if names else 0
+        for name in names:
+            conversation.state_set(coordinator.db, narrator.cleared_key(name), moment)
+        events.record(coordinator.db, "loop_board_cleared", repository=project, runs=hidden)
+        coordinator.db.commit()
+    return int(hidden)
 
 
 def _scenario_run(coordinator: "Coordinator", run: dict[str, Any]) -> dict[str, Any]:
@@ -364,6 +392,7 @@ def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) 
             "reviews": sum(1 for e in day_events if e["kind"] == "review_artifact_saved"),
             "branches_touched": len({(e["repository"], e["branch"]) for e in day_events if e["branch"]}),
             "approvals_requested": sum(1 for e in day_events if e["kind"] == "approval_required"),
+            "merged": _merged_today(coordinator, project, today),
         },
         "operators": team,
         "bots": team,

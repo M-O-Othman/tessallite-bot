@@ -62,6 +62,7 @@ EVENT_KINDS = (
     "service_restart",
     "service_drain",
     "service_resumed",
+    "loop_board_cleared",
 )
 
 

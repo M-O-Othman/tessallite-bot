@@ -20,7 +20,7 @@ from .content import load_toml
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["narrate", "sentence", "activity_line", "loop_board"]
+__all__ = ["narrate", "sentence", "activity_line", "loop_board", "cleared_key"]
 
 NARRATION_FILE = Path(__file__).resolve().parent / "data" / "narration.toml"
 CURSOR = "narrator_cursor"
@@ -183,6 +183,11 @@ def activity_line(status: str, card: dict[str, Any] | None) -> str:
     return template.format_map({"branch": card["branch"]})
 
 
+def cleared_key(project: str) -> str:
+    """Conversation state: when the owner last cleared completed branches from the panel."""
+    return f"loop_cleared:{project}"
+
+
 def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The newest run of each branch in each routine, told as one plain line.
 
@@ -200,6 +205,7 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
         "JOIN scenario_runs r ON r.id = h.run_id WHERE h.outcome = 'reported' "
         "GROUP BY r.scenario, r.subject").fetchall()}
     switched_on: dict[str, bool] = {}
+    cleared: dict[str, str] = {}
     seen: set[tuple[str, str]] = set()
     board = []
     for run in runs:
@@ -208,6 +214,10 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
             continue
         seen.add(key)
         state, adapter = run["state"], run.get("adapter") or ""
+        if run["project"] not in cleared:
+            cleared[run["project"]] = conversation.state_get(coordinator.db, cleared_key(run["project"])) or ""
+        if state == "DONE" and run["updated_utc"] <= cleared[run["project"]]:
+            continue   # cleared from the panel; its history and the day's counts keep it
         context = run.get("context") or {}
         scenario = coordinator.config.scenarios.get(run["scenario"])
         evidence = _history(coordinator, run["id"]) if state in {"BLOCKED", "PAUSED"} else {}
@@ -241,6 +251,7 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
             "line": template.format_map(values), "reviews": reviews,
             "series": [item["counts"] for item in series.get(key, [])],
             "waiting": waiting,
+            "merged": state == "DONE" and adapter == "chief_merge",
             "tone": ("attention" if state in {"BLOCKED", "PAUSED"} else
                      "active" if state == "RUNNING" and not waiting else "done" if state == "DONE" else "waiting"),
         })
