@@ -468,18 +468,25 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
                 wt_args = ["worktree", "add", "-B", wanted_branch, workdir, f"origin/{wanted_branch}"]
             else:
                 wt_args = ["worktree", "add", "--detach", workdir, sha]
-            code, wt_out = _git(repo, *wt_args)
-            record(["git", "-C", repo, *wt_args], code, wt_out)
-            if code != 0:
-                result["state"] = "BLOCKED"
-                result["error"] = f"cannot create the dedicated worktree: {wt_out}"
-                return result
-            result["worktree"] = workdir
-            code, wt_sha = _git(workdir, "rev-parse", "HEAD")
-            record(["git", "-C", workdir, "rev-parse", "HEAD"], code, wt_sha)
-            result["start_sha"] = wt_sha if code == 0 else result["start_sha"]
-            result["end_sha"] = result["start_sha"]
-            result["branch"] = _git(workdir, "branch", "--show-current")[1]
+            # Git allocation and its ownership record form one Stop boundary.
+            # A pending TERM is delivered only once terminal capture can identify
+            # the worktree we actually created; failed allocation claims nothing.
+            old_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+            try:
+                code, wt_out = _git(repo, *wt_args)
+                record(["git", "-C", repo, *wt_args], code, wt_out)
+                if code != 0:
+                    result["state"] = "BLOCKED"
+                    result["error"] = f"cannot create the dedicated worktree: {wt_out}"
+                    return result
+                result["worktree"] = workdir
+                code, wt_sha = _git(workdir, "rev-parse", "HEAD")
+                record(["git", "-C", workdir, "rev-parse", "HEAD"], code, wt_sha)
+                result["start_sha"] = wt_sha if code == 0 else result["start_sha"]
+                result["end_sha"] = result["start_sha"]
+                result["branch"] = _git(workdir, "branch", "--show-current")[1]
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
 
         # an earlier attempt's unfinished work, applied uncommitted on the same start commit
         resume = payload.get("resume") or None
@@ -487,6 +494,10 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             resume = resume["head"]
         if resume and use_worktree and writes:
             result["resume"] = apply_resume(workdir, result.get("start_sha"), resume, job_dir)
+            if result["resume"]["applied"]:
+                # Keep the cumulative snapshot rooted at the original base even
+                # when this attempt starts at inherited, unpushed local commits.
+                result["wip_base_sha"] = payload["resume"]["base_sha"]
             if resume.get("required") and not result["resume"]["applied"]:
                 result["state"] = "BLOCKED"
                 result["error"] = "unfinished work could not be restored: " + result["resume"].get("reason", "unknown error")
@@ -757,7 +768,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         if (result["state"] == "FAILED" or unpushed) and writes and use_worktree:
             # kept for the next attempt (a failure, or a fixer that stopped before pushing, for
             # example to ask a question); the loop decides whether to hand it on
-            result["wip"] = save_wip(workdir, result.get("start_sha"), job_dir,
+            result["wip"] = save_wip(workdir, result.get("wip_base_sha") or result.get("start_sha"), job_dir,
                                      int(worker_cfg.get("wip_patch_max_bytes", 5_000_000)))
         result["finished_utc"] = _now()
         return result
@@ -788,7 +799,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
                 result["branch"] = _git(workdir, "branch", "--show-current")[1]
             if "wip" not in result:
                 try:
-                    result["wip"] = save_wip(workdir, result.get("start_sha"), job_dir,
+                    result["wip"] = save_wip(workdir, result.get("wip_base_sha") or result.get("start_sha"), job_dir,
                                              int(worker_cfg.get("wip_patch_max_bytes", 5_000_000)))
                 except Exception as exc:
                     result["wip"] = {"error": f"unfinished work could not be saved: {exc}"}

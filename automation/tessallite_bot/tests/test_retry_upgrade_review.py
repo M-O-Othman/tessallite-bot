@@ -361,9 +361,10 @@ def test_bug12646_dotted_prefix_creates_and_reopens_legacy_plans(co):
 
 def test_bug12646_longest_prefix_produces_a_bounded_plan_id(co):
     config_store.save_text(co, co.config.source.read_text().replace('plan_id_prefix = "T"',
-                                                                  'plan_id_prefix = "' + "A" * 67 + '"'))
+                                                                  'plan_id_prefix = "' + "A" * 51 + '"'))
     p = plan(co)
-    assert len(p.id) == 80
+    assert len(p.id) == 64
+    assert len(co.config.validation.plan_id_prefix + '-20000101-' + str(2**63 - 1)) == 80
     assert co.plan_dir(p.id).is_dir()
 
 

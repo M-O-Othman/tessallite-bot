@@ -1,9 +1,9 @@
 """Carries a failed writing job's unfinished work to the next attempt.
 
-The saved form is a binary-safe patch from the job's start commit to everything in its
+The saved form is a binary-safe patch from the job's original base commit to everything in its
 worktree at the end (local commits, edits and new files; ignored files are left out).
 A patch travels with the result, so the next attempt may run on any machine; it is
-applied uncommitted, and only on the same start commit.
+applied uncommitted, and only on that base (or on the inherited tip using the head patch).
 """
 from __future__ import annotations
 

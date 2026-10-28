@@ -57,7 +57,13 @@ continues polling that plan. A plan belonging to an earlier step is not adopted.
 
 Stop, policy blocks and failures capture unfinished work and branch identity before
 worktree cleanup and terminal result publication. Resume revalidates the saved-plan
-constraints. Retry preparation archives the old attempt and publishes an atomic receipt
+constraints. Worktree allocation defers TERM until its ownership metadata is recorded.
+Dynamic branch derivation inputs are persisted per job; retries validate them against
+the current policy using the original UTC date. Jobs from older versions use the
+persisted job creation time, falling back to the plan creation time for older ledgers.
+Retry preparation archives the old attempt and publishes an atomic receipt
 before changing active resume metadata; a restart before the database attempt increment
-replays the receipt. An executed attempt replaces its input snapshot even when its output
-is empty; dispatch failures retain the unconsumed input.
+replays the receipt. The mutable `retry-error.txt` diagnostic is excluded from immutable
+attempt evidence. An executed attempt replaces its input snapshot even when its output
+is empty; cumulative snapshots retain the original base across inherited local commits,
+and dispatch failures retain the unconsumed input.

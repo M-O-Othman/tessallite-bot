@@ -49,8 +49,9 @@ start on a contradiction (unknown planner agent, a machine listing an agent that
 exist, an allowed mode that is not defined).
 
 `[validation] plan_id_prefix` may contain letters, digits, dots, underscores and hyphens,
-starting with a letter or digit. Load and save reject a prefix longer than 67 characters,
-so the dated plan identifier fits within 80 characters. Existing dotted plan identifiers
+starting with a letter or digit. Load and save reject a prefix longer than 51 characters,
+leaving space for the daily sequence to grow within the 80-character identifier limit.
+Existing dotted plan identifiers
 remain accessible when the configured prefix changes.
 
 ### The minimum for a single local machine
@@ -309,7 +310,10 @@ Before retrying, the previous result, log and unfinished patches are preserved u
 or inapplicable patch blocks execution. An existing dynamic branch is reused only when
 its tip and worktree match recorded previous-attempt ownership. A branch held by another
 worktree is left for its owner.
-Stop and policy blocks also save unfinished edits and local commits. Retry preparation
+The date in a dynamic branch name stays at its original UTC derivation date, so a retry
+after midnight keeps the authorized branch.
+Stop and policy blocks also save unfinished edits and local commits, including commits
+inherited by an unchanged retry before moving to another machine. Retry preparation
 can be replayed after a restart. Once an attempt runs, its resulting work replaces the
 earlier snapshot, including when it deliberately removes all restored changes; an attempt
 that never starts retains the work waiting for it.

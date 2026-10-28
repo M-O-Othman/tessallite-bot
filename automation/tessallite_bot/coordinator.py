@@ -560,11 +560,27 @@ class Coordinator:
             job.state = "BLOCKED"
             return
         try:
-            name = render_branch_name(
-                pattern,
-                {"plan_id": plan_id, "job_id": job.id, "task": job.instructions, "repository": repo.name},
-            )
-        except ValueError as exc:
+            inputs_file = self._job_dir(plan_id, job.id) / "branch-inputs.json"
+            values = {"plan_id": plan_id, "job_id": job.id, "task": job.instructions, "repository": repo.name}
+            if inputs_file.is_file():
+                original = json.loads(inputs_file.read_text(encoding="utf-8"))
+                date = original.get("date") if isinstance(original, dict) else None
+                if (not isinstance(date, str) or not re.fullmatch(r"[0-9]{8}", date)
+                        or original != {**values, "date": date}):
+                    raise ValueError("the recorded dynamic branch inputs do not match this job")
+                values["date"] = date
+            else:
+                # Upgrade compatibility: use the persisted job creation time
+                # (including amendments), or the plan's time for older ledgers.
+                existing = self.db.execute("SELECT id FROM jobs WHERE id=?", (f"{plan_id}:{job.id}",)).fetchone()
+                created = self.db.execute("SELECT created_utc FROM work_tasks WHERE source_key=?",
+                                          (f"job:{plan_id}:{job.id}",)).fetchone() if existing else None
+                if existing and created is None:
+                    created = self.db.execute("SELECT created_utc FROM plans WHERE id=?", (plan_id,)).fetchone()
+                values["date"] = (datetime.fromisoformat(created["created_utc"]).astimezone(timezone.utc)
+                                  if created else datetime.now(timezone.utc)).strftime("%Y%m%d")
+            name = render_branch_name(pattern, values)
+        except (OSError, ValueError, TypeError) as exc:
             job.problems.append(str(exc))
             job.state = "BLOCKED"
             return
@@ -573,6 +589,15 @@ class Coordinator:
             job.problems.append(f"the dynamic branch name {name!r} is a protected branch")
             job.state = "BLOCKED"
             return
+        if not inputs_file.is_file():
+            try:
+                temporary = inputs_file.with_suffix(".json.tmp")
+                temporary.write_text(json.dumps(values, sort_keys=True), encoding="utf-8")
+                os.replace(temporary, inputs_file)
+            except OSError as exc:
+                job.problems.append(f"could not record dynamic branch inputs: {exc}")
+                job.state = "BLOCKED"
+                return
         job.branch = name
 
     def _write_result(
@@ -984,7 +1009,9 @@ class Coordinator:
         if resume and job.branch_rule == "dynamic" and wip.get("head"):
             resume["head"] = verified(wip["head"])
         archive.mkdir(parents=True, exist_ok=True)
-        for name in ("result.json", "agent.log", "wip.patch", "wip-head.patch", "resume.json", "previous-attempt.json", "retry-error.txt"):
+        # retry-error.txt describes the latest preparation/validation failure.
+        # It is mutable controller state, not immutable worker attempt evidence.
+        for name in ("result.json", "agent.log", "wip.patch", "wip-head.patch", "resume.json", "previous-attempt.json"):
             source = folder / name
             if source.is_file():
                 # Retry preparation may have been interrupted: never overwrite saved evidence.
@@ -998,8 +1025,10 @@ class Coordinator:
         # Dispatch/preflight failures retain the input they have not consumed.
         executed = previous.get("agent_started") or "agent_exit_code" in previous or any(
             command.get("argv", [])[:1] == ["<agent>"] for command in previous.get("commands", []))
-        if resume is None and not executed:
-            resume = self._resume_work(plan, job)
+        if not executed:
+            # Stop can interrupt restoring the input before the agent starts.
+            # Such a partial snapshot must not replace the complete saved work.
+            resume = self._resume_work(plan, job) or resume
         identity = self._previous_attempt(plan, job)
         # Record the previous attempt's actual branch identity, not just its requested name.
         if previous.get("worktree") and previous.get("end_sha"):
