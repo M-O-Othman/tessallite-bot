@@ -72,15 +72,6 @@ class SavedPlanCase(ConfigDrivenTestCase):
 
 
 class TestAuthoringHelper(SavedPlanCase):
-    def test_templates_and_guidance_come_from_the_data_file(self):
-        templates = {t["id"]: t for t in saved_plans.templates(self.coordinator.config)}
-        self.assertIn("review-fix-merge", templates)
-        self.assertIn("nightly-test-sweep", templates)
-        self.assertIn("mirror", templates["nightly-test-sweep"]["text"])
-        guidance = saved_plans.guidance()
-        for field in ("text", "repository", "branch_rule", "machines", "notify", "approve_before"):
-            self.assertIn(field, guidance)
-
     def test_an_empty_plan_lists_everything_that_is_missing(self):
         result = saved_plans.validate_saved_plan(self.coordinator.config, {})
         self.assertFalse(result["ok"])
@@ -110,11 +101,6 @@ class TestAuthoringHelper(SavedPlanCase):
             result = saved_plans.validate_saved_plan(self.coordinator.config, {**COMPLETE, **change})
             self.assertFalse(result["ok"], change)
             self.assertIn((field, level), {(i["field"], i["level"]) for i in result["issues"]}, change)
-
-    def test_a_scheduled_plan_must_say_when_it_stops(self):
-        plan = {k: v for k, v in COMPLETE.items() if k != "stop_on"}
-        result = saved_plans.validate_saved_plan(self.coordinator.config, plan)
-        self.assertIn("stop_conditions", {i["field"] for i in result["issues"]})
 
 
 class TestSchedules(SavedPlanCase):

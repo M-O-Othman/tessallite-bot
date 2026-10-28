@@ -75,11 +75,6 @@ class TestDefinitions(ScenarioCase):
                 "steps": {"a": {"task": "T", "tool": "manual", "outcomes": {"ok": "$done"}}}
             }})
 
-    def test_disabled_by_default_when_no_scenario_is_configured(self):
-        (self.tmp / "different").mkdir()
-        bare = build_test_config(self.tmp / "different")
-        self.assertEqual(bare.scenarios, {})
-
 
 class TestQueue(ScenarioCase):
     def test_enroll_claim_transition_and_attested_history(self):
@@ -122,7 +117,6 @@ class TestScenarioApi(ScenarioCase):
     def test_editor_enroll_and_audit_access(self):
         page = self.client.get("/automation")
         self.assertEqual(page.status_code, 200)
-        self.assertIn("Routine editor", page.text)
         info = self.client.get("/api/scenarios").json()
         self.assertEqual(info["definitions"][0]["id"], "review_flow")
         response = self.client.post("/api/scenarios/enroll", json={

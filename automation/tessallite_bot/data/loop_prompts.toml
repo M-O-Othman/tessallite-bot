@@ -242,7 +242,13 @@ Reviewed commit: {head_sha}. Compared with: {base_sha}.
 Task for this review: {task}
 {earlier}
 Review the change below in depth: correctness, security, data loss, error handling,
-tests, and whether it does what it claims.  Report every finding on its own line in
+tests, and whether it does what it claims.
+Test findings: report a missing test only for an issue that could regress through an
+ordinary later edit.  Do not suggest test requirements that are theatrical or ceremonial
+(asserting constants, wording, markup, that a function exists, or what a mock was told to
+return), that repeat an existing test, or that test a behaviour that cannot regress once the
+code is applied.
+Report every finding on its own line in
 exactly this form:
 
 - [SEVERITY] F<number>: <file>:<line> - <title>. <one-sentence explanation>
@@ -271,7 +277,13 @@ another repository, commit or branch. If you cannot open it, say BLOCKED and do 
 Task for this review: {task}
 {earlier}
 Review in depth: correctness, security, data loss, error handling, tests, and whether the
-change does what it claims. Report every finding on its own line in exactly this form:
+change does what it claims.
+Test findings: report a missing test only for an issue that could regress through an
+ordinary later edit.  Do not suggest test requirements that are theatrical or ceremonial
+(asserting constants, wording, markup, that a function exists, or what a mock was told to
+return), that repeat an existing test, or that test a behaviour that cannot regress once the
+code is applied.
+Report every finding on its own line in exactly this form:
 
 - [SEVERITY] F<number>: <file>:<line> - <title>. <one-sentence explanation>
 
@@ -330,6 +342,8 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
    fixed here: record it in the issue tracker as out of scope for this branch, with the reason.
 4. Run your own deep review of your changes and address what it finds.  Run the focused
    tests of what you changed; a full suite only when your role's rules call for it.
+   Prove each fix with a test run; keep a test in the suite only when the issue could regress
+   through an ordinary later edit, and never a ceremonial one (the rules below say which).
 5. Commit with a clear message, then push: git push origin {branch}
    Never force-push.  Never commit to, merge into or push any other branch.
 
@@ -360,7 +374,8 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
 1. Bring the branch up to date first: git pull --ff-only origin {branch}
 2. Make exactly this change on {branch}, nothing else.  Do not merge {target} or any other
    branch into {branch}, and do not work on review findings.
-3. Run the focused tests of what you changed.
+3. Run the focused tests of what you changed.  Keep a new test only when the change could
+   regress through an ordinary later edit, and never a ceremonial one.
 4. Commit with a clear message, then push: git push origin {branch}
    Never force-push.  Never commit to, merge into or push any other branch.
 

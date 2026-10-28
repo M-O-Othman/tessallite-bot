@@ -3,8 +3,7 @@
 The SSH test puts an ``ssh`` shim first on PATH.  The coordinator's real SSH code
 path runs unchanged (argument building, payload delivery over stdin, detached
 start, result collection); the shim records each call and runs the remote
-command locally.  The live run against a second machine is recorded in
-docs/VERIFICATION_LOG.md.
+command locally.
 """
 
 from __future__ import annotations

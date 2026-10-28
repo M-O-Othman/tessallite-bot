@@ -23,25 +23,6 @@ class SampleWorkdaySeedTests(unittest.TestCase):
         self.cfg = build_test_config(self.root)
         self.before = self.cfg.source.read_text(encoding="utf-8")
 
-    def test_recipe_is_declarative_and_integrates_all_workday_stages(self):
-        recipe = seed.recipe_data()
-        scenario = recipe["scenarios"]["workday_loop"]
-        steps = scenario["steps"]
-        self.assertEqual(scenario["integration_branch"],
-                         "enhancement-tasks-loop-integration-work")
-        self.assertEqual(scenario["start_event"], "branch_queued")
-        self.assertEqual(len(steps), 7)
-        self.assertEqual(steps["branch_queued"]["outcomes"]["reported"], "chief_assesses")
-        self.assertEqual(steps["fix_branch"]["outcomes"]["pushed"], "branch_queued")
-        self.assertEqual(steps["merge_branch"]["outcomes"]["merged"], "$done")
-        self.assertEqual(steps["integration_review"]["outcomes"]["reported"],
-                         "integration_assesses")
-        self.assertEqual(steps["integration_fix"]["outcomes"]["pushed"], "integration_review")
-        policy = scenario["policy"]
-        self.assertEqual(policy["trust_outcomes"], ["trusted"])
-        self.assertEqual(policy["waiver_outcomes"], [])
-        self.assertEqual(policy["clean_outcomes"], ["trusted"])
-
     def test_preview_is_read_only_and_result_is_valid_config(self):
         proposed, messages = seed.build_seed(self.cfg, project="default")
         self.assertEqual(self.cfg.source.read_text(encoding="utf-8"), self.before)

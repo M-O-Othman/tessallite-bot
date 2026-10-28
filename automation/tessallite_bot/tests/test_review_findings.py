@@ -80,7 +80,6 @@ class TestStop(CoordinatorCase):
     jobs = [job("J1"), job("J2")]
 
     def setUp(self) -> None:
-        text = None
         super().setUp()
         # a local machine, so stop really signals processes
         text = self.config_path.read_text(encoding="utf-8").replace("local = false", "local = true", 1)
@@ -228,11 +227,6 @@ class TestMachineAliases(ConfigDrivenTestCase):
         jobs, problems = validate_jobs(config, {"jobs": [job("J1")]}, "On machine 1 read the issues.")
         self.assertEqual(problems, [])
         self.assertEqual(jobs[0].machine, "alpha")
-
-    def test_a_plan_naming_neither_is_still_refused(self):
-        config = self.load()
-        _, problems = validate_jobs(config, {"jobs": [job("J1")]}, "Read the issues somewhere.")
-        self.assertTrue(any("does not mention machine" in p for p in problems))
 
     def test_the_only_machine_with_the_requested_tool_needs_no_mention(self):
         # "ask GPT to review": GPT runs on one machine only, so choosing it assumes nothing

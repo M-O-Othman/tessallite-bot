@@ -34,7 +34,6 @@ class TestToolContracts(unittest.TestCase):
             with self.assertRaises(ConfigError):
                 check_parameters(zip_tool, invalid)
         prompt = parameter_prompt(zip_tool, "Compress README.md", {"project": "default"})
-        self.assertIn("Return exactly one JSON object", prompt)
         self.assertIn("sources", prompt)
 
     def test_unknown_parameter_types_are_rejected(self):
@@ -65,7 +64,6 @@ class TestToolAPI(ToolApiCase):
         self.register("gpt_review")
         data = self.client.get("/api/scenarios").json()
         self.assertEqual(data["tools"][0]["id"], "gpt_review")
-        self.assertIn("toolCatalogPanel", self.client.get("/automation").text)
         # the routine editor offers the outcomes the review tool really reports
         tool = data["catalogue"]["tools"][0]
         self.assertEqual((tool["id"], tool["outcomes"]), ("gpt_review", ["reported", "failed"]))

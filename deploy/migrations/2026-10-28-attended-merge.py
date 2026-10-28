@@ -8,6 +8,9 @@ MERGE_TOOL = '''label = "Chief of Staff merge"
 description = "The Chief of Staff merges the exact converged SHA into the scenario's integration branch, only while that branch is trusted; resolves straightforward conflicts and asks the owner about deep ones. Never force-pushes."
 adapter = "chief_merge"'''
 
+REVIEW_TEST_RULE = 'Do not suggest test requirements that are theatrical or ceremonial (asserting constants, wording, markup, that a function exists, or what a mock was told to return), that repeat an existing test, or that test a behaviour that cannot regress once the code is applied.'
+
+
 def migrate(text: str) -> str:
     data = tomllib.loads(text)
     # the merge tool: adapter, label and description
@@ -55,7 +58,34 @@ def migrate(text: str) -> str:
     text = text.replace('args = ["exec", "--ephemeral", "--skip-git-repo-check",',
                         'args = ["exec", "--ephemeral", "--disable", "multi_agent", "--skip-git-repo-check",')
     text = text.replace('args = ["-p", "--no-session-persistence"]', 'args = ["-p", "--no-session-persistence", "--disallowedTools=Agent"]')
+    text = _converging(text)
+    # reviews do not ask for ceremonial tests (owner, 28 Oct)
+    text = re.sub(r'(task = "[^"\n]*\b[Rr]eview\b[^"\n]*(?:tests|test coverage)[^"\n]*)"',
+                  lambda m: m.group(0) if REVIEW_TEST_RULE in m.group(0) else m.group(1) + " " + REVIEW_TEST_RULE + '"', text)
     tomllib.loads(text)
+    return text
+
+
+def _converging(text: str) -> str:
+    """Every integration decision without a waiver gets the converging outcome: the integration
+    branch is trusted only once its minor findings and carried records are closed."""
+    data = tomllib.loads(text)
+    for name, scenario in (data.get("scenarios") or {}).items():
+        policy = scenario.get("policy") or {}
+        steps = scenario.get("steps") or {}
+        review = steps.get(policy.get("integration_start_event", ""), {})
+        decision = (review.get("outcomes") or {}).get("reported", "")
+        outcomes = (steps.get(decision) or {}).get("outcomes") or {}
+        if not scenario.get("integration_branch") or "converging" in outcomes or "needs_fix" not in outcomes \
+                or policy.get("waiver_outcomes") or set(policy.get("trust_outcomes", [])) - {"trusted"}:
+            continue
+        header = f"[scenarios.{name}.steps.{decision}.outcomes]\n"
+        text = text.replace(header, f'{header}converging = "{outcomes["needs_fix"]}"\n', 1)
+        # converging covers the minor findings (and carried records); trusted stays an approval
+        text = re.sub(rf'(\[scenarios\.{name}\.policy\](?:(?!\n\[).)*?)clean_outcomes = \["trusted"\]',
+                      r'\1clean_outcomes = []', text, count=1, flags=re.S)
+        text = re.sub(rf'(\[scenarios\.{name}\.policy\](?:(?!\n\[).)*?)approving_outcomes = \["ready_to_merge"\]',
+                      r'\1approving_outcomes = ["ready_to_merge", "trusted"]', text, count=1, flags=re.S)
     return text
 
 for path in sys.argv[1:]:

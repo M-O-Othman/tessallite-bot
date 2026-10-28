@@ -680,9 +680,6 @@ def conversation_entries(coordinator):
     from tessallite_bot import conversation
     return conversation.entries(coordinator.db, None)
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestHandover(LoopCase):
     def test_a_waiting_branch_moves_to_another_bot_at_its_step_with_its_report(self):
@@ -717,3 +714,7 @@ class TestHandover(LoopCase):
         self.assertTrue(moved["context"]["report_path"].startswith(str(target.config.paths.state_root)))
         self.assertEqual(Path(moved["context"]["report_path"]).read_text(), report.read_text())
         self.assertEqual(scenario_runs.trust(target, "loop", "default", "loop-integration")["sha"], "b" * 40)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    unittest.main()

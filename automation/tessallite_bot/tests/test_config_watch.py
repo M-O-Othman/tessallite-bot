@@ -76,7 +76,6 @@ class TestIgnoredSections(unittest.TestCase):
         config_watch.refresh(self.coordinator)
         self.assertEqual(self.coordinator.config.ignored_sections, ("gpt",))
         self.assertEqual(client.get("/api/settings").json()["ignored_sections"], ["gpt"])
-        self.assertIn("ignoredNotice", client.get("/static/settings.js").text)
 
 
 class TestBackupMirror(unittest.TestCase):

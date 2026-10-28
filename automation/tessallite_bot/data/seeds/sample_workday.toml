@@ -85,7 +85,7 @@ needs_fix = "fix_branch"
 ready = "merge_branch"
 
 [scenarios.workday_loop.steps.fix_branch]
-task = "Assign an available fixer. Address reported findings, run a self deep review and the relevant affected-service tests, commit and push the changed branch. The newly pushed SHA must be reviewed again."
+task = "Assign an available fixer. Address reported findings, run a self deep review and the relevant affected-service tests, commit and push the changed branch. The newly pushed SHA must be reviewed again. Do not suggest test requirements that are theatrical or ceremonial (asserting constants, wording, markup, that a function exists, or what a mock was told to return), that repeat an existing test, or that test a behaviour that cannot regress once the code is applied."
 tool = "fixer_bot"
 [scenarios.workday_loop.steps.fix_branch.outcomes]
 pushed = "branch_queued"
@@ -121,7 +121,7 @@ needs_fix = "integration_fix"
 trusted = "$done"
 
 [scenarios.workday_loop.steps.integration_fix]
-task = "Assign a fixer to resolve every remaining integration finding, self-review, run affected-service tests, commit/push, and re-review integration at its new SHA."
+task = "Assign a fixer to resolve every remaining integration finding, self-review, run affected-service tests, commit/push, and re-review integration at its new SHA. Do not suggest test requirements that are theatrical or ceremonial (asserting constants, wording, markup, that a function exists, or what a mock was told to return), that repeat an existing test, or that test a behaviour that cannot regress once the code is applied."
 tool = "fixer_bot"
 [scenarios.workday_loop.steps.integration_fix.outcomes]
 pushed = "integration_review"

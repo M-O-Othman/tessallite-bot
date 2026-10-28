@@ -59,7 +59,6 @@ class TestMergeBatches(LoopCase):
         self.assertEqual((trust["trusted"], trust["sha"]), (True, SHA))
 
     def test_a_merge_untrusts_the_integration_branch_once(self):
-        # seen on VM 1, 28 Oct: every merge recorded "merged; waiting for review" twice
         scenario_runs.enqueue(self.coordinator, "loop", "default", "task-a", sha=SHA, start_event="merge",
                               context={"head_sha": SHA})
         self.run_driver(BatchWork({"loop-integration": ["waived"]}))
@@ -194,14 +193,6 @@ class TestDeepConflicts(LoopCase):
         self.run_driver(fake, passes=2)
         self.assertEqual(fake.reviewed, [("task-a", SHA)], "the review starts from the converged commit")
         self.assertEqual(scenario_runs.get(self.coordinator, self.run["id"])["context"]["previous_report"], "r")
-
-    def test_the_change_only_instruction_forbids_merging_and_findings_work(self):
-        from tessallite_bot import loop_adapters
-        text = loop_adapters._render("fix_owner_change", bot="Ada", branch="task-a", repository="default",
-                                     target="loop-integration", change="Round half up.", project_rules="None.")
-        self.assertIn("Round half up.", text)
-        self.assertIn("Do not merge loop-integration", text)
-        self.assertIn("do not work on review findings", text)
 
 
 class TestRoutineChangesReachOpenRuns(LoopCase):

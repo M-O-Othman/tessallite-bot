@@ -78,7 +78,6 @@ class TestChiefOfStaff(HarnessCase):
             return self._runner({"fakeplanner"}, [])(agent, context, cwd)
         with mock.patch.object(harness_limits, "run_agent", side_effect=run):
             harness_limits.run_chief(self.coordinator.config, _context(self.tmp), str(self.tmp))
-        self.assertIn("subagents", roles.agent_rules())
         self.assertEqual(len(prompts), 2)
         for prompt in prompts:
             self.assertTrue(prompt.startswith("question"))

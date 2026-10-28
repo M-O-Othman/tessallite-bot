@@ -81,6 +81,12 @@ it with `--pause` and `service resume`. A changed settings file is read without 
 python -m pytest
 ```
 
+The tests keep their folders in `/dev/shm` (in memory) when it exists; on disk every state
+database commit waits for a flush. `TESSALLITE_BOT_TEST_TMP` names another folder.
+They run in parallel (`pytest-xdist`, installed with `pip install -e .[test]`); the whole suite
+takes about 22 seconds. Tests prove behaviour and guard regressions that an ordinary edit could
+bring back; no ceremonial tests.
+
 ## Repository layout
 
 | Path | Contents |

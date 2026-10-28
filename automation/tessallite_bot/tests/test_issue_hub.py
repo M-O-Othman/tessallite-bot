@@ -116,7 +116,6 @@ class TestFixerAndSync(HubCase):
         task = {"project": "default", "branch": "task-a", "context": {"hub_records": {"F2": "Bug-9", "F10": "Bug-12"}}}
         note = loop_adapters._records_note(self.coordinator, task)
         self.assertIn("- F2: Bug-9\n- F10: Bug-12", note)
-        self.assertIn("do not register these findings again", note)
 
     def test_sync_registers_the_reports_of_open_runs(self):
         run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha=SHA)
@@ -170,7 +169,6 @@ class TestCarriedRecords(HubCase):
         task = {"project": "default", "scenario": "loop", "branch": "loop-integration",
                 "context": {"hub_records": {}, "batch_branches": ["merged-branch"]}}
         note = loop_adapters._records_note(self.coordinator, task)
-        self.assertIn("Fix every one", note)
         self.assertIn(merged["F1"], note)
         self.hub.with_suffix(".down").write_text("")
         self.assertIsNone(issue_hub.carried(self.coordinator, "default", integration="loop-integration",

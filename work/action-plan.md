@@ -1,3 +1,53 @@
+# Action plan: take bot-integration into main; lean test suite (owner, 2026-10-28 19:00)
+
+Owner: "apply all your advices"; "no ceremonial and theatrics tests"; "no tests against issues
+that can not regress if the code is applied"; the suite must be fast.
+
+## 1. VM 1 loop
+- `branch_queued` back to the review tool (done; backup config.toml.bak-20261028-branch-queued).
+- Drain VM 1 to pause after the running fix round (requested).
+
+## 2. bot-integration code into main
+- Merge origin/bot-integration into a working branch off main; resolve against the attended merge:
+  `merge_into`'s trust gate (`expected_target`, compare-and-swap push) moves into
+  `loop_git.commit_and_push` / `chief_merge`; dispatch, launch, Stop and recovery code kept.
+- Drop docs/verification/*.md, work/reviews/* from the branch, and test fixtures that only
+  freeze old source text.
+- Keep tests that prove real behaviour; drop ceremonial ones, duplicates and tests for defects
+  the code can no longer produce.
+
+## 3. Lean suite (whole suite)
+- Apply the classification (delete / merge / trim); remove helpers left unused.
+- Find and remove real waits that make tests slow (grace periods, lock waits, docker).
+- Full suite green, measured time recorded.
+
+## 4. Settings: linuxOX and VM 1 aligned (owner, 28 Oct: "see if they diverged")
+- Both: migration 2026-10-28 (attended merge, converging on every integration decision without
+  a waiver, harness flags); workday_loop keeps its waiver (sample, owner's design).
+- VM 1: tessallite_loop switched off (linuxOX owns it; both pointed at integration-work of the
+  same repository with separate trust records).
+- linuxOX: [planner] fallback_agents = ["claude"] (VM 1 and the shipped defaults have it; the
+  Chief had no fallback harness).
+- Kept as they are, by design: fleets, review agents (gpt_linuxox / gpt), VM 1 codex sandbox
+  (containers), workday_loop integration branch names, VM 1 worker protected_branches.
+- Left for the owner: linuxOX [planner] follow_up_requires_dependency = false (shipped: true).
+
+## 4. Deploy
+- Push main; linuxOX: migration, Q7 run moves, restart, resume.
+- VM 1: setup.sh to the new main, migration inside Elkabeer, resume.
+
+## Scope Guard
+| Item | Status |
+|---|---|
+| VM 1 first step | done |
+| VM 1 drain | requested |
+| bot-integration merged, resolved | open |
+| verification docs dropped | open |
+| ceremonial tests removed | open |
+| suite fast | open |
+| linuxOX deploy | open |
+| VM 1 deploy | open |
+
 # Action plan: merge flow attended by the Chief of Staff (owner, 2026-10-28)
 
 Status: answered (A to Q1-Q7, docs/decisions/questions/questions_merge-flow.md); phases 1-5

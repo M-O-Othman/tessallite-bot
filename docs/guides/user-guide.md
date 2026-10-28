@@ -399,7 +399,12 @@ and Claude Code with `--no-session-persistence` (the `args` of `[agents.codex]` 
 `[agents.claude]`); both grew by gigabytes in `~/.codex` and `~/.claude/projects` before.
 
 Every agent works alone. Each prompt (fix, review, GPT review, Chief of Staff call) ends with
-`[workspace] agent_rules` from `data/roles.toml`: no subagents, no other worktrees or clones.
+`[workspace] agent_rules` from `data/roles.toml`: no subagents, no other worktrees or clones;
+each fix is proven by a test run, and a test is added to the suite only when the issue could
+regress through an ordinary later edit and the test is not ceremonial. Reviews apply the same
+rule: the review prompts (`data/loop_prompts.toml`) and the review steps of the shipped
+routines say not to ask for theatrical or ceremonial tests or tests of behaviour that cannot
+regress.
 The shipped harnesses also switch subagents off: Codex with `--disable multi_agent`, Claude Code
 with `--disallowedTools=Agent`.
 

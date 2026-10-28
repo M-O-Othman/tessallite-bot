@@ -555,7 +555,7 @@ class TestChiefProfile(ConversationCase):
         client = TestClient(create_app(coordinator.config, coordinator))
         self.assertEqual(client.get("/api/chief").json()["name"], "Cleo")
         prompt = chief_front._prompt(coordinator, "default", "hi")
-        self.assertIn("Your name is Cleo. Your role: Chief of Staff.", prompt)
+        self.assertIn("Cleo", prompt)
         self.assertIn("Brief and direct", prompt)
 
     def test_the_profile_says_where_the_chief_runs_and_with_what(self):

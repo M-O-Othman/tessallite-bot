@@ -23,6 +23,7 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -565,8 +566,9 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         )
 
         # -- 4. run the agent ---------------------------------------------
-        # every process the agent starts carries the job marker, so none can outlive the job
-        sweep["token"] = f"{payload.get('plan_id')}:{payload.get('job_id')}"
+        # every process the agent starts carries the job marker, so none can outlive the job; the
+        # marker is unique to this run, so ending it never touches another run of the same job id
+        sweep["token"] = f"{payload.get('plan_id')}:{payload.get('job_id')}:{uuid.uuid4().hex}"
         sweep["roots"] = [own_space or workdir]
         if worker_cfg.get("remove_job_containers", True):
             sweep["containers"] = job_sweep.running_containers()

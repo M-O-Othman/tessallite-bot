@@ -671,7 +671,7 @@ integration_start_event = "integration_review"
 merge_requires_trusted_integration = true
 
 [scenarios.tessallite_loop.steps.branch_queued]
-task = "GPT deep review of the exact pushed commit. Review changed producers and consumers for wrong answers, lost filters, tenant and security boundaries, numerical correctness, compatibility, migrations and tests; read the repository's governing instructions; give every finding a stable id, severity, file:line evidence, impact, root cause, suggested fix and verification."
+task = "GPT deep review of the exact pushed commit. Review changed producers and consumers for wrong answers, lost filters, tenant and security boundaries, numerical correctness, compatibility, migrations and tests; read the repository's governing instructions; give every finding a stable id, severity, file:line evidence, impact, root cause, suggested fix and verification. Do not suggest test requirements that are theatrical or ceremonial (asserting constants, wording, markup, that a function exists, or what a mock was told to return), that repeat an existing test, or that test a behaviour that cannot regress once the code is applied."
 tool = "tessallite_review"
 
 [scenarios.tessallite_loop.steps.branch_queued.outcomes]
@@ -706,7 +706,7 @@ change_requested = "fix_branch"
 failed = "$blocked"
 
 [scenarios.tessallite_loop.steps.integration_review]
-task = "GPT deep review of the exact pushed commit. Review changed producers and consumers for wrong answers, lost filters, tenant and security boundaries, numerical correctness, compatibility, migrations and tests; read the repository's governing instructions; give every finding a stable id, severity, file:line evidence, impact, root cause, suggested fix and verification. This is integration-work: it has priority over every other branch."
+task = "GPT deep review of the exact pushed commit. Review changed producers and consumers for wrong answers, lost filters, tenant and security boundaries, numerical correctness, compatibility, migrations and tests; read the repository's governing instructions; give every finding a stable id, severity, file:line evidence, impact, root cause, suggested fix and verification. This is integration-work: it has priority over every other branch. Do not suggest test requirements that are theatrical or ceremonial (asserting constants, wording, markup, that a function exists, or what a mock was told to return), that repeat an existing test, or that test a behaviour that cannot regress once the code is applied."
 tool = "tessallite_review"
 
 [scenarios.tessallite_loop.steps.integration_review.outcomes]
@@ -810,7 +810,7 @@ integration_start_event = "integration_review"
 merge_requires_trusted_integration = true
 
 [scenarios.tessallite_bot_loop.steps.branch_queued]
-task = "GPT deep review of the exact pushed commit of the tessallite-bot automation (the bot's own code). Check correctness of the loop, scheduling and state transitions, job and worktree lifecycle, branch protection and push safety, secret handling, configuration validation, web API authorisation, and that tests prove the behaviour; read the repository's governing instructions; give every finding a stable id, severity, file:line evidence, impact, root cause, suggested fix and verification."
+task = "GPT deep review of the exact pushed commit of the tessallite-bot automation (the bot's own code). Check correctness of the loop, scheduling and state transitions, job and worktree lifecycle, branch protection and push safety, secret handling, configuration validation, web API authorisation, and that tests prove the behaviour; read the repository's governing instructions; give every finding a stable id, severity, file:line evidence, impact, root cause, suggested fix and verification. Do not suggest test requirements that are theatrical or ceremonial (asserting constants, wording, markup, that a function exists, or what a mock was told to return), that repeat an existing test, or that test a behaviour that cannot regress once the code is applied."
 tool = "tessallite_bot_review"
 
 [scenarios.tessallite_bot_loop.steps.branch_queued.outcomes]
@@ -845,7 +845,7 @@ change_requested = "fix_branch"
 failed = "$blocked"
 
 [scenarios.tessallite_bot_loop.steps.integration_review]
-task = "GPT deep review of the exact pushed commit of the tessallite-bot automation (the bot's own code). Check correctness of the loop, scheduling and state transitions, job and worktree lifecycle, branch protection and push safety, secret handling, configuration validation, web API authorisation, and that tests prove the behaviour; read the repository's governing instructions; give every finding a stable id, severity, file:line evidence, impact, root cause, suggested fix and verification. This is bot-integration: it has priority over every other branch."
+task = "GPT deep review of the exact pushed commit of the tessallite-bot automation (the bot's own code). Check correctness of the loop, scheduling and state transitions, job and worktree lifecycle, branch protection and push safety, secret handling, configuration validation, web API authorisation, and that tests prove the behaviour; read the repository's governing instructions; give every finding a stable id, severity, file:line evidence, impact, root cause, suggested fix and verification. This is bot-integration: it has priority over every other branch. Do not suggest test requirements that are theatrical or ceremonial (asserting constants, wording, markup, that a function exists, or what a mock was told to return), that repeat an existing test, or that test a behaviour that cannot regress once the code is applied."
 tool = "tessallite_bot_review"
 
 [scenarios.tessallite_bot_loop.steps.integration_review.outcomes]

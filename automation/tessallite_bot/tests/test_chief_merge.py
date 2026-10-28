@@ -1,4 +1,4 @@
-"""The Chief of Staff attends every merge; software checks the work before it commits (owner, 28 Oct 2026)."""
+"""The Chief of Staff attends every merge; software checks the work before it commits."""
 from __future__ import annotations
 
 import json

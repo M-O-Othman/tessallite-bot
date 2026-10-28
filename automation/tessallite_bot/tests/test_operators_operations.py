@@ -241,10 +241,6 @@ class TestEvents(OperationsCase):
             events.record(self.coordinator.db, "made_up")
 
 
-if __name__ == "__main__":  # pragma: no cover
-    unittest.main()
-
-
 class TestRunningModel(unittest.TestCase):
     def test_a_bot_card_names_the_model_its_harness_really_runs(self):
         from types import SimpleNamespace
@@ -271,3 +267,7 @@ class TestRunningModel(unittest.TestCase):
             time.sleep(0.05)
         self.assertEqual(running_model(coordinator, local, "codex"), ("gpt-6.1-sol", "xhigh"))
         self.assertEqual(running_model(coordinator, local, "codex", "gpt-x", "low"), ("gpt-x", "low"))   # the Bot's own
+
+
+if __name__ == "__main__":  # pragma: no cover
+    unittest.main()

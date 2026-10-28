@@ -123,8 +123,6 @@ class TestRoles(LoopCase):
         told = roles.guidance(config, config.operators["ada"])
         self.assertIn("Fixer:", told)
         self.assertIn("Reviewer:", told)
-        self.assertIn("Run a deep review of a branch", told)
-        self.assertIn("deploy a new stack of your own", told)   # the Fixer role's standing instructions
         for wrong, why in (('["chief_of_staff"]', "Chief of Staff only"), ('["astronaut"]', "not a role")):
             source.write_text(text.replace("[operators.ada]", f"[operators.ada]\nroles = {wrong}", 1))
             with self.assertRaises(ConfigError) as refused:

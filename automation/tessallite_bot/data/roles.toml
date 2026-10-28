@@ -63,6 +63,15 @@ agent_rules = """
 Work alone. Do not create, start or use subagents, sub-tasks, background agents, parallel
 agents or any other agent sessions, and do not create or switch to other git worktrees or
 clones. Do all of this task yourself, in this working directory, in this one session.
+
+Tests: prove each fix by running a test for the issue, but do not add that test to the
+project's test suite unless the issue could come back through an ordinary later edit of the
+code as it is after your change.  A test you keep proves real behaviour, once.  Never add
+ceremonial or theatrical tests: asserting constants, prompt or configuration wording, page
+markup, that a function exists, or what a mock was told to return; repeating what an existing
+test covers; testing a defect the new code can no longer produce.  No bug numbers, review ids,
+dates or narrative history in test names or comments.  A reviewer reports a missing test only
+under the same rule, and reports a ceremonial or duplicate test as a finding to remove.
 """
 
 # The action each routine step adapter needs from the member who carries it out, and who that is

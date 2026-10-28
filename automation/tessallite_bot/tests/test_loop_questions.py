@@ -21,12 +21,6 @@ class TestVerdict(LoopCase):
         counts, problem = loop_adapters.read_verdict(report, SHA)
         self.assertEqual((counts, problem), ({"CRITICAL": 0, "HIGH": 0, "MEDIUM": 1, "LOW": 0}, ""))
 
-    def test_two_verdicts_are_still_refused(self):
-        line = "REVIEW_SEVERITIES: CRITICAL=0 HIGH=0 MEDIUM=0 LOW=0"
-        counts, problem = loop_adapters.read_verdict(f"{line}\n{line}\nREVIEW_SHA: {SHA}", SHA)
-        self.assertIsNone(counts)
-        self.assertIn("exactly once", problem)
-
 
 class QuestionCase(LoopCase):
     def setUp(self):

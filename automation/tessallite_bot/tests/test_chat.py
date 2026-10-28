@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import shutil
 import tempfile
 import time
@@ -163,7 +162,6 @@ class TestPlanCards(ChatCase):
         for action in ("run_saved", "reset_saved", "enroll", "tick"):
             resp = self.client.post("/api/chat/action", json={"action": action, "plan_id": plan_id})
             self.assertEqual(resp.status_code, 400, action)
-        self.assertIn(self.client.post("/api/chat", json={"message": "status"}).status_code, (404, 405))
 
     def test_plan_card_endpoint_reflects_progress(self):
         plan_id = self.dispatch_one_plan()
@@ -176,7 +174,6 @@ class TestPlanCards(ChatCase):
                 break
             time.sleep(0.2)
         self.assertEqual(state, "DONE")
-        json.dumps(self.client.get(f"/api/chat/plan/{plan_id}").json())
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -90,7 +90,7 @@ class TestProviderErrorRetry(LoopCase):
         self.assertIsNone(scenario_runs.list_runs(self.coordinator, "default")[0]["context"]["resume_from"])
 
     def test_a_rate_limit_above_a_teardown_trace_is_still_a_provider_error(self):
-        # the 16:07 review: ChatGPT's rate limit, then 14 lines of asyncio teardown noise
+        # a rate limit, then asyncio teardown noise
         trace = ["Exception ignored in: <function BaseSubprocessTransport.__del__ at 0x7>",
                  "Traceback (most recent call last):"] + [f'  File "x.py", line {i}, in f' for i in range(12)] + [
                  "RuntimeError: Event loop is closed"]
@@ -204,7 +204,7 @@ class TestRecoveryKeepsBotsFree(LoopCase):
 
 class TestLeftWorktrees(ConfigDrivenTestCase):
     """Job worktrees never pile up: leftovers are saved and removed, root-owned files go through the
-    cleanup image, and worktrees kept for unsaved work go after the retention (28 Oct 2026: 16 GB)."""
+    cleanup image, and worktrees kept for unsaved work go after the retention."""
     _make_repo = test_orchestrator.TestWorkerRepositoryGuards._make_repo
     _base_payload = test_orchestrator.TestWorkerRepositoryGuards._payload
     _payload = TestWorkerCarriesAndCleans._payload
@@ -391,6 +391,19 @@ class TestJobScratch(ConfigDrivenTestCase):
         payload["agent_rules"] = roles.agent_rules()
         execute_job(payload, self.tmp / "job-8")
         self.assertIn(roles.agent_rules(), (self.tmp / "job-8" / "prompt.txt").read_text())
+
+    def test_ending_a_job_leaves_another_run_of_the_same_job_id_alone(self):
+        import os
+        import subprocess
+        import sys
+        from tessallite_bot import job_sweep
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                                 env={**os.environ, job_sweep.MARKER: "T-7:J1"})
+        self.addCleanup(other.kill)
+        repo = self._make_repo("repo-other-run", "https://example.invalid/mirror.git")
+        agent = write_executable(self.tmp / "quick-agent", "#!/bin/sh\nexit 0\n")
+        execute_job(self._payload(repo, "T-7", str(agent)), self.tmp / "job-other-run")
+        self.assertIsNone(other.poll(), "a run with the same plan and job id was stopped")
 
     def test_a_stale_scratch_entry_is_swept_and_a_recent_one_kept(self):
         import os

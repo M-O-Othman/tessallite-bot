@@ -1,4 +1,4 @@
-"""Held runs, failing machines and the role check (found on 28 Oct 2026)."""
+"""Held runs, failing machines and the role check."""
 from __future__ import annotations
 
 import time
@@ -73,18 +73,13 @@ class TestFailingMachine(LoopCase):
 
 
 class TestRoleCheck(LoopCase):
-    def test_a_merge_step_needs_the_chief_of_staffs_merge_action(self):
-        source = self.coordinator.config.source
-        text = source.read_text() + (
-            '\n[roles.chief_of_staff]\nactions = ["ask_owner", "register_outcome"]\n')
-        source.write_text(text)
-        with self.assertRaises(ConfigError) as refused:
-            load_config(source)
-        self.assertIn("'merge'", str(refused.exception))
-
-    def test_a_fix_step_needs_a_bot_role_that_addresses_findings(self):
-        source = self.coordinator.config.source
-        source.write_text(source.read_text() + '\n[roles.fixer]\nactions = ["modify_code", "run_tests"]\n')
-        with self.assertRaises(ConfigError) as refused:
-            load_config(source)
-        self.assertIn("'address_findings'", str(refused.exception))
+    def test_a_step_needs_its_action_in_the_executing_role(self):
+        original = self.coordinator.config.source.read_text()
+        cases = [('[roles.chief_of_staff]\nactions = ["ask_owner", "register_outcome"]', "'merge'"),
+                 ('[roles.fixer]\nactions = ["modify_code", "run_tests"]', "'address_findings'")]
+        for role, action in cases:
+            with self.subTest(action=action):
+                self.coordinator.config.source.write_text(original + "\n" + role + "\n")
+                with self.assertRaises(ConfigError) as refused:
+                    load_config(self.coordinator.config.source)
+                self.assertIn(action, str(refused.exception))

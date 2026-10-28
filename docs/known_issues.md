@@ -1,3 +1,18 @@
+## FIXED: ending a job could stop another run of the same job id
+
+`worker.py` marked a job's processes with `TESSALLITE_BOT_JOB=<plan>:<job>` and stopped every
+process with that marker when the job ended (`job_sweep.stop_marked`). Plan ids are dated
+(`T-YYYYMMDD-NNN`), so two controllers using one machine, or two runs of one job, share the
+marker and one run's end stops the other's agent. Found when the tests ran in parallel: agents
+of other tests were killed (exit -15). Fix: the marker carries a per-run id.
+
+## FIXED: the test suite took over five minutes
+
+Every state database commit in the tests waited for a disk flush (the test folders were on
+disk), and the suite carried ceremonial and duplicate tests. Fix: `tests/conftest.py` keeps
+test folders in `/dev/shm`; ceremonial, duplicate and cannot-regress tests removed; the suite
+runs in parallel (`pytest-xdist`, `-n auto` in `pyproject.toml`): about 22 s for 396 tests.
+
 ## OPEN: a Chief of Staff decision step with no review report fails instead of deciding
 
 On VM 1 (28 Oct 17:35) `tessallite_bot_loop` was changed so that its first step,

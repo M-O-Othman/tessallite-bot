@@ -1,14 +1,4 @@
-"""Tests for the tessallite-bot coordinator itself.
-
-These exercise the failure paths that matter (spec §11.10): fake CLI output,
-wrong Git remote, two writers to one branch, occupied host, restart without
-double-launch and a missing GPT findings file.  They are tests of the
-orchestrator, not a Tessallite test suite.
-
-Everything is driven by a configuration file written by the test, which also
-demonstrates that no machine, repository or agent fact is hard-coded in the
-implementation.
-"""
+"""The coordinator and worker on their failure paths: planner output, Git remote, branch writers, locks."""
 
 from __future__ import annotations
 
@@ -19,12 +9,10 @@ import textwrap
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from tessallite_bot import planner as planner_module  # noqa: E402
-from tessallite_bot.coordinator import Coordinator  # noqa: E402
-from tessallite_bot.config import ConfigError, load_config  # noqa: E402
-from tessallite_bot.worker import execute_job  # noqa: E402
+from tessallite_bot import planner as planner_module
+from tessallite_bot.config import ConfigError, load_config
+from tessallite_bot.coordinator import Coordinator
+from tessallite_bot.worker import execute_job
 
 FAKE_PLANNER = """\
 #!/usr/bin/env python3
@@ -221,19 +209,6 @@ class TestConfigurationIsTheOnlySourceOfFacts(ConfigDrivenTestCase):
             for name in forbidden:
                 self.assertNotIn(name.lower(), body, f"{path.name} hard-codes {name!r}")
 
-    def test_the_team_skills_are_not_written_for_one_project(self):
-        # skills/ is installed for every project the team works on; each project's own rules
-        # come from its CLAUDE.md / AGENTS.md, never from the skills
-        skills = Path(planner_module.__file__).parents[2] / "skills"
-        files = sorted(skills.glob("*/SKILL.md"))
-        self.assertTrue(files, "no skills shipped")
-        forbidden = ["tessallite", "query-router", "model-service", "issue hub", "linuxox", "roshmagicbook",
-                     "acme-demo", "run-like-ci", "fast-deploy", "sqlglot", "connector_qualify"]
-        for path in files:
-            body = path.read_text(encoding="utf-8").lower()
-            for name in forbidden:
-                self.assertNotIn(name, body, f"{path.parent.name} names {name!r}")
-
 
 class TestPlannerOutput(ConfigDrivenTestCase):
     def test_valid_planner_output_produces_jobs(self):
@@ -251,31 +226,19 @@ class TestPlannerOutput(ConfigDrivenTestCase):
         self.assertEqual(jobs, [])
         self.assertTrue(problems)
 
-    def test_machine_not_in_plan_is_blocked(self):
+    def test_a_job_the_request_does_not_allow_is_blocked(self):
+        allowed = "On alpha use the fake agent to read the issues."
+        cases = [({}, "no machine named here", "does not mention machine"),
+                 ({"mode": "code", "branch": "feature-x"}, allowed, "feature-x"),
+                 ({"agent": "fakeplanner"}, allowed, "")]
         config = self.load()
-        payload = self.planner_payload()
-        jobs, problems = planner_module.validate_jobs(config, payload, "no machine named here")
-        self.assertEqual(jobs[0].state, "BLOCKED")
-        self.assertTrue(problems)
-
-    def test_branch_not_named_in_plan_is_blocked(self):
-        config = self.load()
-        payload = self.planner_payload()
-        payload["jobs"][0].update(mode="code", branch="feature-x")
-        jobs, problems = planner_module.validate_jobs(
-            config, payload, "On alpha use the fake agent to read the issues."
-        )
-        self.assertEqual(jobs[0].state, "BLOCKED")
-        self.assertTrue(any("feature-x" in p for p in problems))
-
-    def test_agent_not_installed_on_machine_is_blocked(self):
-        config = self.load()
-        payload = self.planner_payload()
-        payload["jobs"][0]["agent"] = "fakeplanner"
-        jobs, _ = planner_module.validate_jobs(
-            config, payload, "On alpha use the fake agent to read the issues."
-        )
-        self.assertEqual(jobs[0].state, "BLOCKED")
+        for change, request, problem in cases:
+            with self.subTest(change=change):
+                payload = self.planner_payload()
+                payload["jobs"][0].update(change)
+                jobs, problems = planner_module.validate_jobs(config, payload, request)
+                self.assertEqual(jobs[0].state, "BLOCKED")
+                self.assertTrue(any(problem in p for p in problems))
 
 
 class TestWorkerRepositoryGuards(ConfigDrivenTestCase):
@@ -330,13 +293,6 @@ class TestWorkerRepositoryGuards(ConfigDrivenTestCase):
         result = execute_job(self._payload(repo), self.tmp / "job-wrong")
         self.assertEqual(result["state"], "BLOCKED")
         self.assertIn("not an authorised mirror", result["error"])
-
-    def test_authorised_remote_runs_the_agent(self):
-        repo = self._make_repo("repo-ok", "https://example.invalid/mirror.git")
-        result = execute_job(self._payload(repo), self.tmp / "job-ok")
-        self.assertEqual(result["state"], "DONE")
-        self.assertEqual(result["agent_exit_code"], 0)
-        self.assertTrue(result["start_sha"])
 
     def test_named_branch_must_be_checked_out(self):
         repo = self._make_repo("repo-branch", "https://example.invalid/mirror.git")
@@ -478,6 +434,8 @@ class TestWorkerRepositoryGuards(ConfigDrivenTestCase):
         payload["worker"]["protected_branches"] = ["main"]
         result = execute_job(payload, self.tmp / "job-policy-ok")
         self.assertEqual(result["state"], "DONE")
+        self.assertEqual(result["agent_exit_code"], 0)
+        self.assertTrue(result["start_sha"])
         self.assertEqual(result["policy"]["violations"], [])
         self.assertIn("branches_before", result["policy"])
         self.assertIn("branches_after", result["policy"])
@@ -530,33 +488,6 @@ class TestCoordinatorLocks(ConfigDrivenTestCase):
         self.coordinator = Coordinator(self.load())
         self.addCleanup(self.coordinator.close)
 
-    def test_one_writer_per_branch(self):
-        plan, _ = self.coordinator.create_plan(
-            "On alpha and on beta, write to the branch feature-x."
-        )
-        coordinator = self.coordinator
-        coordinator.db.execute(
-            "UPDATE jobs SET branch = 'feature-x', mode = 'code', state = 'RUNNING' "
-            "WHERE id = ?",
-            (f"{plan.id}:J1",),
-        )
-        coordinator.db.commit()
-        jobs = coordinator.plan(plan.id).jobs
-        owner = coordinator._branch_writer("feature-x", plan.id, f"{plan.id}:J9")
-        self.assertEqual(owner, f"{plan.id}:J1")
-        self.assertEqual(jobs[0].branch, "feature-x")
-
-    def test_finished_plan_stops_being_reported_as_active(self):
-        coordinator = self.coordinator
-        plan, _ = coordinator.create_plan("On alpha use the fake agent to read.")
-        # the job is done: the plan must no longer claim to be RUNNING
-        coordinator.db.execute(
-            "UPDATE jobs SET state = 'DONE' WHERE id = ?", (f"{plan.id}:J1",)
-        )
-        coordinator.db.commit()
-        coordinator.tick()
-        self.assertEqual(coordinator.plan(plan.id).state, "DONE")
-
     def test_plan_state_follows_the_worst_job_outcome(self):
         coordinator = self.coordinator
         for job_state, expected in [
@@ -564,6 +495,7 @@ class TestCoordinatorLocks(ConfigDrivenTestCase):
             ("BLOCKED", "BLOCKED"),
             ("STOPPED", "STOPPED"),
             ("DONE", "DONE"),
+            ("RUNNING", "RUNNING"),
         ]:
             plan, _ = coordinator.create_plan("On alpha use the fake agent to read.")
             coordinator.db.execute(
@@ -572,16 +504,6 @@ class TestCoordinatorLocks(ConfigDrivenTestCase):
             coordinator.db.commit()
             coordinator.tick()
             self.assertEqual(coordinator.plan(plan.id).state, expected)
-
-    def test_plan_with_running_jobs_stays_running(self):
-        coordinator = self.coordinator
-        plan, _ = coordinator.create_plan("On alpha use the fake agent to read.")
-        coordinator.db.execute(
-            "UPDATE jobs SET state = 'RUNNING' WHERE id = ?", (f"{plan.id}:J1",)
-        )
-        coordinator.db.commit()
-        coordinator.tick()
-        self.assertEqual(coordinator.plan(plan.id).state, "RUNNING")
 
     def test_plan_and_jobs_are_recorded(self):
         plan, interpretation = self.coordinator.create_plan("On alpha use the fake agent.")
@@ -616,10 +538,6 @@ class TestRestartWithoutDoubleLaunch(ConfigDrivenTestCase):
         self.assertEqual(self.coordinator.plan(plan.id).jobs[0].state, "RUNNING")
 
 
-if __name__ == "__main__":  # pragma: no cover
-    unittest.main(verbosity=2)
-
-
 class TestPlanIsCheckedAgainstTheRequest(ConfigDrivenTestCase):
     """A job the planner finds different from the request waits for the owner's approval."""
 
@@ -639,8 +557,6 @@ class TestPlanIsCheckedAgainstTheRequest(ConfigDrivenTestCase):
         self.assertEqual(job.state, "QUEUED")
         self.assertEqual(job.approval, "required")
 
-    def test_the_planner_is_always_told_to_check_its_jobs_against_the_request(self):
-        from tessallite_bot.planner import render_plan_prompt
-        prompt = render_plan_prompt(self.load(), "GPT review of feature-x")
-        self.assertIn("Check your job list against the request", prompt)
-        self.assertLess(prompt.index("Check your job list"), prompt.index("BEGIN USER WORKPLAN"))
+
+if __name__ == "__main__":  # pragma: no cover
+    unittest.main()
