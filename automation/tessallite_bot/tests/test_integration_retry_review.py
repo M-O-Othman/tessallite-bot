@@ -5,6 +5,7 @@ import select
 import signal
 import subprocess
 import sys
+from contextlib import nullcontext
 from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -16,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from tessallite_bot import events, team_changes, worker
 from tessallite_bot.coordinator import Coordinator
+from tessallite_bot.tests.dispatch_cleanup import DispatchCleanup
 from tessallite_bot.tests.test_enhancement_review import co, job, plan
 from tessallite_bot.tests.test_loop import _git
 from tessallite_bot.tests.test_orchestrator import write_executable
@@ -131,13 +133,12 @@ def test_bug12681_baseline_lost_reply_diagnostic_is_not_completion(co):
         restarted.close()
 
 
-def test_bug12681_real_worker_survives_lost_launch_reply_without_relaunch(co, worker_case, tmp_path):
+@pytest.mark.parametrize("fail_after_ready", [False, True])
+def test_bug12681_real_worker_survives_lost_launch_reply_without_relaunch(co, worker_case, tmp_path, fail_after_ready):
     machine, p = writing_case(co, worker_case, tmp_path, "fixed")
     ready_path, release_path = tmp_path / "ready", tmp_path / "release"
     for path in (ready_path, release_path):
         os.mkfifo(path)
-    ready = os.open(ready_path, os.O_RDWR | os.O_NONBLOCK)
-    release = os.open(release_path, os.O_RDWR | os.O_NONBLOCK)
     agent = write_executable(tmp_path / "waiting-agent", "#!/usr/bin/env python3\nfrom pathlib import Path\n"
         f"Path({str(ready_path)!r}).write_text('ready')\n"
         f"with open({str(release_path)!r}) as stream: stream.read(1)\nraise SystemExit(1)\n")
@@ -154,29 +155,30 @@ def test_bug12681_real_worker_survives_lost_launch_reply_without_relaunch(co, wo
             return 255, "", "launch reply lost"
         return reply
 
-    process_fd = None
-    try:
+    injected = AssertionError("Bug-12773: injected failure after readiness")
+    expectation = pytest.raises(AssertionError) if fail_after_ready else nullcontext()
+    with expectation as raised, DispatchCleanup(co, p.id) as cleanup:
+        ready = cleanup.descriptor(os.open(ready_path, os.O_RDWR | os.O_NONBLOCK))
+        release = cleanup.descriptor(os.open(release_path, os.O_RDWR | os.O_NONBLOCK))
         with mock.patch.object(co, "_run_remote", side_effect=launch_without_reply):
             assert co._dispatch(p, p.jobs[0]) is None
             assert select.select([ready], [], [], 10)[0]
             assert os.read(ready, 5) == b"ready"
+            if fail_after_ready:
+                raise injected
             co.resume(p.id)
             co.tick()
         assert len(launched) == 1
         current = co.plan(p.id).jobs[0]
         assert current.state == "RUNNING" and current.attempt == 0 and current.remote_pid is None
-        process_fd = os.pidfd_open(launched[0])
+        process_fd = cleanup.watch(launched[0])
         os.write(release, b"x")
         assert select.select([process_fd], [], [], 15)[0]
         assert co._collect_job_result(co.plan(p.id), current)
         assert co.plan(p.id).jobs[0].state == "FAILED"
-    finally:
-        if launched and (process_fd is None or not select.select([process_fd], [], [], 0)[0]):
-            os.killpg(launched[0], signal.SIGKILL)
-        if process_fd is not None:
-            os.close(process_fd)
-        os.close(ready)
-        os.close(release)
+    if fail_after_ready:
+        assert raised.value is injected and not getattr(injected, "__notes__", [])
+        cleanup.assert_released(3)  # worker, agent, supervisor
 
 
 def test_bug12681_resume_serializes_with_another_coordinators_collection(co):

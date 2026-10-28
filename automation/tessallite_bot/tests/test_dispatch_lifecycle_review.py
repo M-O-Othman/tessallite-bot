@@ -5,6 +5,7 @@ import select
 import signal
 import subprocess
 import sys
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from unittest import mock
@@ -15,6 +16,7 @@ from tessallite_bot import fleet, loop_adapters, loop_driver, scenario_runs, wor
 from tessallite_bot.config import load_config
 from tessallite_bot.coordinator import Coordinator
 from tessallite_bot.models import ConfigError
+from tessallite_bot.tests.dispatch_cleanup import DispatchCleanup
 from tessallite_bot.tests.test_enhancement_review import co, job, loop_case, plan
 from tessallite_bot.tests.test_orchestrator import build_config, write_executable
 from tessallite_bot.tests.test_retry_review import worker_case
@@ -115,10 +117,11 @@ def _lose_ack(co, p, *, baseline=False):
 
 
 @pytest.mark.parametrize("baseline", [False, True])
-def test_bug12718_coordinator_stop_interrupts_checkout_hook_and_resume_succeeds(co, worker_case, tmp_path, baseline):
+@pytest.mark.parametrize("fail_after_ready", [False, True])
+def test_bug12718_coordinator_stop_interrupts_checkout_hook_and_resume_succeeds(
+        co, worker_case, tmp_path, baseline, fail_after_ready):
     machine, p = writing_case(co, worker_case, tmp_path, "fixed")
     ready_path, release_path = tmp_path / "ready", tmp_path / "release"
-    ready, release = _fifo(ready_path), _fifo(release_path)
     hook = write_executable(Path(machine.repo) / ".git/hooks/post-checkout", "#!/usr/bin/env python3\n"
         f"with open({str(ready_path)!r}, 'w') as stream: stream.write('ready')\n"
         f"with open({str(release_path)!r}) as stream: stream.read(1)\n")
@@ -126,12 +129,16 @@ def test_bug12718_coordinator_stop_interrupts_checkout_hook_and_resume_succeeds(
     co.config = replace(co.config, agents={**co.config.agents, "fakeagent": replace(
         co.config.agents["fakeagent"], command=str(agent))},
         worker=replace(co.config.worker, job_process_grace_seconds=0.1, remove_job_containers=False))
-    pid = None
-    fd = None
-    try:
+    injected = AssertionError("Bug-12773: injected failure after readiness")
+    expectation = pytest.raises(AssertionError) if fail_after_ready else nullcontext()
+    with expectation as raised, DispatchCleanup(co, p.id) as cleanup:
+        ready = cleanup.descriptor(_fifo(ready_path))
+        cleanup.descriptor(_fifo(release_path))
         pid = _lose_ack(co, p, baseline=baseline)
-        fd = os.pidfd_open(pid)
+        fd = cleanup.watch(pid)
         _ready(ready)
+        if fail_after_ready:
+            raise injected
         assert co._worker_state(co.plan(p.id).jobs[0]) == "alive"
         co.stop(p.id)
         _exit(fd)
@@ -153,20 +160,13 @@ def test_bug12718_coordinator_stop_interrupts_checkout_hook_and_resume_succeeds(
         assert retried.jobs[0].state == "QUEUED" and retried.jobs[0].attempt == 1
         assert co._dispatch(retried, retried.jobs[0]) is None
         pid2 = co.plan(p.id).jobs[0].remote_pid
-        fd2 = os.pidfd_open(pid2)
-        try:
-            _exit(fd2)
-            co.tick()
-            assert co.plan(p.id).jobs[0].state == "DONE"
-        finally:
-            os.close(fd2)
-    finally:
-        if fd is not None:
-            if not select.select([fd], [], [], 0)[0]:
-                os.killpg(pid, signal.SIGKILL)
-            os.close(fd)
-        os.close(ready)
-        os.close(release)
+        fd2 = cleanup.descriptor(os.pidfd_open(pid2))
+        _exit(fd2)
+        co.tick()
+        assert co.plan(p.id).jobs[0].state == "DONE"
+    if fail_after_ready:
+        assert raised.value is injected and not getattr(injected, "__notes__", [])
+        cleanup.assert_released(3 if baseline else 4)  # worker, Git, hook, and new supervisor
 
 
 @pytest.mark.parametrize("recovery", ["collection", "resume"])

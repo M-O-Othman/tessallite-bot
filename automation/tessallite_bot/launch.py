@@ -236,8 +236,12 @@ def run(ready: int | None = None) -> int:
         receipt = {**expected, "state": "running", **_birth(pid), "guardian": guardian}
         _save(receipt)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        os.write(writer, b"x")
-        os.close(writer)
+        try:
+            os.write(writer, b"x")
+        except BrokenPipeError:
+            pass  # A worker killed at the gate still needs reaping below.
+        finally:
+            os.close(writer)
         if ready is not None:
             try:
                 os.write(ready, str(pid).encode())
