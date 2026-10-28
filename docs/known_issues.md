@@ -1,3 +1,10 @@
+## OPEN: fix rounds can add more blocking findings than they remove
+
+On VM 1 (28 Oct) each fix round of `bot-integration` added about 960 lines, and the review after
+the second round found 4 HIGH (2 before), three of them in the module the fix created. No limit
+applies to fix rounds for blocking findings. Questions for the owner:
+docs/decisions/questions/questions_fix-convergence.md.
+
 ## FIXED (2026-10-28): every merge was handled twice
 
 - On VM 1 at 14:07 the merge of `enhancement` into `bot-integration` recorded "enhancement merged;
