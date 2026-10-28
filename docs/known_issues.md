@@ -1,3 +1,9 @@
+## FIXED: merged branches stayed in the live network
+
+`web/static/live-network.js` drew every branch's newest routine run, a finished (merged) one as a
+dimmed tile, so the network kept growing with branches no longer in the loop. Fix: it draws only
+branches still in a routine.
+
 ## FIXED: the live network showed a changed tool as it was when the run started
 
 `operations._scenario_run` took a step's adapter and label from the tool contract pinned in the

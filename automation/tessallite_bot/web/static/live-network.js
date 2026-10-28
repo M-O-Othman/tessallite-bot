@@ -17,8 +17,9 @@ const SIZES = {
 };
 // what each container last drew, so an unchanged picture is left alone
 const drawn = new WeakMap();
-// running first, then what needs attention, then waiting, then done
-const ORDER = { active: 0, attention: 1, waiting: 2, done: 3 };
+// running first, then what needs attention, then waiting; a finished (merged) branch has left
+// the loop and is not drawn
+const ORDER = { active: 0, attention: 1, waiting: 2 };
 
 function make(tag, attrs = {}, parent = null) {
   const node = document.createElementNS(SVG, tag);
@@ -86,7 +87,7 @@ export function renderNetwork(container, data, chief, options = {}) {
   const size = options.size === 'large' ? 'large' : 'small';
   const s = SIZES[size];
   const bots = (data.bots || data.operators || []).filter(b => b.configured);
-  const loop = [...(data.loop || [])].sort((a, b) => (ORDER[a.tone] ?? 4) - (ORDER[b.tone] ?? 4));
+  const loop = (data.loop || []).filter(e => e.tone !== 'done').sort((a, b) => (ORDER[a.tone] ?? 4) - (ORDER[b.tone] ?? 4));
   const key = JSON.stringify([size, chief?.name, bots.map(b => [b.id, b.status]),
     loop.map(e => [e.branch, e.state, e.adapter, e.bot, e.tone, e.waiting])]);
   const before = drawn.get(container);
@@ -153,7 +154,7 @@ export function renderNetwork(container, data, chief, options = {}) {
   }
   if (!loop.length) {
     make('text', { x: W / 2, y: top.branches + 4, class: 'net-empty', 'text-anchor': 'middle' }, svg)
-      .textContent = 'No branches in a routine yet';
+      .textContent = (data.loop || []).length ? 'No branch in the loop now' : 'No branches in a routine yet';
   }
 
   // a node whose recorded state changed since this container's last picture pulses once
