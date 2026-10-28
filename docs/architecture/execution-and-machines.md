@@ -51,3 +51,13 @@ the prompt up to `max_diff_chars`.
 
 The service runs with `KillMode=process`: restarting it never stops a running job. On the
 next tick the loop driver recovers claimed steps from the database.
+For older running steps without event and claim metadata, it first verifies the plan's
+jobs belong to the current task in the ledger, then records the missing metadata and
+continues polling that plan. A plan belonging to an earlier step is not adopted.
+
+Stop, policy blocks and failures capture unfinished work and branch identity before
+worktree cleanup and terminal result publication. Resume revalidates the saved-plan
+constraints. Retry preparation archives the old attempt and publishes an atomic receipt
+before changing active resume metadata; a restart before the database attempt increment
+replays the receipt. An executed attempt replaces its input snapshot even when its output
+is empty; dispatch failures retain the unconsumed input.

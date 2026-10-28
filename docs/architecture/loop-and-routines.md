@@ -58,6 +58,12 @@ integration_review ──review──► chief_assesses_integration ──truste
 
 ## How a review reaches the code
 
+Integration pushes verify that the merged commit descends from the expected target and
+use an explicit SHA lease for the remote update. The lease is a compare-and-swap guard;
+the ancestry check forbids rewriting history. Deletion, rewind or creation of the target
+during the merge rejects the push. A missing previously recorded target changes trust
+and notifies the owner once per deletion, across repeated merge candidates and ticks.
+
 Each project chooses with `review_by` in `[repositories.<id>]`; without it the global
 `review_by` in `data/loop_prompts.toml` applies (`loop_adapters.start_review`).
 

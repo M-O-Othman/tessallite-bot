@@ -48,6 +48,11 @@ The configuration file is the **only** place site facts live. The loader refuses
 start on a contradiction (unknown planner agent, a machine listing an agent that does not
 exist, an allowed mode that is not defined).
 
+`[validation] plan_id_prefix` may contain letters, digits, dots, underscores and hyphens,
+starting with a letter or digit. Load and save reject a prefix longer than 67 characters,
+so the dated plan identifier fits within 80 characters. Existing dotted plan identifiers
+remain accessible when the configured prefix changes.
+
 ### The minimum for a single local machine
 
 ```toml
@@ -293,6 +298,7 @@ tessallite-bot resume P-20261024-003            # re-open it
 `resume` inspects before it acts: a saved terminal result takes precedence over an old
 process id; an unfinished worker that is still alive or unreachable retains ownership.
 Failed, blocked and stopped work is revalidated against the workplan and amendments.
+Saved-plan limits on repositories, machines, branches, writes and approval still apply.
 Explicit machine assignments and approval requirements still apply; a recorded original `any`
 assignment may move to another eligible machine. Older writing jobs without recorded
 approval intent require approval before retrying. A plan without jobs must be amended
@@ -303,6 +309,10 @@ Before retrying, the previous result, log and unfinished patches are preserved u
 or inapplicable patch blocks execution. An existing dynamic branch is reused only when
 its tip and worktree match recorded previous-attempt ownership. A branch held by another
 worktree is left for its owner.
+Stop and policy blocks also save unfinished edits and local commits. Retry preparation
+can be replayed after a restart. Once an attempt runs, its resulting work replaces the
+earlier snapshot, including when it deliberately removes all restored changes; an attempt
+that never starts retains the work waiting for it.
 
 ---
 

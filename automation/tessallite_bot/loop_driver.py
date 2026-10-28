@@ -29,7 +29,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, events, loop_adapters, loop_git, loop_questions, scenario_runs, team_names
+from . import conversation, events, loop_adapters, loop_git, loop_questions, scenario_runs, task_ledger, team_names
 from .models import ConfigError
 from .tool_registry import ADAPTER_OUTCOMES
 
@@ -141,6 +141,22 @@ class LoopDriver:
             plan_id = task["context"].get("loop_plan")
             adapter = self._adapter(task["tool"])
             if (adapter in {"gpt_bridge", "fixer_bot"} and plan_id
+                    and "loop_plan_event" not in task["context"]
+                    and "loop_plan_claim" not in task["context"]):
+                # Older versions linked execution jobs to the ledger step but
+                # did not store event/claim fields. Recover that proven owner,
+                # never a plan left in context by a different step.
+                with self.coordinator._lock:
+                    owner = task_ledger.by_source(self.coordinator.db,
+                        f"scenario:{task['run_id']}:{task['step_index']}")
+                    plan = self.coordinator.plan(plan_id)
+                    jobs = [task_ledger.by_source(self.coordinator.db, f"job:{job.id}")
+                            for job in plan.jobs] if plan else []
+                    if owner and jobs and all(job and job["parent_id"] == owner["id"] for job in jobs):
+                        facts = {"loop_plan_event": task["event"], "loop_plan_claim": task["claim_token"]}
+                        scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], facts)
+                        task["context"].update(facts)
+            if (adapter in {"gpt_bridge", "fixer_bot"} and plan_id
                     and task["context"].get("loop_plan_event") == task["event"]
                     and task["context"].get("loop_plan_claim") == task["claim_token"]
                     and self.coordinator.plan(plan_id) is not None):
@@ -211,8 +227,9 @@ class LoopDriver:
         if tip is None:
             if trust["sha"] is None:
                 return True   # first creation, with no previously recorded target
-            scenario_runs.set_trust(self.coordinator, scenario.name, project, target, trusted=False,
-                                    sha=trust["sha"], reason="previously recorded integration branch was deleted")
+            if trust["trusted"] or trust["reason"] != "previously recorded integration branch was deleted":
+                scenario_runs.set_trust(self.coordinator, scenario.name, project, target, trusted=False,
+                                        sha=trust["sha"], reason="previously recorded integration branch was deleted")
             key = f"integration_missing:{scenario.name}:{project}"
             with self.coordinator._lock:
                 if not conversation.state_get(self.coordinator.db, key):

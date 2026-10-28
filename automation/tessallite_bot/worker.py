@@ -252,6 +252,16 @@ def _end_job_processes(sweep: dict[str, Any], worker_cfg: dict[str, Any]) -> dic
     return report
 
 
+class WorkerStopped(BaseException):
+    """A requested Stop must finish collecting evidence before the worker exits."""
+
+
+def _stop_worker(*_: Any) -> None:
+    # Further TERM signals must not interrupt saving work or writing the result.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise WorkerStopped()
+
+
 def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
     """Run the job described by ``payload`` and return the result document."""
     job_dir = Path(job_dir).expanduser().resolve()
@@ -263,6 +273,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
     git_cfg = payload.get("git") or {}
     worker_cfg = payload.get("worker") or {}
     agent_cfg = payload.get("agent") or {}
+    writes = bool(payload.get("writes"))
 
     result: dict[str, Any] = {
         "plan_id": payload.get("plan_id"),
@@ -280,6 +291,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         "started_utc": _now(),
         "finished_utc": None,
         "attempt": int(payload.get("attempt", 0)),
+        "agent_started": False,
     }
 
     def record(argv: list[str], exit_code: int, output: str = "") -> None:
@@ -320,7 +332,6 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         code, branch = _git(repo, "rev-parse", "--abbrev-ref", "HEAD")
         record(["git", "-C", repo, "rev-parse", "--abbrev-ref", "HEAD"], code, branch)
         wanted_branch = payload.get("branch")
-        writes = bool(payload.get("writes"))
         mode_allows_main = bool(payload.get("mode_allows_main"))
         branch_policy = payload.get("branch_policy") or {}
         # fail closed: main is protected even when the payload carries no list
@@ -586,6 +597,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         sweep["roots"] = [own_space or workdir]
         if worker_cfg.get("remove_job_containers", True):
             sweep["containers"] = job_sweep.running_containers()
+        result["agent_started"] = True
         run = run_agent(agent, context, cwd=workdir, env={job_sweep.MARKER: sweep["token"]})
         result["cleanup"] = _end_job_processes(sweep, worker_cfg)
         record(["<agent>", agent.name], run.exit_code, run.stderr[-2000:])
@@ -749,35 +761,45 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
                                      int(worker_cfg.get("wip_patch_max_bytes", 5_000_000)))
         result["finished_utc"] = _now()
         return result
+    except WorkerStopped:
+        result["state"] = "STOPPED"
+        result["error"] = "worker stopped at the owner's request"
+        result["finished_utc"] = _now()
+        return result
     except Exception as exc:  # pragma: no cover - defensive
         result["state"] = "FAILED"
         result["error"] = f"{type(exc).__name__}: {exc}"
         result["finished_utc"] = _now()
         return result
     finally:
+        if signal.getsignal(signal.SIGTERM) is _stop_worker:
+            # The execution has ended. A late Stop must not interrupt artifact
+            # capture, worktree cleanup or the terminal result write in main.
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
         if sweep.get("token") and "cleanup" not in result:
             # the agent did not end normally (an error, or Stop): its processes still go
             result["cleanup"] = _end_job_processes(sweep, worker_cfg)
-        if result.get("state") == "FAILED" and result.get("worktree") and writes and "wip" not in result:
-            # Exceptions during result collection must preserve work just like an
-            # agent failure, before cleanup can remove the dedicated worktree.
+        if result.get("state") in {"FAILED", "BLOCKED", "STOPPED"} and result.get("worktree") and writes:
+            # Policy blocks, Stop and collection errors all preserve both work
+            # and branch identity before cleanup can remove the worktree.
             code, end_sha = _git(workdir, "rev-parse", "HEAD")
             if code == 0:
                 result["end_sha"] = end_sha
                 result["branch"] = _git(workdir, "branch", "--show-current")[1]
-            try:
-                result["wip"] = save_wip(workdir, result.get("start_sha"), job_dir,
-                                         int(worker_cfg.get("wip_patch_max_bytes", 5_000_000)))
-            except Exception as exc:
-                result["wip"] = {"error": f"unfinished work could not be saved: {exc}"}
+            if "wip" not in result:
+                try:
+                    result["wip"] = save_wip(workdir, result.get("start_sha"), job_dir,
+                                             int(worker_cfg.get("wip_patch_max_bytes", 5_000_000)))
+                except Exception as exc:
+                    result["wip"] = {"error": f"unfinished work could not be saved: {exc}"}
         _release_lock(handle)
         # a finished job's worktree is removed, never by force: git refuses to remove one
         # with uncommitted or untracked changes.  A failed job's worktree goes as well once
         # its work is saved in wip.patch (or it had none); kept only when saving failed.
         saved = "wip" in result and not (result.get("wip") or {}).get("error")
-        removable = result.get("state") == "DONE" or (result.get("state") == "FAILED" and saved)
+        removable = result.get("state") == "DONE" or (result.get("state") in {"FAILED", "BLOCKED", "STOPPED"} and saved)
         if payload.get("cleanup_worktree") and result.get("worktree") and removable:
-            force = ["--force"] if result.get("state") == "FAILED" else []
+            force = ["--force"] if result.get("state") != "DONE" else []
             code, out = _git(repo, "worktree", "remove", *force, result["worktree"])
             if code != 0:
                 # git drops its record first; files a container wrote as root can then stop the
@@ -813,7 +835,7 @@ def main(argv: list[str] | None = None) -> int:
     job_dir = job_dir.resolve()
 
     # Stop sends TERM to the worker's group: end through `finally`, so the job's processes go too
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    signal.signal(signal.SIGTERM, _stop_worker)
     result = execute_job(payload, job_dir)
     result_file = job_dir / (payload.get("worker", {}).get("result_file") or "result.json")
     _write_result(result, result_file)

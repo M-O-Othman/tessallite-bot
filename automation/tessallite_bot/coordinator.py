@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import re
 import shlex
 import sqlite3
@@ -31,6 +32,7 @@ from .agents import args_with_model
 from .branches import protected_set, protected_write_allowed, render_branch_name
 from .config import Config, ConfigError, MachineConfig
 from .machine_awake import KeepAwake
+from .models import valid_plan_id
 from .planner import PlanInterpretation, PlannedJob, interpret_plan, validate_jobs, valid_job_id
 
 __all__ = ["Coordinator", "JobView", "PlanView"]
@@ -248,7 +250,7 @@ class Coordinator:
 
     # -- plans -----------------------------------------------------------
     def plan_dir(self, plan_id: str) -> Path:
-        if not valid_job_id(plan_id):
+        if not valid_plan_id(plan_id):
             raise ConfigError(f"invalid plan id {plan_id!r}")
         folder = self.config.paths.plans_dir / plan_id
         if folder.is_symlink() or folder.resolve().parent != self.config.paths.plans_dir.resolve():
@@ -935,6 +937,28 @@ class Coordinator:
     def _prepare_retry(self, plan: PlanView, job: JobView, previous: dict[str, Any] | None) -> None:
         """Verify and preserve the previous attempt before any worker can overwrite it."""
         folder = self._job_dir(plan.id, job.short_id)
+        archive = folder / "attempts" / str(job.attempt)
+        prepared = archive / "prepared.json"
+
+        def atomic_json(path: Path, value: Any) -> None:
+            temporary = path.with_suffix(".json.tmp")
+            temporary.write_text(json.dumps(value), encoding="utf-8")
+            os.replace(temporary, path)
+
+        def activate(evidence: dict[str, Any]) -> None:
+            for name, key in (("resume.json", "resume"), ("previous-attempt.json", "identity")):
+                if evidence[key] is None:
+                    (folder / name).unlink(missing_ok=True)
+                else:
+                    atomic_json(folder / name, evidence[key])
+            for name in ("result.json", "agent.log", "wip.patch", "wip-head.patch"):
+                (folder / name).unlink(missing_ok=True)
+
+        if prepared.is_file():
+            # The receipt was published before active files changed. A restart
+            # before the DB attempt increment replays exactly that preparation.
+            activate(json.loads(prepared.read_text(encoding="utf-8")))
+            return
         previous = previous or {}
         wip = previous.get("wip") or {}
         if wip.get("error"):
@@ -959,7 +983,6 @@ class Coordinator:
         resume = verified(wip) if wip.get("patch") else None
         if resume and job.branch_rule == "dynamic" and wip.get("head"):
             resume["head"] = verified(wip["head"])
-        archive = folder / "attempts" / str(job.attempt)
         archive.mkdir(parents=True, exist_ok=True)
         for name in ("result.json", "agent.log", "wip.patch", "wip-head.patch", "resume.json", "previous-attempt.json", "retry-error.txt"):
             source = folder / name
@@ -968,16 +991,23 @@ class Coordinator:
                 target = archive / name
                 if target.exists() and target.read_bytes() != source.read_bytes():
                     raise ConfigError("retry archive already contains different evidence")
-                target.write_bytes(source.read_bytes())
-        if resume is not None:
-            (folder / "resume.json").write_text(json.dumps(resume), encoding="utf-8")
+                temporary = target.with_suffix(target.suffix + ".tmp")
+                temporary.write_bytes(source.read_bytes())
+                os.replace(temporary, target)
+        # A worker that ran owns the new work snapshot, including an empty one.
+        # Dispatch/preflight failures retain the input they have not consumed.
+        executed = previous.get("agent_started") or "agent_exit_code" in previous or any(
+            command.get("argv", [])[:1] == ["<agent>"] for command in previous.get("commands", []))
+        if resume is None and not executed:
+            resume = self._resume_work(plan, job)
+        identity = self._previous_attempt(plan, job)
         # Record the previous attempt's actual branch identity, not just its requested name.
         if previous.get("worktree") and previous.get("end_sha"):
             identity = {key: previous.get(key) for key in
                         ("plan_id", "job_id", "machine", "branch", "worktree", "end_sha", "attempt")}
-            (folder / "previous-attempt.json").write_text(json.dumps(identity), encoding="utf-8")
-        for name in ("result.json", "agent.log", "wip.patch", "wip-head.patch"):
-            (folder / name).unlink(missing_ok=True)
+        evidence = {"resume": resume, "identity": identity}
+        atomic_json(prepared, evidence)
+        activate(evidence)
 
     def _dispatch(self, plan: PlanView, job: JobView, machine: MachineConfig | None = None) -> str | None:
         """Dispatch one job; return an error message when it could not start."""
@@ -1615,6 +1645,19 @@ class Coordinator:
              "operator": j.operator, "purpose": j.purpose}
             for j in plan.jobs]}, authorized_text)
         checked_by_id = {j.id: j for j in checked}
+        constraints = self.constraints(plan_id)
+        saved_plans.apply_constraints(self.config, checked, constraints)
+        original = {str(j.get("id")): j for j in self._interpreted(plan).get("jobs", []) if isinstance(j, dict)}
+        for job in plan.jobs:
+            validated = checked_by_id.get(job.short_id)
+            if validated and validated.branch_rule == "dynamic" and job.branch:
+                # Legacy saved-plan validation could label a rejected fixed
+                # branch dynamic. Only a genuinely derived name may be reused.
+                self._resolve_dynamic_branch(plan_id, validated, constraints)
+                if (validated.branch != job.branch
+                        or original.get(job.short_id, {}).get("branch") not in (None, "", "null")):
+                    validated.problems.append("the recorded branch is not an authorized dynamic branch")
+                validated.branch = None
         self.db.execute("UPDATE plans SET state = 'RUNNING' WHERE id = ?", (plan_id,))
         resumed: list[str] = []
         for job in plan.jobs:
@@ -1623,7 +1666,9 @@ class Coordinator:
             previous = self.job_result(job)
             # A saved terminal result is stronger evidence than the old PID, which
             # can still be exiting or can have been recycled by the operating system.
-            finished = job.state in {"FAILED", "BLOCKED"} or (previous or {}).get("state") in TERMINAL_STATES
+            prepared = self._job_dir(plan.id, job.short_id) / "attempts" / str(job.attempt) / "prepared.json"
+            finished = (job.state in {"FAILED", "BLOCKED"}
+                        or (previous or {}).get("state") in TERMINAL_STATES or prepared.is_file())
             if not finished and job.remote_pid:
                 if self._collect_job_result(plan, job):
                     current = self.db.execute("SELECT * FROM jobs WHERE id = ?", (job.id,)).fetchone()
@@ -1657,9 +1702,9 @@ class Coordinator:
                 self._event("job_blocked", job, plan_id, error="; ".join(problems))
                 resumed.append(f"{job.id} (blocked by current validation or saved work)")
                 continue
-            branch = job.branch
+            branch = job.branch if validated.branch_rule == "dynamic" else validated.branch
             if validated.branch_rule == "dynamic" and not branch:
-                self._resolve_dynamic_branch(plan_id, validated, self.constraints(plan_id))
+                self._resolve_dynamic_branch(plan_id, validated, constraints)
                 branch = validated.branch
                 if validated.problems:
                     self.db.execute("UPDATE jobs SET state = 'BLOCKED' WHERE id = ?", (job.id,))
