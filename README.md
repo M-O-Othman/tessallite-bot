@@ -62,8 +62,9 @@ designs a routine with you; "add branch my-task to the loop" queues a branch. A 
 only while its switch is on (Routines panel).
 
 The Chief of Staff attends every merge into the integration branch: it resolves a
-straightforward conflict without a new review of the branch, and asks you about a deep one (keep
-a side per file, or send the branch back for a change you describe). A converged branch is never
+straightforward conflict without a new review of the branch, and asks you about a deep one on one
+card per branch (let it reconcile both sides, keep one side for every file, or send the branch
+back for a change you describe). A converged branch is never
 reviewed again in full; its open findings follow it to the integration branch, which is trusted,
 and takes the next merge, only once it has converged.
 

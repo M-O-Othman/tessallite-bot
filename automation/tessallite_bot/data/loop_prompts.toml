@@ -91,6 +91,8 @@ machine_set_aside_seconds = 900
 # After max_fixer_questions answers on one step the owner is asked.
 fixer_question_chars = 4000
 max_fixer_questions = 3
+# the end of a fixer's question shown to the owner and in the Chief's facts, in characters
+owner_question_chars = 1200
 # Branches that have already spent fix cycles in the loop go before new ones: the priority is the
 # number of fixes pushed after a review, and it starts again from 0 every
 # priority_reset_after_cycles cycles, so no branch keeps the lead for ever.
@@ -473,19 +475,43 @@ Answer with one JSON object and nothing else:
 List every conflicted file in "files".
 """
 
+# Added to chief_merge when the owner let the Chief of Staff reconcile the deep files of the
+# branch (merge_owner.reconcile).  Placeholders: {files} {branch} {target}
+chief_merge_reconcile = """
+The owner asked you to reconcile these files, which an earlier attempt called deep:
+{files}
+For each of them, write the result that keeps what {branch} meant and what {target} meant
+(read both sides' history and the documents that govern that code when they differ), stage
+it, and treat it as straightforward in your answer.  You may change these files even where git
+merged them without a conflict.  Run the focused tests of every file you changed; they must
+pass.  Answer owner_decision only for a file where both intents cannot hold together, and
+say why in that file's "why".
+"""
+
 # The owner's decision cards around merging (merge_owner.py).  Placeholders as named.
 [merge_owner]
-# one card per deep file: {branch} {target} {file} {why} {branch_side} {integration_side}
-deep_file = """
-**{branch}** and **{target}** change `{file}` in ways that contradict each other: {why}
+# one card per branch for all its deep files: {branch} {target} {chief} {count} {files} {reason}
+deep_files = """
+Merging **{branch}** into **{target}** met {count} file(s) where the two sides contradict each other:
 
-- {branch}: {branch_side}
-- {target}: {integration_side}
+{files}
 
-Which version should the merge keep?
+{reason}
+
+How should the merge go on?
 """
-keep_branch = "Keep {branch}'s version"
-keep_integration = "Keep {target}'s version"
+# one line per deep file on that card: {file} {why} {branch_side} {integration_side} {branch} {target}
+deep_line = "- `{file}`: {why} ({branch}: {branch_side} {target}: {integration_side})"
+# the files past files_shown: {count}
+deep_more = "- and {count} more file(s)"
+files_shown = 12
+# each note (why, either side) is cut to this many characters on the card and in the Chief's facts
+note_chars = 220
+reconcile = "Let {chief} reconcile both sides in the merge"
+keep_branch_all = "Keep {branch}'s version of every file"
+keep_integration_all = "Keep {target}'s version of every file"
+# after "reconcile": {branch} {chief}
+reconciling = "{chief} merges **{branch}** again and reconciles both sides of each file; the review of the integration branch after the merge checks the result."
 send_back = "Send {branch} back for a change"
 # after "Send back": the owner writes the change in the chat
 ask_change = "What should change on **{branch}**? Describe it in your next message and I will send it to a fixer; the merge waits for it."

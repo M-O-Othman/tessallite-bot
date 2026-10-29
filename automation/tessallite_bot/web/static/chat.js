@@ -77,7 +77,7 @@ function decisionButtons(entry) {
   const decision = entry.decision || {};
   if (decision.resolved) {
     const chosen = (decision.options || []).find(o => o.id === decision.resolved.choice);
-    return `<div class="decision-done">${esc(chosen ? chosen.label : 'Answered')}</div>`;
+    return `<div class="decision-done">${esc(chosen ? chosen.label : (decision.resolved.note || 'Answered'))}</div>`;
   }
   return `<div class="decision-actions">${(decision.options || []).map((o, i) =>
     `<button class="${i === 0 ? 'primary' : 'ghost'}" data-decision="${entry.id}" data-choice="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`;

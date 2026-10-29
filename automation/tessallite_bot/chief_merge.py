@@ -11,6 +11,10 @@ Software then checks the Chief's work before it commits and pushes: no unmerged 
 conflict marker is left, no file outside the conflicted and owner-decided ones changed, an
 owner-decided file is exactly the chosen side, and a conflict the Chief resolved passed its
 focused tests.  Prompt: data/loop_prompts.toml [prompts] chief_merge.
+
+When the owner lets the Chief reconcile a branch's deep files (``merge_reconcile``), the Chief
+resolves those too, keeping both intents, and may change them even where git merged them
+without a conflict; the same checks then apply, and the integration branch's review follows.
 """
 from __future__ import annotations
 
@@ -46,6 +50,7 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
     if not sha:
         raise ConfigError("the run has not recorded which state of the branch to merge")
     decided = {f: side for f, side in (task["context"].get("merge_resolutions") or {}).items() if side in SIDES}
+    reconcile = [f for f in task["context"].get("merge_reconcile") or [] if f not in decided]
     repo = loop_git.local_checkout(config, task["project"])
     work = config.paths.local_work_dir / "merges" / f"{task['run_id']}-{uuid.uuid4().hex[:8]}"
     merge = None
@@ -53,19 +58,20 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
         merge = loop_git.open_merge(config, task["project"], repo, work, source_branch=task["branch"],
                                     source_sha=sha, target=scenario.integration_branch)
         facts = {"target": merge.target, "source_sha": sha, "start_sha": merge.start, "created": merge.created,
-                 "conflicts": merge.conflicted, "overlap": merge.overlap, "decided": decided}
+                 "conflicts": merge.conflicted, "overlap": merge.overlap, "decided": decided,
+                 "reconciled": reconcile}
         if merge.already_merged:
             return {**facts, "merged_sha": merge.start, "note": "the integration branch already has this commit"}
         for path, side in decided.items():
             loop_git.take_side(merge, path, side)
         guarded = {p: e for p, e in loop_git.index_entries(merge).items()
-                   if p not in merge.conflicted and p not in decided}
-        verdict = _ask_chief(coordinator, task, merge, decided)
+                   if p not in merge.conflicted and p not in decided and p not in reconcile}
+        verdict = _ask_chief(coordinator, task, merge, decided, reconcile)
         facts.update(record=verdict["record"], tests=verdict["tests"], reason=verdict["reason"])
-        deep = _deep_files(verdict, merge.conflicted, decided)
+        deep = [] if reconcile and verdict["outcome"] == "merged" else _deep_files(verdict, merge.conflicted, decided)
         if deep:
             return {**facts, "owner_decision": True, "files": deep}
-        problem = _check(merge, guarded, decided, verdict)
+        problem = _check(merge, guarded, decided, verdict, bool(reconcile))
         if problem:
             # the Chief could not settle it cleanly: the owner decides, nothing is merged
             return {**facts, "owner_decision": True, "reason": problem,
@@ -80,7 +86,7 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
 
 
 def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_git.OpenMerge",
-               decided: dict[str, str]) -> dict[str, Any]:
+               decided: dict[str, str], reconcile: list[str]) -> dict[str, Any]:
     config = coordinator.config
 
     def listed(paths) -> str:
@@ -92,6 +98,9 @@ def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_gi
         decided=listed(f"{p} ({side})" for p, side in sorted(decided.items())),
         project_rules=config.repository(task["project"]).instructions.strip() or "None.",
         governing_files=", ".join(config.worker.governing_files) or "the repository's governing files")
+    if reconcile:
+        prompt += "\n" + loop_adapters._render("chief_merge_reconcile", files=listed(reconcile),
+                                               branch=task["branch"], target=merge.target)
     folder = config.paths.local_work_dir / "merge-decisions" / uuid.uuid4().hex
     folder.mkdir(parents=True, mode=0o700)
     (folder / "prompt.txt").write_text(prompt, encoding="utf-8")
@@ -145,7 +154,7 @@ def _unclassified(path: str, why: str) -> dict[str, str]:
 
 
 def _check(merge: "loop_git.OpenMerge", guarded: dict[str, tuple[str, str, str]], decided: dict[str, str],
-           verdict: dict[str, Any]) -> str:
+           verdict: dict[str, Any], reconciled: bool = False) -> str:
     """What is wrong with the Chief's resolution, or '' when software may commit it."""
     entries = loop_git.index_entries(merge)
     open_paths = sorted(p for p, (_, _, stage) in entries.items() if stage != "0")
@@ -165,7 +174,7 @@ def _check(merge: "loop_git.OpenMerge", guarded: dict[str, tuple[str, str, str]]
     for path, side in decided.items():
         if (entries.get(path) or (None, None))[1] != loop_git.blob(merge, side, path):
             return f"{path} is not the {side} version the owner chose"
-    if set(merge.conflicted) - set(decided) and not verdict["tests"]["passed"]:
+    if (reconciled or set(merge.conflicted) - set(decided)) and not verdict["tests"]["passed"]:
         return "the focused tests of the resolved files did not pass" + (
             f": {verdict['tests']['summary']}" if verdict["tests"]["summary"] else "")
     return ""

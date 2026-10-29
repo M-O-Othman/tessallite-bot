@@ -20,7 +20,7 @@ from .planner import _extract_json
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["ask_chief", "ask_owner", "owner_answer"]
+__all__ = ["ask_chief", "ask_owner", "owner_answer", "asked", "waiting"]
 
 CONFIDENT = "high"
 NO_CHANGE = "none"
@@ -69,6 +69,32 @@ def ask_chief(coordinator: "Coordinator", task: dict[str, Any], bot_name: str, q
     return verdict
 
 
+def asked(question: str) -> str:
+    """The question without the STEP lines the fixer reports its work in: they come last in its
+    message and pushed the question itself off the card (29 Oct)."""
+    lines = [line for line in question.splitlines() if not loop_adapters.STEP_LINE.match(line)]
+    return "\n".join(lines).strip()
+
+
+def waiting(coordinator: "Coordinator", project: str | None) -> list[dict[str, Any]]:
+    """Fixers' questions waiting for the owner (facts for the Chief of Staff)."""
+    chars = int(loop_adapters.settings()["owner_question_chars"])
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT id FROM scenario_runs WHERE state = 'PAUSED' "
+            "AND json_extract(context_json, '$.fixer_question') IS NOT NULL"
+            + (" AND project = ?" if project else ""), (project,) if project else ()).fetchall()
+    found = []
+    for row in rows:
+        run = scenario_runs.get(coordinator, row["id"])
+        held = run["context"]["fixer_question"]
+        chief = held.get("chief") or {}
+        found.append({"run_id": run["id"], "branch": run["subject"],
+                      "question": asked(str(held.get("question") or ""))[-chars:],
+                      "options": chief.get("options", []), "why_the_owner": chief.get("reason", "")[:400]})
+    return found
+
+
 def ask_owner(coordinator: "Coordinator", task: dict[str, Any], bot_name: str,
               question: str, verdict: dict[str, Any]) -> None:
     """A decision card: the Chief's options as buttons; the run waits for the choice."""
@@ -79,8 +105,9 @@ def ask_owner(coordinator: "Coordinator", task: dict[str, Any], bot_name: str,
     why = verdict.get("reason") or "The Chief of Staff could not settle it from the project's documents."
     if verdict.get("change") not in (None, "", NO_CHANGE):
         why += f" The answer would change the {verdict['change']}."
+    shown = asked(question)[-int(loop_adapters.settings()["owner_question_chars"]):]
     text = (f"**{bot_name}** stopped on **{task['branch']}** before pushing and asks:\n\n"
-            f"> {question[-1200:].replace(chr(10), chr(10) + '> ')}\n\n{why}\n\nWhich answer should it follow?")
+            f"> {shown.replace(chr(10), chr(10) + '> ')}\n\n{why}\n\nWhich answer should it follow?")
     with coordinator._lock:
         conversation.append(coordinator.db, task["project"], "decision", text, decision={"options": [
             {"id": f"a{i}", "label": option[:200],

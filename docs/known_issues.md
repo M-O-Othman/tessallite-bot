@@ -1,3 +1,32 @@
+## FIXED (2026-10-29): one merge card per deep file flooded the chat; the Chief could not see them
+
+- Between 04:48 and 05:10 five converged branches met deep conflicts merging into
+  integration-work, and the Chief posted 28 decision cards, one per file
+  (`merge_owner.ask_files`). Asked about them at 06:30, the Chief said the records omitted the
+  conflict details: the facts held file names only, and the whole facts text was cut at a
+  hard-coded 16000 characters (`web/chief_front.py`), with the merge decisions near its end.
+- Fixed: one card per branch listing every deep file with its notes; buttons let the Chief
+  reconcile both sides in the merge (`merge_owner.reconcile`, `chief_merge` with
+  `merge_reconcile`, prompt `chief_merge_reconcile`), keep one side for every file
+  (`choose_all`) or send the branch back. The notes are kept on the run and are in the Chief's
+  facts; what waits for the owner comes first in the facts, and the cut lengths are
+  `[facts] recorded_chars` and `routine_chars` in `data/chief_prompts.toml`. The open cards on
+  linuxOX were regrouped by `deploy/migrations/2026-10-29-one-merge-card-per-branch.py`.
+  Guards: `test_the_owner_keeps_a_side_and_the_chief_merges_without_a_review`,
+  `test_the_owner_lets_the_chief_reconcile_the_deep_files_in_the_merge`,
+  `test_a_deep_file_the_owner_lets_the_chief_reconcile_is_merged_once_its_tests_pass`.
+
+## FIXED (2026-10-29): a fixer's question card showed its STEP lines, not the question
+
+- At 02:54 Faza3's question on issue-group-22-DRILL-REST reached the owner as
+  "l or configure the `issue` CLI ..." followed by 15 STEP lines: the card showed the last 1200
+  characters of the fixer's message, and the STEP report (added 28 Oct) comes last. The Chief's
+  facts did not list fixers' questions at all, so at 04:28 it said the question was missing.
+- Fixed: `loop_questions.asked()` drops STEP lines (they are recorded on the task) before the
+  card and the facts take the end of the question (`owner_question_chars` in
+  `data/loop_prompts.toml`); `loop_questions.waiting()` puts the open questions in the Chief's
+  facts. Guard: `test_the_owner_and_the_chief_see_the_question_not_the_step_lines_after_it`.
+
 ## FIXED: the web tests used the live service's state folder for their test machine
 
 `tests/test_web.py` gave its `localtest` machine no `remote_state_dir`, so it defaulted to

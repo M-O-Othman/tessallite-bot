@@ -1,9 +1,11 @@
 """The owner's decisions around a merge into the integration branch (owner, 28 Oct 2026).
 
-* A deep conflict: one decision card per file.  The owner keeps the branch's version or the
-  integration branch's, or sends the branch back for a change they describe.  The run waits at
-  its merge step; when every file is decided it is queued again and the Chief of Staff completes
-  the merge with those sides.  A change sends it on the merge step's ``change_requested`` outcome
+* A deep conflict: one decision card per branch, naming every deep file (28 Oct: a card per
+  file put 28 cards in the chat for five merges).  The owner lets the Chief of Staff reconcile
+  both sides in the merge, keeps the branch's or the integration branch's version of every
+  file, or sends the branch back for a change they describe.  The run waits at its merge step;
+  once decided it is queued again and the Chief of Staff completes the merge.  ``choose``
+  still settles one file (the cards posted before the change).  A change sends it on the merge step's ``change_requested`` outcome
   (a fixer makes only that change; then only the change is reviewed).
 * The integration branch that has not converged in ``max_integration_cycles`` fix rounds: the
   owner trusts it as it is, or gives it another round.
@@ -19,7 +21,7 @@ from . import conversation, events, loop_adapters, scenario_runs
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["ask_files", "choose", "request_change", "change_pending", "waiting", "ask_not_converged",
+__all__ = ["ask_files", "choose", "choose_all", "reconcile", "request_change", "change_pending", "waiting", "ask_not_converged",
            "another_round", "trust_as_is"]
 
 CHANGE_OUTCOME = "change_requested"
@@ -35,27 +37,38 @@ def _say(coordinator: "Coordinator", project: str, kind: str, text: str, **extra
         coordinator.db.commit()
 
 
+def _note(item: dict[str, Any], chars: int) -> dict[str, str]:
+    return {key: str(item.get(key) or "")[:chars] for key in ("why", "branch_side", "integration_side")}
+
+
 def ask_files(coordinator: "Coordinator", task: dict[str, Any], evidence: dict[str, Any]) -> None:
-    """Record the open question on the claimed run, post one card per deep file, then wait."""
+    """Record the open question on the claimed run, post one card for all its deep files, then wait."""
     texts = _texts()
     target, branch = evidence["target"], task["branch"]
     files = evidence["files"]
+    chars = int(texts["note_chars"])
     scenario_runs.attach(coordinator, task["run_id"], task["claim_token"], {"merge_question": {
         "files": [f["file"] for f in files], "reason": evidence.get("reason", ""),
-        "source_sha": evidence.get("source_sha"), "target_sha": evidence.get("start_sha")}})
-    names = {"branch": branch, "target": target}
-    for item in files:
-        _say(coordinator, task["project"], "decision", texts["deep_file"].strip().format(
-            branch=branch, target=target, file=item["file"], why=item.get("why") or evidence.get("reason", ""),
-            branch_side=item.get("branch_side", ""), integration_side=item.get("integration_side", "")),
-            decision={"options": [
-                {"id": "branch", "label": texts["keep_branch"].format(**names)[:200], "action": {
-                    "type": "merge_side", "run_id": task["run_id"], "file": item["file"], "side": "branch"}},
-                {"id": "integration", "label": texts["keep_integration"].format(**names)[:200], "action": {
-                    "type": "merge_side", "run_id": task["run_id"], "file": item["file"], "side": "integration"}},
-                {"id": "change", "label": texts["send_back"].format(**names)[:200], "action": {
-                    "type": "merge_change", "run_id": task["run_id"]}},
-            ]}, details={"branch": branch, "file": item["file"], "run_id": task["run_id"]})
+        "notes": {f["file"]: _note(f, chars) for f in files},
+        "source_sha": evidence.get("source_sha"), "target_sha": evidence.get("start_sha")}, "merge_reconcile": None})
+    names = {"branch": branch, "target": target, "chief": coordinator.config.chief.display_name}
+    shown = int(texts["files_shown"])
+    lines = [texts["deep_line"].strip().format(file=f["file"], **_note(f, chars), **names) for f in files[:shown]]
+    if len(files) > shown:
+        lines.append(texts["deep_more"].strip().format(count=len(files) - shown))
+    run_id = task["run_id"]
+    _say(coordinator, task["project"], "decision", texts["deep_files"].strip().format(
+        count=len(files), files="\n".join(lines), reason=evidence.get("reason") or "", **names),
+        decision={"options": [
+            {"id": "reconcile", "label": texts["reconcile"].format(**names)[:200],
+             "action": {"type": "merge_reconcile", "run_id": run_id}},
+            {"id": "branch", "label": texts["keep_branch_all"].format(**names)[:200],
+             "action": {"type": "merge_side_all", "run_id": run_id, "side": "branch"}},
+            {"id": "integration", "label": texts["keep_integration_all"].format(**names)[:200],
+             "action": {"type": "merge_side_all", "run_id": run_id, "side": "integration"}},
+            {"id": "change", "label": texts["send_back"].format(**names)[:200],
+             "action": {"type": "merge_change", "run_id": run_id}},
+        ]}, details={"branch": branch, "files": [f["file"] for f in files], "run_id": run_id})
     scenario_runs.pause(coordinator, task["run_id"], task["claim_token"],
                         "waiting for the owner to decide the merge conflict")
     with coordinator._lock:
@@ -89,6 +102,27 @@ def choose(coordinator: "Coordinator", run_id: int, path: str, side: str) -> str
         scenario_runs.requeue(coordinator, run_id, {"merge_resolutions": chosen, "merge_question": None})
         rest = texts["left_none"].format(branch=run["subject"])
     return texts["recorded"].format(file=path, left=rest)
+
+
+def choose_all(coordinator: "Coordinator", run_id: int, side: str) -> str:
+    """The owner kept one side of every file still open; the merge goes ahead with them."""
+    if side not in ("branch", "integration"):
+        raise ValueError("a side is the branch's or the integration branch's")
+    run = _waiting_run(coordinator, run_id)
+    chosen = {**{f: side for f in run["context"]["merge_question"]["files"]},
+              **(run["context"].get("merge_resolutions") or {})}
+    scenario_runs.requeue(coordinator, run_id, {"merge_resolutions": chosen, "merge_question": None})
+    return _texts()["left_none"].format(branch=run["subject"])
+
+
+def reconcile(coordinator: "Coordinator", run_id: int) -> str:
+    """The owner let the Chief of Staff reconcile the deep files in the merge, keeping both intents;
+    the integration branch's review after the merge checks the result."""
+    run = _waiting_run(coordinator, run_id)
+    question = run["context"]["merge_question"]
+    open_files = [f for f in question["files"] if f not in (run["context"].get("merge_resolutions") or {})]
+    scenario_runs.requeue(coordinator, run_id, {"merge_reconcile": open_files, "merge_question": None})
+    return _texts()["reconciling"].format(branch=run["subject"], chief=coordinator.config.chief.display_name)
 
 
 def change_pending(coordinator: "Coordinator", run_id: int) -> str:
@@ -125,8 +159,10 @@ def waiting(coordinator: "Coordinator", project: str | None) -> list[dict[str, A
         run = scenario_runs.get(coordinator, row["id"])
         question = run["context"]["merge_question"]
         decided = run["context"].get("merge_resolutions") or {}
+        notes = question.get("notes") or {}
         found.append({"run_id": run["id"], "branch": run["subject"],
                       "files_waiting": [f for f in question["files"] if f not in decided],
+                      "notes": {f: notes[f] for f in question["files"] if f in notes and f not in decided},
                       "reason": question.get("reason", "")})
     return found
 

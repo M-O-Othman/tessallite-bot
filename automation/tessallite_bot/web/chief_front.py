@@ -38,8 +38,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import (config_watch, conversation, merge_owner, roles, routine_design, routines, scenario_runs,
-               settings_change, team_names)
+from .. import (config_watch, conversation, loop_questions, merge_owner, roles, routine_design, routines,
+               scenario_runs, settings_change, team_names)
 from ..config import ConfigError
 from ..loop_adapters import ProviderError, retry_at
 from ..content import load_toml
@@ -84,7 +84,11 @@ def pending(coordinator: "Coordinator", project: str | None) -> bool:
 # -- facts ---------------------------------------------------------------------
 
 def _facts(coordinator: "Coordinator", project: str | None) -> dict[str, Any]:
-    facts = _snapshot(coordinator, project)
+    # what waits for the owner comes first: the prompt cuts the facts at a length
+    facts = {"merge_decisions": merge_owner.waiting(coordinator, project),
+             "fixer_questions": loop_questions.waiting(coordinator, project),
+             "held_runs": scenario_runs.held(coordinator, project)}
+    facts.update(_snapshot(coordinator, project))
     cfg = coordinator.config
     facts["bot_models"] = [{
         "bot": bot.display_name, "preferred_harness": cfg.operator_harness(bot),
@@ -98,9 +102,6 @@ def _facts(coordinator: "Coordinator", project: str | None) -> dict[str, Any]:
         {k: r[k] for k in ("id", "title", "state", "queued", "running", "blocked")}
         for r in routines.rows(coordinator, project)
     ]
-    # waiting for the owner: a merge decision; or for a provider's limit to end
-    facts["merge_decisions"] = merge_owner.waiting(coordinator, project)
-    facts["held_runs"] = scenario_runs.held(coordinator, project)
     return facts
 
 
@@ -134,14 +135,14 @@ def _prompt(coordinator: "Coordinator", project: str | None, message: str, sourc
         + "\n\nRECENT CONVERSATION (oldest first):\n"
         + json.dumps(_history(coordinator, project), ensure_ascii=False)
         + "\n\nRECORDED FACTS:\n"
-        + json.dumps(_facts(coordinator, project), ensure_ascii=False, default=str)[:16000]
+        + json.dumps(_facts(coordinator, project), ensure_ascii=False, default=str)[:int(limits["recorded_chars"])]
         + "\n\nFINISHED WORK (newest first; each job's own final report and the branches it pushed):\n"
         + json.dumps(finished_work(coordinator, project, int(limits["finished_jobs"]), int(limits["report_chars"])),
                      ensure_ascii=False, default=str)
         + "\n\nSETTINGS (current values by table; change them with change_settings):\n"
         + json.dumps(settings_change.view(coordinator), ensure_ascii=False, default=str)
         + "\n\nROUTINE BUILDING (tools, their outcomes, and the routines that exist):\n"
-        + json.dumps(_routine_facts(coordinator, project), ensure_ascii=False, default=str)[:12000]
+        + json.dumps(_routine_facts(coordinator, project), ensure_ascii=False, default=str)[:int(limits["routine_chars"])]
         + "\n\n" + _header(source, prompts) + "\n" + message
     )
 

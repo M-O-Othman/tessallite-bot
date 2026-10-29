@@ -29,9 +29,9 @@ class QuestionCase(LoopCase):
         scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha=SHA, start_event="fix")
         self.task = scenario_runs.claim(self.coordinator, "fixer")
 
-    def answer(self, verdict):
+    def answer(self, verdict, question=QUESTION):
         with mock.patch.object(loop_questions, "ask_chief", return_value=verdict):
-            self.driver._answer_question(self.task, {"question": QUESTION, "bot": "ada", "plan_id": "P-1",
+            self.driver._answer_question(self.task, {"question": question, "bot": "ada", "plan_id": "P-1",
                                                      "wip": {"patch": "/x/wip.patch", "base_sha": SHA}})
         return scenario_runs.get(self.coordinator, self.task["run_id"])
 
@@ -62,6 +62,17 @@ class TestFixerQuestions(QuestionCase):
         self.assertEqual(run["state"], "QUEUED")
         self.assertEqual(run["context"]["fixer_answer"], {"question": QUESTION, "answer": "Keep the scope",
                                                           "by": "the owner"})
+
+    def test_the_owner_and_the_chief_see_the_question_not_the_step_lines_after_it(self):
+        from tessallite_bot.web import chief_front
+        steps = "".join(f"\nSTEP fix F{i}: done - moved the validator before the early return" for i in range(40))
+        self.answer({"answer": "", "options": ["Keep the scope"], "reason": "No rule covers it.",
+                     "needs_owner": True}, question=QUESTION + steps)
+        card = [e for e in conversation.entries(self.coordinator.db, "default") if e["kind"] == "decision"][-1]
+        self.assertIn("Should I widen the scope?", card["text"])
+        self.assertNotIn("STEP fix", card["text"])
+        waiting = chief_front._facts(self.coordinator, "default")["fixer_questions"]
+        self.assertEqual((waiting[0]["question"], waiting[0]["options"]), (QUESTION, ["Keep the scope"]))
 
     def test_the_next_fix_prompt_carries_the_question_and_the_answer(self):
         report = self.tmp / "report.md"

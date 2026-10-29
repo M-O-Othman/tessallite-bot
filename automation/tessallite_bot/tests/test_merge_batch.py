@@ -141,17 +141,32 @@ class TestDeepConflicts(LoopCase):
         fake = DeepWork({"loop-integration": ["waived"]})
         self.run_driver(fake, passes=4)
         self.assertEqual(self.states()["task-a"], ("PAUSED", "merge"))
+        self.assertEqual(len(self.cards()), 1, "one card for the branch, not one per file")
         card = self.cards()[-1]
         self.assertIn("app/models.py", card["text"])
+        self.assertIn("rounds up", card["text"])
         actions = [o["action"] for o in card["decision"]["options"]]
-        self.assertEqual([a["type"] for a in actions], ["merge_side", "merge_side", "merge_change"])
-        said = merge_owner.choose(self.coordinator, self.run["id"], "app/models.py", "integration")
+        self.assertEqual([a["type"] for a in actions],
+                         ["merge_reconcile", "merge_side_all", "merge_side_all", "merge_change"])
+        said = merge_owner.choose_all(self.coordinator, self.run["id"], "integration")
         self.assertIn("merging it now", said)
         self.run_driver(fake)
         self.assertEqual(fake.merged, ["task-a"])
         self.assertEqual(fake.seen[-1], {"app/models.py": "integration"})
         self.assertEqual(self.states()["task-a"], ("DONE", "merge"))
         self.assertEqual([b for b, _ in fake.reviewed if b == "task-a"], [], "a converged branch is not reviewed")
+
+    def test_the_owner_lets_the_chief_reconcile_the_deep_files_in_the_merge(self):
+        from tessallite_bot.web import chief_actions
+        fake = DeepWork({"loop-integration": ["waived"]})
+        self.run_driver(fake, passes=4)
+        chief_actions.carry_out(self.coordinator, "default", self.cards()[-1]["decision"]["options"][0]["action"])
+        contexts = []
+        merge = fake.merge
+        fake.merge = lambda coordinator, task: contexts.append(dict(task["context"])) or merge(coordinator, task)
+        self.run_driver(fake)
+        self.assertEqual(contexts[0]["merge_reconcile"], ["app/models.py"])
+        self.assertEqual((fake.merged, self.states()["task-a"]), (["task-a"], ("DONE", "merge")))
 
     def test_a_change_the_owner_asks_for_goes_to_a_fixer_then_only_the_change_is_reviewed(self):
         fake = DeepWork({"task-a": ["ready"], "loop-integration": ["waived"]})
@@ -171,7 +186,8 @@ class TestDeepConflicts(LoopCase):
         self.run_driver(fake, passes=4)
         facts = chief_front._facts(self.coordinator, "default")
         self.assertEqual(facts["merge_decisions"][0]["files_waiting"], ["app/models.py"])
-        change = self.cards()[-1]["decision"]["options"][2]["action"]
+        self.assertEqual(facts["merge_decisions"][0]["notes"]["app/models.py"]["branch_side"], "rounds up")
+        change = self.cards()[-1]["decision"]["options"][3]["action"]
         chief_actions.carry_out(self.coordinator, "default", change)
         said = test_loop.conversation_entries(self.coordinator)[-1]["text"]
         self.assertIn("Describe it", said)

@@ -66,6 +66,10 @@ actions = """
     the owner describes a change for it instead of keeping a side, propose this.  The owner
     confirms with a button; a fixer makes only that change, only the change is reviewed, then
     you merge it.
+    Each entry carries notes per file (why it is deep, what each side does): use them when the
+    owner asks about the conflict.  The owner's card offers to let you reconcile both sides.
+    fixer_questions are Bots' questions waiting for the owner's choice on a card: quote the
+    question and the options when the owner asks what is waiting; do not say it is missing.
 {"type": "prepare_branch", "branch": "<new branch name>", "from": "<existing branch>", "routine": "<routine id, optional>"}
     Create a new working branch as an exact copy of an existing one and add it to a routine
     (for example "run the workday loop on lite-version as a benchmark": a copy keeps the
@@ -156,6 +160,10 @@ Building a routine with the owner:
 [facts]
 finished_jobs = 8
 report_chars = 700
+# the most characters of recorded facts and of routine facts in the prompt; a cut JSON text
+# hid the merge decisions at the end of the facts (29 Oct)
+recorded_chars = 32000
+routine_chars = 12000
 
 # Limits of an ask_owner question card.
 [ask_owner]
