@@ -37,6 +37,7 @@ intro = "Worker hosts. Each machine is reached by its host name over SSH (or run
     { key = "python", type = "text", label = "Python command" },
     { key = "remote_shell", type = "select", label = "Shell on the machine", options = ["posix", "windows-wsl"], help = "windows-wsl: a Windows host whose SSH opens cmd.exe; commands run in WSL bash." },
     { key = "worker_launch", type = "select", label = "How jobs are started", options = ["setsid", "systemd-user"], help = "systemd-user: each job runs as a systemd user unit, so it survives the end of the SSH session. Needed on Windows (WSL), where the session's end stops its processes; WSL must run systemd." },
+    { key = "path_prepend", type = "list", label = "Folders added to PATH for jobs", help = "Full paths put before PATH when a job starts, such as /home/me/.local/bin. A job started over SSH does not read the login profile, so tools installed there are not found otherwise." },
     { key = "keep_awake", type = "bool", label = "Keep it awake while jobs run", help = "Holds an SSH session open while it has work. Needed on Windows (WSL), which stops a distro it considers idle; on by default there." },
     { key = "remote_state_dir", type = "text", label = "State folder on the machine" },
   ]

@@ -528,6 +528,11 @@ records only; nothing is started, stopped or changed until it can answer properl
   limit, least loaded first.
 * Only one job writes a given branch at a time, across all plans and machines.
 
+A job's worker is started by an SSH command, which does not read the login profile
+(`~/.profile`), so folders it adds to PATH, such as `~/.local/bin`, are missing. List such
+folders, as full paths, in the machine's `path_prepend` (Settings, Machines: "Folders added to
+PATH for jobs"); the worker puts them before PATH. On cleo this makes the `issue` CLI found.
+
 A Windows machine reached through SSH runs commands in WSL (`remote_shell = "windows-wsl"`).
 WSL stops the processes an SSH session started once the session ends, so such a machine needs
 `worker_launch = "systemd-user"` (Settings, Machines: How jobs are started): each job then runs

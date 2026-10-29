@@ -183,19 +183,22 @@ def _start_command(machine: MachineConfig, folder: str, unit: str) -> str:
     agent it started together.
     """
     run = f"{shlex.quote(machine.python)} worker.py --payload payload.json < /dev/null > agent.log 2>&1"
+    # set before either launch, so both the worker and systemd-run's --setenv=PATH see it
+    path = "".join(f"{shlex.quote(d)}:" for d in machine.path_prepend)
+    folder_cd = f"cd {shlex.quote(folder)} || exit 1; " + (f'export PATH={path}"$PATH"; ' if path else "")
     if machine.worker_launch == "systemd-user":
         # a transient user unit belongs to the user's systemd, not to the SSH session, so the
         # session's end cannot stop it (WSL stops the session's own processes, setsid or not);
         # PATH is passed on because the unit does not start from the login shell
         unit = re.sub(r"[^A-Za-z0-9_.-]", "-", unit)
-        return (f"cd {shlex.quote(folder)} || exit 1; "
+        return (f"{folder_cd}"
                 f"systemd-run --user --collect --quiet --unit={unit} --setenv=PATH "
                 f"-p WorkingDirectory={shlex.quote(folder)} /bin/sh -c {shlex.quote('exec ' + run)} "
                 f"&& systemctl --user show -p MainPID --value {unit}")
     # "cd || exit;" and not "cd &&": with "&&" the "&" backgrounds the whole list in a subshell
     # that holds the SSH channel open until the worker ends (the start then times out) and "$!"
     # names that subshell instead of the worker.
-    return f"cd {shlex.quote(folder)} || exit 1; nohup setsid {run} & echo $!"
+    return f"{folder_cd}nohup setsid {run} & echo $!"
 
 
 class Coordinator:

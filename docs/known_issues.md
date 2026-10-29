@@ -1,3 +1,12 @@
+## FIXED (2026-10-29): Bots on remote machines did not find tools in ~/.local/bin
+
+- At 02:54 Faza3 on cleo reported "the `issue` CLI is not installed", so no Issue Hub record
+  was updated. It is installed at `/home/oz/.local/bin/issue`, but the worker starts through
+  a non-login SSH command (`coordinator._start_command`) whose PATH lacks `~/.local/bin`
+  (cleo's `.profile` adds it only for login shells).
+- Fixed: a machine's `path_prepend` folders go before PATH for both launch kinds; cleo has
+  `path_prepend = ["/home/oz/.local/bin"]`. Guard: `tests/test_worker_start.py`.
+
 ## FIXED (2026-10-29): the stop test could read the agent's pid file before it was written
 
 - `TestStop.test_stop_ends_the_worker_and_the_agent_it_started` failed once in a full parallel
