@@ -210,7 +210,11 @@ def _earlier_review(context: dict[str, Any], cfg: dict[str, Any]) -> str:
     if not path or not Path(path).is_file():
         return ""
     report = Path(path).read_text(encoding="utf-8", errors="replace")[:int(cfg["earlier_report_chars"])]
-    return _render("earlier_review", previous_sha=context.get("review_base") or "", report=report)
+    kept = context.get("out_of_scope") or {}
+    findings = "\n".join(f"- {key}: {note}" for key, note in sorted(kept.items()))
+    out_of_scope = _render("earlier_out_of_scope", findings=findings) if kept else ""
+    return _render("earlier_review", previous_sha=context.get("review_base") or "", report=report,
+                   out_of_scope=out_of_scope)
 
 
 def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str:
@@ -236,9 +240,11 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
         review = current_review(coordinator, task)
         report = (Path(review["report_path"]).read_text(encoding="utf-8", errors="replace") if review
                   else settings()["prompts"]["fix_no_report"].strip())
+        handout = task["context"].get("handout")
         text = _render("fix", bot=operator.display_name, branch=task["branch"], repository=task["project"],
                        task=task["task"], blocking=blocking, report=report,
-                       project_rules=rules, hub_records=_records_note(coordinator, task))
+                       project_rules=rules, hub_records=_records_note(coordinator, task),
+                       handout=_render("fix_handout", handout=handout) if handout else "")
     answered = task["context"].get("fixer_answer")
     if answered:
         # the previous attempt's question and the answer it was given (Chief of Staff or owner)
@@ -313,6 +319,8 @@ def _hand_on(coordinator: "Coordinator", plan_id: str, saved: dict[str, Any] | N
     (folder / "resume.json").write_text(json.dumps(resume), encoding="utf-8")
 
 
+OUT_OF_SCOPE_LINE = re.compile(r"^\s*OUT_OF_SCOPE:\s*(\S+)\s+(.*?)\s*$", re.MULTILINE)
+HANDOUT = re.compile(r"^\s*HANDOUT:\s*$(.*)", re.MULTILINE | re.DOTALL)
 STEP_LINE = re.compile(r"^\s*STEP\s+(.+?):\s*(done|failed|skipped)\b\s*(?:-\s*)?(.*)$", re.IGNORECASE | re.MULTILINE)
 
 
@@ -435,6 +443,7 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
     facts = {"head_sha": pushed, "report_path": None, "counts": None, "resume_from": None,
              "fixer_question": None, "fixer_answer": None, "owner_change": None,
              "cycles": int(task["context"].get("cycles", 0)) + 1}
+    facts.update(_handed_on(task["context"], str(result.get("agent_message") or "")))
     if reviewed:
         # the next review covers the fix only, with the report it answers; measuring the whole
         # branch again every round made each review larger than the last
@@ -442,6 +451,22 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
         facts.update(review_base=reviewed, previous_report=None if task["context"].get("owner_change")
                      else task["context"].get("report_path"))
     return True, evidence, facts
+
+
+def _handed_on(context: dict[str, Any], message: str) -> dict[str, Any]:
+    """What a fix round passes on: the product findings it left in the tracker as outside the
+    branch (the next review does not count them against it) and its handout for the next fixer
+    (owner, 29 Oct: share the handout, not the context)."""
+    facts: dict[str, Any] = {}
+    kept = dict(context.get("out_of_scope") or {})
+    for match in OUT_OF_SCOPE_LINE.finditer(message):
+        kept[match.group(1).strip()[:40]] = match.group(2).strip()[:400]
+    if kept:
+        facts["out_of_scope"] = kept
+    handout = HANDOUT.search(message)
+    if handout and handout.group(1).strip():
+        facts["handout"] = handout.group(1).strip()[:int(settings().get("handout_chars", 3000))]
+    return facts
 
 
 def _pushed_before_time_ran_out(coordinator: "Coordinator", task: dict[str, Any], result: dict[str, Any]) -> bool:

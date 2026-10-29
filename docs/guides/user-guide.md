@@ -257,6 +257,15 @@ the reason; **Discard changes** goes back to the saved routine.
    with it and reports again any of its findings that the fix did not remove, so reviews stay
    small and a pasted diff stays within `max_diff_chars`. A step that succeeds has all its
    attempts again the next time the run reaches it.
+7. A product finding outside the branch's task (the code it names came from another group's
+   work) is registered in the issue tracker as outside the branch. A small one the fixer fixes
+   too; otherwise it stays in the tracker and the fixer names it on an `OUT_OF_SCOPE:` line.
+   The next review is told those findings are kept in the tracker and does not count them
+   against the branch again, unless the branch's new commits made one worse. A CI, test or
+   test-fixture problem is never out of scope: the fixer fixes it on the spot (owner, 29 Oct).
+8. Each fixer ends with a short handout (`HANDOUT:`, at most 25 lines): what it fixed and how
+   it proved it, what it left in the tracker, what remains. The next fixer of the branch gets
+   that handout, not the previous fixer's whole context (`handout_chars`, default 3000).
 
 **Findings go to the issue tracker when the review is read.** When a project names its Issue
 Hub project (`issue_hub_project`, and `issue_hub_repository` when it differs; Settings,

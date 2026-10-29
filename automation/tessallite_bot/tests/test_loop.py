@@ -588,6 +588,46 @@ class TestGitFacts(LoopCase):
         self.assertNotIn("+integrated.txt", sent["text"], "the reviewed change is not reviewed again")
         self.assertIn("Earlier finding", sent["text"])
 
+    def test_a_fix_round_hands_on_its_out_of_scope_findings_and_its_handout(self):
+        # owner, 29 Oct: a product finding left in the tracker is not counted against the branch
+        # again, and the next fixer gets the previous fixer's handout, not its context
+        _git("checkout", "-B", "loop-integration", "main", cwd=self.repo)
+        reviewed = self._commit(self.repo, "integrated.txt")
+        fixed = self._commit(self.repo, "fix.txt")
+        _git("push", "origin", "loop-integration", cwd=self.repo)
+        report = self.tmp / "report.md"
+        report.write_text("- [HIGH] F7: other.py:1 - Inherited finding.\n")
+        message = ("STEP fix: done - fixed F1\n"
+                   "OUT_OF_SCOPE: F7 Bug-12810 - Group 12 calculation context, commit 1ac1b26\n"
+                   "HANDOUT:\nF1 fixed in fix.txt, proved by test_fix.\nF7 left in the tracker.\n")
+        task = {"run_id": 1, "project": "default", "branch": "loop-integration", "scenario": "loop",
+                "tool": "review", "task": "Review",
+                "context": {"integration": True, "head_sha": reviewed, "report_path": str(report)}}
+        plan = SimpleNamespace(state="DONE", jobs=[SimpleNamespace(operator="ada")])
+        checkout = mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo))
+        with mock.patch.object(self.coordinator, "plan", lambda _id: plan), checkout, \
+                mock.patch.object(self.coordinator, "job_result",
+                                  lambda _j: {"end_sha": fixed, "agent_message": message}):
+            ok, evidence, facts = loop_adapters.collect_fix(self.coordinator, "P-1", task)
+        self.assertTrue(ok, evidence)
+        self.assertEqual(facts["out_of_scope"], {"F7": "Bug-12810 - Group 12 calculation context, commit 1ac1b26"})
+        self.assertEqual(facts["handout"], "F1 fixed in fix.txt, proved by test_fix.\nF7 left in the tracker.")
+
+        task["context"].update(facts)
+        repository = SimpleNamespace(base_branch="main", review_by="diff", review_repository="", remote_url="",
+                                     instructions="", issue_hub_project="")
+        sent = []
+        with mock.patch.object(type(self.config), "repository", lambda _self, name: repository), checkout, \
+                mock.patch.object(loop_adapters, "_start_plan",
+                                  lambda coordinator, project, text, job: sent.append(text) or "P2"):
+            loop_adapters.start_review(self.coordinator, task)
+            loop_adapters.start_fix(self.coordinator, task, "ada")
+        self.assertIn("outside this branch's task", sent[0])
+        self.assertIn("- F7: Bug-12810", sent[0])
+        self.assertIn("Handout from the previous fixer", sent[1])
+        self.assertIn("F7 left in the tracker.", sent[1])
+        self.assertIn("OUT_OF_SCOPE:", sent[1], "the fixer is told how to report a finding it leaves")
+
     def test_after_a_fix_a_branch_review_covers_the_fix_and_its_first_review_the_whole_branch(self):
         fixed = self._commit(self.repo, "fix.txt", "task-one")
         _git("push", "origin", "task-one", cwd=self.repo)

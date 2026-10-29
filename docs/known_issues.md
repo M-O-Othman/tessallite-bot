@@ -9,6 +9,28 @@
   facts (`[merge_activity]` in `data/loop_prompts.toml`). Guard:
   `test_the_chief_in_the_chat_sees_what_its_running_merge_is_doing`.
 
+## FIXED (2026-10-29): the tessallite loop merged 9 branches in 3.5 days
+
+Measured from the loop's records, 26-29 Oct: 98 branch reviews, 73 fix rounds, 9 merges;
+252 h queued for a review, 292 h in fix rounds; 33 reviews and 362 h after a branch had first
+converged. Causes and outcome:
+
+- Converged branches reviewed again: a merge conflict sent the branch to a fixer, who merged
+  the integration branch in, and the branch was reviewed again, often finding HIGHs in the
+  absorbed code; OPTIMIZER converged three times. Removed with the attended merge (28 Oct)
+  and the Chief finishing merges itself (aa44252); no such review since 28 Oct 16:00.
+- An out-of-scope finding never cleared: the fixer registered it as another group's work, the
+  next review reported it again, and the Chief sent the branch back (DRILL-REST: F7 and F8 for
+  six rounds, four of them pushing only notes). Fixed: `OUT_OF_SCOPE:` lines are kept in the
+  run and the next review does not count them; small ones are fixed; CI and test-fixture
+  problems are always fixed on the spot. Guard:
+  `test_a_fix_round_hands_on_its_out_of_scope_findings_and_its_handout`.
+- Fixers rotated without context: the next fixer now gets the previous fixer's handout.
+- Open, not changed: 23 of 148 review jobs and 52 of 177 fix jobs stopped without a result
+  (provider usage limits, an unsupported model name on 26 Oct, timeouts, machine alex
+  unreachable); 5 commits were reviewed to completion twice. The integration gate (merges wait
+  for a trusted integration branch) stays as the owner's safety rule.
+
 ## FIXED (2026-10-29): a merge that needed one more file went to the owner as ten contradictions
 
 - 14:52: Elkabeer resolved issue-group-23-OPTIMIZER's 10 conflicts and added
