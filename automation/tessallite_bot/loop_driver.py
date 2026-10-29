@@ -267,9 +267,28 @@ class LoopDriver:
             return bool(scenario.policy and scenario.policy.merge_in_batches) and merge_batch.may_merge(
                 self.coordinator, scenario, project, self._integration_tip(project, target))
         tip = self._integration_tip(project, target)
-        if tip is None:
-            return True   # the integration branch does not exist yet: the merge creates it
         trust = scenario_runs.trust(self.coordinator, scenario.name, project, target)
+        missing_key = f"integration_missing:{scenario.name}:{project}"
+        if tip is None:
+            if trust["sha"] is None:
+                return True   # the integration branch does not exist yet: the merge creates it
+            # it existed and was deleted: never recreate it from the base branch (ported from
+            # bot-integration); tell the owner once
+            if trust["trusted"]:
+                scenario_runs.set_trust(self.coordinator, scenario.name, project, target, trusted=False,
+                                        sha=trust["sha"], reason="the integration branch was deleted")
+            with self.coordinator._lock:
+                if not conversation.state_get(self.coordinator.db, missing_key):
+                    conversation.append(self.coordinator.db, project, "chief",
+                                        f"**{target}** was deleted after the loop recorded it. Merges into it "
+                                        "are stopped until it is restored and enrolled for review.")
+                    conversation.state_set(self.coordinator.db, missing_key, "1")
+                    self.coordinator.db.commit()
+            return False
+        with self.coordinator._lock:
+            if conversation.state_get(self.coordinator.db, missing_key):
+                conversation.state_set(self.coordinator.db, missing_key, "")
+                self.coordinator.db.commit()
         if trust["sha"] is None:
             self._ask_for_baseline(scenario.name, project, target)
             return False

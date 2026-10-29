@@ -273,6 +273,20 @@ class TestConflicts(AttendedMerge):
         steps = task_ledger.get(self.coordinator.db, work["id"])["steps"]
         self.assertEqual([s["step"] for s in steps], ["resolve b.txt", "run focused tests"])
 
+    def test_a_target_deleted_during_the_merge_is_not_recreated(self):
+        # ported from bot-integration: the push is a compare-and-swap on the tip the merge started
+        # from; an ordinary push would recreate a branch deleted meanwhile
+        def resolve_while_the_target_is_deleted(cwd):
+            (Path(cwd) / "b.txt").write_text("integration\ntask\n")
+            _git("add", "b.txt", cwd=Path(cwd))
+            _git("push", "-q", "origin", "--delete", "loop-integration", cwd=self.repo)
+        self.edits = resolve_while_the_target_is_deleted
+        self.answers = [self.merged(files=[{"file": "b.txt", "kind": "straightforward"}],
+                                    tests={"run": "pytest", "passed": True, "summary": "ok"})]
+        with self.assertRaises(ConfigError):
+            self.attend()
+        self.assertIsNone(self.remote("loop-integration"))
+
     def test_the_owners_side_is_taken_exactly(self):
         self.answers = [self.merged()]
         result = self.attend(context={"merge_resolutions": {"b.txt": "integration"}})

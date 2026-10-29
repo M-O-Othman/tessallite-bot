@@ -226,6 +226,25 @@ class TestPlannerOutput(ConfigDrivenTestCase):
         self.assertEqual(jobs, [])
         self.assertTrue(problems)
 
+    def test_an_unsafe_job_id_is_refused_and_a_dependency_cycle_blocks_its_jobs(self):
+        # ported from bot-integration: ids become folder names; a cycle could never start
+        config = self.load()
+        plan_text = "On alpha use the fake agent to read the issues."
+        for bad in ("../escape", "amendments", "planner-2", "a" * 81):
+            with self.subTest(job_id=bad):
+                payload = self.planner_payload()
+                payload["jobs"][0]["id"] = bad
+                jobs, problems = planner_module.validate_jobs(config, payload, plan_text)
+                self.assertEqual(jobs, [])
+                self.assertTrue(any("invalid job id" in p for p in problems))
+        payload = self.planner_payload()
+        second = dict(payload["jobs"][0], id="J2", depends_on=["J1"])
+        payload["jobs"][0]["depends_on"] = ["J2"]
+        payload["jobs"].append(second)
+        jobs, problems = planner_module.validate_jobs(config, payload, plan_text)
+        self.assertEqual([j.state for j in jobs], ["BLOCKED", "BLOCKED"])
+        self.assertTrue(any("dependency cycle involving J1, J2" in p for p in problems))
+
     def test_a_job_the_request_does_not_allow_is_blocked(self):
         allowed = "On alpha use the fake agent to read the issues."
         cases = [({}, "no machine named here", "does not mention machine"),

@@ -196,7 +196,7 @@ def unstaged(merge: OpenMerge) -> list[str]:
 
 
 def commit_and_push(merge: OpenMerge, message: str) -> str:
-    """Commit the attended merge, check its parents, and push without force."""
+    """Commit the attended merge, check its parents, and push it only onto the tip it started from."""
     work = str(merge.work)
     if merge.already_merged:
         return merge.start
@@ -205,7 +205,15 @@ def commit_and_push(merge: OpenMerge, message: str) -> str:
     parents = _must(work, "rev-list", "--parents", "-n", "1", merged).split()[1:]
     if parents != [merge.start, merge.source_sha]:
         raise ConfigError("the merge commit's parents are not the integration tip and the reviewed commit")
-    _must(work, "push", "origin", f"HEAD:refs/heads/{merge.target}")
+    # compare-and-swap on the exact tip the merge started from: a branch deleted, rewound or
+    # moved during the merge is refused, never recreated or overwritten (ported from bot-integration)
+    if not merge.created and not is_ancestor(work, merge.start, merged):
+        raise ConfigError(f"the merge into {merge.target} is not a fast-forward of its tip")
+    lease = "" if merge.created else merge.start
+    code, out = _git(work, "push", f"--force-with-lease=refs/heads/{merge.target}:{lease}",
+                     "origin", f"HEAD:refs/heads/{merge.target}")
+    if code != 0:
+        raise ConfigError(f"{merge.target} changed during the merge or refused the push: {out[-400:]}")
     return merged
 
 

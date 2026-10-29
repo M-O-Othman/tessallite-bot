@@ -412,6 +412,10 @@ class Coordinator:
             "UPDATE plans SET revision = revision + 1 WHERE id = ?", (plan_id,)
         )
         self._insert_jobs(plan_id, interpretation.jobs, avoid_existing=True)
+        if plan.state in {"DONE", "FAILED", "BLOCKED"} and interpretation.jobs:
+            # an amendment with new work reopens a finished plan (ported from bot-integration)
+            self.db.execute("UPDATE plans SET state = 'RUNNING' WHERE id = ?", (plan_id,))
+            self._sync_plan_state(plan)
         self.db.commit()
         return self.plan(plan_id), interpretation
 

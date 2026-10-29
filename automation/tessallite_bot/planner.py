@@ -212,6 +212,19 @@ def _mentions(text: str, needle: str) -> bool:
     return needle.lower() in text.lower()
 
 
+def valid_job_id(value: str) -> bool:
+    """A job id is one bounded path component: it becomes a folder name and a key after a colon."""
+    return value not in {".", ".."} and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", value) is not None
+
+
+def reserved_job_id(value: str) -> bool:
+    """Names a plan folder already uses for its own files."""
+    return value.casefold() in {
+        "original-workplan.md", "constraints.json", "interpreted-jobs.json", "passes.json",
+        "interpretation-error.txt", "followup-error.txt", "amendments", "reviews", "planner",
+    } or value.casefold().startswith("planner-")
+
+
 def validate_jobs(
     config: Config,
     payload: dict[str, Any],
@@ -234,6 +247,11 @@ def validate_jobs(
             problems.append(f"job #{index + 1} is not an object")
             continue
         job_id = str(raw_job.get("id") or f"J{index + 1}")
+        # the planner's ids come from a model and become folder names (ported from bot-integration)
+        if not valid_job_id(job_id) or reserved_job_id(job_id):
+            problems.append(f"invalid job id {job_id!r}: use a safe 1-80 character path component "
+                            "that is not reserved for plan metadata")
+            continue
         if job_id in seen_ids:
             problems.append(f"duplicate job id {job_id!r}")
             continue
@@ -460,6 +478,26 @@ def validate_jobs(
                 conflict=conflict,
             )
         )
+
+    # a dependency cycle blocks every job in it (ported from bot-integration)
+    known = {job.id for job in jobs}
+    graph = {job.id: set(job.depends_on) & known for job in jobs}
+    ready = [key for key, deps in graph.items() if not deps]
+    while ready:
+        done = ready.pop()
+        graph.pop(done)
+        for key, deps in graph.items():
+            if done in deps:
+                deps.discard(done)
+                if not deps:
+                    ready.append(key)
+    if graph:
+        reason = "dependency cycle involving " + ", ".join(sorted(graph))
+        problems.append(reason)
+        for job in jobs:
+            if job.id in graph:
+                job.state = "BLOCKED"
+                job.problems.append(reason)
 
     if len(jobs) > config.validation.max_jobs_per_plan:
         problems.append(

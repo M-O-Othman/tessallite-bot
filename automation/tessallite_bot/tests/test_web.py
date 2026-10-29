@@ -235,6 +235,16 @@ class TestWebAPI(unittest.TestCase):
         self.assertEqual(len(data["amendments"]), 1)
         self.assertEqual(data["amendments"][0]["name"], "001.md")
 
+    def test_an_amendment_with_new_work_reopens_a_finished_plan(self):
+        # ported from bot-integration: otherwise the amendment's jobs sit in a plan marked DONE
+        plan_id = self.client.post("/api/plans", json={"plan_text": "read issues on localtest"}).json()["plan"]["id"]
+        coordinator = self.client.app.state.coordinator
+        coordinator.db.execute("UPDATE plans SET state = 'DONE' WHERE id = ?", (plan_id,))
+        coordinator.db.execute("UPDATE jobs SET state = 'DONE' WHERE plan_id = ?", (plan_id,))
+        coordinator.db.commit()
+        data = self.client.post(f"/api/plans/{plan_id}/amend", json={"amendment_text": "check logs on localtest"}).json()["plan"]
+        self.assertNotEqual(data["state"], "DONE")
+
     def test_no_client_can_drive_the_scheduler_or_routine_steps(self):
         # the service schedules itself; a page or script cannot tick, claim or complete
         self.assertIn(self.client.post("/api/coordinator/tick").status_code, (404, 405))

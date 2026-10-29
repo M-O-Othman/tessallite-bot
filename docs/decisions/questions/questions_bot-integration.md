@@ -1,6 +1,6 @@
 # bot-integration: what to keep (28 Oct 2026)
 
-Status: open, for the owner.
+Status: answered 29 Oct 2026 (Q1); Q2 under assessment.
 
 `origin/bot-integration` is 11 commits (27-28 Oct) made by the VM 1 review loop on the bot's own
 code: 1,730 lines of product code, 4,140 lines of tests and 190 lines of review notes, against
@@ -42,3 +42,17 @@ new code, and each fix added more of it; the loop did not converge.
 
 VM 1 stays paused. Its only open run is run 9 (bot-integration, at the Chief's integration
 decision); resuming it starts another fix round on this branch.
+
+## Owner's answer (29 Oct 2026)
+
+"ok , port only into main , then marge main into bot-integratio (override) so that next work on
+bot integration start at stable stage , then validate the jobs to see if it is worthy of retry"
+
+- Q1: A. Ported onto main: job id check (planner), dependency cycles block their jobs (unknown
+  dependencies already did), an amendment with new work reopens a finished plan, the merge
+  push is a compare-and-swap on the tip it started from (`--force-with-lease`, fast-forward
+  checked), and merges stop when a recorded integration branch was deleted. Dropped: dispatch
+  supervision, upgrade compatibility for the branch's own rounds, the start-up rewrite (defect),
+  the per-attempt archive, the symlink scans, `authorized_placements`. `bot-integration` is
+  overwritten with main.
+- Q2: assessed from the jobs that ended without a result (see below).

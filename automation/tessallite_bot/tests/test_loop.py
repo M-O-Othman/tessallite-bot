@@ -712,6 +712,19 @@ class TestRecovery(LoopCase):
         self.assertEqual((run["subject"], run["event"], run["context"]["review_base"]),
                          ("loop-integration", "integration_review", "c" * 40))
 
+    def test_a_deleted_integration_branch_stops_merges_instead_of_being_recreated(self):
+        # ported from bot-integration: a recorded integration branch that vanished is never
+        # recreated from the base branch; the owner is told once
+        candidate = {"scenario": "loop", "project": "default"}
+        scenario_runs.set_trust(self.coordinator, "loop", "default", "loop-integration",
+                                trusted=True, sha="c" * 40, reason="owner")
+        with mock.patch.object(loop_driver.LoopDriver, "_integration_tip", lambda d, p, b: None):
+            self.assertFalse(self.driver._merge_allowed(candidate))
+            self.assertFalse(self.driver._merge_allowed(candidate))
+        told = [e for e in conversation_entries(self.coordinator) if "was deleted" in e["text"]]
+        self.assertEqual(len(told), 1)
+        self.assertFalse(scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")["trusted"])
+
     def test_a_branch_that_moved_after_review_goes_back_to_review_LOOP_8(self):
         scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
         task = self.claim()
