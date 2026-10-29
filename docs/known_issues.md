@@ -9,6 +9,19 @@
   facts (`[merge_activity]` in `data/loop_prompts.toml`). Guard:
   `test_the_chief_in_the_chat_sees_what_its_running_merge_is_doing`.
 
+## FIXED (2026-10-29): a merge died an hour in on a prompt written for newer code
+
+- 16:15: the issue-group-13-EVIDENCE merge (started 15:17 on aa44252) failed with
+  `KeyError: 'progress_file'` and was released to start again. e1ec319 was committed while it
+  ran; its loop_prompts.toml added the `{progress_file}` placeholder, the running service read
+  the changed file at once (content files reload on change), and the old code rendered the
+  repair prompt without that value. An hour of merge work was lost.
+- Fixed: `content.pin_code` pins the commit the service runs (service_state.record_running);
+  while the checkout is that commit a changed file is read at once, but once a newer commit is
+  checked out the service keeps what it read until it restarts onto it. Shipped data files are
+  read at start. Guard:
+  `test_a_file_committed_for_newer_code_waits_for_the_restart_and_an_edit_does_not`.
+
 ## FIXED (2026-10-29): the Chief in the chat could not follow a running merge
 
 - The owner asked about the merge of issue-group-13-EVIDENCE; the Chief answered from the

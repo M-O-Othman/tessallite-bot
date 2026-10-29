@@ -7,7 +7,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from tessallite_bot import cli, conversation, loop_driver, service_state
+from tessallite_bot import cli, content, conversation, loop_driver, service_state
 from tessallite_bot.coordinator import Coordinator
 from tessallite_bot.tests.test_loop import LoopCase
 from tessallite_bot.tests.test_web import build_test_config
@@ -103,6 +103,36 @@ class TestRoutinesWhileDrained(LoopCase):
         with unittest.mock.patch.object(driver, "_start_new", return_value=0) as start:
             driver.tick()
         start.assert_called_once()
+
+
+class TestContentPinnedToRunningCode(unittest.TestCase):
+    """29 Oct: a prompt committed for new code reached the old code running a merge (KeyError)."""
+
+    def tearDown(self):
+        content.pin_code("", lambda: "")
+
+    def test_a_file_committed_for_newer_code_waits_for_the_restart_and_an_edit_does_not(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "prompts.toml"
+            path.write_text('text = "old {a}"\n')
+            checkout = {"sha": "run1"}
+            content.pin_code("run1", lambda: checkout["sha"])
+            self.assertEqual(content.load_toml(path)["text"], "old {a}")
+            # an edit while the checkout is the running commit is read at once
+            path.write_text('text = "edited {a}"\n')
+            os.utime(path, ns=(1, 1))
+            content._PINNED["checked"] = 0.0
+            self.assertEqual(content.load_toml(path)["text"], "edited {a}")
+            # a newer commit checked out: its version waits for the restart onto it
+            checkout["sha"] = "new2"
+            path.write_text('text = "new {a} {progress_file}"\n')
+            os.utime(path, ns=(2, 2))
+            content._PINNED["checked"] = 0.0
+            self.assertEqual(content.load_toml(path)["text"], "edited {a}")
+            content.pin_code("new2", lambda: checkout["sha"])
+            self.assertEqual(content.load_toml(path)["text"], "new {a} {progress_file}")
 
 
 if __name__ == "__main__":  # pragma: no cover

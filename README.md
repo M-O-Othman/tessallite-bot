@@ -83,7 +83,8 @@ Run it as a service with [`deploy/systemd/tessallite-bot-web.service`](deploy/sy
 (see [deployment](docs/architecture/deployment.md)). Restart it with
 `tessallite-bot service drain --restart` (running work finishes first; nothing is killed), pause
 it with `--pause` and `service resume`; a restart asked while paused restarts and stays paused.
-A changed settings file is read without a restart.
+A changed settings file is read without a restart, while the checkout is the commit the service
+runs; settings and prompts committed with newer code wait for the restart onto that code.
 
 ## Tests
 

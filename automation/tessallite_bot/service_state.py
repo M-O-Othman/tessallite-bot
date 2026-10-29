@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import events
+from . import content, events
 
 if TYPE_CHECKING:
     from .config import Config
@@ -110,6 +110,10 @@ def record_running(config: "Config") -> dict[str, Any]:
         _restarted(config)
     data = {"sha": code_sha(), "pid": os.getpid(), "started_utc": datetime.now(timezone.utc).isoformat()}
     _write(_running_file(config), data)
+    # content files committed for newer code wait for the restart onto it
+    content.pin_code(data["sha"], code_sha)
+    for shipped in sorted((Path(__file__).parent / "data").glob("*.toml")):
+        content.load_toml(shipped)   # read now, while the checkout is the running commit
     return data
 
 
