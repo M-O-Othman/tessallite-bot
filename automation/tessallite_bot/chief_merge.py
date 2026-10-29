@@ -79,7 +79,7 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
         # a file git merged that the Chief rewrote needs its tests as much as a conflicted one
         rewritten = any(loop_git.index_entries(merge).get(p) != before.get(p)
                         for p in reconcile if p not in merge.conflicted)
-        problem = _check(merge, guarded, decided, verdict, rewritten)
+        problem = _check(merge, guarded, decided, verdict, rewritten, reconcile)
         if problem:
             # the Chief could not settle it cleanly: the owner decides, nothing is merged
             return {**facts, "owner_decision": True, "reason": problem,
@@ -161,14 +161,15 @@ def _unclassified(path: str, why: str) -> dict[str, str]:
 
 
 def _check(merge: "loop_git.OpenMerge", guarded: dict[str, tuple[str, str, str]], decided: dict[str, str],
-           verdict: dict[str, Any], rewritten: bool = False) -> str:
+           verdict: dict[str, Any], rewritten: bool = False, reconciled: list[str] = ()) -> str:
     """What is wrong with the Chief's resolution, or '' when software may commit it."""
     entries = loop_git.index_entries(merge)
     open_paths = sorted(p for p, (_, _, stage) in entries.items() if stage != "0")
     if open_paths:
         return f"unmerged files are left: {', '.join(open_paths[:10])}"
     changed = sorted(p for p, e in guarded.items() if entries.get(p) != e)
-    added = sorted(set(entries) - set(guarded) - set(merge.conflicted) - set(decided))
+    # files the Chief was asked to reconcile are neither guarded nor new
+    added = sorted(set(entries) - set(guarded) - set(merge.conflicted) - set(decided) - set(reconciled))
     if changed or added:
         return f"files outside the conflicts changed: {', '.join((changed + added)[:10])}"
     left = loop_git.unstaged(merge)

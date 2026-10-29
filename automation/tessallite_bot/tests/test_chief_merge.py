@@ -164,6 +164,29 @@ class TestConflicts(AttendedMerge):
         self.assertIn("Reconcile deep files too", self.prompts[-1])
         self.assertEqual(_git("show", f"{result['merged_sha']}:b.txt", cwd=self.repo), "integration and task")
 
+    def test_a_file_both_sides_changed_cleanly_may_be_reconciled_and_needs_its_tests(self):
+        # c.txt: both sides change different lines, so git merges it without a conflict
+        _git("checkout", "main", cwd=self.repo)
+        (self.repo / "c.txt").write_text("one\ntwo\nthree\n")
+        _git("add", ".", cwd=self.repo); _git("commit", "-m", "c", cwd=self.repo); _git("push", "origin", "main", cwd=self.repo)
+        for branch, text in (("loop-integration", "ONE\ntwo\nthree\n"), ("task-two", "one\ntwo\nTHREE\n")):
+            _git("checkout", "-B", branch, "main", cwd=self.repo)
+            (self.repo / "c.txt").write_text(text)
+            _git("commit", "-am", branch, cwd=self.repo); _git("push", "-f", "origin", branch, cwd=self.repo)
+        sha = _git("rev-parse", "HEAD", cwd=self.repo)
+
+        def reconcile(cwd):
+            (Path(cwd) / "c.txt").write_text("ONE\ntwo\nTHREE, both\n")
+            _git("add", "c.txt", cwd=Path(cwd))
+        self.edits = reconcile
+        deep = [{"file": "c.txt", "kind": "deep", "why": "both change the list"}]
+        self.answers = [self.merged(files=deep, tests={"run": "", "passed": False, "summary": "not run"}),
+                        self.merged(files=deep, tests={"run": "pytest", "passed": True, "summary": "ok"})]
+        self.assertIn("tests", self.attend("task-two", sha)["reason"])
+        result = self.attend("task-two", sha)
+        self.assertEqual(result["overlap"], ["c.txt"])
+        self.assertEqual(_git("show", f"{result['merged_sha']}:c.txt", cwd=self.repo), "ONE\ntwo\nTHREE, both")
+
     def test_the_owners_side_is_taken_exactly(self):
         self.answers = [self.merged()]
         result = self.attend(context={"merge_resolutions": {"b.txt": "integration"}})

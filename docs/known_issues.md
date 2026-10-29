@@ -1,3 +1,14 @@
+## FIXED (2026-10-29): a reconciled merge was refused for the files it was asked to reconcile
+
+- 12:59: Elkabeer reconciled group-32-issue-intervension (8 conflicts, 29 files checked,
+  focused suites passing), and software refused it: "files outside the conflicts changed",
+  listing files both sides had changed that git merged cleanly. `chief_merge.attend` removed
+  the reconcile files from the guarded set, and `_check` then counted every unguarded file
+  that was not conflicted as added. Introduced with `chief_reconciles_deep` (e338bc0).
+- Fixed: `_check` takes the reconcile files and counts neither them as added. Guard:
+  `test_a_file_both_sides_changed_cleanly_may_be_reconciled_and_needs_its_tests` (fails on
+  the old check).
+
 ## FIXED (2026-10-29): the owner could answer a Bot's question only with the Chief's options
 
 - Faza3's F12 question offered A or B; the owner's answer was neither (union the predicate
