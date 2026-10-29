@@ -23,16 +23,18 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import harness_limits, loop_adapters, loop_git
+from . import harness_limits, loop_adapters, loop_git, scenario_runs
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
 
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["attend"]
+__all__ = ["attend", "in_progress"]
 
 MARKER = re.compile(r"^(<{7}|>{7})( |$)", re.MULTILINE)
 SIDES = ("branch", "integration")
@@ -111,6 +113,10 @@ def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_gi
     folder = config.paths.local_work_dir / "merge-decisions" / uuid.uuid4().hex
     folder.mkdir(parents=True, mode=0o700)
     (folder / "prompt.txt").write_text(prompt, encoding="utf-8")
+    if task.get("claim_token"):
+        # where the merge's own log is, so the Chief in the chat can say what it is doing
+        scenario_runs.attach(coordinator, task["run_id"], task["claim_token"],
+                             {"merge_log": str(folder / "agent.log")})
     work = str(merge.work)
     _, run = harness_limits.run_chief(config, lambda agent: AgentContext(
         repo=work, mode="code", plan_id="merge", job_id=task["branch"],
@@ -186,3 +192,33 @@ def _check(merge: "loop_git.OpenMerge", guarded: dict[str, tuple[str, str, str]]
         return "the focused tests of the resolved files did not pass" + (
             f": {verdict['tests']['summary']}" if verdict["tests"]["summary"] else "")
     return ""
+
+
+def in_progress(coordinator: "Coordinator", project: str | None) -> list[dict[str, Any]]:
+    """Merges the Chief is attending now: since when, and the last lines of its log (facts for
+    the Chief in the chat, which otherwise sees only "running")."""
+    limits = loop_adapters.settings()["merge_activity"]
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT id FROM scenario_runs WHERE state = 'RUNNING' "
+            "AND json_extract(context_json, '$.merge_log') IS NOT NULL"
+            + (" AND project = ?" if project else ""), (project,) if project else ()).fetchall()
+    found = []
+    for row in rows:
+        run = scenario_runs.get(coordinator, row["id"])
+        log = Path(run["context"]["merge_log"])
+        lines: list[str] = []
+        if log.is_file():
+            with log.open("rb") as handle:
+                handle.seek(max(0, log.stat().st_size - int(limits["tail_bytes"])))
+                tail = handle.read().decode("utf-8", errors="replace")
+            noise = [re.compile(p) for p in limits["noise"]]
+            for line in tail.splitlines()[1:]:
+                line = re.sub(r"^\[std(?:out|err)\]\s*", "", line).strip()
+                if line and not any(n.search(line) for n in noise):
+                    lines.append(line[:300])
+        found.append({"branch": run["subject"], "run_id": run["id"], "since_utc": run["claimed_utc"],
+                      "log_updated_utc": datetime.fromtimestamp(log.stat().st_mtime, timezone.utc).isoformat()
+                      if log.is_file() else None,
+                      "latest_activity": lines[-int(limits["lines"]):]})
+    return found

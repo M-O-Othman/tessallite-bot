@@ -1,3 +1,14 @@
+## FIXED (2026-10-29): the Chief in the chat could not tell a working merge from a stalled one
+
+- 13:25 the owner asked what happened to the merge of issue-group-13-EVIDENCE; the Chief
+  said it was "still marked running, awaiting the merge tool's result". The merge agent was
+  working (26 minutes in, focused tests running, 6 failures being checked against the base
+  commit), but the chat's facts carried only the run's state.
+- Fixed: the merge records where its log is (`merge_log`), and `chief_merge.in_progress`
+  puts each attended merge's start, last log time and latest meaningful lines in the Chief's
+  facts (`[merge_activity]` in `data/loop_prompts.toml`). Guard:
+  `test_the_chief_in_the_chat_sees_what_its_running_merge_is_doing`.
+
 ## FIXED (2026-10-29): a reconciled merge was refused for the files it was asked to reconcile
 
 - 12:59: Elkabeer reconciled group-32-issue-intervension (8 conflicts, 29 files checked,

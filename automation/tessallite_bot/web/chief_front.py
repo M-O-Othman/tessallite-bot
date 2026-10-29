@@ -38,8 +38,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import (config_watch, conversation, loop_questions, merge_owner, roles, routine_design, routines,
-               scenario_runs, settings_change, team_names)
+from .. import (chief_merge, config_watch, conversation, loop_questions, merge_owner, roles, routine_design,
+               routines, scenario_runs, settings_change, team_names)
 from ..config import ConfigError
 from ..loop_adapters import ProviderError, retry_at
 from ..content import load_toml
@@ -87,7 +87,8 @@ def _facts(coordinator: "Coordinator", project: str | None) -> dict[str, Any]:
     # what waits for the owner comes first: the prompt cuts the facts at a length
     facts = {"merge_decisions": merge_owner.waiting(coordinator, project),
              "fixer_questions": loop_questions.waiting(coordinator, project),
-             "held_runs": scenario_runs.held(coordinator, project)}
+             "held_runs": scenario_runs.held(coordinator, project),
+             "merges_in_progress": chief_merge.in_progress(coordinator, project)}
     facts.update(_snapshot(coordinator, project))
     cfg = coordinator.config
     facts["bot_models"] = [{

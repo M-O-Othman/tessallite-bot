@@ -60,6 +60,22 @@ class AttendedMerge(LoopCase):
                 "reason": "clean", **extra}
 
 
+class TestMergeInProgress(LoopCase):
+    def test_the_chief_in_the_chat_sees_what_its_running_merge_is_doing(self):
+        from tessallite_bot import scenario_runs
+        from tessallite_bot.web import chief_front
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "task-a", sha="a" * 40, start_event="merge")
+        task = scenario_runs.claim(self.coordinator, "merger")
+        log = self.tmp / "agent.log"
+        log.write_text("[stderr] hook: PostToolUse\n[stderr] 6 failed, 8710 deselected in 30.87s\n"
+                       "[stderr] checking the failures on the base commit\n")
+        scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], {"merge_log": str(log)})
+        merging = chief_front._facts(self.coordinator, "default")["merges_in_progress"]
+        self.assertEqual(merging[0]["branch"], "task-a")
+        self.assertEqual(merging[0]["latest_activity"],
+                         ["6 failed, 8710 deselected in 30.87s", "checking the failures on the base commit"])
+
+
 class TestCleanMerge(AttendedMerge):
     def test_even_a_clean_merge_is_attended_then_committed_with_both_parents(self):
         self.answers = [self.merged()]

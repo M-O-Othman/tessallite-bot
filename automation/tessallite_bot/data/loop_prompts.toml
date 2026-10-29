@@ -495,6 +495,14 @@ Answer owner_decision only when, for some file, both intents cannot hold togethe
 nothing and say why in that file's "why".
 """
 
+# What the Chief in the chat is told about a merge it is attending (chief_merge.in_progress):
+# the last `lines` meaningful lines from the last `tail_bytes` of the merge's log; lines that
+# match a `noise` pattern are left out
+[merge_activity]
+tail_bytes = 20000
+lines = 12
+noise = ["^hook: ", "succeeded in \\d+ms:?$", "^exec$", "^tokens used"]
+
 # The owner's decision cards around merging (merge_owner.py).  Placeholders as named.
 [merge_owner]
 # one card per branch for all its deep files: {branch} {target} {chief} {count} {files} {reason}
