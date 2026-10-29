@@ -363,6 +363,8 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
             _change_card(coordinator, project, action)
         elif kind == "retry_held":
             _held_card(coordinator, project, action)
+        elif kind == "answer_fixer_question":
+            _fixer_answer_card(coordinator, project, action)
 
 
 def _change_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
@@ -379,6 +381,24 @@ def _change_card(coordinator: "Coordinator", project: str | None, action: dict[s
          decision={"options": [
              {"id": "yes", "label": "Send it", "action": {"type": "branch_change", "run_id": waiting[branch]["run_id"],
                                                          "change": change[:4000]}},
+             {"id": "no", "label": "Not now", "action": {"type": "none"}},
+         ]}, details={"branch": branch})
+
+
+def _fixer_answer_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """The owner answered a Bot's waiting question in their own words: confirm before it goes."""
+    branch, answer = str(action.get("branch") or "").strip(), str(action.get("answer") or "").strip()
+    waiting = {w["branch"]: w for w in loop_questions.waiting(coordinator, project)}
+    if branch not in waiting or not answer:
+        names = ", ".join(waiting) or "none"
+        say(coordinator, project, "chief", f"No Bot's question waits on a branch with that name (waiting: {names}). "
+             "Tell me the branch and your answer.")
+        return
+    say(coordinator, project, "decision",
+         f"Send this answer to the Bot on **{branch}**?\n\n> {answer[:3000].replace(chr(10), chr(10) + '> ')}",
+         decision={"options": [
+             {"id": "yes", "label": "Send it", "action": {"type": "answer_fixer", "run_id": waiting[branch]["run_id"],
+                                                         "answer": answer[:4000]}},
              {"id": "no", "label": "Not now", "action": {"type": "none"}},
          ]}, details={"branch": branch})
 

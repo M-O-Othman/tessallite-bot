@@ -486,7 +486,8 @@ progress appears in it as short event lines.
 * **Bots' roles**: "make Mira a fixer too" shows the Bot's new role list with a button.
 * **A fixer's question**: your answer goes to the fixer, and the Chief of Staff reads it too.
   When it asks for something the fixer cannot do (a role, a model, a routine switch), the
-  Chief offers that change as a card.
+  Chief offers that change as a card. You can also answer in your own words instead of
+  pressing an option: the Chief puts your whole answer on a card, and "Send it" passes it on.
 
 Plan cards have **Stop**, **Resume** and **Show details**; the details list every job by
 dependency, its report, **Approve** for a job that waits, **Stop job**, **Amend** and

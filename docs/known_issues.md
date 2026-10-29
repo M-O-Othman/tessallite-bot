@@ -1,3 +1,11 @@
+## FIXED (2026-10-29): the owner could answer a Bot's question only with the Chief's options
+
+- Faza3's F12 question offered A or B; the owner's answer was neither (union the predicate
+  variants into one pocket up to the row limit), and nothing carried free words to the Bot.
+- Fixed: the Chief's `answer_fixer_question` action drafts the owner's answer on a card; "Send
+  it" continues the waiting run with it (`chief_actions._fixer_answer_card`). Guard:
+  `test_the_owners_own_words_reach_the_fixer_after_they_confirm_them`.
+
 ## FIXED (2026-10-29): Bots on remote machines did not find tools in ~/.local/bin
 
 - At 02:54 Faza3 on cleo reported "the `issue` CLI is not installed", so no Issue Hub record

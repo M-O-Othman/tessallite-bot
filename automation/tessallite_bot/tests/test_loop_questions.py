@@ -63,6 +63,19 @@ class TestFixerQuestions(QuestionCase):
         self.assertEqual(run["context"]["fixer_answer"], {"question": QUESTION, "answer": "Keep the scope",
                                                           "by": "the owner"})
 
+    def test_the_owners_own_words_reach_the_fixer_after_they_confirm_them(self):
+        self.answer({"answer": "", "options": ["A", "B"], "reason": "No rule covers it.", "needs_owner": True})
+        chief_actions.apply(self.coordinator, "default", [{"type": "answer_fixer_question", "branch": "demo",
+                                                           "answer": "Union the candidates up to the row limit."}],
+                            "union them")
+        card = [e for e in conversation.entries(self.coordinator.db, "default") if e["kind"] == "decision"][-1]
+        self.assertIn("Union the candidates", card["text"])
+        with mock.patch("tessallite_bot.web.chief_front.respond"):
+            chief_actions.carry_out(self.coordinator, "default", card["decision"]["options"][0]["action"])
+        run = scenario_runs.get(self.coordinator, self.task["run_id"])
+        self.assertEqual((run["state"], run["context"]["fixer_answer"]["answer"]),
+                         ("QUEUED", "Union the candidates up to the row limit."))
+
     def test_the_owner_and_the_chief_see_the_question_not_the_step_lines_after_it(self):
         from tessallite_bot.web import chief_front
         steps = "".join(f"\nSTEP fix F{i}: done - moved the validator before the early return" for i in range(40))

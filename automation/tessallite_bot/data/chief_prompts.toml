@@ -70,6 +70,11 @@ actions = """
     owner asks about the conflict.  You reconcile deep conflicts in the merge; a card reaches the owner only when both sides cannot hold together.
     fixer_questions are Bots' questions waiting for the owner's choice on a card: quote the
     question and the options when the owner asks what is waiting; do not say it is missing.
+{"type": "answer_fixer_question", "branch": "<branch in fixer_questions>", "answer": "<the owner's answer, complete, in their words>"}
+    A Bot's question in fixer_questions waits for the owner.  When the owner answers it in their
+    own words instead of pressing an option, propose this with the whole answer: keep every rule
+    and reason they gave, make it clear and ordered, add nothing of your own.  The owner confirms
+    with a button; the Bot continues with it on its next attempt.
 {"type": "prepare_branch", "branch": "<new branch name>", "from": "<existing branch>", "routine": "<routine id, optional>"}
     Create a new working branch as an exact copy of an existing one and add it to a routine
     (for example "run the workday loop on lite-version as a benchmark": a copy keeps the
