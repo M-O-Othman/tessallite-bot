@@ -1,3 +1,11 @@
+## OPEN (2026-10-29): decision cards stay open after their subject is settled
+
+- linuxOX has 24 open cards from 26-28 Oct whose subject no longer waits: "Switch on the
+  tessallite loop?" (it is on), two copies of nine "Add <branch> to the tessallite loop?" cards
+  (every branch is in the loop), and two cards about alex being unreachable. Nothing retires a
+  card when what it asks about is settled another way (`conversation.resolve` is only called
+  by its own button). Not fixed yet; the owner decides whether to retire such cards.
+
 ## FIXED (2026-10-29): one merge card per deep file flooded the chat; the Chief could not see them
 
 - Between 04:48 and 05:10 five converged branches met deep conflicts merging into
