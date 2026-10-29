@@ -13,6 +13,7 @@ import sqlite3
 from typing import TYPE_CHECKING, Any
 
 from .conversation import state_get
+from .roles import can_fix
 
 if TYPE_CHECKING:
     from .config import Config
@@ -57,7 +58,7 @@ def _fixers(config: "Config", project: str | None) -> list[str]:
     names = []
     for bot in config.operators.values():
         machine = config.machines.get(bot.machine)
-        if project and not (machine and config.checkout(machine, project)):
+        if not can_fix(config, bot) or project and not (machine and config.checkout(machine, project)):
             continue
         names.append(bot.display_name + ("" if machine and machine.enabled else " (machine off)"))
     return sorted(names)

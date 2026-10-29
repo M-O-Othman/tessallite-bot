@@ -109,6 +109,8 @@ function updateSummary(data) {
   if(counts.waiting)bits.push(counts.waiting+' awaiting approval');
   if(taskToday.completed)bits.push(taskToday.completed+' tasks finished today');
   if(today.reviews)bits.push(today.reviews+' review reports saved');
+  const merged=today.merged||[];
+  if(merged.length)bits.push(merged.length+' branch'+(merged.length===1?'':'es')+' merged today');
   summary.appendChild(el('p','live-secondary',
     bits.join(' · ')||'The team is ready for its next assignment.'));
 }
@@ -122,6 +124,7 @@ function loopRow(entry, urgent) {
   row.setAttribute('aria-label',entry.branch+': show its history in the loop');
   const head=el('strong','',entry.branch);
   if(entry.integration) head.appendChild(el('span','role-badge live-tag','integration'));
+  if(entry.tone==='done') head.appendChild(el('span','role-badge live-tag is-done',entry.merged?'completed and merged':'completed'));
   row.appendChild(head);
   row.appendChild(el('p','',entry.line));
   if(entry.reviews) row.appendChild(el('span','live-item-meta','Reviewed '+entry.reviews+' time'+(entry.reviews===1?'':'s')));
@@ -174,6 +177,7 @@ function renderRunning(data) {
 function renderQueue(data) {
   const box=$('queueFeed');box.replaceChildren();
   const rest=(data.loop||[]).filter(e=>e.tone==='waiting'||e.tone==='done');
+  $('loopClear').hidden=!rest.some(e=>e.tone==='done');
   if(!rest.length){box.appendChild(empty((data.loop||[]).length?'Every branch in the loop is shown above.':'No branches in a routine yet. Ask the Chief of Staff to add one.'));return;}
   for(const entry of rest.slice(0,8)) box.appendChild(loopRow(entry,false));
 }
@@ -253,6 +257,13 @@ async function refresh() {
   handle=document.hidden?null:setTimeout(refresh,5000);
 }
 window.addEventListener('projectchange',()=>{shown.clear();refresh();});
+// completed branches leave the panel; their histories and today's counts keep them
+$('loopClear').addEventListener('click',async()=>{
+  const project=currentProject();
+  try{ await api('/api/loop/clear'+(project?'?project='+encodeURIComponent(project):''),{method:'POST'}); }
+  catch(e){ $('liveSummary').textContent='Could not clear completed branches: '+e.message; return; }
+  shown.clear();refresh();
+});
 $('chiefEdit').addEventListener('click',()=>openEditor({chief:true,onSaved:edited}));
 $('botAdd').addEventListener('click',()=>openEditor({onSaved:edited}));
 // the live network, enlarged in a dialog; it follows the same refreshes while open

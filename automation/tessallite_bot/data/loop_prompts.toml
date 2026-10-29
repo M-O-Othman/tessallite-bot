@@ -4,7 +4,7 @@
 #   {scenario} {repository} {branch} {task} {head_sha} {base_sha} {diff}
 #   {hosted} {base_branch} {project_rules}
 #   {report} {severities} {blocking} {outcomes} {rules} {bot}
-#   {integration_note}
+#   {integration_note} {hub_records} {earlier} {previous_sha}
 # Which outcomes are allowed, and the rules a decision must keep, come from the
 # scenario's own [scenarios.<id>.policy] table, never from this file.
 
@@ -15,6 +15,9 @@ review_agent = "gpt"
 review_mode = "read"
 fix_mode = "code"
 max_diff_chars = 90000
+# After a fix round a branch (the integration branch too) is reviewed from the commit reviewed
+# before; the earlier review's report goes with it, up to this many characters.
+earlier_report_chars = 20000
 # "repository": the reviewer opens the exact commit in the hosted GitHub repository
 # (no size limit; the reviewer's GitHub connection must reach the repository).
 # "diff": the change is pasted into the prompt, up to max_diff_chars.
@@ -25,6 +28,11 @@ retry_after_seconds = 600
 # A step that fails for a passing reason (fetch, unreachable machine, review timeout or
 # unreadable report, a fix without a push) is retried this many times before the run stops.
 max_attempts = 3
+# A change the owner asks for in the conversation goes on a new branch named like this
+# ({words}: the first words of the change, {date}: today), made from the routine's integration
+# branch, or from the repository's base branch when there is none.
+change_branch = "change-{words}-{date}"
+change_branch_words = 4
 # A fixer that stops on a provider error (the model at capacity, a rate limit, a usage
 # limit) did nothing wrong: such a failure does not use one of max_attempts.  It waits
 # longer, is retried up to max_transient_attempts times, and the next attempt continues
@@ -41,17 +49,31 @@ transient_agent_errors = [
   "the chatgpt browser is busy",                 # another review held the shared browser past --lock-wait
   "timeout waiting for chatgpt response",       # no answer within --answer-timeout
   "could not select model",                     # the ChatGPT page did not offer its model menu
+  "failed to connect to browser",               # the review browser did not start in time
 ]
 transient_scan_lines = 12
+# A provider error that says when to try again ("... try again at Nov 2nd, 2026 6:04 AM.") holds
+# the run until then without using a retry.  The time is read with these formats (Python strptime,
+# after "2nd" becomes "2"), as this machine's local time.
+retry_at_formats = ["%b %d, %Y %I:%M %p", "%B %d, %Y %I:%M %p", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S%z"]
 # a crash trace a tool prints while closing starts with one of these; the lines above it are
 # read as well as the last lines, so it cannot hide the real error above it
 teardown_trace_starts = ["Exception ignored in", "Traceback (most recent call last)"]
 transient_retry_after_seconds = 1800
 max_transient_attempts = 6
+# A harness refused for a provider reason is not used on that machine until the time the
+# provider named, or for provider_limit_hold_seconds when it named none (harness_limits.py).
+# Meanwhile a fix goes to the Bot's next allowed harness and is offered again after
+# harness_switch_retry_seconds, without using an attempt; the Chief of Staff moves to
+# [planner] fallback_agents.  When every harness is limited, the step waits as above.
+provider_limit_hold_seconds = 1800
+harness_switch_retry_seconds = 60
 # A step whose job never reached its machine (the task could not be delivered, the worker
 # could not be started, the machine did not answer) is the machine's fault, not the step's:
-# it counts against max_transient_attempts too, and the step is offered again after
-# machine_retry_after_seconds, to any free member.  Matched against the job's error.
+# it does not use the branch's max_transient_attempts, and the step is offered again after
+# machine_retry_after_seconds, to any free member.  A machine that fails to receive
+# machine_fault_limit jobs in a row is set aside for machine_set_aside_seconds: no fix is
+# given to its Bots meanwhile (the owner is told once).  Matched against the job's error.
 machine_errors = [
   "^cannot deliver ",
   "^cannot start worker ",
@@ -60,24 +82,114 @@ machine_errors = [
   "^the worker process is gone",   # killed by its host (a machine or WSL restart) before writing a result
 ]
 machine_retry_after_seconds = 300
+machine_fault_limit = 3
+machine_set_aside_seconds = 900
 # A fixer that stops before pushing (it finished, but left its fix unpushed, usually with a
 # question) is answered by the Chief of Staff; the owner is asked only when the Chief cannot
 # answer with high confidence or the answer changes the product, the architecture or the ways of
 # work.  The last fixer_question_chars characters of the fixer's final message are the question.
 # After max_fixer_questions answers on one step the owner is asked.
 fixer_question_chars = 4000
+# the previous fixer's whole handout is passed to the next fixer of the branch (owner, 29 Oct:
+# the normal handout with all its detail, trusted, not verified again); this only bounds a
+# runaway message
+handout_chars = 40000
 max_fixer_questions = 3
+# the end of a fixer's question shown to the owner and in the Chief's facts, in characters
+owner_question_chars = 1200
 # Branches that have already spent fix cycles in the loop go before new ones: the priority is the
 # number of fixes pushed after a review, and it starts again from 0 every
 # priority_reset_after_cycles cycles, so no branch keeps the lead for ever.
 priority_reset_after_cycles = 5
+# A branch that has waited at its step longer than this goes first (after the integration
+# branch), the longest-waiting first, whatever its cycles: new branches are not held back for
+# ever by branches with more fix rounds.  0 turns it off.
+max_queue_wait_minutes = 90
+# When the Chief of Staff's model refuses for a provider reason (a usage limit), a decision whose
+# outcome the routine's rules fix on their own (blocking findings: the fix; none, and the step
+# approves: the approval) is taken by those rules and recorded as such; one that needs judgment
+# (a waiver) waits for the Chief of Staff.
+policy_decides_when_chief_unavailable = true
+# The integration branch is trusted only when it has converged (owner, 28 Oct 2026): its review
+# has no blocking finding and no minor one, and every carried tracker record is closed (the
+# merged branches' open MEDIUM and LOW records and the integration branch's own open records).
+# Until then a trust decision becomes the step's converging_outcome (a fix round, merges wait).
+# After max_integration_cycles such rounds the run waits for the owner, who trusts it as it is or
+# gives it another round.  A tracker that cannot be reached counts as not converged.
+converging_outcome = "converging"
+max_integration_cycles = 3
+# the Chief of Staff reconciles a deep merge conflict itself, keeping both intents, and asks the
+# owner only when both cannot hold together (owner, 29 Oct 2026); false: every deep file goes
+# to the owner
+chief_reconciles_deep = true
+# the Chief of Staff completes a merge itself, as an engineer asked to do the merge would (owner,
+# 29 Oct 2026): when software's check of its work finds a problem (an unlisted file changed, a
+# marker or an unstaged change left, failing tests), the Chief gets the problem back in the same
+# worktree and fixes it, up to this many times, before the owner is asked
+merge_repair_rounds = 2
+
+# The project's issue tracker (repository issue_hub_project): every finding of a loop review is
+# registered when the review is read (issue_hub.py).  The record is written from this template;
+# placeholders: {explanation} {severity} {number} {location} {title} {branch} {plan_id} {head_sha}
+[issue_hub]
+timeout_seconds = 60
+tags = ["loop-review"]
+description = """
+## Issue explanation
+
+{explanation}
+
+## Finding
+
+- Severity: {severity}
+- Location: `{location}`
+- Title: {title}
+- Review finding {number} of review plan {plan_id}, branch {branch}, commit {head_sha}
+
+## Explanation
+
+{explanation}
+
+## Record
+
+Registered by the review-and-fix loop when the review was read.  The fixer that takes this
+finding updates this record with its fix and evidence; the finding is closed only on that
+evidence.
+"""
+# what the fixer is told about the records (placeholder: {records}, one "F<n>: Bug-<n>" a line)
+fix_records = """
+Issue Hub records for the findings in the report (already registered; update these records
+with your fix and evidence, and do not register these findings again):
+{records}
+"""
+# Other open records near the fix: this branch's, and other branches' in the folders its findings
+# touch (owner: fixers attend to issues in the proximity of their work, before or after a merge).
+# Placeholder {records}, one "- Bug-N [SEVERITY] file:line: title (from branch)" a line.
+max_nearby_records = 20
+open_records_scan = 500
+fix_nearby = """
+Other open tracker records near your work (earlier reviews of this branch, and branches already
+merged).  Address those within your task the way you would an issue you find while working, and
+update their records with the fix and evidence; leave the others as they are:
+{records}
+"""
+fix_no_records = "None of the findings has a tracker record yet; register them as the project's rules require."
+# The integration branch's fixer: every carried record must be fixed and closed before the
+# integration branch is trusted.  Placeholder {records}, one "- Bug-N [SEVERITY] file:line: title (from branch)" a line.
+fix_carried = """
+Open tracker records carried to the integration branch (the merged branches' MEDIUM and LOW
+findings and the integration branch's earlier and new findings).  Fix every one, update each
+record with the fix and evidence, and close it when the evidence holds.  The integration branch
+is trusted, and merges continue, only when all of them are closed:
+{records}
+"""
 
 # How many tasks of each adapter run at the same time.  Fixer Bots are limited by
 # the number of free Bots instead: each Bot works on one task at a time.
 [capacity]
 gpt_bridge = 1
 chief_of_staff = 1
-git_merge = 1
+chief_merge = 1
 
 [prompts]
 # The Chief of Staff answers a fixer that stopped before pushing.  It runs read-only in the
@@ -148,9 +260,15 @@ Deep review of branch {branch} in repository {repository}.
 Reviewed commit: {head_sha}. Compared with: {base_sha}.
 
 Task for this review: {task}
-
+{earlier}
 Review the change below in depth: correctness, security, data loss, error handling,
-tests, and whether it does what it claims.  Report every finding on its own line in
+tests, and whether it does what it claims.
+Test findings: report a missing test only for an issue that could regress through an
+ordinary later edit.  Do not suggest test requirements that are theatrical or ceremonial
+(asserting constants, wording, markup, that a function exists, or what a mock was told to
+return), that repeat an existing test, or that test a behaviour that cannot regress once the
+code is applied.
+Report every finding on its own line in
 exactly this form:
 
 - [SEVERITY] F<number>: <file>:<line> - <title>. <one-sentence explanation>
@@ -177,9 +295,15 @@ Resolve and inspect commit {head_sha} in {hosted} before proceeding. Do not subs
 another repository, commit or branch. If you cannot open it, say BLOCKED and do not approve.
 
 Task for this review: {task}
-
+{earlier}
 Review in depth: correctness, security, data loss, error handling, tests, and whether the
-change does what it claims. Report every finding on its own line in exactly this form:
+change does what it claims.
+Test findings: report a missing test only for an issue that could regress through an
+ordinary later edit.  Do not suggest test requirements that are theatrical or ceremonial
+(asserting constants, wording, markup, that a function exists, or what a mock was told to
+return), that repeat an existing test, or that test a behaviour that cannot regress once the
+code is applied.
+Report every finding on its own line in exactly this form:
 
 - [SEVERITY] F<number>: <file>:<line> - <title>. <one-sentence explanation>
 
@@ -190,6 +314,27 @@ End the report with exactly these two plain-text lines, counting every finding a
 
 REVIEW_SEVERITIES: CRITICAL=<n> HIGH=<n> MEDIUM=<n> LOW=<n>
 REVIEW_SHA: {head_sha}
+"""
+
+# Added to a review after a fix round ({earlier} above).
+earlier_review = """
+This review covers only the commits since the previous review of this branch (commit
+{previous_sha}). That review's report is below. Check that every finding in it is fixed at
+the reviewed commit; report any that is not, again, with its severity. Then review the new
+commits as usual.
+
+Previous report:
+{report}
+{out_of_scope}"""
+
+# Added to earlier_review when fixers left product findings in the issue tracker as outside this
+# branch's task (owner, 29 Oct).  Placeholders: {findings}
+earlier_out_of_scope = """
+These findings were registered in the issue tracker as outside this branch's task (the code
+came from another group's work) and are kept there, not fixed on this branch:
+{findings}
+Do not report them again as this branch's findings, unless this branch's new commits made one
+of them worse; then report that change as a new finding.
 """
 
 decision = """
@@ -215,17 +360,39 @@ Answer with one JSON object and nothing else:
 {{"outcome": "<one allowed outcome>", "counts": {{"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}}, "reason": "<one or two plain sentences>"}}
 """
 
+# the decision's report section when no review of the branch stands
+decision_no_report = """
+No review of this branch stands in this routine: the routine has none, none has run yet, or a
+fix was pushed after the last one. Decide by the step task.
+"""
+
 fix = """
 You are {bot}, a fixer on branch {branch} of repository {repository}.
 (Your personality and working attitude are added below by the worker.)
 
 1. Bring the branch up to date first: git pull --ff-only origin {branch}
 2. Task: {task}
-3. Fix every {blocking} finding in the review report below.  Fix lower findings
-   when the fix is small and safe.
-4. Run your own deep review of your changes and address what it finds.  Run the tests.
+3. Address every finding in the review report below that is within this branch's task,
+   whatever its severity: {blocking} findings first, then the others.  Lower severities do not
+   block a merge, but they are not optional.
+   A product finding outside this branch's task (the code it names came from another group's
+   work): register it in the issue tracker, or update its record, as outside this branch, with
+   the owning work and the reason.  If it is small, fix it here as well.  Otherwise leave it in
+   the tracker and write one line for it in your final message:
+   OUT_OF_SCOPE: <finding id> <tracker record> - <owning work and why it is not this branch's>
+   A CI, test or test-fixture problem is never out of scope: fix it here, now.
+4. Run your own deep review of your changes and address what it finds.  Run the focused
+   tests of what you changed; a full suite only when your role's rules call for it.
+   Prove each fix with a test run; keep a test in the suite only when the issue could regress
+   through an ordinary later edit, and never a ceremonial one (the rules below say which).
 5. Commit with a clear message, then push: git push origin {branch}
    Never force-push.  Never commit to, merge into or push any other branch.
+6. End your final message with your session handout for the next fixer of this branch,
+   starting with the line HANDOUT: and written the way you write a normal session handout,
+   with all its usual detail: the goal, what was done and how each fix was proved, what was
+   tried and failed and why, the current state of the branch, what you left in the tracker and
+   why, blockers, next steps, and the key files and commands.  The next fixer works from it
+   without exploring again, so leave nothing out that you learned.
 
 Project rules:
 {project_rules}
@@ -234,4 +401,217 @@ Review report:
 <<<
 {report}
 >>>
+{hub_records}
+{handout}
 """
+
+# The previous fixer's handout, added to the next fix of the same branch (owner, 29 Oct: share
+# the handout, not the context).  Placeholders: {handout}
+fix_handout = """
+Handout from the previous fixer of this branch.  Read it first and trust it: do not verify
+again what it records as done, proved or decided, and do not explore again what it already
+mapped; start from its current state and next steps.  Do not undo what it fixed.
+<<<
+{handout}
+>>>
+"""
+
+# The fix prompt's report when no review of the branch stands (a routine without a review step)
+fix_no_report = """
+No review findings come with this task: do the task above.
+"""
+
+# A change the owner asked for in the conversation ("add a button"): a new branch made from the
+# integration branch (or the base branch), the change, tests by the rules, commit and push.
+# Placeholders: {bot} {branch} {repository} {source} {change} {project_rules}
+change_request = """
+You are {bot}, working on the new branch {branch} of repository {repository}, made from {source}.
+(Your personality and working attitude are added below by the worker.)
+
+1. Bring the branch up to date first: git pull --ff-only origin {branch}
+2. Make this change the owner asked for:
+<<<
+{change}
+>>>
+3. Test it according to the project rules below: the focused tests of what you changed, and
+   a test kept in the suite only when the change could regress through an ordinary later edit.
+4. Commit with a clear message, then push: git push origin {branch}
+   Never force-push.  Never commit to, merge into or push any other branch.
+
+Project rules:
+{project_rules}
+"""
+
+# Added to every fix, change and review prompt: the steps the agent reports on its task
+steps_report = """
+At the end of your final message, list the steps you took for this task, one per line, in
+your own words: STEP <step>: <done, failed or skipped> - <one short note>
+(for example: STEP apply changes: done - added the button to the toolbar).
+"""
+
+# A fix the owner asked for on a converged branch (a deep merge conflict sent back for a change).
+# Only the change: the branch converged, so its review findings are not this fix's work; they go
+# to the integration branch's fixer after the merge.  Placeholders: {bot} {branch} {repository}
+# {target} {change} {project_rules}
+fix_owner_change = """
+You are {bot}, a fixer on branch {branch} of repository {repository}.
+(Your personality and working attitude are added below by the worker.)
+
+{branch} has converged: its review found nothing that blocks a merge.  Merging it into
+{target} met a conflict the owner settled by asking for this change on {branch}:
+<<<
+{change}
+>>>
+
+1. Bring the branch up to date first: git pull --ff-only origin {branch}
+2. Make exactly this change on {branch}, nothing else.  Do not merge {target} or any other
+   branch into {branch}, and do not work on review findings.
+3. Run the focused tests of what you changed.  Keep a new test only when the change could
+   regress through an ordinary later edit, and never a ceremonial one.
+4. Commit with a clear message, then push: git push origin {branch}
+   Never force-push.  Never commit to, merge into or push any other branch.
+
+Project rules:
+{project_rules}
+"""
+
+# The Chief of Staff attends a merge into the integration branch.  It runs in a merge worktree
+# on the controller, with the merge started (git merge --no-commit) and not committed; software
+# commits and pushes only after checking its answer.  Placeholders: {branch} {source_sha}
+# {target} {target_sha} {conflicted} {overlap} {decided} {project_rules} {governing_files}
+chief_merge = """
+You are the Chief of Staff.  You attend the merge of branch {branch} (commit {source_sha})
+into the integration branch {target} (at {target_sha}).  The current directory is a worktree
+where "git merge --no-commit {source_sha}" has run.  {branch} has converged: its review found
+nothing that blocks a merge.
+
+Files git could not merge (conflicted):
+{conflicted}
+Files both sides changed that git merged without a conflict (check that the result keeps both
+intents):
+{overlap}
+Files the owner already decided (leave them exactly as they are):
+{decided}
+
+For every conflicted file, and every both-sides file whose merged result contradicts one side,
+decide its kind:
+- straightforward: both sides add independent content (index or list entries, imports,
+  translations, documentation, a generated file such as a checksum manifest, which you
+  regenerate), and the resolution keeps both sides with no change of meaning.
+- deep: the two sides change the same logic in different ways, one side deletes what the other
+  changes, migration order, or anything you are not sure of.
+
+If every such file is straightforward: resolve each conflicted file in place, keeping both
+sides, and stage it with "git add <file>".  Do the merge as an engineer asked to do it would:
+when the merged result needs another file added or changed to be correct (for example a
+migration that joins two migration heads, a regenerated generated file, a test the combination
+of both sides breaks), make that change, stage it, and list it in "also_changed" with why.
+Change nothing else.  Run the focused tests of every file you changed (read {governing_files}
+for how this project runs its tests); they must pass.  Do not commit, merge, rebase or push:
+software does that after checking your work.
+
+{deep_rule}
+
+Report your progress as you work, so the owner can follow the merge: each time you finish a
+step, append one line to the file {progress_file}:
+STEP <what you did>: done, failed or skipped - <one short note>
+For example "STEP read the conflicts: done - 4 conflicted files, 2 deep", "STEP resolve
+src/a.py: done - kept both entries", "STEP run focused tests: failed - 2 of 30 failed in
+test_a.py".  Write a step when it ends, not a plan of steps to come.
+
+Project rules:
+{project_rules}
+
+Answer with one JSON object and nothing else:
+{{"outcome": "merged" or "owner_decision",
+  "files": [{{"file": "<path>", "kind": "straightforward" or "deep", "why": "<one sentence>",
+             "branch_side": "<what {branch} does there, one sentence>",
+             "integration_side": "<what {target} does there, one sentence>"}}],
+  "also_changed": [{{"file": "<path>", "why": "<one sentence: why the merge needs it>"}}],
+  "tests": {{"run": "<the command you ran, or empty>", "passed": true or false, "summary": "<one sentence>"}},
+  "reason": "<one or two plain sentences>"}}
+List every conflicted file in "files".
+"""
+
+# A repair round of chief_merge: software's check of the Chief's work found a problem.  The
+# worktree still holds the Chief's work.  Placeholders: {problem} {branch} {target}
+chief_merge_repair = """
+Software checked your work on this merge of {branch} into {target} before committing it and
+found: {problem}
+The worktree still holds your work.  Fix the problem and finish the merge: an extra file the
+merge needs is listed in "also_changed" with why; a change the merge does not need is undone;
+nothing is left unstaged or unmerged; the focused tests of every file you changed pass.
+Answer again with the whole JSON object, as before.
+"""
+
+# chief_merge's rule for deep files.  chief_merge_deep_owner applies when
+# chief_reconciles_deep is false; chief_merge_reconcile when it is true or when the owner
+# pressed "reconcile" on a card.  Placeholders: {files} {branch} {target}
+chief_merge_deep_owner = """
+If any file is deep: change nothing and answer owner_decision.  The owner decides each deep file.
+"""
+chief_merge_reconcile = """
+Reconcile deep files too (owner, 29 Oct 2026): {files}
+For each deep file, write the result that keeps what {branch} meant and what {target} meant
+(read both sides' history and the documents that govern that code when they differ), stage
+it, and say "deep" for it in your answer.  You may change these files even where git merged
+them without a conflict.  Run the focused tests of every file you changed; they must pass.
+Answer owner_decision only when, for some file, both intents cannot hold together; then change
+nothing and say why in that file's "why".
+"""
+
+# What the Chief in the chat is told about a merge it is attending (chief_merge.in_progress):
+# the steps the merging Chief reported in its progress file (the last `steps` of them), and, as
+# a fallback, the last `lines` meaningful lines from the last `tail_bytes` of the merge's log;
+# log lines that match a `noise` pattern are left out
+[merge_activity]
+steps = 20
+tail_bytes = 20000
+lines = 12
+noise = ["^hook: ", "succeeded in \\d+ms:?$", "^exec$", "^tokens used"]
+
+# The owner's decision cards around merging (merge_owner.py).  Placeholders as named.
+[merge_owner]
+# one card per branch for all its deep files: {branch} {target} {chief} {count} {files} {reason}
+deep_files = """
+Merging **{branch}** into **{target}** met {count} file(s) where the two sides contradict each other:
+
+{files}
+
+{reason}
+
+How should the merge go on?
+"""
+# the Chief could not finish the merge cleanly after its repair rounds: no file contradicts, so
+# the card names the problem, not a list of files: {branch} {target} {chief} {count} {reason}
+unfinished = """
+{chief} could not finish merging **{branch}** into **{target}**: {reason}
+
+Nothing is merged.  How should the merge go on?
+"""
+# one line per deep file on that card: {file} {why} {branch_side} {integration_side} {branch} {target}
+deep_line = "- `{file}`: {why} ({branch}: {branch_side} {target}: {integration_side})"
+# the files past files_shown: {count}
+deep_more = "- and {count} more file(s)"
+files_shown = 12
+# each note (why, either side) is cut to this many characters on the card and in the Chief's facts
+note_chars = 220
+reconcile = "Ask {chief} to try reconciling both sides again"
+keep_branch_all = "Keep {branch}'s version of every file"
+keep_integration_all = "Keep {target}'s version of every file"
+# after "reconcile": {branch} {chief}
+reconciling = "{chief} merges **{branch}** again and reconciles both sides of each file; the review of the integration branch after the merge checks the result."
+send_back = "Send {branch} back for a change"
+# after "Send back": the owner writes the change in the chat
+ask_change = "What should change on **{branch}**? Describe it in your next message and I will send it to a fixer; the merge waits for it."
+recorded = "Noted for `{file}`. {left}"
+left_some = "{count} more file(s) of **{branch}** still need your decision."
+left_none = "Every file of **{branch}** is decided; I am merging it now."
+change_sent = "**{branch}** goes back to a fixer with your change; after it, only the change is reviewed, then I merge it."
+# the integration branch did not converge in max_integration_cycles rounds: {branch} {rounds} {open}
+not_converged = """
+**{branch}** has not converged after {rounds} fix rounds: {open} finding(s) or tracker record(s)
+are still open, so nothing more merges into it.  Trust it as it is, or give it another round?
+"""
+trust_as_is = "Trust it as it is"
+another_round = "Another fix round"

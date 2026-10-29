@@ -1,0 +1,109 @@
+"""A task is the unit of work: an instruction, who takes it, optional context and its steps."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest import mock
+
+from tessallite_bot import change_requests, loop_adapters, loop_history, loop_enrol, loop_git, scenario_runs, task_ledger
+from tessallite_bot.loop_driver import LoopDriver
+from tessallite_bot.tests.test_loop import LoopCase, _git, git_origin
+
+
+class TestWorkOrder(LoopCase):
+    def test_a_claimed_step_carries_its_work_order_with_what_the_run_knows(self):
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        task = scenario_runs.claim(self.coordinator, "review")
+        order = task_ledger.work_order(self.coordinator.db, task["work_task"])
+        self.assertEqual((order["instruction"], order["assignee"]), ("Review", "review"))
+        self.assertEqual(order["context"], {"repository": "default", "branch": "demo",
+                                            "commits": {"submitted_sha": "a" * 40}})
+
+    def test_the_steps_the_agent_reports_go_on_its_task(self):
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        task = {**scenario_runs.claim(self.coordinator, "review"), "plan_id": "P-1"}
+        message = ("Done.\nSTEP apply changes: done - added the button\n"
+                   "STEP deploy: skipped - not asked\nnot a step line\n")
+        plan = SimpleNamespace(state="DONE", jobs=[SimpleNamespace(id="P-1:J1")])
+        with mock.patch.object(self.coordinator, "plan", lambda _id: plan), \
+                mock.patch.object(self.coordinator, "job_result", lambda _job: {"agent_message": message}):
+            LoopDriver(self.coordinator)._record_steps(task)
+        steps = task_ledger.work_order(self.coordinator.db, task["work_task"])["steps"]
+        self.assertEqual([(s["step"], s["state"]) for s in steps], [("apply changes", "done"), ("deploy", "skipped")])
+        scenario_runs.complete(self.coordinator, task["run_id"], task["claim_token"], "reported",
+                               {"report": "r", "counts": {}})
+        history = loop_history.branch_history(self.coordinator, "default", "loop", "demo")
+        shown = [e for e in history["entries"] if e["kind"] == "step"][-1]
+        self.assertEqual([s["step"] for s in shown["task_steps"]], ["apply changes", "deploy"])
+
+    def test_a_fix_needs_no_review_and_a_change_request_carries_only_the_change(self):
+        sent = []
+        base = {"run_id": 1, "scenario": "loop", "project": "default", "branch": "demo", "task": "Fix"}
+        with mock.patch.object(loop_adapters, "_start_plan",
+                               lambda coordinator, project, text, job: sent.append(text) or "P-2"):
+            loop_adapters.start_fix(self.coordinator, {**base, "context": {}}, "ada")
+            loop_adapters.start_fix(self.coordinator, {**base, "context": {"change_request": {
+                "change": "add a button to the toolbar", "source": "loop-integration"}}}, "ada")
+        self.assertIn("No review findings come with this task", sent[0])
+        self.assertIn("add a button to the toolbar", sent[1])
+        self.assertNotIn("Review report", sent[1])
+
+
+class TestOneTaskPerBot(LoopCase):
+    def test_a_bot_running_any_job_is_not_given_another_task(self):
+        driver = LoopDriver(self.coordinator)
+        free = driver._free_bot("default", "loop")
+        self.assertIsNotNone(free)
+        self.coordinator.db.execute("INSERT INTO plans (id, revision, raw_plan_path, state, created_utc) "
+                                    "VALUES ('P-x', 1, 'x', 'RUNNING', 'now')")
+        self.coordinator.db.execute(
+            "INSERT INTO jobs (id, plan_id, machine, agent, branch, mode, depends_on_json, state, operator) "
+            "VALUES ('P-x:J1', 'P-x', 'localtest', 'fakeagent', NULL, 'code', '[]', 'RUNNING', ?)", (free,))
+        self.coordinator.db.commit()
+        self.assertNotEqual(driver._free_bot("default", "loop"), free)
+
+    def test_a_job_for_a_bot_on_another_task_waits(self):
+        db = self.coordinator.db
+        for plan, state in (("P-x", "RUNNING"), ("P-y", "RUNNING")):
+            db.execute("INSERT INTO plans (id, revision, raw_plan_path, state, created_utc) "
+                       "VALUES (?, 1, 'x', ?, 'now')", (plan, state))
+        db.execute("INSERT INTO jobs (id, plan_id, machine, agent, branch, mode, depends_on_json, state, operator) "
+                   "VALUES ('P-x:J1', 'P-x', 'localtest', 'fakeagent', NULL, 'code', '[]', 'RUNNING', 'ada')")
+        db.execute("INSERT INTO jobs (id, plan_id, machine, agent, branch, mode, depends_on_json, state, operator) "
+                   "VALUES ('P-y:J1', 'P-y', 'localtest', 'fakeagent', NULL, 'read', '[]', 'QUEUED', 'ada')")
+        db.commit()
+        with mock.patch.object(self.coordinator, "_dispatch", return_value=None) as dispatch:
+            self.coordinator._dispatch_ready(self.coordinator.plan("P-y"))
+        dispatch.assert_not_called()
+
+
+class TestChangeRequest(LoopCase):
+    def test_a_change_is_made_on_a_new_branch_from_integration_then_enters_the_routine(self):
+        repo, _ = git_origin(self.tmp)
+        _git("checkout", "-B", "loop-integration", "main", cwd=repo)
+        _git("push", "origin", "loop-integration", cwd=repo)
+        real = self.coordinator.config.repository("default")
+        repository = SimpleNamespace(name=real.name, protected_branches=("main",), base_branch="main", instructions="")
+        sent = []
+        with mock.patch.object(type(self.coordinator.config), "repository", lambda _self, name: repository), \
+                mock.patch.object(loop_git, "local_checkout", lambda config, project: str(repo)), \
+                mock.patch.object(loop_adapters, "_start_plan",
+                                  lambda coordinator, project, text, job: sent.append(job) or "P-c"):
+            started = change_requests.start(self.coordinator, "default", "Add a button to the toolbar")
+            _git("fetch", "origin", cwd=repo)
+            self.assertEqual(loop_git.remote_sha(str(repo), started["branch"]),
+                             loop_git.remote_sha(str(repo), "loop-integration"))
+        self.assertTrue(started["branch"].startswith("change-add-a-button-to-"))
+        self.assertEqual((sent[0]["branch"], sent[0]["operator"]), (started["branch"], "ada"))
+
+        job = SimpleNamespace(id="P-c:J1")
+        plan = SimpleNamespace(id="P-c", state="DONE", jobs=[job])
+        enrolled = []
+        with mock.patch.object(self.coordinator, "plan", lambda _id: plan), \
+                mock.patch.object(self.coordinator, "job_result", lambda _j: {
+                    "end_sha": "f" * 40, "agent_message": "STEP apply changes: done - button added"}), \
+                mock.patch.object(loop_enrol, "enrol", lambda c, routine, project, branch: enrolled.append(
+                    (routine, branch))):
+            self.assertEqual(change_requests.follow(self.coordinator), 1)
+        task = task_ledger.get(self.coordinator.db, started["task"])
+        self.assertEqual((task["state"], enrolled), ("COMPLETED", [("loop", started["branch"])]))
+        self.assertEqual(task["steps"][0]["step"], "apply changes")

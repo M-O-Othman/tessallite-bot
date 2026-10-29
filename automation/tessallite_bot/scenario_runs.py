@@ -222,11 +222,14 @@ def claim(
     coordinator: "Coordinator", tool: str, *, project: str | None = None,
     accept: "Callable[[dict[str, Any]], bool] | None" = None,
     priority: "Callable[[dict[str, Any]], int] | None" = None,
+    max_wait_seconds: float = 0,
 ) -> dict[str, Any] | None:
     """A registered tool runner requests its next turn.
 
-    The integration branch first; then the higher ``priority`` (computed by the caller from the
-    run's context); then the branch that waited longest.
+    The integration branch first; then a branch that has waited at its step longer than
+    ``max_wait_seconds`` (0: never), the longest first, so no branch waits for ever behind
+    others; then the higher ``priority`` (computed by the caller from the run's context); then
+    the branch that waited longest.
 
     The caller's identity and capacity are verified by the tool adapter layer,
     not by claiming to be a Bot here. This is a queue primitive, not a dispatcher.
@@ -241,8 +244,14 @@ def claim(
         runs = coordinator.db.execute(sql, args).fetchall()
         # Integration branch takes first turn in its own configured scenario;
         # per-tool capacity still comes from the eventual executable adapter.
+        overdue_before = (datetime.now(timezone.utc).timestamp() - max_wait_seconds) if max_wait_seconds else None
+
+        def overdue(r: sqlite3.Row) -> bool:
+            return overdue_before is not None and datetime.fromisoformat(r["updated_utc"]).timestamp() < overdue_before
+
         runs.sort(key=lambda r: (
             0 if (_definition(r).get("integration_branch") == r["subject"]) else 1,
+            0 if overdue(r) else 1, r["updated_utc"] if overdue(r) else "",
             -(priority(json.loads(r["context_json"])) if priority else 0),
             r["last_claimed_utc"] or r["created_utc"], r["id"],
         ))
@@ -278,6 +287,9 @@ def claim(
             task_ledger.change(coordinator.db, task["id"], state="RUNNING",
                                executor=tool, progress="Tool accepted this step.",
                                next_action="Awaiting tool result", actor="scenario engine")
+            # the work order's optional context: what the run knows when the step starts
+            task_ledger.set_context(coordinator.db, task["id"], task_ledger.run_context(
+                run["project"], run["subject"], json.loads(run["context_json"])))
             events.record(coordinator.db, "scenario_tool_claimed", repository=run["project"],
                           branch=run["subject"], scenario=run["scenario"], run_id=run["id"],
                           event=run["event"], tool=tool)
@@ -288,6 +300,7 @@ def claim(
                 "tool": step["tool"], "outcomes": step["outcomes"],
                 "tool_contract": snapshot.get("tool_contracts", {}).get(step["tool"]),
                 "context": json.loads(run["context_json"]), "claim_token": token,
+                "step_index": run["transitions"], "work_task": task["id"],
             }
         return None
 
@@ -328,6 +341,9 @@ def complete(
                     f"cannot accept outcome {outcome!r}: evidence {rule!r} is absent or failing"
                 )
         merged_context = json.loads(run["context_json"])
+        # the step is done: its passing failures are spent, so the next time the run reaches it
+        # (the next cycle) it has all its attempts; a failure that ends the step re-records them
+        merged_context.pop(f"attempts:{run['event']}", None)
         merged_context.update(context_patch or {})
         if len(json.dumps(merged_context)) > 64_000:
             raise ConfigError("scenario context must stay smaller than 64 KB")
@@ -349,12 +365,6 @@ def complete(
             if updated.rowcount != 1:
                 coordinator.db.rollback()
                 raise ConfigError("scenario task was already completed or claimed elsewhere")
-            coordinator.db.execute(
-                "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
-                "VALUES (?,?,?,?,?,?,?)",
-                (run_id, now, run["event"], step["tool"], outcome, target,
-                 json.dumps(evidence, sort_keys=True, default=str)),
-            )
             recorded = task_ledger.by_source(coordinator.db, f"scenario:{run_id}:{run['transitions']}")
             if recorded is None:
                 recorded = task_ledger.scenario_step(
@@ -363,6 +373,13 @@ def complete(
                     branch=run["subject"], event=step["event"],
                     task=step["task"], tool=step["tool"],
                 )
+            coordinator.db.execute(
+                "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (run_id, now, run["event"], step["tool"], outcome, target,
+                 # the step's task (its work order) is named, so its history can show the task's steps
+                 json.dumps({**evidence, "work_task": recorded["id"]}, sort_keys=True, default=str)),
+            )
             factual = dict(evidence)
             if isinstance(factual.get("counts"), dict) and factual.get("report"):
                 factual["head_sha"] = merged_context.get("head_sha")
@@ -473,32 +490,134 @@ def pause(coordinator: "Coordinator", run_id: int, claim_token: str, reason: str
         coordinator.db.commit()
 
 
-def requeue(coordinator: "Coordinator", run_id: int, facts: dict[str, Any]) -> dict[str, Any]:
-    """A paused run goes back to the queue at its step, with ``facts`` added to its context."""
+def requeue(coordinator: "Coordinator", run_id: int, facts: dict[str, Any], *,
+            event: str | None = None, outcome: str | None = None) -> dict[str, Any]:
+    """A paused run goes back to the queue, with ``facts`` added to its context: at its own step,
+    or at ``event`` as the paused step's ``outcome`` (an owner's decision chose it)."""
     with coordinator._lock:
         run = _get(coordinator, run_id)
         if run["state"] != "PAUSED":
             raise ConfigError(f"run {run_id} is {run['state'].lower()}, not waiting for an answer")
         context = {**json.loads(run["context_json"]), **facts}
+        snapshot = _definition(run)
+        turns = run["transitions"]
+        if event is not None and event != run["event"]:
+            step = next(s for s in snapshot["steps"] if s["event"] == run["event"])
+            following = next((s for s in snapshot["steps"] if s["event"] == event), None)
+            if following is None or step["outcomes"].get(outcome or "") != event:
+                raise ConfigError(f"{run['event']!r} has no outcome {outcome!r} leading to {event!r}")
+            turns += 1
+            moment = _now()
+            coordinator.db.execute(
+                "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (run_id, moment, run["event"], step["tool"], outcome, event,
+                 json.dumps({"decided_by": "owner"})))
+            task_ledger.scenario_step(
+                coordinator.db, run_id=run_id, index=turns, project=run["project"], scenario=run["scenario"],
+                branch=run["subject"], event=event, task=following["task"], tool=following["tool"],
+                trigger_type="outcome", trigger_ref=outcome)
+            events.record(coordinator.db, "scenario_outcome", repository=run["project"], branch=run["subject"],
+                          scenario=run["scenario"], run_id=run_id, event=run["event"], tool=step["tool"],
+                          outcome=outcome, next_event=event)
         coordinator.db.execute(
-            "UPDATE scenario_runs SET state = 'QUEUED', context_json = ?, updated_utc = ? WHERE id = ?",
-            (json.dumps(context, sort_keys=True), _now(), run_id))
+            "UPDATE scenario_runs SET state = 'QUEUED', event = ?, transitions = ?, context_json = ?, "
+            "updated_utc = ? WHERE id = ?",
+            (event or run["event"], turns, json.dumps(context, sort_keys=True), _now(), run_id))
         events.record(coordinator.db, "scenario_enqueued", repository=run["project"], branch=run["subject"],
-                      scenario=run["scenario"], run_id=run_id, event=run["event"], resumed=True)
+                      scenario=run["scenario"], run_id=run_id, event=event or run["event"], resumed=True)
         coordinator.db.commit()
         return _row(_get(coordinator, run_id))
 
 
+def update_paused(coordinator: "Coordinator", run_id: int, facts: dict[str, Any]) -> None:
+    """Add facts to a run that waits for the owner, which keeps waiting (a decision in parts)."""
+    with coordinator._lock:
+        run = _get(coordinator, run_id)
+        if run["state"] != "PAUSED":
+            raise ConfigError(f"run {run_id} is {run['state'].lower()}, not waiting for an answer")
+        context = {**json.loads(run["context_json"]), **facts}
+        coordinator.db.execute("UPDATE scenario_runs SET context_json = ?, updated_utc = ? WHERE id = ?",
+                               (json.dumps(context, sort_keys=True), _now(), run_id))
+        coordinator.db.commit()
+
+
+def finish_paused(coordinator: "Coordinator", run_id: int, reason: str) -> dict[str, Any]:
+    """The owner ended a waiting run (it is done as it is)."""
+    with coordinator._lock:
+        run = _get(coordinator, run_id)
+        if run["state"] != "PAUSED":
+            raise ConfigError(f"run {run_id} is {run['state'].lower()}, not waiting for an answer")
+        moment = _now()
+        coordinator.db.execute("UPDATE scenario_runs SET state = 'DONE', transitions = transitions + 1, "
+                               "updated_utc = ? WHERE id = ?", (moment, run_id))
+        coordinator.db.execute(
+            "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (run_id, moment, run["event"], "owner", "closed_by_owner", "$done", json.dumps({"reason": reason[:500]})))
+        for task in coordinator.db.execute(
+                "SELECT id FROM work_tasks WHERE run_id = ? AND state NOT IN ('COMPLETED','CANCELLED')",
+                (run_id,)).fetchall():
+            task_ledger.change(coordinator.db, task["id"], state="COMPLETED", outcome="closed_by_owner",
+                               completion=reason[:200], evidence={"decided_by": "owner", "reason": reason[:500]},
+                               next_action="Workflow complete", actor="owner")
+        coordinator.db.commit()
+        return _row(_get(coordinator, run_id))
+
+
+def clear_holds(coordinator: "Coordinator", project: str | None = None, branch: str | None = None) -> list[str]:
+    """Waiting runs held by a provider limit are offered again now (the owner says it has ended);
+    the branches released."""
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT id, subject, context_json FROM scenario_runs WHERE state = 'QUEUED' "
+            "AND json_extract(context_json, '$.hold_until') IS NOT NULL"
+            + (" AND project = ?" if project else "") + (" AND subject = ?" if branch else ""),
+            tuple(v for v in (project, branch) if v)).fetchall()
+        for row in rows:
+            context = json.loads(row["context_json"])
+            context.pop("hold_until", None)
+            coordinator.db.execute("UPDATE scenario_runs SET context_json = ?, updated_utc = ? WHERE id = ?",
+                                   (json.dumps(context, sort_keys=True), _now(), row["id"]))
+        coordinator.db.commit()
+        return [row["subject"] for row in rows]
+
+
+def held(coordinator: "Coordinator", project: str | None = None) -> list[dict[str, str]]:
+    """Waiting runs held by a provider limit, with the time it ends (facts for the Chief of Staff)."""
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT subject, json_extract(context_json, '$.hold_until') AS until FROM scenario_runs "
+            "WHERE state = 'QUEUED' AND json_extract(context_json, '$.hold_until') IS NOT NULL"
+            + (" AND project = ?" if project else ""), (project,) if project else ()).fetchall()
+    return [{"branch": row["subject"], "held_until": row["until"]} for row in rows]
+
+
 def resume(coordinator: "Coordinator", scenario: str, project: str, branch: str) -> dict[str, Any] | None:
-    """A paused run of this branch goes back to the queue at the step where it paused."""
+    """A paused run of this branch goes back to the queue at the step where it paused.
+
+    So does a run stopped after its attempts ran out while it holds a fix's saved work (a fix
+    that ran out of time): it starts again at that step with fresh attempts and the work, so
+    the hours already spent are not lost.
+    """
     with coordinator._lock:
         row = coordinator.db.execute(
-            "SELECT * FROM scenario_runs WHERE scenario = ? AND project = ? AND subject = ? AND state = 'PAUSED'",
+            "SELECT * FROM scenario_runs WHERE scenario = ? AND project = ? AND subject = ? "
+            "AND (state = 'PAUSED' OR (state = 'BLOCKED' AND json_extract(context_json, '$.resume_from') IS NOT NULL)) "
+            "ORDER BY id DESC LIMIT 1",
             (scenario, project, branch)).fetchone()
         if row is None:
             return None
-        coordinator.db.execute("UPDATE scenario_runs SET state = 'QUEUED', updated_utc = ? WHERE id = ?",
-                               (_now(), row["id"]))
+        if any(r["subject"] == branch for r in coordinator.db.execute(
+                "SELECT subject FROM scenario_runs WHERE scenario = ? AND project = ? AND state IN ('QUEUED','RUNNING')",
+                (scenario, project))):
+            return None   # the branch already has a newer run
+        context = json.loads(row["context_json"])
+        if row["state"] == "BLOCKED":
+            context.pop(f"attempts:{row['event']}", None)
+        coordinator.db.execute("UPDATE scenario_runs SET state = 'QUEUED', context_json = ?, claim_token = NULL, "
+                               "updated_utc = ? WHERE id = ?",
+                               (json.dumps(context, sort_keys=True), _now(), row["id"]))
         events.record(coordinator.db, "scenario_enqueued", repository=project, branch=branch,
                       scenario=scenario, run_id=row["id"], event=row["event"], resumed=True)
         coordinator.db.commit()
@@ -506,13 +625,15 @@ def resume(coordinator: "Coordinator", scenario: str, project: str, branch: str)
 
 
 def restart(coordinator: "Coordinator", run_id: int, claim_token: str, reason: str,
-            start_event: str) -> None:
-    """Send a claimed run back to a review step (the branch moved after its review)."""
+            start_event: str, facts: dict[str, Any] | None = None) -> None:
+    """Send a claimed run back to a review step (the branch moved after its review), with
+    ``facts`` added (what the next review covers)."""
     with coordinator._lock:
         run = _get(coordinator, run_id)
         context = json.loads(run["context_json"])
         for stale in ("report_path", "counts", "head_sha", "loop_plan", "decision"):
             context.pop(stale, None)
+        context.update(facts or {})
         moment = _now()
         updated = coordinator.db.execute(
             "UPDATE scenario_runs SET state = 'QUEUED', event = ?, transitions = transitions + 1, "
@@ -543,12 +664,24 @@ def claimed(coordinator: "Coordinator") -> list[dict[str, Any]]:
             result.append({
                 "run_id": row["id"], "scenario": row["scenario"], "project": row["project"],
                 "branch": row["subject"], "event": row["event"], "claim_token": row["claim_token"],
-                "step_index": row["transitions"],
                 "task": step["task"] if step else "", "tool": step["tool"] if step else "",
                 "outcomes": step["outcomes"] if step else {},
                 "context": json.loads(row["context_json"]), "snapshot": snapshot,
+                "step_index": row["transitions"],
             })
         return result
+
+
+def note(coordinator: "Coordinator", run_id: int, facts: dict[str, Any]) -> None:
+    """Add facts to a run waiting in the queue (no claim is held on it)."""
+    with coordinator._lock:
+        run = _get(coordinator, run_id)
+        if run["state"] != "QUEUED":
+            raise ConfigError(f"run {run_id} is {run['state'].lower()}, not waiting in the queue")
+        context = {**json.loads(run["context_json"]), **facts}
+        coordinator.db.execute("UPDATE scenario_runs SET context_json = ?, updated_utc = ? WHERE id = ?",
+                               (json.dumps(context, sort_keys=True), _now(), run_id))
+        coordinator.db.commit()
 
 
 def active_subjects(coordinator: "Coordinator", scenario: str, project: str) -> set[str]:
@@ -592,3 +725,35 @@ def set_trust(
         events.record(coordinator.db, "integration_trust", repository=project, branch=branch,
                       scenario=scenario, trusted=trusted, sha=sha, reason=reason[:300])
         coordinator.db.commit()
+
+
+def adopt_definition(coordinator: "Coordinator", scenario: ScenarioDefinition) -> int:
+    """Open runs of a changed routine follow its saved definition from their next step on.
+
+    A run whose current step the routine no longer has keeps the definition it started with.
+    Tool contracts pinned to a run stay pinned; only a tool the change adds gets its contract.
+    Returns the number of runs that took the new definition.
+    """
+    doc = describe_scenario(scenario)
+    adopted = 0
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT id, event, snapshot_json FROM scenario_runs WHERE scenario = ? "
+            "AND state IN ('QUEUED','RUNNING','PAUSED')", (scenario.name,)).fetchall()
+        for row in rows:
+            old = json.loads(row["snapshot_json"])
+            if row["event"] not in scenario.steps:
+                continue
+            pinned = old.get("tool_contracts", {})
+            fresh = {**doc, "tool_contracts": {
+                **{step.tool: describe_tool(coordinator.config.tools[step.tool])
+                   for step in scenario.steps.values()
+                   if step.tool in coordinator.config.tools and step.tool not in pinned},
+                **pinned}}
+            if fresh == old:
+                continue
+            coordinator.db.execute("UPDATE scenario_runs SET snapshot_json = ? WHERE id = ?",
+                                   (json.dumps(fresh), row["id"]))
+            adopted += 1
+        coordinator.db.commit()
+    return adopted

@@ -23,6 +23,7 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -31,32 +32,33 @@ try:  # package import when run as ``python -m tessallite_bot.worker``
     from . import job_sweep
     from .agents import run_agent
     from .branches import is_protected, protected_set, protected_write_allowed
-    from .models import AgentConfig, AgentContext, validate_output_file, validate_result_file
+    from .models import AgentConfig, AgentContext
     from .wip_carry import apply_resume, save_wip, tree_snapshot
 except ImportError:  # direct execution from a copied directory
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import job_sweep  # type: ignore
     from agents import run_agent  # type: ignore
     from branches import is_protected, protected_set, protected_write_allowed  # type: ignore
-    from models import AgentConfig, AgentContext, validate_output_file, validate_result_file  # type: ignore
+    from models import AgentConfig, AgentContext  # type: ignore
     from wip_carry import apply_resume, save_wip, tree_snapshot  # type: ignore
 
 __all__ = ["main", "execute_job"]
+
+# git's words when it refuses to remove a worktree with changes, and when it could not delete files
+DIRTY_REFUSAL = "contains modified or untracked files"
+DELETE_FAILURE = "failed to delete"
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _git(repo: str, *args: str, check: bool = False, unblock_term: bool = False) -> tuple[int, str]:
+def _git(repo: str, *args: str, check: bool = False) -> tuple[int, str]:
     completed = subprocess.run(
         ["git", "-C", repo, *args],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         check=False,
-        # Allocation defers TERM in the worker until ownership is recorded.
-        # Git and its hooks must still accept the verified dispatch's TERM.
-        preexec_fn=(lambda: signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})) if unblock_term else None,
     )
     output = completed.stdout.decode("utf-8", "replace").strip()
     if check and completed.returncode != 0:
@@ -123,14 +125,21 @@ def _requested_revisions(repo: str, text: str) -> list[dict[str, Any]]:
 
 
 def _made_by_job(repo: str, sha: str | None, start_sha: str | None) -> bool:
-    """A pushed commit is this job's own when it exists in the job's checkout and grows from
-    the job's start: someone else's push during the job was never fetched here."""
+    """A pushed commit is this job's own when the job's checkout had it at HEAD (its HEAD
+    reflog: the commits it made or moved to) and it grows from the job's start.
+
+    Existing in the checkout is not enough: the repository can be shared with the controller,
+    whose fetches bring in someone else's push to a protected branch during the job.  Without
+    a reflog the older test (the commit exists here) is kept."""
     if not sha or _git(repo, "cat-file", "-e", f"{sha}^{{commit}}")[0] != 0:
+        return False
+    code, visited = _git(repo, "reflog", "show", "--format=%H", "HEAD")
+    if code == 0 and visited.strip() and sha not in visited.split():
         return False
     return not start_sha or _git(repo, "merge-base", "--is-ancestor", start_sha, sha)[0] == 0
 
 
-def _free_branch(repo: str, branch: str, keep: str, *, owned_worktree: str | None = None) -> tuple[bool, str]:
+def _free_branch(repo: str, branch: str, keep: str) -> tuple[bool, str]:
     """Detach any other worktree that still holds ``branch`` (left by an earlier job), so a
     new job can take it; the old files stay for inspection."""
     code, listing = _git(repo, "worktree", "list", "--porcelain")
@@ -141,8 +150,6 @@ def _free_branch(repo: str, branch: str, keep: str, *, owned_worktree: str | Non
         if line.startswith("worktree "):
             path = line[len("worktree "):]
         elif line == f"branch refs/heads/{branch}" and path and Path(path) != Path(keep):
-            if owned_worktree is not None and Path(path).resolve() != Path(owned_worktree).resolve():
-                return False, f"branch {branch} is held by a foreign worktree: {path}"
             code, out = _git(path, "checkout", "--detach")
             if code != 0:
                 return False, f"branch {branch} is held by {path}: {out}"
@@ -255,28 +262,10 @@ def _end_job_processes(sweep: dict[str, Any], worker_cfg: dict[str, Any]) -> dic
     return report
 
 
-class WorkerStopped(BaseException):
-    """A requested Stop must finish collecting evidence before the worker exits."""
-
-
-def _stop_worker(*_: Any) -> None:
-    # Further TERM signals must not interrupt saving work or writing the result.
-    signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    raise WorkerStopped()
-
-
-def _capture_phase(job_dir: Path, phase: str = "capture") -> None:
-    """Tell recovery that new Git children now belong to evidence capture."""
-    temporary = job_dir / "worker-phase.json.tmp"
-    temporary.write_text(json.dumps({**job_sweep.process_birth(os.getpid()), "phase": phase}))
-    os.replace(temporary, job_dir / "worker-phase.json")
-
-
 def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
     """Run the job described by ``payload`` and return the result document."""
     job_dir = Path(job_dir).expanduser().resolve()
     job_dir.mkdir(parents=True, exist_ok=True)
-    _capture_phase(job_dir, "execute")
 
     machine = payload["machine"]
     mode = payload["mode"]
@@ -284,9 +273,6 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
     git_cfg = payload.get("git") or {}
     worker_cfg = payload.get("worker") or {}
     agent_cfg = payload.get("agent") or {}
-    validate_result_file(worker_cfg.get("result_file") or "result.json")
-    validate_output_file(agent_cfg.get("output_file"), worker_cfg.get("result_file") or "result.json")
-    writes = bool(payload.get("writes"))
 
     result: dict[str, Any] = {
         "plan_id": payload.get("plan_id"),
@@ -303,9 +289,6 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         "error": None,
         "started_utc": _now(),
         "finished_utc": None,
-        "attempt": int(payload.get("attempt", 0)),
-        "dispatch_id": payload.get("dispatch_id"),
-        "agent_started": False,
     }
 
     def record(argv: list[str], exit_code: int, output: str = "") -> None:
@@ -346,6 +329,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         code, branch = _git(repo, "rev-parse", "--abbrev-ref", "HEAD")
         record(["git", "-C", repo, "rev-parse", "--abbrev-ref", "HEAD"], code, branch)
         wanted_branch = payload.get("branch")
+        writes = bool(payload.get("writes"))
         mode_allows_main = bool(payload.get("mode_allows_main"))
         branch_policy = payload.get("branch_policy") or {}
         # fail closed: main is protected even when the payload carries no list
@@ -355,10 +339,6 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         allowed_protected = tuple(branch_policy.get("allow_protected_writes") or ())
         create_branch = bool(branch_policy.get("create_branch"))
         use_worktree = bool(payload.get("create_worktree")) and bool(payload.get("worktree_root"))
-        if (payload.get("resume") or {}).get("required") and not (use_worktree and writes):
-            result["state"] = "BLOCKED"
-            result["error"] = "restoring unfinished work requires a dedicated writing worktree"
-            return result
         if create_branch and not use_worktree:
             result["state"] = "BLOCKED"
             result["error"] = (
@@ -432,36 +412,22 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
                 own_space = str(base_space)
             # Existing machine-only jobs retain their original worktree paths.
             workdir = str(base_space / f"{payload.get('plan_id')}_{payload.get('job_id')}")
-            if payload.get("attempt"):
-                workdir += f"-attempt-{int(payload['attempt'])}"
             Path(workdir).parent.mkdir(parents=True, exist_ok=True)
+            # worktrees kept for their unsaved work (or left by a crash) go after the retention
+            swept = job_sweep.sweep_kept_worktrees(
+                repo, str(base_space), str(job_dir.parent.parent),
+                float(worker_cfg.get("kept_worktree_hours", 48)),
+                str(worker_cfg.get("leftover_cleanup_image") or ""), workdir)
+            if swept:
+                result["swept_worktrees"] = swept
+            # the job's own scratch folder, removed when it ends (temporary files point there)
+            scratch = str(base_space / job_sweep.SCRATCH / Path(workdir).name)
+            Path(scratch, "tmp").mkdir(parents=True, exist_ok=True)
+            result["scratch"] = scratch
             if create_branch:
                 # a new branch, started from the configured base (or the current commit)
                 base = branch_policy.get("base_ref") or sha
-                if payload.get("attempt") and _git(repo, "show-ref", "--verify", f"refs/heads/{wanted_branch}")[0] == 0:
-                    previous = payload.get("previous_attempt") or {}
-                    previous_attempt = previous.get("attempt")
-                    previous_path = base_space / f"{payload.get('plan_id')}_{payload.get('job_id')}"
-                    if isinstance(previous_attempt, int) and previous_attempt > 0:
-                        previous_path = Path(f"{previous_path}-attempt-{previous_attempt}")
-                    tip = _git(repo, "rev-parse", f"refs/heads/{wanted_branch}")[1]
-                    owned = (previous.get("plan_id") == payload.get("plan_id")
-                             and previous.get("job_id") == payload.get("job_id")
-                             and previous.get("machine") == machine
-                             and previous.get("branch") == wanted_branch
-                             and previous.get("end_sha") == tip
-                             and isinstance(previous_attempt, int) and previous_attempt < int(payload["attempt"])
-                             and Path(str(previous.get("worktree") or "")).resolve() == previous_path.resolve())
-                    if not owned:
-                        result["state"], result["error"] = "BLOCKED", "existing dynamic branch has no verified previous-attempt ownership"
-                        return result
-                    freed, why = _free_branch(repo, wanted_branch, workdir, owned_worktree=str(previous_path))
-                    if not freed:
-                        result["state"], result["error"] = "BLOCKED", why
-                        return result
-                    wt_args = ["worktree", "add", workdir, wanted_branch]
-                else:
-                    wt_args = ["worktree", "add", "-b", wanted_branch, workdir, base]
+                wt_args = ["worktree", "add", "-b", wanted_branch, workdir, base]
             elif wanted_branch:
                 # attached, so the agent's commits move the named branch; start from the
                 # remote tip (fetched now), never from a stale local copy
@@ -480,55 +446,21 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
                 wt_args = ["worktree", "add", "-B", wanted_branch, workdir, f"origin/{wanted_branch}"]
             else:
                 wt_args = ["worktree", "add", "--detach", workdir, sha]
-            # Git allocation and its ownership record form one Stop boundary.
-            # A pending TERM is delivered only once terminal capture can identify
-            # the worktree we actually created; failed allocation claims nothing.
-            old_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
-            try:
-                existed = Path(workdir).exists()
-                code, wt_out = _git(repo, *wt_args, unblock_term=True)
-                _capture_phase(job_dir)
-                allocation_code = code
-                record(["git", "-C", repo, *wt_args], code, wt_out)
-                # A checkout hook may be killed after Git has registered the
-                # worktree. Claim only a newly allocated, registered path with
-                # the branch we asked for, even when Git reports that failure.
-                registered = _git(repo, "worktree", "list", "--porcelain")[1]
-                actual_branch = _git(workdir, "branch", "--show-current")[1] if Path(workdir).is_dir() else None
-                allocated = (not existed and f"worktree {Path(workdir).resolve()}\n" in registered
-                             and actual_branch == (wanted_branch or ""))
-                if code != 0 and not allocated:
-                    result["state"] = "BLOCKED"
-                    result["error"] = f"cannot create the dedicated worktree: {wt_out}"
-                    return result
-                result["worktree"] = workdir
-                code, wt_sha = _git(workdir, "rev-parse", "HEAD")
-                record(["git", "-C", workdir, "rev-parse", "HEAD"], code, wt_sha)
-                result["start_sha"] = wt_sha if code == 0 else result["start_sha"]
-                result["end_sha"] = result["start_sha"]
-                result["branch"] = _git(workdir, "branch", "--show-current")[1]
-                if allocation_code != 0:
-                    result["state"] = "BLOCKED"
-                    result["error"] = f"dedicated worktree checkout did not finish: {wt_out}"
-                    return result
-            finally:
-                signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
-            _capture_phase(job_dir, "execute")
+            code, wt_out = _git(repo, *wt_args)
+            record(["git", "-C", repo, *wt_args], code, wt_out)
+            if code != 0:
+                result["state"] = "BLOCKED"
+                result["error"] = f"cannot create the dedicated worktree: {wt_out}"
+                return result
+            result["worktree"] = workdir
+            code, wt_sha = _git(workdir, "rev-parse", "HEAD")
+            record(["git", "-C", workdir, "rev-parse", "HEAD"], code, wt_sha)
+            result["start_sha"] = wt_sha if code == 0 else result["start_sha"]
 
         # an earlier attempt's unfinished work, applied uncommitted on the same start commit
         resume = payload.get("resume") or None
-        if resume and (resume.get("head") or {}).get("base_sha") == result.get("start_sha"):
-            resume = resume["head"]
         if resume and use_worktree and writes:
             result["resume"] = apply_resume(workdir, result.get("start_sha"), resume, job_dir)
-            if result["resume"]["applied"]:
-                # Keep the cumulative snapshot rooted at the original base even
-                # when this attempt starts at inherited, unpushed local commits.
-                result["wip_base_sha"] = payload["resume"]["base_sha"]
-            if resume.get("required") and not result["resume"]["applied"]:
-                result["state"] = "BLOCKED"
-                result["error"] = "unfinished work could not be restored: " + result["resume"].get("reason", "unknown error")
-                return result
 
         # -- 2c. pre-flight: the agent must exist, and the host must be free ---
         agent_command = agent_cfg.get("command") or ""
@@ -581,12 +513,6 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             "read_only_violation": False,
         }
 
-        # Clear outputs from direct/legacy invocations before writing current inputs.
-        # output_file may itself be prompt.txt.
-        (job_dir / "agent-message.txt").unlink(missing_ok=True)
-        if agent_cfg.get("output_file"):
-            (job_dir / agent_cfg["output_file"]).unlink(missing_ok=True)
-
         # -- 3. prompt -----------------------------------------------------
         prompt_file = job_dir / "prompt.txt"
         prompt_content = agent_cfg.get("prompt_content", "full")
@@ -606,6 +532,10 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             prompt_text += "\n\nBot-specific guidance (subject to job mode and repository safety rules):\n" + bot_guidance
         if result.get("resume"):
             prompt_text += "\n\n" + _resume_note(resume, result["resume"])
+        if result.get("scratch") and payload.get("scratch_note"):
+            prompt_text += "\n\n" + str(payload["scratch_note"]).strip().replace("{scratch}", result["scratch"])
+        if str(payload.get("agent_rules") or "").strip():
+            prompt_text += "\n\n" + str(payload["agent_rules"]).strip()
         prompt_file.write_text(prompt_text, encoding="utf-8")
 
         agent = AgentConfig(
@@ -636,13 +566,17 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         )
 
         # -- 4. run the agent ---------------------------------------------
-        # every process the agent starts carries the job marker, so none can outlive the job
-        sweep["token"] = f"{payload.get('plan_id')}:{payload.get('job_id')}"
+        # every process the agent starts carries the job marker, so none can outlive the job; the
+        # marker is unique to this run, so ending it never touches another run of the same job id
+        sweep["token"] = f"{payload.get('plan_id')}:{payload.get('job_id')}:{uuid.uuid4().hex}"
         sweep["roots"] = [own_space or workdir]
         if worker_cfg.get("remove_job_containers", True):
             sweep["containers"] = job_sweep.running_containers()
-        result["agent_started"] = True
-        run = run_agent(agent, context, cwd=workdir, env={job_sweep.MARKER: sweep["token"]})
+        job_env = {job_sweep.MARKER: sweep["token"]}
+        if result.get("scratch"):
+            temp = str(Path(result["scratch"], "tmp"))
+            job_env.update(TMPDIR=temp, TMP=temp, TEMP=temp, TESSALLITE_BOT_SCRATCH=result["scratch"])
+        run = run_agent(agent, context, cwd=workdir, env=job_env)
         result["cleanup"] = _end_job_processes(sweep, worker_cfg)
         record(["<agent>", agent.name], run.exit_code, run.stderr[-2000:])
 
@@ -667,7 +601,6 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         code, end_sha = _git(workdir, "rev-parse", "HEAD")
         record(["git", "-C", workdir, "rev-parse", "HEAD"], code, end_sha)
         result["end_sha"] = end_sha if code == 0 else None
-        result["branch"] = _git(workdir, "branch", "--show-current")[1]
 
         code, status = _git(workdir, "status", "--porcelain")
         record(["git", "-C", workdir, "status", "--porcelain"], code, status)
@@ -801,13 +734,8 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         if (result["state"] == "FAILED" or unpushed) and writes and use_worktree:
             # kept for the next attempt (a failure, or a fixer that stopped before pushing, for
             # example to ask a question); the loop decides whether to hand it on
-            result["wip"] = save_wip(workdir, result.get("wip_base_sha") or result.get("start_sha"), job_dir,
+            result["wip"] = save_wip(workdir, result.get("start_sha"), job_dir,
                                      int(worker_cfg.get("wip_patch_max_bytes", 5_000_000)))
-        result["finished_utc"] = _now()
-        return result
-    except WorkerStopped:
-        result["state"] = "STOPPED"
-        result["error"] = "worker stopped at the owner's request"
         result["finished_utc"] = _now()
         return result
     except Exception as exc:  # pragma: no cover - defensive
@@ -816,47 +744,48 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         result["finished_utc"] = _now()
         return result
     finally:
-        if signal.getsignal(signal.SIGTERM) is _stop_worker:
-            # The execution has ended. A late Stop must not interrupt artifact
-            # capture, worktree cleanup or the terminal result write in main.
-            signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        _capture_phase(job_dir)
         if sweep.get("token") and "cleanup" not in result:
             # the agent did not end normally (an error, or Stop): its processes still go
             result["cleanup"] = _end_job_processes(sweep, worker_cfg)
-        if result.get("state") in {"FAILED", "BLOCKED", "STOPPED"} and result.get("worktree") and writes:
-            # Policy blocks, Stop and collection errors all preserve both work
-            # and branch identity before cleanup can remove the worktree.
-            code, end_sha = _git(workdir, "rev-parse", "HEAD")
-            if code == 0:
-                result["end_sha"] = end_sha
-                result["branch"] = _git(workdir, "branch", "--show-current")[1]
-            if "wip" not in result:
-                try:
-                    result["wip"] = save_wip(workdir, result.get("wip_base_sha") or result.get("start_sha"), job_dir,
-                                             int(worker_cfg.get("wip_patch_max_bytes", 5_000_000)))
-                except Exception as exc:
-                    result["wip"] = {"error": f"unfinished work could not be saved: {exc}"}
         _release_lock(handle)
         # a finished job's worktree is removed, never by force: git refuses to remove one
         # with uncommitted or untracked changes.  A failed job's worktree goes as well once
         # its work is saved in wip.patch (or it had none); kept only when saving failed.
         saved = "wip" in result and not (result.get("wip") or {}).get("error")
-        removable = result.get("state") == "DONE" or (result.get("state") in {"FAILED", "BLOCKED", "STOPPED"} and saved)
+        removable = result.get("state") == "DONE" or (result.get("state") == "FAILED" and saved)
         if payload.get("cleanup_worktree") and result.get("worktree") and removable:
-            force = ["--force"] if result.get("state") != "DONE" else []
+            force = ["--force"] if result.get("state") == "FAILED" else []
             code, out = _git(repo, "worktree", "remove", *force, result["worktree"])
+            released = bool(force)
+            if code != 0 and not force and DIRTY_REFUSAL in out:
+                # the job pushed its work; what git refuses over is left over beyond the last commit
+                # (test output, uncommitted edits): saved to the job folder, then the worktree goes
+                head = _git(result["worktree"], "rev-parse", "HEAD")[1].strip()
+                kept = save_wip(result["worktree"], head, job_dir,
+                                int(worker_cfg.get("wip_patch_max_bytes", 5_000_000)))
+                if kept is not None:
+                    result["leftover_wip"] = kept
+                if not (kept or {}).get("error"):
+                    code, out = _git(repo, "worktree", "remove", "--force", result["worktree"])
+                    released = True
             if code != 0:
-                # git drops its record first; files a container wrote as root can then stop the
-                # rest, leaving a folder nothing would ever remove
-                leftover = job_sweep.remove_orphaned_worktree(result["worktree"],
-                                                              str(worker_cfg.get("leftover_cleanup_image") or ""))
+                # files a test container wrote as root stop git from deleting the folder, and git
+                # then keeps its record: the folder goes through the cleanup image
+                leftover = job_sweep.remove_left_worktree(repo, result["worktree"],
+                                                          str(worker_cfg.get("leftover_cleanup_image") or ""),
+                                                          released=released or DELETE_FAILURE in out)
                 code = 0 if leftover["removed"] else code
                 if leftover.get("error"):
                     out = f"{out}\n{leftover['error']}"
             result["worktree_removed"] = code == 0
             if code != 0:
                 result["worktree_kept"] = out[-500:]
+        if result.get("scratch"):
+            # scratch is never work: it goes whatever the outcome
+            gone = job_sweep.remove_scratch(result["scratch"], str(worker_cfg.get("leftover_cleanup_image") or ""))
+            result["scratch_removed"] = gone["removed"]
+            if gone.get("error"):
+                result["scratch_kept"] = gone["error"]
 
 
 def _write_result(result: dict[str, Any], path: Path) -> None:
@@ -879,8 +808,8 @@ def main(argv: list[str] | None = None) -> int:
     job_dir = Path(args.job_dir).expanduser() if args.job_dir else payload_path.parent
     job_dir = job_dir.resolve()
 
-    # End verified Stop through `finally`, so work is captured before publication.
-    signal.signal(signal.SIGTERM, _stop_worker)
+    # Stop sends TERM to the worker's group: end through `finally`, so the job's processes go too
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     result = execute_job(payload, job_dir)
     result_file = job_dir / (payload.get("worker", {}).get("result_file") or "result.json")
     _write_result(result, result_file)

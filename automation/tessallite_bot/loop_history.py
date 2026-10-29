@@ -21,7 +21,8 @@ if TYPE_CHECKING:
 
 __all__ = ["review_series", "branch_history"]
 
-EVENT_KINDS = ("scenario_enqueued", "scenario_task_released", "scenario_paused", "fixer_question", "fixer_answered")
+EVENT_KINDS = ("scenario_enqueued", "scenario_task_released", "scenario_paused", "fixer_question", "fixer_answered",
+               "merge_owner_asked")
 FINDING = re.compile(r"^\s*[-*]?\s*\[(CRITICAL|HIGH|MEDIUM|LOW)\]\s*(F\d+):\s*(.+?)\s+-\s+(.+?)(?:\.\s|$)",
                      re.IGNORECASE | re.MULTILINE)
 # the evidence a step keeps that is worth showing; paths and record files stay out
@@ -76,6 +77,9 @@ def branch_history(coordinator: "Coordinator", project: str, scenario: str, bran
             f"AND kind IN ({','.join('?' * len(EVENT_KINDS))}) ORDER BY id",
             (project, branch, *EVENT_KINDS)).fetchall()
         gone = team_names.retired(coordinator.db)
+        # the steps each step's agent reported on its task (its work order), by run, newest last
+        reported = {row[0]: json.loads(row[1]) for row in coordinator.db.execute(
+            f"SELECT id, steps_json FROM work_tasks WHERE run_id IN ({marks}) AND steps_json != '[]'", run_ids)}
     entries: list[dict[str, Any]] = []
     for row in steps:
         evidence = json.loads(row["evidence_json"] or "{}")
@@ -87,6 +91,8 @@ def branch_history(coordinator: "Coordinator", project: str, scenario: str, bran
                  "evidence": {k: evidence[k] for k in SHOWN if evidence.get(k) not in (None, "", [], {})}}
         if row["outcome"] == "reported" and evidence.get("report"):
             entry["findings"] = list(_findings(str(evidence["report"])))
+        if evidence.get("work_task") in reported:
+            entry["task_steps"] = reported[evidence["work_task"]]
         entries.append(entry)
     for row in happened:
         detail = json.loads(row["detail_json"] or "{}")

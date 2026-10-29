@@ -38,6 +38,8 @@ folder describes how the code delivers them.
 
 | Document | Contents |
 |---|---|
+| [configuration.md](configuration.md) | the configuration: where it lives, how its sections refer to each other, every section with an example |
+| [solution-architecture.md](solution-architecture.md) | the solution in plain words: fixed code, AI and your settings; what the repository ships and what you set |
 | [components.md](components.md) | every module, its one responsibility and its main callers |
 | [state-and-data.md](state-and-data.md) | database tables, files on disk, what is configuration and what is runtime data |
 | [execution-and-machines.md](execution-and-machines.md) | dispatch over SSH, the worker, worktrees, locks, harnesses, Windows WSL machines |

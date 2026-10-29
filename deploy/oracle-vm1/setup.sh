@@ -10,12 +10,17 @@
 #      gitconfig to /opt/agents (backups of changed files: <file>.bak-<time>)
 #   3. Elkabeer: Python environment for the bot, Caddy, the GPT bridge environment
 #   4. Elkabeer: SSH key for the team containers (public half in /opt/agents/authorized_keys)
-#   5. every container: the sample and Tessallite checkouts and the worktree folder (team
-#      containers under /shared/work/<Name>); the team's Docker CLI points at Deploy
-#   6. Elkabeer: configuration from config.template.toml and the token .env, when missing
+#   5. every container: the sample, Tessallite and tessallite-bot checkouts, the team's
+#      skills (skills/ in tessallite-bot) and the worktree folder (team
+#      containers under /shared/work/<Name>); the team's Docker CLI points at Deploy; the
+#      Issue Hub command (issue) and its link to the shared Hub configuration
+#   6. Elkabeer: configuration, when missing, from the copy on the VM (/opt/agents/elkabeer-config)
+#      or else config.template.toml; the token .env
 #   7. the VM firewall opens 80 and 443; Elkabeer is recreated only when its compose
 #      definition changed
 #   8. waits until the bot answers on Elkabeer's loopback
+#   9. when the bot runs older code than the checkout, asks it for a clean restart (it finishes
+#      its running work, starts nothing new, then restarts by itself)
 # Secrets are never printed. The token is read from stdin only when no .env exists yet.
 set -euo pipefail
 
@@ -27,6 +32,8 @@ BOT_URL=https://git.tessallite.io/tessallite/tessallite-bot.git
 SAMPLE_URL=https://git.tessallite.io/tessallite/File-Commander.git
 TESS_URL=https://git.tessallite.io/tessallite/tessallite-workspace.git
 TESS_STORE=/shared/repos/tessallite-workspace.git
+HUB_URL=https://git.tessallite.io/tessallite/tessallite-issue-hub.git
+HUB_SRC=/shared/repos/tessallite-issue-hub
 CADDY_VERSION=2.11.7
 STAMP=$(date +%Y%m%d-%H%M%S)
 
@@ -134,6 +141,7 @@ for c in "$ELK" "${TEAM[@]}"; do
               echo \"   $c: \$1 \$(git -C $w/checkouts/\$1 rev-parse --short HEAD)\"; }
       get File-Commander $SAMPLE_URL ''
       get tessallite-workspace $TESS_URL '--reference $TESS_STORE'
+      get tessallite-bot $BOT_URL ''
       # the clones made before the move to /shared (setup.sh's own, nothing else)
       if [ $w != /root/work ] && [ -d /root/work/checkouts ]; then rm -rf /root/work; echo '   $c: removed /root/work'; fi"
 done
@@ -167,6 +175,44 @@ for c in "$ELK" "${TEAM[@]}"; do
       ln -sfn /shared/chatgpt-browser/.config/chromium /root/.config/google-chrome"
 done
 
+say "5e. the Issue Hub command (issue) in every container"
+# Loop reviews register their findings in the Issue Hub, and fixers update those records, with the
+# Hub's own command-line client (standard library only). Its source is one clone in /shared; the
+# address and token are one file, /shared/issue-hub/config.json (600), which every container's
+# ~/.config/tessallite-issue-hub/config.json links to. setup.sh never writes or prints the token:
+# copy that file there once (deploy/oracle-vm1/README.md, "Issue Hub").
+in_c "$ELK" "set -e
+  if [ -d $HUB_SRC/.git ]; then git -C $HUB_SRC pull -q --ff-only; else git clone -q $HUB_URL $HUB_SRC; fi
+  mkdir -p /shared/issue-hub; chmod 700 /shared/issue-hub
+  [ -f /shared/issue-hub/config.json ] && chmod 600 /shared/issue-hub/config.json
+  echo \"   client \$(git -C $HUB_SRC log --oneline -1 | cut -c1-60)\"
+  [ -s /shared/issue-hub/config.json ] || echo '   no /shared/issue-hub/config.json yet: issue cannot reach the Hub'"
+for c in "$ELK" "${TEAM[@]}"; do
+    in_c "$c" "set -e
+      printf '%s\n' '#!/bin/sh' '# Issue Hub client (setup.sh 5e); its source is $HUB_SRC' \
+        'exec env PYTHONPATH=$HUB_SRC/src\${PYTHONPATH:+:\$PYTHONPATH} python3 -m issue_cli.main \"\$@\"' \
+        > /usr/local/bin/issue
+      chmod 755 /usr/local/bin/issue
+      mkdir -p /root/.config/tessallite-issue-hub
+      ln -sfn /shared/issue-hub/config.json /root/.config/tessallite-issue-hub/config.json
+      echo \"   $c: \$(command -v issue)\""
+done
+
+say "5c. the team's skills (deep-review and the others) for Claude Code and Codex"
+# The skills ship with tessallite-bot (skills/) and are project-agnostic: each project adds its
+# own rules in its CLAUDE.md / AGENTS.md. Taken from origin/main of the container's tessallite-bot
+# checkout, whatever that checkout has checked out. Run setup.sh again after skills change.
+for c in "$ELK" "${TEAM[@]}"; do
+    w=$(work_of "$c")
+    in_c "$c" "set -e
+      src=\$(mktemp -d)
+      git -C $w/checkouts/tessallite-bot fetch -q origin main
+      git -C $w/checkouts/tessallite-bot archive origin/main skills | tar -x -C \$src
+      bash \$src/skills/install.sh >/dev/null
+      rm -rf \$src
+      echo \"   $c: \$(ls \$HOME/.codex/skills | wc -l) skills for Codex, the same for Claude Code\""
+done
+
 say "5b. no agent attribution in commits"
 # Claude Code adds a Co-Authored-By trailer unless its settings turn it off; Codex adds none
 # for this account. Commits made by the team carry only the container's Git identity.
@@ -188,8 +234,14 @@ say "6. configuration and token in $ELK"
 in_c "$ELK" "set -e
   mkdir -p /root/.config/tessallite-bot; chmod 700 /root/.config/tessallite-bot
   if [ ! -f /root/.config/tessallite-bot/config.toml ]; then
-    cp /root/tessallite-bot/deploy/oracle-vm1/config.template.toml /root/.config/tessallite-bot/config.toml
-    echo '   configuration created from the template'
+    if [ -s /root/config-host/config-current.toml ]; then
+      # the copy on the VM of the settings last in use (config_backup_mirror)
+      install -m 600 /root/config-host/config-current.toml /root/.config/tessallite-bot/config.toml
+      echo '   configuration restored from /opt/agents/elkabeer-config (the settings last in use)'
+    else
+      cp /root/tessallite-bot/deploy/oracle-vm1/config.template.toml /root/.config/tessallite-bot/config.toml
+      echo '   configuration created from the template'
+    fi
   fi"
 if [ -n "$TOKEN" ]; then
     printf 'TESSALLITE_BOT_WEB_TOKEN=%s\n' "$TOKEN" | docker exec -i "$ELK" bash -c \
@@ -207,12 +259,39 @@ if systemctl is-active -q firewalld; then
     [ $changed = 0 ] || firewall-cmd -q --reload
     echo "   firewalld: $(firewall-cmd --list-services)"
 fi
+install -d -m 700 "$AGENTS/elkabeer-config"   # the host copy of the settings (compose.override.yaml)
+before=$(docker inspect -f '{{.Id}}' "$ELK" 2>/dev/null || true)
 (cd "$AGENTS" && docker compose up -d elkabeer deploy)
+if [ "$before" != "$(docker inspect -f '{{.Id}}' "$ELK")" ]; then
+    echo "   $ELK was recreated: its /usr/local/bin is new; run setup.sh again to reinstall GPT and issue"
+fi
+
+# 9. the bot runs the code it was started with: when the checkout has moved on, ask for a clean
+# restart (nothing new starts, running work finishes, then it restarts by itself; no kill)
+restart_for_new_code() {
+    say "9. new code: a clean restart"
+    in_c "$ELK" "set -e
+      set -a; . /root/.config/tessallite-bot/.env; set +a
+      running=\$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(\"sha\",\"\"))' \
+                /root/.local/share/tessallite-bot/running.json 2>/dev/null || true)
+      checkout=\$(git -C /root/tessallite-bot rev-parse HEAD)
+      bot() { cd /root/tessallite-bot/automation && /root/.venvs/tessallite-bot/bin/python -m tessallite_bot \"\$@\"; }
+      if [ -z \"\$running\" ]; then
+        echo '   the running bot does not record its code yet: restart it once by hand (README, Restart)'
+      elif [ \"\$running\" = \"\$checkout\" ]; then
+        echo \"   the bot runs the checkout's code (\${checkout:0:12})\"
+      else
+        echo \"   the bot runs \${running:0:12}, the checkout is \${checkout:0:12}\"
+        bot service drain --restart | sed 's/^/   /'
+      fi"
+}
 
 say "8. waiting for the bot"
 for _ in $(seq 1 60); do
     if docker exec "$ELK" curl -fs -o /dev/null http://127.0.0.1:8123/; then
-        echo "   the bot answers on 127.0.0.1:8123 in $ELK"; return 0
+        echo "   the bot answers on 127.0.0.1:8123 in $ELK"
+        restart_for_new_code
+        return 0
     fi
     sleep 2
 done

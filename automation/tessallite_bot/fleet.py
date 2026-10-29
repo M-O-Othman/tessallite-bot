@@ -48,6 +48,13 @@ def running_on(db: sqlite3.Connection, machine_name: str) -> int:
     return int(row["n"])
 
 
+def operator_busy(db: sqlite3.Connection, operator: str | None, job_id: str) -> bool:
+    """The Bot already works another job: one Bot, one task at a time."""
+    return bool(operator) and db.execute(
+        "SELECT 1 FROM jobs WHERE operator = ? AND state = 'RUNNING' AND id != ? LIMIT 1",
+        (operator, job_id)).fetchone() is not None
+
+
 def checkout_busy(db: sqlite3.Connection, config: Config, machine_name: str, repository: str | None) -> bool:
     """Is a job already running in this machine's checkout of the repository?"""
     try:

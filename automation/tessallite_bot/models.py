@@ -7,45 +7,13 @@ the whole configuration loader along.
 
 from __future__ import annotations
 
-import re
-from pathlib import PurePosixPath
 from dataclasses import dataclass, field
 
-__all__ = ["ConfigError", "AgentConfig", "AgentContext", "valid_plan_id"]
+__all__ = ["ConfigError", "AgentConfig", "AgentContext"]
 
 
 class ConfigError(Exception):
     """Raised when the configuration is missing, malformed or incomplete."""
-
-
-DISPATCH_FILES = {
-    "launch.lock", "launch.json", "launch.json.tmp", "recovery.lock", "recovery.py", "recovery",
-    "legacy-fenced", "worker-fence.tmp", "payload.json", "agent.log", "agent-message.txt",
-    "snapshot.index", "wip.index", "wip.patch", "wip-head.patch", "result.json", "result.json.tmp",
-    "worker.py", "launch.py", "job_sweep.py", "agents.py", "models.py", "branches.py", "wip_carry.py",
-    "instructions.txt", "branch-inputs.json", "resume.json", "resume.patch", "previous-attempt.json",
-    "attempts", "launch-evidence.json", "launch-error.txt", "retry-error.txt", "unreachable.txt",
-    "worker-phase.json", "worker-phase.json.tmp", "pending-result.json", "pending-result.json.tmp",
-}
-
-
-def validate_output_file(value: str | None, result_file: str = "result.json") -> None:
-    if value is None:
-        return
-    if (not isinstance(value, str) or not value or PurePosixPath(value).name != value
-            or value in {".", ".."} or "\\" in value
-            or value.casefold() in DISPATCH_FILES | {result_file.casefold(), result_file.casefold() + ".tmp"}):
-        raise ConfigError("output_file must be a plain filename outside the reserved dispatch files")
-
-
-def validate_result_file(value: str) -> None:
-    if value != "result.json":
-        validate_output_file(value)
-
-
-def valid_plan_id(value: str) -> bool:
-    """A safe legacy plan path component, including dotted custom prefixes."""
-    return re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", value) is not None
 
 
 @dataclass(frozen=True)
@@ -80,9 +48,6 @@ class AgentConfig:
     defaults_file: str = ""
     default_model_key: str = ""
     default_effort_key: str = ""
-
-    def __post_init__(self) -> None:
-        validate_output_file(self.output_file)
 
     def args_for_mode(self, mode: str) -> tuple[str, ...]:
         return tuple(self.args) + tuple(self.extra_args_by_mode.get(mode, ()))

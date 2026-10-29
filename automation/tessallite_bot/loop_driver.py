@@ -19,26 +19,38 @@ the scenario's configuration; the driver only knows the four adapter contracts
   work the failed one saved.
 * A fixer that finishes without pushing (it asks a question) is answered by the Chief of
   Staff, or by the owner on a decision card (:mod:`tessallite_bot.loop_questions`).
+* The Chief of Staff attends every merge (:mod:`tessallite_bot.chief_merge`); a deep conflict
+  waits for the owner's decision (:mod:`tessallite_bot.merge_owner`).  A converged branch is
+  never reviewed again: the integration branch's review follows the merge, and the integration
+  branch is trusted only once it has converged.
+* A machine that keeps failing to receive jobs is set aside for a while; its failures do not
+  use the branches' retries.
 * Branches that already spent fix cycles go first; the priority restarts every
   ``priority_reset_after_cycles`` cycles.
 """
 from __future__ import annotations
 
+import logging
 import threading
+from datetime import datetime, timezone
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, events, loop_adapters, loop_git, loop_questions, scenario_runs, task_ledger, team_names
+from . import (change_requests, chief_merge, conversation, events, harness_limits, loop_adapters, loop_git, loop_questions,
+               merge_batch, merge_owner, roles, scenario_runs, service_state, task_ledger, team_names)
 from .models import ConfigError
 from .tool_registry import ADAPTER_OUTCOMES
 
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-KNOWN_ADAPTERS = ("gpt_bridge", "fixer_bot", "chief_of_staff", "git_merge")
+KNOWN_ADAPTERS = ("gpt_bridge", "fixer_bot", "chief_of_staff", "chief_merge")
 TERMINAL_PLAN_STATES = {"DONE", "FAILED", "BLOCKED", "STOPPED"}
 
+
+# adapters whose step runs as a coordinator plan, and the purpose of that plan's job
+PLAN_PURPOSE = {"gpt_bridge": "review", "fixer_bot": "fix"}
 
 class LoopDriver:
     def __init__(self, coordinator: "Coordinator") -> None:
@@ -47,25 +59,43 @@ class LoopDriver:
         self._mutex = threading.Lock()
         self._inflight: dict[int, dict[str, Any]] = {}   # run_id -> task (+ plan_id / future / bot)
         self._recovered = False
+        self._adopted_for: Any = None   # the configuration whose routines the open runs follow
         self._bot_turns: dict[str, int] = {}             # round robin across fixer Bots
         self._cooldown: dict[int, float] = {}            # run_id -> monotonic time it may run again
         self._fetched: dict[str, float] = {}             # project -> monotonic time of the last fetch
+        self._machine_faults: dict[str, int] = {}       # machine -> jobs in a row it did not receive
+        self._set_aside: dict[str, float] = {}          # machine -> monotonic time it is used again
 
     # -- public ------------------------------------------------------------
     def tick(self) -> int:
         """One pass; returns the number of steps started or finished."""
+        followed = change_requests.follow(self.coordinator)   # a pushed change enters its routine
         if not any(s.enabled for s in self.coordinator.config.scenarios.values()):
-            return 0
+            return followed
         if not self._recovered:
             self._recover()
             self._recovered = True
+        if self._adopted_for is not self.coordinator.config:
+            # a saved routine change reaches the runs already in it
+            self._adopted_for = self.coordinator.config
+            for scenario in self.coordinator.config.scenarios.values():
+                scenario_runs.adopt_definition(self.coordinator, scenario)
         changed = self._poll()
+        self._close_merge_batches()
+        if service_state.drain_mode(self.coordinator.config):
+            return changed   # a clean stop or pause: steps under way finish, none starts
         changed += self._start_new()
         return changed
 
     def busy_bots(self) -> set[str]:
+        """Bots with a task now: one in this loop, or any job running for them (from the
+        conversation, a saved plan, another routine).  One Bot works one task at a time."""
         with self._mutex:
-            return {t["bot"] for t in self._inflight.values() if t.get("bot")}
+            busy = {t["bot"] for t in self._inflight.values() if t.get("bot")}
+        with self.coordinator._lock:
+            busy |= {row[0] for row in self.coordinator.db.execute(
+                "SELECT DISTINCT operator FROM jobs WHERE operator IS NOT NULL AND state = 'RUNNING'")}
+        return busy
 
     def reassign(self, leaving: str, plans: dict[str, str]) -> None:
         """A Bot left the team: a fix whose waiting job moved (plan id -> new Bot) follows it."""
@@ -90,25 +120,26 @@ class LoopDriver:
             self.coordinator.db.commit()
 
     def _finish(self, task: dict[str, Any], word_or_outcome: str, evidence: dict[str, Any],
-                patch: dict[str, Any] | None = None, *, literal: bool = False) -> None:
-        """Complete a step.  Adapters report 'ok'/'fail'; decisions report a declared outcome."""
+                patch: dict[str, Any] | None = None, *, literal: bool = False,
+                handled: bool = False) -> None:
+        """Complete a step.  Adapters report 'ok'/'fail'; decisions report a declared outcome.
+
+        ``handled``: the outcome's consequences were already applied (a merge applies them before
+        the step is recorded), so they are not applied a second time.
+        """
         outcome = word_or_outcome
         if not literal:
             words = ADAPTER_OUTCOMES[self._adapter(task["tool"]) or ""]
             outcome = words[0] if word_or_outcome == "ok" else words[1]
-        if self._adapter(task["tool"]) == "git_merge" and word_or_outcome == "ok" and not evidence.get("merged_sha"):
-            self._release(task, "the merge returned no merged commit evidence")
-            return
         try:
             scenario_runs.complete(self.coordinator, task["run_id"], task["claim_token"],
-                                   outcome, evidence or {"note": "no evidence"},
-                                   {**(patch or {}), "loop_plan": None, "loop_plan_event": None,
-                                    "loop_plan_claim": None})
+                                   outcome, evidence or {"note": "no evidence"}, patch)
         except ConfigError as exc:
             self._release(task, str(exc))
             return
         self._activity(task, f"{task['tool']} finished: {outcome}", outcome=outcome)
-        self._after_outcome(task, outcome, evidence, patch or {})
+        if not handled:
+            self._after_outcome(task, outcome, evidence, patch or {})
 
     def _after_outcome(self, task: dict[str, Any], outcome: str, evidence: dict[str, Any],
                        patch: dict[str, Any]) -> None:
@@ -121,45 +152,44 @@ class LoopDriver:
             scenario_runs.set_trust(self.coordinator, scenario.name, task["project"], target,
                                     trusted=True, sha=task["context"].get("head_sha"),
                                     reason=str(evidence.get("reason") or outcome))
-        if self._adapter(task["tool"]) == "git_merge" and "merged_sha" in evidence:
+        if self._adapter(task["tool"]) == "chief_merge" and "merged_sha" in evidence:
             scenario_runs.set_trust(self.coordinator, scenario.name, task["project"], target,
                                     trusted=False, sha=str(evidence["merged_sha"]),
                                     reason=f"{task['branch']} merged; waiting for review")
-            if policy.integration_start_event and target not in scenario_runs.active_subjects(
+            self._fetched.pop(task["project"], None)   # the next check reads the new tip
+            if policy.merge_in_batches and policy.integration_start_event:
+                merge_batch.note_merge(self.coordinator, scenario, task["project"], branch=task["branch"],
+                                       merged_sha=str(evidence["merged_sha"]),
+                                       start_sha=evidence.get("start_sha"))
+            elif policy.integration_start_event and target not in scenario_runs.active_subjects(
                 self.coordinator, scenario.name, task["project"]
             ):
                 scenario_runs.enqueue(self.coordinator, scenario.name, task["project"], target,
                                       sha=str(evidence["merged_sha"]),
                                       start_event=policy.integration_start_event,
                                       context={"enrolled_by": "loop driver after merge",
-                                               "review_base": evidence.get("review_base") or evidence.get("start_sha")})
+                                               # review only what this merge brought in
+                                               "review_base": evidence.get("start_sha"),
+                                               # its open findings follow it to the integration fixer
+                                               "batch_branches": [task["branch"]]})
 
     # -- resume after a restart ---------------------------------------------
     def _recover(self) -> None:
         loop_git.prune_merge_worktrees(self.coordinator.config)
         for task in scenario_runs.claimed(self.coordinator):
             plan_id = task["context"].get("loop_plan")
+            # a plan left by an earlier step (a review before this decision, the last review before
+            # this one) is not this step's work: reattaching it re-reads an old result
             adapter = self._adapter(task["tool"])
-            if (adapter in {"gpt_bridge", "fixer_bot"} and plan_id
-                    and "loop_plan_event" not in task["context"]
-                    and "loop_plan_claim" not in task["context"]):
-                # Older versions linked execution jobs to the ledger step but
-                # did not store event/claim fields. Recover that proven owner,
-                # never a plan left in context by a different step.
-                with self.coordinator._lock:
-                    owner = task_ledger.by_source(self.coordinator.db,
-                        f"scenario:{task['run_id']}:{task['step_index']}")
-                    plan = self.coordinator.plan(plan_id)
-                    jobs = [task_ledger.by_source(self.coordinator.db, f"job:{job.id}")
-                            for job in plan.jobs] if plan else []
-                    if owner and jobs and all(job and job["parent_id"] == owner["id"] for job in jobs):
-                        facts = {"loop_plan_event": task["event"], "loop_plan_claim": task["claim_token"]}
-                        scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], facts)
-                        task["context"].update(facts)
-            if (adapter in {"gpt_bridge", "fixer_bot"} and plan_id
-                    and task["context"].get("loop_plan_event") == task["event"]
-                    and task["context"].get("loop_plan_claim") == task["claim_token"]
-                    and self.coordinator.plan(plan_id) is not None):
+            plan = self.coordinator.plan(plan_id) if plan_id and adapter in PLAN_PURPOSE else None
+            if "loop_plan_step" in task["context"]:
+                this_step = task["context"]["loop_plan_step"] == task.get("step_index")
+            else:
+                # tracked before plans named their step: a running plan of this step's kind
+                job = plan.jobs[0] if plan is not None and plan.jobs else None
+                this_step = (job is not None and getattr(job, "purpose", None) == PLAN_PURPOSE[adapter]
+                             and plan.state not in TERMINAL_PLAN_STATES)
+            if plan is not None and this_step:
                 # only a fix occupies a Bot; a review keeps the Bot of an earlier fix in its context
                 fixing = self._adapter(task["tool"]) == "fixer_bot"
                 task.update(plan_id=plan_id, bot=task["context"].get("loop_bot") if fixing else None)
@@ -191,10 +221,12 @@ class LoopDriver:
                     ok, evidence, patch = loop_adapters.collect_fix(self.coordinator, task["plan_id"], task)
                 else:
                     ok, evidence, patch = loop_adapters.collect_review(
-                        self.coordinator, task["plan_id"], (task.get("context") or {}).get("head_sha"))
+                        self.coordinator, task["plan_id"], (task.get("context") or {}).get("head_sha"), task)
             except ConfigError as exc:
                 ok, evidence, patch = False, {"plan_id": task["plan_id"], "error": str(exc)}, {}
+            self._record_steps(task)
             if ok:
+                self._machine_answered(task, evidence)
                 self._finish(task, "ok", evidence, patch)
             elif evidence.get("question"):
                 future = self._pool.submit(self._answer_question, task, evidence)
@@ -206,6 +238,16 @@ class LoopDriver:
                 self._retry_or_fail(task, str(evidence.get("error") or "the step did not succeed"), evidence)
             changed += 1
         return changed
+
+    def _record_steps(self, task: dict[str, Any]) -> None:
+        """The steps the agent reported go on the step's task (its work order)."""
+        steps = loop_adapters.reported_steps(self.coordinator, task["plan_id"])
+        with self.coordinator._lock:
+            work = task.get("work_task") or (task_ledger.by_source(
+                self.coordinator.db, f"scenario:{task['run_id']}:{task['step_index']}") or {}).get("id")
+            if work and steps:
+                task_ledger.record_steps(self.coordinator.db, work, steps)
+                self.coordinator.db.commit()
 
     def _capacity(self, adapter: str) -> int:
         limits = loop_adapters.settings().get("capacity", {})
@@ -221,27 +263,32 @@ class LoopDriver:
             return True
         project, target = candidate["project"], scenario.integration_branch
         if target in scenario_runs.active_subjects(self.coordinator, scenario.name, project):
-            return False
+            # only to join an open batch, while nothing else has moved the integration branch
+            return bool(scenario.policy and scenario.policy.merge_in_batches) and merge_batch.may_merge(
+                self.coordinator, scenario, project, self._integration_tip(project, target))
         tip = self._integration_tip(project, target)
         trust = scenario_runs.trust(self.coordinator, scenario.name, project, target)
+        missing_key = f"integration_missing:{scenario.name}:{project}"
         if tip is None:
             if trust["sha"] is None:
-                return True   # first creation, with no previously recorded target
-            if trust["trusted"] or trust["reason"] != "previously recorded integration branch was deleted":
+                return True   # the integration branch does not exist yet: the merge creates it
+            # it existed and was deleted: never recreate it from the base branch (ported from
+            # bot-integration); tell the owner once
+            if trust["trusted"]:
                 scenario_runs.set_trust(self.coordinator, scenario.name, project, target, trusted=False,
-                                        sha=trust["sha"], reason="previously recorded integration branch was deleted")
-            key = f"integration_missing:{scenario.name}:{project}"
+                                        sha=trust["sha"], reason="the integration branch was deleted")
             with self.coordinator._lock:
-                if not conversation.state_get(self.coordinator.db, key):
+                if not conversation.state_get(self.coordinator.db, missing_key):
                     conversation.append(self.coordinator.db, project, "chief",
-                        f"**{target}** was deleted after its integration commit was recorded. "
-                        "Merges are blocked. Restore the branch and enrol it for review before continuing.")
-                    conversation.state_set(self.coordinator.db, key, "1")
+                                        f"**{target}** was deleted after the loop recorded it. Merges into it "
+                                        "are stopped until it is restored and enrolled for review.")
+                    conversation.state_set(self.coordinator.db, missing_key, "1")
                     self.coordinator.db.commit()
             return False
         with self.coordinator._lock:
-            conversation.state_set(self.coordinator.db, f"integration_missing:{scenario.name}:{project}", "")
-            self.coordinator.db.commit()
+            if conversation.state_get(self.coordinator.db, missing_key):
+                conversation.state_set(self.coordinator.db, missing_key, "")
+                self.coordinator.db.commit()
         if trust["sha"] is None:
             self._ask_for_baseline(scenario.name, project, target)
             return False
@@ -299,13 +346,23 @@ class LoopDriver:
                 return None
         eligible = [
             name for name, op in sorted(config.operators.items())
-            if name not in busy and op.machine in config.machines
-            and config.machines[op.machine].enabled
+            if name not in busy and roles.can_fix(config, op) and op.machine in config.machines
+            and config.machines[op.machine].enabled and not self._is_set_aside(op.machine)
             and config.checkout(config.machines[op.machine], project)
         ]
         if not eligible:
             return None
-        return min(eligible, key=lambda name: self._bot_turns.get(name, 0))
+        # a Bot with a harness no provider limit holds comes first, then the round-robin order
+        return min(eligible, key=lambda name: (
+            not harness_limits.has_free_harness(config, config.operators[name]), self._bot_turns.get(name, 0)))
+
+    def _fixer_has_free_harness(self, task: dict[str, Any]) -> bool:
+        config = self.coordinator.config
+        return any(
+            roles.can_fix(config, op) and op.machine in config.machines and config.machines[op.machine].enabled
+            and config.checkout(config.machines[op.machine], task["project"])
+            and harness_limits.has_free_harness(config, op)
+            for op in config.operators.values())
 
     def _start_new(self) -> int:
         started = 0
@@ -317,8 +374,9 @@ class LoopDriver:
                 continue
             while adapter == "fixer_bot" or self._capacity(adapter) > 0:
                 # integration-branch steps come first: scenario_runs.claim orders them first
-                task = scenario_runs.claim(self.coordinator, tool, accept=self._acceptor(adapter),
-                                           priority=self._priority)
+                task = scenario_runs.claim(
+                    self.coordinator, tool, accept=self._acceptor(adapter), priority=self._priority,
+                    max_wait_seconds=60 * float(loop_adapters.settings().get("max_queue_wait_minutes", 0)))
                 if task is None:
                     break
                 self._launch(adapter, task)
@@ -329,30 +387,118 @@ class LoopDriver:
         def accept(candidate: dict[str, Any]) -> bool:
             if self._cooldown.get(candidate["run_id"], 0) > time.monotonic():
                 return False
-            if adapter == "git_merge":
+            held = (scenario_runs.get(self.coordinator, candidate["run_id"])["context"] or {}).get("hold_until")
+            if held and datetime.fromisoformat(held) > datetime.now(timezone.utc) and not self._hold_bypassed(
+                    adapter, candidate):
+                return False   # a provider limit that ends at a known time, and no other harness is free
+            if adapter == "chief_merge":
                 return self._merge_allowed(candidate)
             if adapter == "fixer_bot":
                 return self._free_bot(candidate["project"], candidate.get("scenario")) is not None
+            if adapter == "gpt_bridge":
+                # the integration review waits while its merge batch is open
+                scenario = self.coordinator.config.scenarios.get(candidate["scenario"])
+                batch = merge_batch.open_batch(self.coordinator, scenario, candidate["project"]) if scenario else None
+                return batch is None or batch["run_id"] != candidate["run_id"]
             return True
         return accept
+
+    def _hold_bypassed(self, adapter: str, candidate: dict[str, Any]) -> bool:
+        """A run held by a provider limit may still go when a harness no limit holds can take it:
+        the limits are recorded per machine and harness (harness_limits.py), the hold on the run
+        only for the harness that refused."""
+        config = self.coordinator.config
+        if adapter == "fixer_bot":
+            return self._fixer_has_free_harness(candidate)
+        if adapter in ("chief_of_staff", "chief_merge"):
+            return any(not harness_limits.limited(config, harness_limits.CONTROLLER, name)
+                       for name in harness_limits.chief_agents(config))
+        return False
+
+    def _is_set_aside(self, machine: str) -> bool:
+        return self._set_aside.get(machine, 0) > time.monotonic()
+
+    def _fault_machine(self, task: dict[str, Any], evidence: dict[str, Any]) -> str | None:
+        bot = evidence.get("bot") or (task.get("context") or {}).get("loop_bot")
+        operator = self.coordinator.config.operators.get(bot or "")
+        return operator.machine if operator and self._adapter(task["tool"]) == "fixer_bot" else None
+
+    def _machine_answered(self, task: dict[str, Any], evidence: dict[str, Any]) -> None:
+        machine = self._fault_machine(task, evidence)
+        if machine:
+            self._machine_faults.pop(machine, None)
+
+    def _machine_failed(self, task: dict[str, Any], evidence: dict[str, Any]) -> None:
+        """One more job its machine did not receive; at machine_fault_limit in a row it is set aside."""
+        machine = self._fault_machine(task, evidence)
+        if not machine:
+            return
+        cfg = loop_adapters.settings()
+        self._machine_faults[machine] = self._machine_faults.get(machine, 0) + 1
+        if self._machine_faults[machine] < int(cfg.get("machine_fault_limit", 3)) or self._is_set_aside(machine):
+            return
+        seconds = float(cfg.get("machine_set_aside_seconds", 900))
+        self._set_aside[machine] = time.monotonic() + seconds
+        self._machine_faults[machine] = 0
+        with self.coordinator._lock:
+            events.record(self.coordinator.db, "machine_set_aside", machine=machine, repository=task["project"],
+                          reason=str(evidence.get("transient") or "")[:300], minutes=int(seconds // 60))
+            self.coordinator.db.commit()
+        self._say(task, f"{machine} failed to receive {cfg.get('machine_fault_limit', 3)} jobs in a row "
+                        f"({str(evidence.get('transient') or '')[:200]}). I am giving its Bots no fixes for "
+                        f"{int(seconds // 60)} minutes; their work goes to the other machines.")
+
+    def _close_merge_batches(self) -> None:
+        """A batch ends when no merge runs and no ready branch could still join it."""
+        config = self.coordinator.config
+        for scenario in config.scenarios.values():
+            if not (scenario.enabled and scenario.integration_branch and scenario.policy
+                    and scenario.policy.merge_in_batches):
+                continue
+            for project in scenario.projects:
+                with self._mutex:
+                    merging = any(self._adapter(t["tool"]) == "chief_merge" and t["scenario"] == scenario.name
+                                  and t["project"] == project for t in self._inflight.values())
+                with self.coordinator._lock:
+                    open_runs = self.coordinator.db.execute(
+                        "SELECT id, event, state FROM scenario_runs WHERE state IN ('QUEUED','RUNNING') "
+                        "AND scenario = ? AND project = ?", (scenario.name, project)).fetchall()
+                merge_steps = {e for e, st in scenario.steps.items() if self._adapter(st.tool) == "chief_merge"}
+                waiting = any(
+                    # ready to merge now
+                    (run["state"] == "QUEUED" and run["event"] in merge_steps
+                     and self._cooldown.get(run["id"], 0) <= time.monotonic())
+                    # or being decided, with an outcome that goes straight to a merge (seconds away)
+                    or (self._adapter(scenario.steps[run["event"]].tool) == "chief_of_staff"
+                        and merge_steps & set(scenario.steps[run["event"]].outcomes.values()))
+                    for run in open_runs if run["event"] in scenario.steps)
+                if waiting:
+                    tip = self._integration_tip(project, scenario.integration_branch)
+                    waiting = merge_batch.may_merge(self.coordinator, scenario, project, tip)
+                if merge_batch.close_if_done(self.coordinator, scenario, project, merging=merging, waiting=waiting):
+                    self._activity({"project": project, "branch": scenario.integration_branch,
+                                    "scenario": scenario.name, "run_id": None, "event": "merge_batch",
+                                    "tool": "chief_merge"},
+                                   "the merge batch is complete; one review covers it")
 
     def _retry_or_fail(self, task: dict[str, Any], reason: str, evidence: dict[str, Any] | None = None) -> None:
         """A passing failure is retried after the pause; after max_attempts the step fails."""
         key = f"attempts:{task['event']}"
         attempts = int((task.get("context") or {}).get(key, 0)) + 1
         limit = int(loop_adapters.settings().get("max_attempts", 3))
+        # only a fix that ran out of time hands its saved work on; other failures do not
+        carried = (evidence or {}).get("wip") if (evidence or {}).get("timed_out") else None
         if attempts >= limit:
             final = {**(evidence or {}), "error": f"{reason} (after {attempts} attempts)"}
             if self._adapter(task["tool"]) in ADAPTER_OUTCOMES:
-                self._finish(task, "fail", final)
+                # the stopped run keeps the last attempt's saved work for when it is resumed
+                self._finish(task, "fail", final, {key: attempts, "resume_from": carried} if carried else None)
             elif "unclear" in (task.get("outcomes") or {}):
                 self._finish(task, "unclear", final, literal=True)   # waits for the owner
             else:
                 self._release(task, final["error"])
             return
         try:
-            # only a fix that ran out of time hands its saved work on; other failures do not
-            carried = (evidence or {}).get("wip") if (evidence or {}).get("timed_out") else None
             scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
                                  {key: attempts, "resume_from": carried})
         except ConfigError:
@@ -414,11 +560,98 @@ class LoopDriver:
         every = max(1, int(loop_adapters.settings().get("priority_reset_after_cycles", 5)))
         return int(context.get("cycles", 0) or 0) % every
 
+    def _converging(self, task: dict[str, Any], outcome: str, counts: dict[str, int]) -> tuple[str, dict[str, Any]]:
+        """The integration branch is trusted only once it has converged (owner, 28 Oct 2026): its
+        review leaves no minor finding and every carried tracker record is closed.  Until then a
+        trust decision becomes the step's converging outcome (a fix round; merges wait), at most
+        max_integration_cycles times per run; then the run waits for the owner."""
+        cfg = loop_adapters.settings()
+        scenario = self.coordinator.config.scenarios[task["scenario"]]
+        policy = scenario.policy
+        variant = str(cfg.get("converging_outcome", "converging"))
+        if (policy is None or task["branch"] != scenario.integration_branch or outcome not in policy.trust_outcomes
+                or variant not in (task.get("outcomes") or {})):
+            return outcome, {}
+        minor = sum(int(counts.get(s, 0) or 0) for s in policy.minor_severities)
+        carried = loop_adapters.carried_records(self.coordinator, task)
+        if not minor and carried == []:
+            return outcome, {}
+        still_open = minor + len(carried or [])
+        rounds = int((task.get("context") or {}).get("integration_fix_rounds", 0))
+        if rounds < int(cfg.get("max_integration_cycles", 3)):
+            return variant, {"integration_fix_rounds": rounds + 1}
+        if "unclear" in (task.get("outcomes") or {}):
+            return "unclear", {"not_converged": {"rounds": rounds, "open": still_open}}
+        return variant, {"integration_fix_rounds": rounds + 1}
+
+    def _decide_by_policy(self, task: dict[str, Any], why: str) -> bool:
+        """The Chief of Staff's model is unavailable: apply the routine's rules when they leave
+        one outcome (data/loop_prompts.toml policy_decides_when_chief_unavailable)."""
+        if not loop_adapters.settings().get("policy_decides_when_chief_unavailable", False):
+            return False
+        scenario = self.coordinator.config.scenarios[task["scenario"]]
+        try:
+            counts = loop_adapters.measured_counts(task)
+        except ConfigError:
+            return False
+        outcome = loop_adapters.policy_outcome(scenario.policy, list(task["outcomes"]), counts)
+        if outcome is None:
+            return False
+        reason = (f"Decided by the routine's rules ({outcome}); the Chief of Staff was unavailable: "
+                  f"{why[:200]}")
+        evidence = {"decision": outcome, "final": outcome, "reason": reason, "counts": counts,
+                    "decided_by": "policy"}
+        outcome, extra = self._converging(task, outcome, counts)
+        self._finish(task, outcome, evidence, {"decision": evidence, "hold_until": None, **extra}, literal=True)
+        self._after_decision(task, extra)
+        return True
+
+    def _after_decision(self, task: dict[str, Any], extra: dict[str, Any]) -> None:
+        if extra.get("not_converged"):
+            merge_owner.ask_not_converged(self.coordinator, task, extra["not_converged"]["rounds"],
+                                          extra["not_converged"]["open"])
+
     def _retry_transient(self, task: dict[str, Any], reason: str, evidence: dict[str, Any]) -> None:
         """A provider or machine error is not the step's fault: own budget, a pause, work carried on."""
         cfg = loop_adapters.settings()
         key = f"transient:{task['event']}"
         kind = "machine error" if evidence.get("machine_fault") else "provider error"
+        if (evidence.get("harness") and not evidence.get("machine_fault")
+                and self._adapter(task["tool"]) == "fixer_bot" and self._fixer_has_free_harness(task)):
+            # another harness is free: no wait for the limit, and no attempt used
+            try:
+                scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
+                                     {"resume_from": evidence.get("wip")})
+            except ConfigError:
+                return
+            self._release(task, f"{kind}: {evidence['transient']}; {evidence['harness']} is limited, "
+                                "trying again on another harness",
+                          pause=float(cfg.get("harness_switch_retry_seconds", 60)))
+            return
+        until = evidence.get("retry_at")
+        if until and datetime.fromisoformat(until) > datetime.now(timezone.utc):
+            # the provider named when its limit ends: wait for it, without using a retry; the
+            # hold is kept on the run, so a restart does not try again before then
+            try:
+                scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
+                                     {"hold_until": until, "resume_from": evidence.get("wip")})
+            except ConfigError:
+                return
+            # the acceptor checks the hold, and lets the run go early when another harness is free
+            self._release(task, f"{kind}: {evidence['transient']}; held until {until[:16]}",
+                          pause=float(cfg.get("harness_switch_retry_seconds", 60)))
+            return
+        if evidence.get("machine_fault"):
+            # the machine's fault: no retry of the branch is used, and a failing machine is set aside
+            self._machine_failed(task, evidence)
+            try:
+                scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
+                                     {"resume_from": evidence.get("wip")})
+            except ConfigError:
+                return
+            self._release(task, f"{kind}: {evidence['transient']}; trying again on a machine that answers",
+                          pause=float(cfg.get("machine_retry_after_seconds", 300)))
+            return
         count = int((task.get("context") or {}).get(key, 0)) + 1
         limit = int(cfg.get("max_transient_attempts", 6))
         if count > limit:
@@ -430,8 +663,7 @@ class LoopDriver:
         except ConfigError:
             return   # no longer ours
         kept = "; its unfinished work is kept for the next attempt" if evidence.get("wip") else ""
-        pause = cfg.get("machine_retry_after_seconds" if evidence.get("machine_fault") else
-                        "transient_retry_after_seconds", 1800)
+        pause = cfg.get("transient_retry_after_seconds", 1800)
         self._release(task, f"{kind}: {evidence['transient']}{kept}; trying again later "
                             f"({kind} {count} of {limit})", pause=float(pause))
 
@@ -467,12 +699,17 @@ class LoopDriver:
             # a step that cannot start (fetch failure, missing branch, no checkout) is retried
             # after the pause, and fails only when it keeps failing
             self._retry_or_fail(task, str(exc))
+        except Exception as exc:   # noqa: BLE001 - a fault in the software itself
+            # the claim must not stay held with nothing running: the run would sit in RUNNING
+            # and its tool's capacity would count nothing, so the next run would be claimed too
+            logging.getLogger(__name__).exception("step %s of run %s could not start", task["event"], task["run_id"])
+            self._release(task, f"the step could not start: {exc.__class__.__name__}: {exc}")
 
     def _track_plan(self, task: dict[str, Any], plan_id: str, facts: dict[str, Any], bot: str | None = None) -> None:
-        facts = {**facts, "loop_plan": plan_id, "loop_plan_event": task["event"],
-                 "loop_plan_claim": task["claim_token"]}
-        scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], facts)
-        task["context"].update(facts)
+        # the plan is this step's: a restart reattaches it only while the run is still at this step
+        mine = {"loop_plan": plan_id, "loop_plan_step": task.get("step_index"), **facts}
+        scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], mine)
+        task["context"].update(mine)
         with self._mutex:
             self._inflight[task["run_id"]] = {**task, "plan_id": plan_id, "bot": bot}
 
@@ -480,23 +717,38 @@ class LoopDriver:
         try:
             if adapter == "chief_of_staff":
                 outcome, evidence = loop_adapters.decide(self.coordinator, task)
-                self._finish(task, outcome, evidence, {"decision": evidence}, literal=True)
+                outcome, extra = self._converging(task, outcome, evidence.get("counts") or {})
+                # an earlier run's standing review: the next steps act on it
+                carried = {k: v for k, v in (evidence.pop("carried", None) or {}).items() if v is not None}
+                self._finish(task, outcome, evidence, {"decision": evidence, **carried, **extra}, literal=True)
+                self._after_decision(task, extra)
             else:
-                evidence = loop_adapters.merge(self.coordinator, task)
+                evidence = chief_merge.attend(self.coordinator, task)
+                if evidence.get("owner_decision"):
+                    merge_owner.ask_files(self.coordinator, task, evidence)
+                    self._activity(task, "waiting for the owner to decide the merge conflict")
+                    return
                 # untrust the integration branch and queue its review before the merge step is
                 # recorded done, so a crash in between can never leave it trusted
-                self._after_outcome(task, ADAPTER_OUTCOMES["git_merge"][0], evidence, {})
-                self._finish(task, "ok", evidence, {"merged_sha": evidence["merged_sha"]})
+                self._after_outcome(task, ADAPTER_OUTCOMES["chief_merge"][0], evidence, {})
+                self._finish(task, "ok", evidence, {"merged_sha": evidence["merged_sha"],
+                                                    "merge_resolutions": None, "merge_question": None},
+                             handled=True)
+        except loop_adapters.ProviderError as exc:
+            if adapter == "chief_of_staff" and self._decide_by_policy(task, exc.line):
+                return
+            moment = loop_adapters.retry_at(exc.line)
+            self._retry_transient(task, str(exc), {"transient": exc.line,
+                                                   "retry_at": moment.isoformat() if moment else None})
         except ConfigError as exc:
-            if adapter == "git_merge" and "moved after its review" in str(exc):
+            if adapter == "chief_merge" and isinstance(exc, loop_git.BranchMoved):
+                # new commits since the run recorded the branch: the routine starts again for
+                # them alone (a review reads only what is new), never the whole branch
                 definition = self.coordinator.config.scenarios[task["scenario"]]
                 scenario_runs.restart(self.coordinator, task["run_id"], task["claim_token"], str(exc),
-                                      definition.start_event)
-            elif adapter == "git_merge" and "integration target" in str(exc) and "changed" in str(exc):
-                # Refresh admission immediately; the next pass queues review from the
-                # trusted point instead of spending merge attempts against a stale cache.
-                self._fetched.pop(task["project"], None)
-                self._release(task, str(exc), pause=0.0)
+                                      definition.start_event, {
+                                          "review_base": task["context"].get("head_sha"),
+                                          "previous_report": task["context"].get("report_path")})
             else:
                 self._retry_or_fail(task, str(exc))
         except Exception as exc:  # pragma: no cover - a thread must never die silently

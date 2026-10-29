@@ -1,3 +1,165 @@
+# Action plan: tasks as the unit of work (owner, 28 Oct 2026)
+
+Status: implemented 28 Oct (d7084bd to this commit); owner said "proceed".
+
+Owner's model: a task is an instruction given to an agent, with supporting information from
+the configuration. Commits, review findings, branches and the repository are optional context.
+The agent decides which tools to use. The loop only assigns tasks, by the routine and the Chief
+of Staff's decisions. One Bot per task at a time; parallelism comes only from having several
+agents. The owner's commands to the Chief of Staff (stop the loop, retry, assign) are not tasks.
+
+## Phase 1: the task record is the work order
+- work_tasks (task_ledger) carries the instruction, the assignee (a Bot or agent), optional
+  context (repository, branch, its branching point, commits, review findings, the task it came
+  from), its steps, state, outcome and evidence. No new table; the ledger becomes the executor's
+  input instead of a record kept beside it.
+- A task's steps are free text the agent reports as it works (for example document
+  requirements, apply changes, test, deploy, raise a question); their names are not checked.
+
+## Phase 2: one way to give a task to an agent
+- The executor builds the agent's instructions from the task and its context plus what the
+  configuration gives that agent (agent rules, governing files, test rules, the tools it may
+  use), sends it through the existing plan and job transport, and records the agent's outcome,
+  steps and evidence on the task.
+- Reviews, fixes, Chief of Staff decisions and merges become tasks given this way; the
+  safety checks stay inside the code that pushes or merges (integration target, no force push,
+  protected branches, a branch moved by another lane since the task saw it).
+- A step "raise a question" becomes a question card for the owner; the answer goes back to the
+  same task.
+
+## Phase 3: the loop assigns tasks
+- A routine says, for each outcome, which task comes next and for whom (a role or a Bot); a
+  Chief of Staff decision chooses among them. A routine run is the chain of tasks for one piece
+  of work; the panel and histories read it from the tasks.
+- One Bot per task at a time: a Bot is assigned only when it has no running task.
+
+## Phase 4: change requests become tasks
+- The owner's request for a change ("add a button") becomes a task for a fixer Bot: create a
+  new branch from the current integration branch if one is defined, otherwise from main; apply
+  the change; test according to the rules; commit and push to the new branch. When it is
+  pushed, the branch enters the project's routine as its next task.
+- Commands (stop, pause, retry, assign, switch a routine) stay Chief of Staff actions, not tasks.
+
+## Phase 5: changes reach the next tasks
+- A saved change to routines or settings applies to tasks assigned after it; a running task
+  keeps what it started with and is not interrupted.
+- Right panel, branch history, Chief narration; README, user guide, known issues; tests that
+  can regress only.
+
+## Scope Guard
+| Item | Status |
+|---|---|
+| Questions answered | done |
+| Plan reviewed by the owner | done ("proceed") |
+| Chief of Staff changes settings (owner's addition) | done (d7084bd) |
+| Phase 1 work order, Phase 2 steps, fixes without review | done (e20a01c) |
+| Phase 3 one Bot one task | done (bfffa3c) |
+| Phase 4 change requests | done (8a3d710) |
+| Phase 5 history shows steps; docs | done |
+| Deploy linuxOX, VM 1 | open |
+
+# Action plan: take bot-integration into main; lean test suite (owner, 2026-10-28 19:00)
+
+Owner: "apply all your advices"; "no ceremonial and theatrics tests"; "no tests against issues
+that can not regress if the code is applied"; the suite must be fast.
+
+## 1. VM 1 loop
+- `branch_queued` back to the review tool (done; backup config.toml.bak-20261028-branch-queued).
+- Drain VM 1 to pause after the running fix round (requested).
+
+## 2. bot-integration code into main
+- Merge origin/bot-integration into a working branch off main; resolve against the attended merge:
+  `merge_into`'s trust gate (`expected_target`, compare-and-swap push) moves into
+  `loop_git.commit_and_push` / `chief_merge`; dispatch, launch, Stop and recovery code kept.
+- Drop docs/verification/*.md, work/reviews/* from the branch, and test fixtures that only
+  freeze old source text.
+- Keep tests that prove real behaviour; drop ceremonial ones, duplicates and tests for defects
+  the code can no longer produce.
+
+## 3. Lean suite (whole suite)
+- Apply the classification (delete / merge / trim); remove helpers left unused.
+- Find and remove real waits that make tests slow (grace periods, lock waits, docker).
+- Full suite green, measured time recorded.
+
+## 4. Settings: linuxOX and VM 1 aligned (owner, 28 Oct: "see if they diverged")
+- Both: migration 2026-10-28 (attended merge, converging on every integration decision without
+  a waiver, harness flags); workday_loop keeps its waiver (sample, owner's design).
+- VM 1: tessallite_loop switched off (linuxOX owns it; both pointed at integration-work of the
+  same repository with separate trust records).
+- linuxOX: [planner] fallback_agents = ["claude"] (VM 1 and the shipped defaults have it; the
+  Chief had no fallback harness).
+- Kept as they are, by design: fleets, review agents (gpt_linuxox / gpt), VM 1 codex sandbox
+  (containers), workday_loop integration branch names, VM 1 worker protected_branches.
+- Left for the owner: linuxOX [planner] follow_up_requires_dependency = false (shipped: true).
+
+## 4. Deploy
+- Push main; linuxOX: migration, Q7 run moves, restart, resume.
+- VM 1: setup.sh to the new main, migration inside Elkabeer, resume.
+
+## Scope Guard
+| Item | Status |
+|---|---|
+| VM 1 first step | done |
+| VM 1 drain | done (paused) |
+| bot-integration merged, resolved | open: docs/decisions/questions/questions_bot-integration.md |
+| verification docs dropped | done on port/bot-integration |
+| ceremonial tests removed | done (main 3e8b0cd) |
+| suite fast | done (397 tests, about 20 s on an idle machine) |
+| linuxOX deploy | done: migration, Chief fallback, runs 6 and 23 to the Chief's merge, restart requested |
+| VM 1 deploy | done: code 3db8e27, migration, tessallite_loop off; paused until Q1 is answered |
+
+# Action plan: merge flow attended by the Chief of Staff (owner, 2026-10-28)
+
+Status: answered (A to Q1-Q7, docs/decisions/questions/questions_merge-flow.md); phases 1-5
+implemented and tested; phase 6 deployment below.
+
+## Phase 1: the Chief of Staff attends every merge
+- New step tool `chief_merge` (adapter `chief_merge`) replaces `integration_merge` in the
+  routines: the Chief of Staff merges the exact converged SHA into the integration branch in a
+  merge worktree (Q1), classifies each conflict (Q2), resolves a straightforward one, runs the
+  focused tests and pushes. Outcomes: `merged`, `owner_decision`, `failed`.
+- Software checks before the push: the merge's parents are the integration tip and the
+  converged SHA; nothing outside the conflicted files changed; the focused tests passed.
+- Prompt text in data/loop_prompts.toml; nothing hard-coded.
+
+## Phase 2: deep conflicts go to the owner
+- Decision card per conflicted file (Q3): keep the branch's version, keep the integration
+  branch's version, or send the branch for a change (owner's text).
+- Winner chosen: the Chief of Staff completes the merge with that side; no review.
+- Change requested: the branch goes to a fixer with the owner's text; then the review in Q6,
+  then `chief_merge` again.
+
+## Phase 3: findings follow the merge to the integration branch
+- After `merged`, the integration review runs (existing step).
+- `fix_integration` receives the carried findings: the merged branches' open LOW and MEDIUM
+  Issue Hub records and the integration branch's earlier and new findings.
+- The integration loop ends when the integration branch has converged (Q4); merges wait (Q5).
+
+## Phase 4: no full review of a converged branch
+- Remove `resolve_conflicts -> branch_queued` from the shipped routines, the template and the
+  live configuration; a converged branch goes only to `chief_merge`.
+- Runs in flight move per Q7.
+
+## Phase 5: defects found on 28 Oct (docs/known_issues.md)
+- Role check: a routine step whose tool needs an action (merge, address_findings) that the
+  executing role does not hold is refused when the configuration loads.
+- Chief action to retry held runs (clears `hold_until` after the owner confirms); the
+  `enrol_branch` description no longer says it retries an active run.
+- A run held by a provider limit is accepted when another free Bot or harness can take it.
+- A machine that fails to receive jobs several times in a row is set aside for a pause; its
+  failures do not use the branches' retry budget.
+
+- Disk (owner, 28 Oct): a scratch folder per job, removed with the job; finished worktrees
+  removed even with root-owned files; kept worktrees swept after 48 h; harnesses without session
+  files (`--ephemeral`, `--no-session-persistence`).
+- No subagents (owner, 28 Oct): every agent prompt (jobs, GPT reviews, Chief calls) ends with
+  `[workspace] agent_rules`; Codex `--disable multi_agent`, Claude `--disallowedTools=Agent`.
+
+## Phase 6: tests, documentation, deployment
+- Tests against behaviour for every phase; full suite green.
+- README, user guide, help pages, docs/architecture/loop-and-routines.md, known issues.
+- Deploy to linuxOX and VM 1 with a clean restart (`tessallite-bot service drain --restart`).
+
 # Action plan: UI fixes (owner, 2026-10-26 21:40)
 
 1. Findings chart in Tessallite colours: an ordered scale from mint (LOW) through green to gold
@@ -167,3 +329,40 @@ integration trust baseline are not wanted.
 | Tests | done |
 | Docs | done |
 | Deploy linuxOX + VM 1 | done |
+
+# Plan: every review finding is addressed (owner, 27 Oct 2026)
+
+Owner's rule: every finding within a branch's task is addressed; MEDIUM and LOW only do not block
+a merge. Done (67e2ed1): the fix prompt and the fixer role say so.
+
+## A. Fixers address open findings in their proximity
+Owner: "fixer attend the issues as they work in its proximity, before merge or after merge, the
+same way they address issues they discover during their work."
+- A fix job's prompt lists the open tracker records near its work: all open loop-review records of
+  its own branch, and open loop-review records of other branches and integration-work whose file is
+  in a directory the branch's findings touch. Read from the Issue Hub when the fix starts
+  (`issue_hub.open_records`), capped (`[issue_hub] max_nearby_records`).
+- The fixer addresses those within its task, updates their records, and leaves the others.
+- No new routine step: merged branches' findings are reached by the next fix nearby.
+
+## B. integration-work's MEDIUM/LOW findings are fixed while it is trusted
+Owner chose "fix while trusted": merges pause for one review each time.
+- The integration decision has an extra outcome `trusted_with_findings` -> `fix_integration`; it
+  also marks the branch trusted (policy `trust_outcomes`).
+- The driver turns `trusted` into `trusted_with_findings` when MEDIUM/LOW findings remain, the step
+  declares it and the batch has had fewer than `max_minor_fix_rounds` (2) such rounds, so
+  reviews that keep finding new minors cannot loop for ever.
+
+## Tests
+- open_records: own branch and nearby records, cap, Hub down -> nothing listed, fix still starts.
+- trusted with minors -> fix_integration and trusted; after the cap -> $done; no minors -> $done.
+
+## Docs
+user guide, known issues, config example.
+
+## Scope Guard
+| Item | Status |
+|---|---|
+| Fix prompt / role: all in-scope findings | done 67e2ed1 |
+| A. nearby open records in fix prompt | done |
+| B. integration minors fixed while trusted, capped | done (routine: trusted_with_findings) |

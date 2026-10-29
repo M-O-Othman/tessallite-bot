@@ -12,6 +12,9 @@ services:
     ports: ["80:80", "443:443"]
     volumes:
       - /opt/agents/elkabeer:/opt/elkabeer:ro
+      # the second copy of every settings backup and of the settings in use, on the VM itself
+      # ([paths] config_backup_mirror); Elkabeer only, so the team containers cannot read it
+      - /opt/agents/elkabeer-config:/root/config-host
   deploy:
     image: docker:27.5.1-dind
     container_name: Deploy

@@ -1,11 +1,12 @@
-"""The four generic scenario tool adapters.
+"""The generic scenario tool adapters.
 
 * ``gpt_bridge``      review job: the configured review agent reviews one exact SHA.
 * ``fixer_bot``       fixer job: a Bot fixes, self-reviews, commits and pushes.
 * ``chief_of_staff``  decision: the planner AI picks one declared outcome; the
                       scenario policy (configuration) overrides a decision that
                       breaks the owner's rules.
-* ``git_merge``       software merges the exact reviewed SHA into the integration branch.
+* ``chief_merge``     the Chief of Staff attends the merge of the converged SHA into the
+                      integration branch (chief_merge.py).
 
 Review and fixer work are ordinary coordinator plans, so they use the same
 placement, Bot identities, branch protection and live network as every other job.
@@ -17,11 +18,11 @@ import base64
 import json
 import re
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import loop_git, scenario_runs
-from .agents import run_agent
+from . import harness_limits, issue_hub, loop_git, scenario_runs
 from .content import load_toml
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
@@ -99,6 +100,31 @@ def guard(policy: ScenarioPolicy | None, outcome: str, counts: dict[str, int], r
     return outcome, ""
 
 
+def policy_outcome(policy: ScenarioPolicy | None, outcomes: list[str], counts: dict[str, int]) -> str | None:
+    """The one outcome the routine's rules leave for these findings, or None when judgment is needed.
+
+    Blocking findings leave only the fallback (a fix).  Without them, an approving outcome the
+    step declares is left when no finding at all remains, or when the minor ones may stay
+    (it is not a clean-only outcome); a waiver always needs the Chief of Staff's written reason.
+    """
+    if policy is None:
+        return None
+    blocking = sum(counts.get(s, 0) for s in policy.blocking_severities)
+    minor = sum(counts.get(s, 0) for s in policy.minor_severities)
+    if blocking:
+        return policy.fallback_outcome if policy.fallback_outcome in outcomes else None
+    left = [o for o in outcomes if o in policy.approving_outcomes + policy.clean_outcomes
+            and not (minor and o in policy.clean_outcomes and o not in policy.approving_outcomes)]
+    return left[0] if len(left) == 1 else None
+
+
+def measured_counts(task: dict[str, Any]) -> dict[str, int]:
+    """The strictest of the report's labelled findings and its stated totals."""
+    measured = severity_counts(_report_text(task["context"]))
+    stated = task["context"].get("counts") or {}
+    return {s: max(measured[s], int(stated.get(s, 0) or 0)) for s in ALL_SEVERITIES}
+
+
 def _rules(policy: ScenarioPolicy | None) -> str:
     if policy is None:
         return "- No extra rules."
@@ -154,19 +180,22 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
         trust = scenario_runs.trust(coordinator, task["scenario"], task["project"], integration)
         base_args = {"since": task["context"].get("review_base") or trust.get("sha")}
     else:
-        base_args = {"also": integration}
+        # a branch: all its own work first; after a fix round only the fix (review_base)
+        base_args = {"also": integration, "since": task["context"].get("review_base")}
+    earlier = _earlier_review(task["context"], cfg)
     if (repository.review_by or cfg.get("review_by", "diff")) == "repository":
         # the reviewer reads the exact commit in the hosted repository: no size limit
         base = loop_git.review_base(repo, repository.base_branch, head, **base_args)
         hosted = repository.review_repository or hosted_name(repository.remote_url)
         text = _render("review_repository", hosted=hosted, branch=task["branch"],
                        base_branch=repository.base_branch, head_sha=head, base_sha=base,
-                       task=task["task"], severities=severities)
+                       task=task["task"], severities=severities, earlier=earlier)
     else:
         base, diff = loop_git.review_diff(repo, repository.base_branch, head, int(cfg["max_diff_chars"]),
                                           **base_args)
         text = _render("review", repository=task["project"], branch=task["branch"], head_sha=head,
-                       base_sha=base, task=task["task"], severities=severities, diff=diff)
+                       base_sha=base, task=task["task"], severities=severities, diff=diff, earlier=earlier)
+    text += "\n" + cfg["prompts"]["steps_report"].strip()
     tool = coordinator.config.tools.get(task["tool"])
     job = {"id": "J1", "machine": "any", "agent": (tool.agent if tool and tool.agent else cfg["review_agent"]),
            "mode": cfg["review_mode"],
@@ -174,16 +203,48 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
     return _start_plan(coordinator, task["project"], text, job), {"head_sha": head, "base_sha": base}
 
 
+def _earlier_review(context: dict[str, Any], cfg: dict[str, Any]) -> str:
+    """After a fix round a branch is reviewed from the commit reviewed before (``review_base``),
+    so the reviewer gets that review's report to check its findings are gone."""
+    path = context.get("previous_report")
+    if not path or not Path(path).is_file():
+        return ""
+    report = Path(path).read_text(encoding="utf-8", errors="replace")[:int(cfg["earlier_report_chars"])]
+    kept = context.get("out_of_scope") or {}
+    findings = "\n".join(f"- {key}: {note}" for key, note in sorted(kept.items()))
+    out_of_scope = _render("earlier_out_of_scope", findings=findings) if kept else ""
+    return _render("earlier_review", previous_sha=context.get("review_base") or "", report=report,
+                   out_of_scope=out_of_scope)
+
+
 def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str:
     cfg = settings()
     operator = coordinator.config.operators[bot]
-    policy = coordinator.config.scenarios[task["scenario"]].policy
+    scenario = coordinator.config.scenarios[task["scenario"]]
+    policy = scenario.policy
     blocking = "/".join(policy.blocking_severities) if policy and policy.blocking_severities else "reported"
-    report = _report_text(task["context"])
-    rules = coordinator.config.repository(task["project"]).instructions.strip()
-    text = _render("fix", bot=operator.display_name, branch=task["branch"], repository=task["project"],
-                   task=task["task"], blocking=blocking, report=report,
-                   project_rules=rules or "None beyond the repository's own instructions.")
+    rules = coordinator.config.repository(task["project"]).instructions.strip() or \
+        "None beyond the repository's own instructions."
+    if task["context"].get("change_request"):
+        # the owner's change on a new branch: no findings, only the change
+        request = task["context"]["change_request"]
+        text = _render("change_request", bot=operator.display_name, branch=task["branch"],
+                       repository=task["project"], source=request.get("source", ""),
+                       change=request.get("change", ""), project_rules=rules)
+    elif task["context"].get("owner_change"):
+        # a converged branch sent back by the owner: only the owner's change, not its findings
+        text = _render("fix_owner_change", bot=operator.display_name, branch=task["branch"],
+                       repository=task["project"], target=scenario.integration_branch or "",
+                       change=task["context"]["owner_change"], project_rules=rules)
+    else:
+        review = current_review(coordinator, task)
+        report = (Path(review["report_path"]).read_text(encoding="utf-8", errors="replace") if review
+                  else settings()["prompts"]["fix_no_report"].strip())
+        handout = task["context"].get("handout")
+        text = _render("fix", bot=operator.display_name, branch=task["branch"], repository=task["project"],
+                       task=task["task"], blocking=blocking, report=report,
+                       project_rules=rules, hub_records=_records_note(coordinator, task),
+                       handout=_render("fix_handout", handout=handout) if handout else "")
     answered = task["context"].get("fixer_answer")
     if answered:
         # the previous attempt's question and the answer it was given (Chief of Staff or owner)
@@ -191,13 +252,56 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
         by = coordinator.config.chief.display_name if by == "chief" else by
         text += "\n" + _render("fix_answer", question=answered.get("question", ""),
                                answer=answered.get("answer", ""), by=by)
+    text += "\n" + cfg["prompts"]["steps_report"].strip()
     job = {"id": "J1", "operator": bot, "mode": cfg["fix_mode"], "branch": task["branch"],
-           "branch_rule": "fixed", "repository": task["project"], "instructions": text, "purpose": "fix"}
+           "branch_rule": "fixed", "repository": task["project"], "instructions": text, "purpose": "fix",
+           # the Bot's first harness that no provider limit holds on its machine
+           "agent": harness_limits.bot_harness(coordinator.config, operator)}
     # held across both steps, so the job cannot be dispatched before its resume file exists
     with coordinator._lock:
         plan_id = _start_plan(coordinator, task["project"], text, job)
         _hand_on(coordinator, plan_id, task["context"].get("resume_from"), cfg)
     return plan_id
+
+
+def _records_note(coordinator: "Coordinator", task: dict[str, Any]) -> str:
+    """What the fixer is told about the tracker records of the report's findings."""
+    if not coordinator.config.repository(task["project"]).issue_hub_project:
+        return ""
+    cfg = settings()["issue_hub"]
+    records = task["context"].get("hub_records") or {}
+    if not records:
+        note = cfg["fix_no_records"].strip()
+    else:
+        lines = "\n".join(f"- {number}: {issue}" for number, issue in sorted(records.items(), key=lambda r: int(r[0][1:])))
+        note = cfg["fix_records"].strip().format(records=lines)
+    report_path = task["context"].get("report_path")
+    report = Path(report_path).read_text(encoding="utf-8", errors="replace") if report_path and Path(report_path).is_file() else ""
+    carried = [r for r in carried_records(coordinator, task) or [] if r["issue_id"] not in set(records.values())]
+    if carried:
+        # the integration branch: every carried record is this fix's work
+        note += "\n\n" + cfg["fix_carried"].strip().format(records=_listed(carried))
+    nearby = issue_hub.open_records(coordinator, task["project"], task["branch"], report,
+                                    skip=set(records.values()) | {r["issue_id"] for r in carried})
+    if nearby:
+        note += "\n\n" + cfg["fix_nearby"].strip().format(records=_listed(nearby))
+    return note
+
+
+def _listed(records: list[dict[str, Any]]) -> str:
+    return "\n".join(f"- {r['issue_id']} [{r['severity']}] {r['refs'] or '-'}: {r['title']}"
+                     + ("" if r.get("own") else f" (from {r['branch']})") for r in records)
+
+
+def carried_records(coordinator: "Coordinator", task: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """The open tracker records the integration branch carries: the merged branches' minor ones
+    and its own (earlier and new).  [] for any other branch; None when the tracker cannot be read."""
+    scenario = coordinator.config.scenarios.get(task.get("scenario") or "")
+    if scenario is None or not scenario.integration_branch or task["branch"] != scenario.integration_branch:
+        return []
+    minor = scenario.policy.minor_severities if scenario.policy else ("MEDIUM", "LOW")
+    return issue_hub.carried(coordinator, task["project"], integration=task["branch"],
+                             merged=list(task["context"].get("batch_branches") or []), severities=minor)
 
 
 def _hand_on(coordinator: "Coordinator", plan_id: str, saved: dict[str, Any] | None, cfg: dict[str, Any]) -> None:
@@ -215,6 +319,22 @@ def _hand_on(coordinator: "Coordinator", plan_id: str, saved: dict[str, Any] | N
     (folder / "resume.json").write_text(json.dumps(resume), encoding="utf-8")
 
 
+OUT_OF_SCOPE_LINE = re.compile(r"^\s*OUT_OF_SCOPE:\s*(\S+)\s+(.*?)\s*$", re.MULTILINE)
+HANDOUT = re.compile(r"^\s*HANDOUT:\s*$(.*)", re.MULTILINE | re.DOTALL)
+STEP_LINE = re.compile(r"^\s*STEP\s+(.+?):\s*(done|failed|skipped)\b\s*(?:-\s*)?(.*)$", re.IGNORECASE | re.MULTILINE)
+
+
+def reported_steps(coordinator: "Coordinator", plan_id: str) -> list[dict[str, str]]:
+    """The steps an agent listed in its final message (STEP <step>: <state> - <note>)."""
+    plan = coordinator.plan(plan_id)
+    steps = []
+    for job in (plan.jobs if plan else []):
+        message = str((coordinator.job_result(job) or {}).get("agent_message") or "")
+        steps += [{"step": m.group(1).strip()[:120], "state": m.group(2).lower(), "note": m.group(3).strip()[:300]}
+                  for m in STEP_LINE.finditer(message)]
+    return steps
+
+
 def _report_text(context: dict[str, Any]) -> str:
     path = context.get("report_path")
     if not path or not Path(path).is_file():
@@ -222,9 +342,14 @@ def _report_text(context: dict[str, Any]) -> str:
     return Path(path).read_text(encoding="utf-8", errors="replace")
 
 
-def collect_review(coordinator: "Coordinator", plan_id: str,
-                   head_sha: str | None = None) -> tuple[bool, dict[str, Any], dict[str, Any]]:
-    """(succeeded, evidence, context facts) for a finished review plan."""
+def collect_review(coordinator: "Coordinator", plan_id: str, head_sha: str | None = None,
+                   task: dict[str, Any] | None = None) -> tuple[bool, dict[str, Any], dict[str, Any]]:
+    """(succeeded, evidence, context facts) for a finished review plan.
+
+    A readable report's findings are registered in the project's issue tracker at once
+    (``task`` names the project and branch); a tracker that cannot be reached does not stop
+    the review, and ``tessallite-bot hub-sync`` registers the findings later.
+    """
     plan = coordinator.plan(plan_id)
     job = plan.jobs[0] if plan and plan.jobs else None
     result = coordinator.job_result(job) if job else None
@@ -234,15 +359,12 @@ def collect_review(coordinator: "Coordinator", plan_id: str,
         provider_error = transient_error(result or {})
         if provider_error:
             evidence["transient"] = provider_error   # a rate limit, not the review's fault
+            evidence["retry_at"] = _iso(retry_at(provider_error))
         elif machine_error(evidence["error"]):
             evidence.update(transient=machine_error(evidence["error"]), machine_fault=True)
         return False, evidence, {}
     artifact = result.get("output_artifact")
-    collected = result.get("output_collected_attempt") == job.attempt
-    if not collected and (job.launch_protocol or job.attempt):
-        evidence["error"] = "the current review report has not been collected"
-        return False, evidence, {}
-    saved = coordinator._review_dir(plan_id, job.short_id, job.attempt if collected else None) / Path(artifact or "-").name
+    saved = coordinator.plan_dir(plan_id) / "reviews" / job.short_id / Path(artifact or "-").name
     if not artifact or not saved.is_file() or not saved.read_text(encoding="utf-8", errors="replace").strip():
         evidence["error"] = "the review produced no report; an empty review is not an approval"
         return False, evidence, {}
@@ -251,7 +373,14 @@ def collect_review(coordinator: "Coordinator", plan_id: str,
         evidence.update({"report": str(saved), "error": f"the review report is not readable: {problem}"})
         return False, evidence, {}
     evidence.update({"report": str(saved), "counts": counts, "machine": job.machine})
-    return True, evidence, {"report_path": str(saved), "counts": counts}
+    facts: dict[str, Any] = {"report_path": str(saved), "counts": counts}
+    if task is not None:
+        records, problem = issue_hub.register_report(coordinator, task["project"], task["branch"], str(saved),
+                                                     plan_id=plan_id, head_sha=head_sha)
+        facts["hub_records"] = records
+        evidence.update({"hub_records": records} if records else {})
+        evidence.update({"hub_error": problem} if problem else {})
+    return True, evidence, facts
 
 
 def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) -> tuple[bool, dict[str, Any], dict[str, Any]]:
@@ -260,17 +389,28 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
     result = coordinator.job_result(job) if job else None
     evidence: dict[str, Any] = {"plan_id": plan_id, "plan_state": plan.state if plan else "missing",
                                 "bot": job.operator if job else None}
-    if not job or plan.state != "DONE":
+    if job and plan.state != "DONE" and _pushed_before_time_ran_out(coordinator, task, result or {}):
+        # it pushed its fix and was still checking when its time ran out: the fix goes to review
+        evidence["note"] = "the fixer pushed its fix, then ran out of time while still checking"
+        if (result or {}).get("wip"):
+            evidence["unpushed_after_push"] = (result or {}).get("wip", {}).get("files") or []
+    elif not job or plan.state != "DONE":
         evidence["error"] = (result or {}).get("error") or "the fixer job did not finish"
         provider_error = transient_error(result or {})
         if provider_error:
             evidence["transient"] = provider_error
+            evidence["retry_at"] = _iso(retry_at(provider_error))
+            if job:
+                # that harness is not used on that machine until the limit ends
+                harness_limits.note(coordinator.config, job.machine, job.agent, provider_error,
+                                    retry_at(provider_error))
+                evidence["harness"] = job.agent
         elif machine_error(evidence["error"]):
             evidence.update(transient=machine_error(evidence["error"]), machine_fault=True)
         if (result or {}).get("error") == "agent timed out":
             evidence["timed_out"] = True   # a normal attempt, but its work is carried on
         wip = (result or {}).get("wip") or {}
-        saved = coordinator._job_dir(plan_id, job.short_id) / str(wip.get("patch") or "-") if job else None
+        saved = coordinator.plan_dir(plan_id) / job.short_id / str(wip.get("patch") or "-") if job else None
         if saved and saved.is_file():
             evidence["wip"] = {"plan_id": plan_id, "patch": str(saved), "base_sha": wip.get("base_sha"),
                                "files": wip.get("files") or []}
@@ -284,7 +424,7 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
         # it finished but held its fix: its final message goes to the Chief of Staff as a question
         evidence["question"] = (result or {}).get("agent_message") and _question(result)
         wip = (result or {}).get("wip") or {}
-        saved = coordinator._job_dir(plan_id, job.short_id) / str(wip.get("patch") or "-")
+        saved = coordinator.plan_dir(plan_id) / job.short_id / str(wip.get("patch") or "-")
         if saved.is_file():
             evidence["wip"] = {"plan_id": plan_id, "patch": str(saved), "base_sha": wip.get("base_sha"),
                                "files": wip.get("files") or []}
@@ -300,9 +440,44 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
     evidence.update({"previous_sha": reviewed, "pushed_sha": pushed})
     # the earlier review described the old SHA; the next review must start fresh
     # one more cycle in the loop (it sets the branch's priority); the question and answer are spent
-    return True, evidence, {"head_sha": pushed, "report_path": None, "counts": None, "resume_from": None,
-                            "fixer_question": None, "fixer_answer": None,
-                            "cycles": int(task["context"].get("cycles", 0)) + 1}
+    facts = {"head_sha": pushed, "report_path": None, "counts": None, "resume_from": None,
+             "fixer_question": None, "fixer_answer": None, "owner_change": None,
+             "cycles": int(task["context"].get("cycles", 0)) + 1}
+    facts.update(_handed_on(task["context"], str(result.get("agent_message") or "")))
+    if reviewed:
+        # the next review covers the fix only, with the report it answers; measuring the whole
+        # branch again every round made each review larger than the last
+        # (an owner's change answers no report: its review covers only the change)
+        facts.update(review_base=reviewed, previous_report=None if task["context"].get("owner_change")
+                     else task["context"].get("report_path"))
+    return True, evidence, facts
+
+
+def _handed_on(context: dict[str, Any], message: str) -> dict[str, Any]:
+    """What a fix round passes on: the product findings it left in the tracker as outside the
+    branch (the next review does not count them against it) and its handout for the next fixer
+    (owner, 29 Oct: share the handout, not the context)."""
+    facts: dict[str, Any] = {}
+    kept = dict(context.get("out_of_scope") or {})
+    for match in OUT_OF_SCOPE_LINE.finditer(message):
+        kept[match.group(1).strip()[:40]] = match.group(2).strip()[:400]
+    if kept:
+        facts["out_of_scope"] = kept
+    handout = HANDOUT.search(message)
+    if handout and handout.group(1).strip():
+        facts["handout"] = handout.group(1).strip()[:int(settings().get("handout_chars", 3000))]
+    return facts
+
+
+def _pushed_before_time_ran_out(coordinator: "Coordinator", task: dict[str, Any], result: dict[str, Any]) -> bool:
+    """A fixer that timed out after its own commit became the branch's new tip."""
+    end, reviewed = result.get("end_sha"), task["context"].get("head_sha")
+    if result.get("error") != "agent timed out" or not end or end == reviewed:
+        return False
+    repo = loop_git.local_checkout(coordinator.config, task["project"])
+    loop_git.fetch(repo)
+    return loop_git.remote_sha(repo, task["branch"]) == end and (
+        not reviewed or loop_git.is_ancestor(repo, reviewed, end))
 
 
 def _question(result: dict[str, Any]) -> str:
@@ -315,6 +490,42 @@ def machine_error(error: Any) -> str:
     text = str(error or "").strip()
     patterns = [re.compile(p, re.IGNORECASE) for p in settings().get("machine_errors", [])]
     return text[:300] if text and any(p.search(text) for p in patterns) else ""
+
+
+class ProviderError(ConfigError):
+    """The Chief of Staff's model refused for a provider reason (a usage or rate limit)."""
+
+    def __init__(self, line: str) -> None:
+        self.line = line
+        super().__init__(f"the Chief of Staff's model is unavailable: {line}")
+
+
+RETRY_AT = re.compile(r"try again (?:at|after) (.+?)(?:\.\s*$|$)", re.IGNORECASE)
+
+
+def retry_at(line: str) -> datetime | None:
+    """When a provider's limit message says to try again ("... try again at Nov 2nd, 2026 6:04 AM.")."""
+    found = RETRY_AT.search(line or "")
+    if not found:
+        return None
+    text = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", found.group(1).strip().rstrip("."))
+    for fmt in settings().get("retry_at_formats", []):
+        try:
+            moment = datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+        # the provider names its own local time; read it as this machine's local time
+        return moment.astimezone() if moment.tzinfo is None else moment
+    return None
+
+
+def _iso(moment: datetime | None) -> str | None:
+    return moment.isoformat() if moment else None
+
+
+def _provider_line(text: str) -> str:
+    """A provider-error line among the last lines of an agent's output, or ''."""
+    return transient_error({"commands": [{"argv": ["<agent>"], "output": text}]})
 
 
 def transient_error(result: dict[str, Any]) -> str:
@@ -341,30 +552,65 @@ def transient_error(result: dict[str, Any]) -> str:
     return ""
 
 
-# -- decision and merge (run in the driver's worker threads) -------------------
+# -- decision (run in the driver's worker threads) ------------------------------
+
+def current_review(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any] | None:
+    """The branch's latest review task while it still stands: no fix task has pushed to the
+    branch since, in this run or an earlier run of the routine.  None when the routine has no
+    review or a fix came after it.  {"report_path", "counts", "head_sha"} or None."""
+    context = task["context"]
+    if context.get("report_path") and Path(context["report_path"]).is_file():
+        return {k: context.get(k) for k in ("report_path", "counts", "head_sha")}
+    tools = coordinator.config.tools
+    adapter = lambda tool: tools[tool].adapter if tool in tools else ""
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT h.tool, h.outcome, h.evidence_json, r.context_json FROM scenario_history h "
+            "JOIN scenario_runs r ON r.id = h.run_id WHERE r.scenario = ? AND r.project = ? AND r.subject = ? "
+            "ORDER BY h.id DESC", (task["scenario"], task["project"], task["branch"])).fetchall()
+    for tool, outcome, evidence_json, run_context in rows:
+        if adapter(tool) == "fixer_bot" and outcome == "pushed":
+            return None   # a fix landed after every earlier review: none of them stands
+        if adapter(tool) == "gpt_bridge" and outcome == "reported":
+            evidence = json.loads(evidence_json or "{}")
+            report = evidence.get("report")
+            if report and Path(report).is_file():
+                return {"report_path": report, "counts": evidence.get("counts"),
+                        "head_sha": json.loads(run_context or "{}").get("head_sha")}
+            return None
+    return None
+
 
 def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     config = coordinator.config
     scenario = config.scenarios[task["scenario"]]
-    report = _report_text(task["context"])
+    # a routine need not review: without a standing review the Chief of Staff decides by the
+    # step's task, and the rules bind the findings of a review only when one stands
+    review = current_review(coordinator, task)
     outcomes = list(task["outcomes"])
+    report = (Path(review["report_path"]).read_text(encoding="utf-8", errors="replace") if review
+              else settings()["prompts"]["decision_no_report"].strip())
     integration = bool(scenario.integration_branch and task["branch"] == scenario.integration_branch)
     prompt = _render(
         "decision", scenario=scenario.name, repository=task["project"], branch=task["branch"],
         integration_note=" (the scenario's integration branch)" if integration else "",
-        task=task["task"], outcomes=", ".join(outcomes), rules=_rules(scenario.policy), report=report,
+        task=task["task"], outcomes=", ".join(outcomes),
+        rules=_rules(scenario.policy), report=report,
     )
     folder = config.paths.local_work_dir / "decisions" / uuid.uuid4().hex
     folder.mkdir(parents=True, mode=0o700)
     (folder / "prompt.txt").write_text(prompt, encoding="utf-8")
-    agent = config.agent(config.planner.agent)
-    run = run_agent(agent, AgentContext(
+    _, run = harness_limits.run_chief(config, lambda agent: AgentContext(
         repo=str(folder), mode="read", plan_id="decision", job_id=task["scenario"],
         prompt_file=str(folder / "prompt.txt"), message_file=str(folder / "message.txt"),
         log_file=str(folder / "agent.log"), plan_file=str(folder / "prompt.txt"),
         sandbox=agent.sandbox_by_mode.get("read", ""),
     ), cwd=str(folder))
     if run.exit_code != 0 or run.timed_out:
+        log = folder / "agent.log"
+        line = _provider_line(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "")
+        if line:
+            raise ProviderError(line)   # not the decision's fault: held like a fixer's provider error
         raise ConfigError(f"the Chief of Staff could not decide (exit {run.exit_code})")
     try:
         answer = _extract_json(run.message)
@@ -374,41 +620,22 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
     reason = str(answer.get("reason", ""))[:2000]
     claimed = answer.get("counts") if isinstance(answer.get("counts"), dict) else {}
     measured = severity_counts(report)
-    stated = task["context"].get("counts") or {}
+    stated = (review or {}).get("counts") or {}
     # the strictest of the report's stated totals, its labelled lines and the Chief of Staff's count
     counts = {s: max(measured[s], int(stated.get(s, 0) or 0), int(claimed.get(s, 0) or 0))
               for s in ALL_SEVERITIES}
     if chosen not in outcomes:
-        chosen, note = (scenario.policy.fallback_outcome if scenario.policy else ""), f"{chosen!r} is not a declared outcome"
+        fallback = scenario.policy.fallback_outcome if scenario.policy else ""
+        chosen, note = (fallback if fallback in outcomes else ""), f"{chosen!r} is not a declared outcome"
         if not chosen:
             raise ConfigError(f"the Chief of Staff chose {answer.get('outcome')!r}, which this step does not declare")
     else:
         chosen, note = guard(scenario.policy, chosen, counts, reason)
     (folder / "decision.json").write_text(json.dumps(answer, indent=2), encoding="utf-8")
     evidence = {"decision": answer.get("outcome"), "final": chosen, "reason": reason, "counts": counts,
-                "overridden": note or None, "record": str(folder / "decision.json")}
+                "overridden": note or None, "record": str(folder / "decision.json"),
+                "report": review["report_path"] if review else None}
+    if review and review["report_path"] != task["context"].get("report_path"):
+        # an earlier run's review stands for this run: the next steps act on it
+        evidence["carried"] = review
     return chosen, evidence
-
-
-def merge(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
-    config = coordinator.config
-    scenario = config.scenarios[task["scenario"]]
-    if not scenario.integration_branch:
-        raise ConfigError(f"scenario {scenario.name!r} has no integration_branch to merge into")
-    sha = task["context"].get("head_sha")
-    if not sha:
-        raise ConfigError("the run has no reviewed SHA to merge")
-    repo = loop_git.local_checkout(config, task["project"])
-    work = config.paths.local_work_dir / "merges" / f"{task['run_id']}-{uuid.uuid4().hex[:8]}"
-    expected_target = None
-    if scenario.policy is None or scenario.policy.merge_requires_trusted_integration:
-        trust = scenario_runs.trust(coordinator, scenario.name, task["project"], scenario.integration_branch)
-        if trust["sha"] and not trust["trusted"]:
-            raise ConfigError("the integration target changed or has not passed its review")
-        expected_target = trust["sha"] or ""
-    return loop_git.merge_into(
-        config, task["project"], repo, work, source_branch=task["branch"], source_sha=sha,
-        target=scenario.integration_branch,
-        expected_target=expected_target,
-        message=f"Merge {task['branch']} ({sha[:12]}) into {scenario.integration_branch} [{scenario.name}]",
-    )

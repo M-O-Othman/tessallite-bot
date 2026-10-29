@@ -3,30 +3,34 @@
 # Keys are matched most specific first:
 #   "<kind>:<adapter>:<outcome>"  then  "<kind>:<adapter>"  then  "<kind>:*:<outcome>"  then  "<kind>"
 # A key mapped to "" is deliberately silent.  An event with no matching key is silent.
-# Placeholders: {branch} {bot} {machine} {routine} {integration} {severities} {reason}
+# Placeholders: {branch} {bot} {chief} {machine} {routine} {integration} {severities} {reason}
 # Never put identifiers (plan ids, SHAs, run ids) in a sentence; they go to Details.
 
 [events]
 "scenario_enqueued" = "Enrolled **{branch}** in the {routine}; its review is queued"
+"scenario_enqueued:resumed" = "**{branch}** continues in the {routine} where it paused"
 
 "scenario_tool_claimed:gpt_bridge" = "Review of **{branch}** started"
 "scenario_tool_claimed:chief_of_staff" = ""
 "scenario_tool_claimed:fixer_bot" = ""
-"scenario_tool_claimed:git_merge" = "Merging **{branch}** into {integration}"
+"scenario_tool_claimed:chief_merge" = "{chief} is merging **{branch}** into {integration}"
 
 "loop_activity:fixer_bot" = "{bot} is fixing **{branch}**"
 "loop_activity:gpt_bridge" = ""
 "loop_activity:chief_of_staff" = ""
-"loop_activity:git_merge" = ""
+"loop_activity:chief_merge" = ""
 
 "scenario_outcome:gpt_bridge:reported" = "Review of **{branch}** finished: {severities}"
 "scenario_outcome:chief_of_staff:needs_fix" = "**{branch}** has findings that must be fixed; it goes to the next free fixer"
 "scenario_outcome:chief_of_staff:ready_to_merge" = "**{branch}** is ready to merge into {integration}"
 "scenario_outcome:chief_of_staff:trusted" = "**{branch}** passed its review and is trusted"
 "scenario_outcome:chief_of_staff:waived_insignificant" = "**{branch}**: the remaining minor findings were waived and it is trusted"
-"scenario_outcome:chief_of_staff:unclear" = "The Chief of Staff could not judge the review of **{branch}**; it is waiting for you"
+"scenario_outcome:chief_of_staff:unclear" = "The Chief of Staff could not settle **{branch}**; it is waiting for you"
+"merge_owner_asked" = "Merging **{branch}** into {integration} needs your decision"
 "scenario_outcome:fixer_bot:pushed" = "{bot} pushed a fix to **{branch}**; a fresh review is queued"
-"scenario_outcome:git_merge:merged" = "Merged **{branch}** into {integration}"
+"scenario_outcome:chief_merge:merged" = "Merged **{branch}** into {integration}"
+"scenario_outcome:chief_merge:change_requested" = "**{branch}** goes back to a fixer with your change"
+"scenario_outcome:chief_of_staff:converging" = "**{branch}** has open findings to fix before it is trusted; merges wait"
 "scenario_outcome:*:failed" = "**{branch}** is blocked: {reason}"
 
 "scenario_task_released" = ""
@@ -36,11 +40,13 @@
 
 "machine_unreachable" = "{machine} is not answering; work there waits"
 "machine_reachable" = "{machine} is answering again"
+"machine_set_aside" = "{machine} keeps failing to receive work; its Bots get no fixes for a while"
 "approval_required" = "A task on {machine} is waiting for your approval"
 "job_failed" = "A task on {machine} failed: {reason}"
 "job_blocked" = "A task on {machine} is blocked: {reason}"
 
 [words]
+any_machine = "any machine"
 no_findings = "no findings"
 routine_fallback = "loop"
 integration_fallback = "the integration branch"
@@ -74,9 +80,11 @@ reason_fallback = "no reason was recorded"
 "RUNNING:chief_of_staff" = "{chief} is reading its review ({severities})"
 "QUEUED:fixer_bot" = "Has findings to fix ({severities}); waiting for a free fixer"
 "RUNNING:fixer_bot" = "{bot} is fixing it ({severities})"
-"QUEUED:git_merge" = "Passed its review; waiting to merge into {integration}"
-"RUNNING:git_merge" = "Merging into {integration}"
+"QUEUED:chief_merge" = "Converged; waiting for {chief} to merge it into {integration}"
+"RUNNING:chief_merge" = "{chief} is merging it into {integration}"
+"PAUSED:chief_merge" = "Waiting for your decision on a merge conflict"
 "BLOCKED" = "Stopped: {reason}. Ask {chief} to retry it."
 "PAUSED" = "Waiting for your decision"
-"DONE" = "Finished"
+"DONE:chief_merge" = "Completed and merged into {integration}"
+"DONE" = "Completed"
 "paused_routine" = "Waiting: the {routine} is paused"

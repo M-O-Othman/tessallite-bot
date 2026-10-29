@@ -1,5 +1,8 @@
-"""The scenario loop: configured policy, generic driver flow, integration trust, software merge."""
+"""The scenario loop: configured policy, generic driver flow, integration trust, git facts."""
 from __future__ import annotations
+
+import dataclasses
+import json
 
 import shutil
 import subprocess
@@ -11,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tessallite_bot import loop_adapters, loop_driver, loop_git, scenario_runs
+from tessallite_bot import chief_merge, loop_adapters, loop_driver, loop_git, scenario_runs
 from tessallite_bot.config import load_config
 from tessallite_bot.coordinator import Coordinator
 from tessallite_bot.tests.helpers import switch_on_routines
@@ -57,7 +60,7 @@ enabled = true
 [tools.merger]
 label = "Merge"
 description = "Merge"
-adapter = "git_merge"
+adapter = "chief_merge"
 enabled = true
 
 [scenarios.loop]
@@ -152,7 +155,8 @@ class TestPolicyAndFindings(unittest.TestCase):
         with self.assertRaises(ConfigError):
             loop_adapters.hosted_name("https://git.example.invalid/o/n.git")
         prompt = loop_adapters._render("review_repository", hosted="o/n", branch="b", base_branch="main",
-                                       head_sha="h" * 40, base_sha="a" * 40, task="t", severities="HIGH")
+                                       head_sha="h" * 40, base_sha="a" * 40, task="t", severities="HIGH",
+                                       earlier="")
         self.assertIn("REVIEW_SHA: " + "h" * 40, prompt)
 
     def test_a_report_counts_only_with_its_stated_totals_and_the_reviewed_commit(self):
@@ -216,6 +220,26 @@ class TestConfiguration(LoopCase):
         with self.assertRaises(ConfigError):
             load_config(self.coordinator.config.source)
 
+    def test_only_a_bot_whose_role_addresses_findings_is_given_a_fix(self):
+        config = self.coordinator.config
+        reviewer = dataclasses.replace(config.operators["ada"], roles=("external_reviewer",))
+        self.coordinator.config = dataclasses.replace(config, operators={**config.operators, "ada": reviewer})
+        driver = loop_driver.LoopDriver(self.coordinator)
+        self.assertEqual(driver._free_bot("default", "loop"), "bo")
+        driver._inflight[1] = {"bot": "bo", "scenario": "loop"}
+        self.assertIsNone(driver._free_bot("default", "loop"), "a reviewer never takes a fix")
+
+    def test_a_step_that_succeeds_has_all_its_attempts_the_next_time(self):
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "task-attempts", sha=SHA)
+        event = run["event"]
+        self.coordinator.db.execute("UPDATE scenario_runs SET context_json = ? WHERE id = ?",
+                                    (json.dumps({f"attempts:{event}": 2}), run["id"]))
+        self.coordinator.db.commit()
+        task = scenario_runs.claim(self.coordinator, "review")
+        scenario_runs.complete(self.coordinator, task["run_id"], task["claim_token"], "reported",
+                               {"plan_id": "P-1", "report": "r", "counts": {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 0, "LOW": 0}})
+        self.assertNotIn(f"attempts:{event}", scenario_runs.get(self.coordinator, run["id"])["context"])
+
     def test_a_step_must_declare_the_outcomes_its_adapter_reports(self):
         text = self.coordinator.config.source.read_text().replace('reported = "assess"\n', "", 1)
         self.coordinator.config.source.write_text(text, encoding="utf-8")
@@ -233,6 +257,14 @@ class TestLiveNetworkFeed(LoopCase):
         run = feed["scenario_runs"][0]
         self.assertEqual((run["state"], run["tool_label"], run["adapter"]), ("RUNNING", "Review", "gpt_bridge"))
         self.assertNotIn("snapshot", run)
+        # a run started before its tool changed shows the tool as the driver runs it now
+        row = self.coordinator.db.execute("SELECT id, snapshot_json FROM scenario_runs").fetchone()
+        snapshot = json.loads(row["snapshot_json"])
+        snapshot["tool_contracts"]["review"].update(adapter="git_merge", label="Old")
+        self.coordinator.db.execute("UPDATE scenario_runs SET snapshot_json = ? WHERE id = ?",
+                                    (json.dumps(snapshot), row["id"]))
+        run = operations.summary(self.coordinator, "default")["scenario_runs"][0]
+        self.assertEqual((run["tool_label"], run["adapter"]), ("Review", "gpt_bridge"))
         bots = {b["id"]: b for b in feed["operators"]}
         self.assertEqual(bots["ada"]["personality"], "Calm")
 
@@ -248,7 +280,7 @@ class FakeWork:
         self.counter = 0
 
     def plan(self, plan_id):
-        return SimpleNamespace(state="DONE") if plan_id in self.plans else None
+        return SimpleNamespace(state="DONE", jobs=[]) if plan_id in self.plans else None
 
     def start_review(self, coordinator, task):
         self.counter += 1
@@ -263,7 +295,7 @@ class FakeWork:
         self.fixed_by.append(bot)
         return pid
 
-    def collect_review(self, coordinator, plan_id, head_sha=None):
+    def collect_review(self, coordinator, plan_id, head_sha=None, task=None):
         return True, {"report": "r"}, {"report_path": "r"}
 
     def collect_fix(self, coordinator, plan_id, task):
@@ -282,7 +314,8 @@ class TestDriverFlow(LoopCase):
     def run_driver(self, fake: FakeWork, passes: int = 30) -> loop_driver.LoopDriver:
         driver = loop_driver.LoopDriver(self.coordinator)
         patches = [mock.patch.object(loop_adapters, name, getattr(fake, name)) for name in
-                   ("start_review", "start_fix", "collect_review", "collect_fix", "decide", "merge")]
+                   ("start_review", "start_fix", "collect_review", "collect_fix", "decide")]
+        patches.append(mock.patch.object(chief_merge, "attend", fake.merge))
         patches.append(mock.patch.object(self.coordinator, "plan", fake.plan))
         # the integration branch's tip is the commit the loop last recorded (nobody pushes outside it)
         patches.append(mock.patch.object(
@@ -342,48 +375,31 @@ def _git(*args: str, cwd: Path | None = None) -> str:
     return done.stdout.strip()
 
 
-class TestSoftwareMerge(LoopCase):
+def git_origin(tmp: Path) -> tuple[Path, str]:
+    """A bare origin with main (a.txt) and task-one (adds b.txt), and a clone: (clone, task-one's SHA)."""
+    origin = tmp / "origin.git"
+    _git("init", "--bare", "-b", "main", str(origin))
+    repo = tmp / "clone"
+    _git("clone", str(origin), str(repo))
+    for key, value in (("user.email", "t@example.invalid"), ("user.name", "Test")):
+        _git("config", key, value, cwd=repo)
+    (repo / "a.txt").write_text("base\n")
+    _git("add", ".", cwd=repo)
+    _git("commit", "-m", "base", cwd=repo)
+    _git("push", "origin", "HEAD:refs/heads/main", cwd=repo)
+    _git("checkout", "-b", "task-one", cwd=repo)
+    (repo / "b.txt").write_text("task\n")
+    _git("add", ".", cwd=repo)
+    _git("commit", "-m", "task", cwd=repo)
+    _git("push", "origin", "task-one", cwd=repo)
+    return repo, _git("rev-parse", "HEAD", cwd=repo)
+
+
+class TestGitFacts(LoopCase):
     def setUp(self):
         super().setUp()
-        origin = self.tmp / "origin.git"
-        _git("init", "--bare", "-b", "main", str(origin))
-        self.repo = self.tmp / "clone"
-        _git("clone", str(origin), str(self.repo))
-        for key, value in (("user.email", "t@example.invalid"), ("user.name", "Test")):
-            _git("config", key, value, cwd=self.repo)
-        (self.repo / "a.txt").write_text("base\n")
-        _git("add", ".", cwd=self.repo)
-        _git("commit", "-m", "base", cwd=self.repo)
-        _git("push", "origin", "HEAD:refs/heads/main", cwd=self.repo)
-        _git("checkout", "-b", "task-one", cwd=self.repo)
-        (self.repo / "b.txt").write_text("task\n")
-        _git("add", ".", cwd=self.repo)
-        _git("commit", "-m", "task", cwd=self.repo)
-        _git("push", "origin", "task-one", cwd=self.repo)
-        self.sha = _git("rev-parse", "HEAD", cwd=self.repo)
+        self.repo, self.sha = git_origin(self.tmp)
         self.config = self.coordinator.config
-
-    def merge(self, target: str, sha: str | None = None):
-        repository = SimpleNamespace(protected_branches=("main",), base_branch="main")
-        with mock.patch.object(type(self.config), "repository", lambda _self, name: repository):
-            return loop_git.merge_into(self.config, "default", str(self.repo), self.tmp / "wt",
-                                       source_branch="task-one", source_sha=sha or self.sha,
-                                       target=target, message="merge")
-
-    def test_merges_the_reviewed_commit_into_a_new_integration_branch(self):
-        result = self.merge("loop-integration")
-        self.assertTrue(result["created"])
-        _git("fetch", "origin", cwd=self.repo)
-        self.assertEqual(_git("rev-parse", "origin/loop-integration", cwd=self.repo), result["merged_sha"])
-        _git("merge-base", "--is-ancestor", self.sha, "origin/loop-integration", cwd=self.repo)
-
-    def test_refuses_unreviewed_commits_and_protected_targets(self):
-        with self.assertRaises(ConfigError) as drift:
-            self.merge("loop-integration", sha="c" * 40)
-        self.assertIn("moved after its review", str(drift.exception))
-        with self.assertRaises(ConfigError) as protected:
-            self.merge("main")
-        self.assertIn("protected", str(protected.exception))
 
     def copy(self, source: str, target: str):
         repository = SimpleNamespace(protected_branches=("main",), base_branch="main")
@@ -445,6 +461,25 @@ class TestSoftwareMerge(LoopCase):
                 mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)):
             return loop_adapters.collect_fix(self.coordinator, "P-1", task)
 
+    def test_a_fix_that_pushed_and_then_ran_out_of_time_goes_to_review(self):
+        fixed = self._commit(self.repo, "fix.txt", "task-one")
+        _git("push", "origin", "task-one", cwd=self.repo)
+        job = SimpleNamespace(operator="ada", short_id="J1")
+        plan = SimpleNamespace(state="FAILED", jobs=[job])
+        task = {"project": "default", "branch": "task-one", "context": {"head_sha": self.sha}}
+        timed_out = {"end_sha": fixed, "error": "agent timed out", "wip": {"files": ["notes.md"]}}
+        with mock.patch.object(self.coordinator, "plan", lambda _id: plan), \
+                mock.patch.object(self.coordinator, "job_result", lambda _j: timed_out), \
+                mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)):
+            ok, evidence, facts = loop_adapters.collect_fix(self.coordinator, "P-1", task)
+            self.assertTrue(ok, evidence)
+            self.assertEqual((facts["head_sha"], evidence["unpushed_after_push"]), (fixed, ["notes.md"]))
+            # a commit it made but did not push is still a timed-out attempt
+            timed_out["end_sha"] = "f" * 40
+            ok, evidence, _ = loop_adapters.collect_fix(self.coordinator, "P-1", task)
+            self.assertFalse(ok)
+            self.assertTrue(evidence["timed_out"])
+
     def test_a_fix_must_fast_forward_the_reviewed_commit_and_be_the_fixers_own_LOOP_6(self):
         fixed = self._commit(self.repo, "fix.txt", "task-one")
         _git("push", "origin", "task-one", cwd=self.repo)
@@ -471,6 +506,10 @@ class TestSoftwareMerge(LoopCase):
         foreign = self._commit(other, "foreign.txt", "main")
         _git("push", "origin", "main", cwd=other)
         self.assertFalse(worker._made_by_job(str(self.repo), foreign, start))   # never fetched here
+        # a fetch in the shared repository (the controller's) brings it in: still not the job's
+        _git("fetch", "origin", cwd=self.repo)
+        self.assertFalse(worker._made_by_job(str(self.repo), foreign, start))
+        self.assertTrue(worker._made_by_job(str(self.repo), own, start))
 
     def test_a_branch_left_in_an_old_worktree_is_freed_for_the_next_job_LOOP_5(self):
         from tessallite_bot import worker
@@ -517,6 +556,102 @@ class TestSoftwareMerge(LoopCase):
         by_repository = review("")                   # unset: the global value (repository) applies
         self.assertIn("GitHub repository o/sample", by_repository)
         self.assertNotIn("+task", by_repository)
+
+    def test_after_a_fix_the_integration_review_covers_the_fix_with_the_report_it_answers(self):
+        # the integration branch was reviewed at `reviewed`; a fixer then pushed `fixed` on top
+        _git("checkout", "-B", "loop-integration", "main", cwd=self.repo)
+        reviewed = self._commit(self.repo, "integrated.txt")
+        fixed = self._commit(self.repo, "fix.txt")
+        _git("push", "origin", "loop-integration", cwd=self.repo)
+        report = self.tmp / "report.md"
+        report.write_text("- [HIGH] F1: integrated.txt:1 - Earlier finding.\n")
+        task = {"project": "default", "branch": "loop-integration", "scenario": "loop", "tool": "review",
+                "task": "Review", "context": {"integration": True, "head_sha": reviewed,
+                                              "report_path": str(report)}}
+        plan = SimpleNamespace(state="DONE", jobs=[SimpleNamespace(operator="ada")])
+        checkout = mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo))
+        with mock.patch.object(self.coordinator, "plan", lambda _id: plan), checkout, \
+                mock.patch.object(self.coordinator, "job_result", lambda _j: {"end_sha": fixed}):
+            ok, evidence, facts = loop_adapters.collect_fix(self.coordinator, "P-1", task)
+        self.assertTrue(ok, evidence)
+        self.assertEqual((facts["review_base"], facts["previous_report"]), (reviewed, str(report)))
+
+        task["context"].update(facts)
+        repository = SimpleNamespace(base_branch="main", review_by="diff", review_repository="", remote_url="")
+        sent = {}
+        with mock.patch.object(type(self.config), "repository", lambda _self, name: repository), checkout, \
+                mock.patch.object(loop_adapters, "_start_plan",
+                                  lambda coordinator, project, text, job: sent.update(text=text) or "P2"):
+            _, started = loop_adapters.start_review(self.coordinator, task)
+        self.assertEqual(started["base_sha"], reviewed)
+        self.assertIn("+fix.txt", sent["text"])
+        self.assertNotIn("+integrated.txt", sent["text"], "the reviewed change is not reviewed again")
+        self.assertIn("Earlier finding", sent["text"])
+
+    def test_a_fix_round_hands_on_its_out_of_scope_findings_and_its_handout(self):
+        # owner, 29 Oct: a product finding left in the tracker is not counted against the branch
+        # again, and the next fixer gets the previous fixer's handout, not its context
+        _git("checkout", "-B", "loop-integration", "main", cwd=self.repo)
+        reviewed = self._commit(self.repo, "integrated.txt")
+        fixed = self._commit(self.repo, "fix.txt")
+        _git("push", "origin", "loop-integration", cwd=self.repo)
+        report = self.tmp / "report.md"
+        report.write_text("- [HIGH] F7: other.py:1 - Inherited finding.\n")
+        message = ("STEP fix: done - fixed F1\n"
+                   "OUT_OF_SCOPE: F7 Bug-12810 - Group 12 calculation context, commit 1ac1b26\n"
+                   "HANDOUT:\nF1 fixed in fix.txt, proved by test_fix.\nF7 left in the tracker.\n")
+        task = {"run_id": 1, "project": "default", "branch": "loop-integration", "scenario": "loop",
+                "tool": "review", "task": "Review",
+                "context": {"integration": True, "head_sha": reviewed, "report_path": str(report)}}
+        plan = SimpleNamespace(state="DONE", jobs=[SimpleNamespace(operator="ada")])
+        checkout = mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo))
+        with mock.patch.object(self.coordinator, "plan", lambda _id: plan), checkout, \
+                mock.patch.object(self.coordinator, "job_result",
+                                  lambda _j: {"end_sha": fixed, "agent_message": message}):
+            ok, evidence, facts = loop_adapters.collect_fix(self.coordinator, "P-1", task)
+        self.assertTrue(ok, evidence)
+        self.assertEqual(facts["out_of_scope"], {"F7": "Bug-12810 - Group 12 calculation context, commit 1ac1b26"})
+        self.assertEqual(facts["handout"], "F1 fixed in fix.txt, proved by test_fix.\nF7 left in the tracker.")
+
+        task["context"].update(facts)
+        repository = SimpleNamespace(base_branch="main", review_by="diff", review_repository="", remote_url="",
+                                     instructions="", issue_hub_project="")
+        sent = []
+        with mock.patch.object(type(self.config), "repository", lambda _self, name: repository), checkout, \
+                mock.patch.object(loop_adapters, "_start_plan",
+                                  lambda coordinator, project, text, job: sent.append(text) or "P2"):
+            loop_adapters.start_review(self.coordinator, task)
+            loop_adapters.start_fix(self.coordinator, task, "ada")
+        self.assertIn("outside this branch's task", sent[0])
+        self.assertIn("- F7: Bug-12810", sent[0])
+        self.assertIn("Handout from the previous fixer", sent[1])
+        self.assertIn("F7 left in the tracker.", sent[1])
+        self.assertIn("trust it: do not verify", sent[1], "the next fixer starts from the handout")
+        self.assertIn("OUT_OF_SCOPE:", sent[1], "the fixer is told how to report a finding it leaves")
+
+    def test_after_a_fix_a_branch_review_covers_the_fix_and_its_first_review_the_whole_branch(self):
+        fixed = self._commit(self.repo, "fix.txt", "task-one")
+        _git("push", "origin", "task-one", cwd=self.repo)
+        _, _, facts = self._collect(fixed)
+        self.assertEqual(facts["review_base"], self.sha)
+        repository = SimpleNamespace(base_branch="main", review_by="diff", review_repository="", remote_url="")
+        sent = {}
+
+        def review(context):
+            task = {"project": "default", "branch": "task-one", "scenario": "loop", "tool": "review",
+                    "task": "Review", "context": context}
+            with mock.patch.object(type(self.config), "repository", lambda _self, name: repository), \
+                    mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)), \
+                    mock.patch.object(loop_adapters, "_start_plan",
+                                      lambda coordinator, project, text, job: sent.update(text=text) or "P"):
+                loop_adapters.start_review(self.coordinator, task)
+            return sent["text"]
+
+        first = review({})
+        self.assertIn("+task", first)                   # b.txt: the branch's own work
+        again = review({"review_base": facts["review_base"]})
+        self.assertIn("+fix.txt", again)
+        self.assertNotIn("+task", again, "the reviewed work is not reviewed again")
 
     def test_a_project_review_mode_must_be_known(self):
         from tessallite_bot.config_sections import parse_repositories
@@ -577,11 +712,24 @@ class TestRecovery(LoopCase):
         self.assertEqual((run["subject"], run["event"], run["context"]["review_base"]),
                          ("loop-integration", "integration_review", "c" * 40))
 
+    def test_a_deleted_integration_branch_stops_merges_instead_of_being_recreated(self):
+        # ported from bot-integration: a recorded integration branch that vanished is never
+        # recreated from the base branch; the owner is told once
+        candidate = {"scenario": "loop", "project": "default"}
+        scenario_runs.set_trust(self.coordinator, "loop", "default", "loop-integration",
+                                trusted=True, sha="c" * 40, reason="owner")
+        with mock.patch.object(loop_driver.LoopDriver, "_integration_tip", lambda d, p, b: None):
+            self.assertFalse(self.driver._merge_allowed(candidate))
+            self.assertFalse(self.driver._merge_allowed(candidate))
+        told = [e for e in conversation_entries(self.coordinator) if "was deleted" in e["text"]]
+        self.assertEqual(len(told), 1)
+        self.assertFalse(scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")["trusted"])
+
     def test_a_branch_that_moved_after_review_goes_back_to_review_LOOP_8(self):
         scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
         task = self.claim()
         scenario_runs.restart(self.coordinator, task["run_id"], task["claim_token"],
-                              "branch demo moved after its review", "queued")
+                              "branch demo moved since this run recorded it", "queued")
         run = scenario_runs.list_runs(self.coordinator, "default")[0]
         self.assertEqual((run["state"], run["event"]), ("QUEUED", "queued"))
 
@@ -593,9 +741,6 @@ class TestRecovery(LoopCase):
 def conversation_entries(coordinator):
     from tessallite_bot import conversation
     return conversation.entries(coordinator.db, None)
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class TestHandover(LoopCase):
@@ -631,3 +776,7 @@ class TestHandover(LoopCase):
         self.assertTrue(moved["context"]["report_path"].startswith(str(target.config.paths.state_root)))
         self.assertEqual(Path(moved["context"]["report_path"]).read_text(), report.read_text())
         self.assertEqual(scenario_runs.trust(target, "loop", "default", "loop-integration")["sha"], "b" * 40)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    unittest.main()

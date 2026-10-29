@@ -11,6 +11,9 @@ You use it through three pages:
 * **Automation** (`http://<host>:8123/automation`): the routines, drawn as flows;
 * the **configuration pages** (`http://<host>:8123/settings`) for everything that is set.
 
+Every settings section, how the sections refer to each other, and an example of each are in
+the [configuration guide](../architecture/configuration.md).
+
 The command line (`tessallite-bot ...`) does the same things and is described in
 [USAGE.md](usage.md).
 
@@ -30,6 +33,27 @@ scheduled saved plans and switched-on routines advance by themselves.
 A network address (such as `0.0.0.0`) needs a token; without one the server does not start.
 If the server has a token, open the gear (Settings) and paste it under **This browser**; it is
 kept in your browser only.
+
+### Stop, pause and restart cleanly
+
+Never kill the service to restart it: a drain starts nothing new (no job, no routine step), lets
+the work already running finish and be collected, then restarts or stays paused.
+
+```bash
+./tessallite_bot/bin/tessallite-bot service status            # drain state, running and checkout code, jobs running
+./tessallite_bot/bin/tessallite-bot service drain --restart   # finish running work, then restart with the code now checked out
+./tessallite_bot/bin/tessallite-bot service drain --pause     # finish running work, then stay idle (also after a restart)
+./tessallite_bot/bin/tessallite-bot service resume            # take on new work again
+```
+
+A restart asked while the service is paused (for example by `setup.sh` after new code) restarts
+it and leaves it paused until `service resume`.
+
+In the conversation, ask the Chief of Staff to pause, restart or resume the team; pausing and
+restarting wait for your button. The same is `GET`/`POST /api/service`. A restart ends the
+service with exit status 75, which its supervisor (systemd `Restart=on-failure`, or a container's
+entry loop) treats as "start again". The service records the commit it runs, so `service
+status` says when new code is waiting. Settings changes never need a restart (section 6).
 
 ## 1a. First run and the Setup Wizard
 
@@ -130,6 +154,11 @@ configuration. It adds and updates; it never deletes anything, and running work 
   cycles, reviews, findings raised, fixes pushed, retries and questions; a larger chart with a
   legend; and every step in order, with each review's findings and each question with its answer
   and who gave it.
+  The live network draws the branches still in a routine; a merged branch leaves it. Under
+  Branches in the loop a finished branch is marked completed and merged (or completed, for an
+  integration branch that passed its review). Clear completed removes the finished branches
+  from the panel; nothing is deleted: their histories stay, and the summary still counts the
+  branches merged today. A branch that finishes later shows again until the next clearing.
   The Automation link opens the routines, drawn as flows, and the reusable Tools. The large animated network is not
   the default screen. Work statuses reflect actual jobs and evidence rather than sample data.
   Precise timestamps, commit ids, host paths and database references are in Details only.
@@ -149,6 +178,25 @@ executor/machine, completed tasks, blockages and next assignments.
 The optional per-outcome evidence gates (`required_evidence` on a routine step) can require
 structured proof before the routine advances.
 
+**Tasks are the unit of work.** A task is an instruction given to one agent (a Bot, the reviewer
+or the Chief of Staff), with what the configuration gives that agent (its rules, the project's
+rules, the tools it may use). Commits, review findings, branches and the repository are optional
+context: a task carries them when there are any. The agent decides how to do the task and
+reports its steps in its own words (document requirements, apply changes, test, deploy, raise a
+question, ...); the steps show in the branch's history. The loop only assigns tasks: a routine
+step's outcome, or the Chief of Staff's decision, gives the next task to the next agent. One Bot
+works one task at a time, whatever it came from; more work at once comes only from more agents.
+A Bot whose job you started from the conversation is not given a routine's task until that job
+ends.
+
+**A change you ask for is a task.** Tell the Chief of Staff "add a button to the toolbar": it
+offers the change as a task (**Start**, **Discard**). A free fixer Bot makes a new branch from the
+routine's integration branch (from the base branch when the project has no routine with one),
+makes the change, tests it by the project rules and pushes it. The branch then enters the routine
+like any other. Commands to the Chief of Staff (stop the loop, retry, assign a Bot, switch a
+routine) are not tasks. The new branch is named by `change_branch` in
+`data/loop_prompts.toml`.
+
 ## 1c. The automation loop (scenarios)
 
 A routine (scenario) is a flow you configure: each step gives one task to a tool or the
@@ -160,6 +208,23 @@ It asks a few questions until it knows the project, the steps, where each outcom
 the rules, then shows the routine as a drawn flow with **Save**, **Change** and **Discard**.
 Nothing is saved until you press Save; a saved routine is switched off until you switch it on
 (Routines panel) or ask the Chief of Staff to. To change a routine, say what should change.
+Ask to see a routine ("show me the tessallite bot loop") and the Chief of Staff draws it as
+saved now.
+
+**Changing settings from the conversation.** Ask the Chief of Staff for a change ("let the
+reviewer take two branches at once", "make the first step of the bot loop a Chief of Staff
+decision", "give Mira the opus model"). It shows each change as before and after with **Save**
+and **Discard**; nothing changes until you press Save. A change that would break the settings is
+refused with the reason, and every save keeps a backup. Work assigned after the save uses the new
+settings; work already running keeps what it started with. The web token, folders, secrets and
+the harnesses' environment stay yours, in Settings (`data/chief_settings.toml`). Saving a table
+rewrites it, so comments inside that table are not kept.
+
+A routine need not contain a review. A Chief of Staff step reads the branch's latest review
+while no fix has been pushed to the branch since (also from an earlier run of the routine), and
+the routine's rules then hold it to that review's findings; with no such review it decides by
+the step's task. A merge takes the branch as the run last saw it and stops when another lane
+pushed to the branch since; the routine then starts again for the new work.
 
 **The Automation page** draws each routine as boxes and labelled arrows. Select a box to edit
 its task, who does it and where each outcome leads; with no box selected the side panel holds
@@ -175,13 +240,125 @@ the reason; **Discard changes** goes back to the saved routine.
    Staff). A switched-off routine keeps its queue and starts nothing.
 4. At its turn the loop runs the routine: for example GPT reviews the branch, the Chief of
    Staff reads the report and decides, a free fixer Bot fixes, self-reviews, commits and
-   pushes, and the branch is reviewed again until it converges; then software merges it into
-   the scenario's integration branch.
+   pushes, and the branch is reviewed again until it converges; then the Chief of Staff merges
+   it into the scenario's integration branch (see "The Chief of Staff attends every merge").
+   Only a Bot holding a role that addresses findings (Fixer) is given a fix; a reviewer or
+   business analyst never is.
 5. After a merge, the integration branch is untrusted: it is reviewed first, and nothing else
    merges into it until the Chief of Staff marks it trusted. Which findings stop trust is the
-   routine's policy: with `trusted` among `approving_outcomes` (the Tessallite loop), only
-   CRITICAL and HIGH findings stop it, and the next converged branch merges while MEDIUM and LOW
-   findings remain; with `trusted` among `clean_outcomes`, any finding stops it.
+   routine's policy: with `trusted` among `approving_outcomes`, only CRITICAL and HIGH findings
+   stop it; with `trusted` among `clean_outcomes`, any finding stops it. A routine whose
+   integration assessment declares `converging` (the Tessallite loops) trusts it only once it
+   has converged (see "The integration branch converges before it is trusted").
+   Each integration review covers only what arrived since the previous one: the merge it
+   follows, or, after a fix round, the fixer's commits.
+6. A branch's first review covers all its own work; after a fix round, a branch (the integration
+   branch too) is reviewed for the fixer's commits only. The reviewer gets the previous report
+   with it and reports again any of its findings that the fix did not remove, so reviews stay
+   small and a pasted diff stays within `max_diff_chars`. A step that succeeds has all its
+   attempts again the next time the run reaches it.
+7. A product finding outside the branch's task (the code it names came from another group's
+   work) is registered in the issue tracker as outside the branch. A small one the fixer fixes
+   too; otherwise it stays in the tracker and the fixer names it on an `OUT_OF_SCOPE:` line.
+   The next review is told those findings are kept in the tracker and does not count them
+   against the branch again, unless the branch's new commits made one worse. A CI, test or
+   test-fixture problem is never out of scope: the fixer fixes it on the spot (owner, 29 Oct).
+8. Each fixer ends with its normal session handout (`HANDOUT:`), with all the usual detail:
+   goal, what was done and how it was proved, what was tried and failed, current state, what
+   it left in the tracker, blockers, next steps, key files. The next fixer of the branch gets
+   the whole handout, not the previous fixer's context, and is told to trust it: not to verify
+   again what it records or explore again what it mapped, so it starts where the last one
+   stopped (`handout_chars`, default 40000, only bounds a runaway message).
+
+**Findings go to the issue tracker when the review is read.** When a project names its Issue
+Hub project (`issue_hub_project`, and `issue_hub_repository` when it differs; Settings,
+Projects), the loop registers every finding of every review, branch and integration alike, as
+soon as it reads the report, before the Chief of Staff decides. This includes MEDIUM and LOW
+findings on a branch that is approved and merges with them. Each record carries the severity,
+the file and line, the branch, the review plan and the commit, a tag with the branch name and
+`loop-review`, and an "Issue explanation" section. The fixer that takes the branch is given the
+record IDs and updates those records instead of registering the findings again. A finding that
+a later review reports again (same file and title) keeps its record. The Hub is reached through
+its own client (`issue_hub_command`, default `issue`; give the full path when it is not on the
+service's PATH), which keeps the Hub address and token in its own configuration. When the Hub
+cannot be reached the review still counts; the failure is recorded as a
+`hub_registration_failed` event, and `tessallite-bot hub-sync` registers the findings of the
+latest review of every open run later (running it twice creates nothing new). The record
+template is `[issue_hub]` in `data/loop_prompts.toml`.
+
+**Merging every ready branch at once.** With `merge_in_batches = true` in a routine's policy
+(the Tessallite loop has it: the owner's standing instruction), every branch that is ready to
+merge merges as soon as the integration branch is trusted, one after another, and one
+integration review then covers all of them, from the last trusted commit. A branch joins the
+batch only while the integration branch is exactly where the loop's last merge left it. The
+batch closes when no merge is running and no ready branch waits; a branch that becomes ready
+after that waits until the integration branch is trusted again, and then merges with the others
+ready by then. Until the batch review has actually started (it may wait for the reviewer or for
+a retry after a provider error), a branch that becomes ready still joins the batch, so the one
+review covers it too. The batch also stays open while the Chief of Staff is deciding on a branch
+whose decision can send it straight to merge, which takes seconds. A finding of the batch review
+may come from any branch in it; the review's run
+lists them (`batch_branches`). Without the setting, each merge is reviewed before the next.
+
+**Changing a routine reaches its open runs.** When a routine's saved definition changes, the
+branches already in it follow the new steps and outcomes from their next step on. A branch
+whose current step the change removed keeps the routine it started with. Tool contracts already
+pinned to a run stay as they were.
+
+**The Chief of Staff attends every merge.** A merge into the integration branch is never left
+to software alone. Software starts the merge of the converged commit in a worktree of its own
+on the controller and does not commit it; the Chief of Staff (`[planner] agent`, then
+`[planner] fallback_agents`) works in that worktree in code mode:
+
+- It classifies every conflicted file, and every file both sides changed. *Straightforward*:
+  both sides add independent content (index or list entries, imports, translations,
+  documentation, a generated file such as a checksum manifest, which it regenerates).
+  *Deep*: the two sides change the same logic in different ways, one deletes what the other
+  changes, migration order, or anything it is not sure of.
+- A straightforward conflict it resolves, keeping both sides, stages, and tests with the
+  focused tests of the resolved files. The merge is then committed and pushed without a new
+  review of the branch.
+- It does the merge as an engineer asked to do it would (owner, 29 Oct): when the merged
+  result needs another file added or changed to be correct (a migration that joins two
+  migration heads, a regenerated generated file, a test the combination breaks), it makes the
+  change and names the file with why.
+- The merge is followed as a task: as it finishes each step (reading the conflicts, resolving
+  a file, running the focused tests) the Chief writes a `STEP` line to the merge's progress
+  file. In the chat the Chief says what the merge has done and where it is from those steps,
+  not from raw log lines, and when the merge ends its steps are recorded on the merge step's
+  task, as a review's or a fix's are.
+- Before committing, software checks the work: no unmerged file and no conflict marker is
+  left, no file outside the conflicted ones changed unless the Chief named it, nothing was
+  left unstaged, and the focused tests passed. When a check fails, the Chief gets the problem
+  back in the same worktree and fixes it (up to `merge_repair_rounds`, default 2). Only a
+  problem left after that reaches you: one card that names the problem, and nothing is merged.
+- A deep conflict it reconciles too (owner, 29 Oct): for each deep file it writes a result
+  that keeps what both sides meant, and the focused tests of every file it rewrote must pass;
+  the same checks apply, and the integration branch's review after the merge checks the
+  result. `chief_reconciles_deep = false` in `data/loop_prompts.toml` sends every deep file to
+  you instead.
+- Only when both sides cannot hold together does it ask you: one decision card per branch,
+  listing every such file with what each side does. Choose one of:
+  - **Ask the Chief of Staff to try reconciling both sides again**.
+  - **Keep the branch's version of every file**, or **the integration branch's**: the Chief of
+    Staff completes the merge with those versions.
+  - **Send the branch back for a change**: describe the change in the chat; the Chief of Staff
+    shows it on a card to confirm. A fixer then makes only that change (the merge step's
+    `change_requested` outcome), only the change is reviewed, and the branch goes back to the
+    merge.
+
+A converged branch is never given a full review again. When it moved after its review (someone
+pushed), only the new commits are reviewed. The prompt is `chief_merge` in
+`data/loop_prompts.toml`; the card texts are `[merge_owner]` there.
+
+**The integration branch converges before it is trusted.** After a merge the integration branch
+is reviewed. Its fixer is given every open tracker record it carries: the merged branches' open
+MEDIUM and LOW records, and the integration branch's own earlier and new records. The
+integration branch is trusted, and merges continue, only when its review has no CRITICAL, HIGH,
+MEDIUM or LOW finding and every carried record is closed. Until then the trust decision becomes
+`converging` (a fix round, `fix_integration` in the Tessallite loops) and merges wait. A tracker
+that cannot be reached counts as not converged. After `max_integration_cycles` (3) rounds
+without converging, the run waits for you: **Trust it as it is**, or **Another fix round**.
 
 The Chief of Staff and the review service remain tools, not fixer Bots. Their recorded
 activities appear in the live work panel; fixer Bots retain their personalities and avatars
@@ -197,6 +374,59 @@ as the branch has not moved. A fix that reaches its harness's `timeout_seconds` 
 attempt, but its saved work is handed on in the same way. The patterns that mark a provider error are
 `transient_agent_errors` in `data/loop_prompts.toml`.
 
+Fixers address every review finding within the branch's task, whatever its severity: CRITICAL
+and HIGH first. MEDIUM and LOW findings do not block a merge, but they are fixed too. A finding
+outside the branch's task is recorded in the issue tracker as out of scope for the branch, with
+the reason, instead of being fixed there.
+
+A fix job is also given the open tracker records near its work: earlier records of its own
+branch, and records of branches already merged (and of the integration branch) in the folders its
+findings touch. The fixer addresses those within its task, as it would an issue it finds while
+working, and updates their records (`max_nearby_records` in `data/loop_prompts.toml`).
+
+Fixers run focused tests: the tests of the code they changed and of its direct callers and
+consumers. A full suite or whole CI job runs only when the change carries a risk focused tests
+cannot cover (a shared module, a migration or schema change, a security, tenant or row-security
+boundary, configuration, build or dependency changes, or a change across several services), and
+the fixer names that risk in its report. A failure is shown to be on the base commit by running
+only the failing tests there. The rule is the fixer role's standing instructions
+(`data/roles.toml`); a project's own rules for fixers may say how to select tests.
+
+A fixer that pushed its fix and then ran out of time while still checking has done its job:
+the loop sends the pushed commit to review, provided it is the fixer's own commit and builds on
+the reviewed one. Files it changed after the push are listed in the step's evidence.
+
+A run whose fix ran out of time on its last attempt stops with that attempt's saved work. To try
+again, tell the Chief of Staff `add branch <name> to the loop`: the run resumes at the fix step
+with fresh attempts and the saved work applied, instead of starting over with a review.
+
+A harness refused for a provider reason is not used on that machine until the limit ends (the
+time the provider names, else `provider_limit_hold_seconds`). Meanwhile:
+
+- a fix goes to the Bot's next harness in its `allowed_harnesses` (for example Claude when Codex
+  is out of usage), and the step is offered again after `harness_switch_retry_seconds` without
+  using an attempt; a Bot with a free harness is chosen before one without. A Bot that allows one
+  harness keeps it;
+- the Chief of Staff's calls (decisions, answers to fixers, the conversation, plan reading) go
+  to `[planner] fallback_agents`, in order, and the refused call is asked again there.
+
+Only when every harness is limited does a step wait for the limit, as below.
+
+A provider error that says when the limit ends (Codex: "You've hit your usage limit ... try
+again at Nov 2nd, 2026 6:04 AM.") holds the run until that time instead of retrying every 30
+minutes, and does not use a retry; the hold is kept on the run, so a restart does not try earlier.
+The hold stops only the harness that refused: a held fix is taken as soon as a Bot has a harness
+no limit holds, and a held Chief of Staff step as soon as one of its harnesses is free. When the
+limit has ended early (credits added, the account reset), tell the Chief of Staff, for example
+"the limit has reset, retry the held branches": it lists them on a card, and **Retry now**
+offers them again at once.
+The Chief of Staff's decisions get the same treatment: a refused decision is a provider error,
+not a failed attempt. While the Chief of Staff's model is unavailable, a decision the routine's
+rules settle on their own is taken by them and recorded as "decided by the routine's rules":
+blocking findings go to the fixers, and a review without them is approved (or, for the
+integration branch, trusted) when the step offers that outcome. A decision that needs judgment,
+such as a waiver, waits for the Chief of Staff (`policy_decides_when_chief_unavailable`). The time formats read are `retry_at_formats` in `data/loop_prompts.toml`.
+
 A fixer that finishes without pushing (it stopped to ask, for example whether to widen its
 scope) is not a failed attempt. Its work is saved, and the Chief of Staff answers its question from
 the project's constitution and architecture documents; the next attempt gets the answer and the
@@ -208,7 +438,9 @@ the branch waits for your choice (`fixer_question_chars`, `max_fixer_questions` 
 Branches that have already spent fix cycles in the loop are served before new ones. The priority
 is the number of fixes pushed after a review, and it starts again every
 `priority_reset_after_cycles` cycles (5), so no branch holds the lead for ever. The integration
-branch always goes first.
+branch always goes first. A branch that has waited at its step longer than
+`max_queue_wait_minutes` (90) goes next, the longest-waiting first, whatever its cycles, so a new
+branch is not held back for ever by branches with more fix rounds.
 
 When an agent ends, the worker stops every process it started, including ones it detached
 with `setsid`, and removes the Docker containers that started during the job and mount the
@@ -217,11 +449,39 @@ worktree is removed once its work is saved in `wip.patch`; it is kept only when 
 could not be saved (for example larger than `[worker] wip_patch_max_bytes`). A step whose job
 never reached its machine (the task could not be delivered, the worker could not start, the
 machine did not answer; `machine_errors` in `data/loop_prompts.toml`) does not use one of the
-branch's attempts either: it counts as a machine error and is offered again after
-`machine_retry_after_seconds` (300), to any free member. When a test
-container wrote files as root into the worktree, git removes its own record of the worktree
-but not those files; with `[worker] leftover_cleanup_image` set (for example `alpine:3.20`)
-the worker removes the rest through that image, and only for a folder git no longer knows.
+branch's attempts or provider-error retries: it is the machine's fault, and the step is offered
+again after `machine_retry_after_seconds` (300), to any free member. A machine that fails to
+receive `machine_fault_limit` (3) jobs in a row is set aside for `machine_set_aside_seconds`
+(15 minutes): its Bots get no fixes meanwhile, their work goes to the other machines, and the
+Chief of Staff tells you once. A finished job's worktree is removed even when files are left in
+it beyond its last commit (test output, uncommitted edits): they are saved first as
+`wip.patch` in the job folder (`leftover_wip` in its result). When a test container wrote files
+as root into the worktree, git cannot delete them and keeps its record of the worktree; with
+`[worker] leftover_cleanup_image` set (for example `alpine:3.20`) the worker removes the folder
+through that image and git's record with it. A worktree kept for unsaved work (larger than
+`wip_patch_max_bytes`) or left by a crash is removed at the next job on that machine once it is
+`[worker] kept_worktree_hours` (48) old.
+
+Each job with a worktree has a scratch folder of its own, `scratch/<plan>_<job>` next to the
+job worktrees: the agent is told its path, `TMPDIR` points to its `tmp` folder, and it is removed
+when the job ends, whatever the outcome (root-owned files through `leftover_cleanup_image`).
+Anything in `scratch` older than `kept_worktree_hours` is swept at the next job. Before, every
+Bot shared one `../scratch` folder that nothing emptied (42 GB on cleo by 28 Oct). The text the
+agent gets is `[workspace] scratch_note` in `data/roles.toml`.
+
+The harnesses keep no session files of their own for the jobs: Codex runs with `--ephemeral`
+and Claude Code with `--no-session-persistence` (the `args` of `[agents.codex]` and
+`[agents.claude]`); both grew by gigabytes in `~/.codex` and `~/.claude/projects` before.
+
+Every agent works alone. Each prompt (fix, review, GPT review, Chief of Staff call) ends with
+`[workspace] agent_rules` from `data/roles.toml`: no subagents, no other worktrees or clones;
+each fix is proven by a test run, and a test is added to the suite only when the issue could
+regress through an ordinary later edit and the test is not ceremonial. Reviews apply the same
+rule: the review prompts (`data/loop_prompts.toml`) and the review steps of the shipped
+routines say not to ask for theatrical or ceremonial tests or tests of behaviour that cannot
+regress.
+The shipped harnesses also switch subagents off: Codex with `--disable multi_agent`, Claude Code
+with `--disallowedTools=Agent`.
 
 ## 2. The conversation with the Chief of Staff
 
@@ -230,7 +490,13 @@ jump to the box). There is one conversation per project with the Chief of Staff;
 progress appears in it as short event lines.
 
 * **Questions** ("how are we doing?", "who is working on what?", "what did the review find on
-  demo-1?") are answered from the recorded facts. Nothing starts.
+  demo-1?") are answered from the recorded facts. Nothing starts. The facts include the latest
+  finished jobs (`[facts] finished_jobs` in `data/chief_prompts.toml`, 8): each job's own final
+  report, for example what it fixed and whether its tests passed, and the branches it pushed.
+  The Chief of Staff gives a report as the Bot's claim ("Faza3 reports ..."). A finished review
+  also shows its findings by severity and its saved report, which a fix plan hands to the fixer.
+* **Choices** come as a question card: one button per route, the Chief's recommendation first.
+  Pressing one sends that route's words as your reply, as if you had typed them.
 * **Work** ("add a unit test for the parser on a new branch") comes back as a proposal card:
   each step, the Bot and machine, the branch. Nothing runs until you select **Start work**.
   (`[chat].confirm_before_dispatch = false` starts it at once.)
@@ -240,28 +506,26 @@ progress appears in it as short event lines.
 * **Routines**: "build a routine that ..." starts the routine design described in section 1c.
 * **Bots' models**: "switch Mira to gpt-6-luna at max effort" shows a button; the change
   applies from the Bot's next task.
+* **Bots' roles**: "make Mira a fixer too" shows the Bot's new role list with a button.
+* **A fixer's question**: your answer goes to the fixer, and the Chief of Staff reads it too.
+  When it asks for something the fixer cannot do (a role, a model, a routine switch), the
+  Chief offers that change as a card. You can also answer in your own words instead of
+  pressing an option: the Chief puts your whole answer on a card, and "Send it" passes it on.
 
 Plan cards have **Stop**, **Resume** and **Show details**; the details list every job by
 dependency, its report, **Approve** for a job that waits, **Stop job**, **Amend** and
 **Show log** (the captured output, live while the plan runs, with search and Copy). A running
 plan's card updates itself.
 
-Resume keeps the saved plan's repository, machine, branch and approval limits. Stop and
-policy blocks preserve unfinished edits and local commits for the next attempt. If that
-attempt removes the restored changes, later attempts respect that removal.
-Local commits also survive an unchanged retry followed by a move to another machine.
-Dynamic branches keep their original naming date when resumed after midnight.
-Resume retains ownership when a worker's launch reply is lost until a result or verified
-dispatch evidence establishes whether it is still running. Once the machine answers,
-new dispatches that never started or died without a result can be stopped and retried.
-After an upgrade, older jobs may retain their reservation even after Stop because their
-remaining processes cannot all be verified. Resume keeps that reservation; a confirmed
-restart of the worker's operating system establishes that those older processes ended.
-Each review attempt must deliver its own report before it can complete.
-After a team handover, retries use the replacement Bot's machine, including older
-handovers with verified job-linked history. Work saved after a
-successful push is restored on that pushed commit; unrelated branch changes block it.
-An empty plan must be amended or replanned before Resume can proceed.
+**The hourly watch.** Every `[chief] watch_interval_minutes` (60; 0 turns it off) the Chief of
+Staff reads the records for problems in running work: a routine run that is blocked, or has
+waited for you for over an hour; a job past its harness's time limit; the same failure repeated;
+a machine that did not answer. Each problem is posted once, with what the Chief proposes (a
+choice comes as a question card); the
+watch posts nothing when nothing is wrong. A blocked run whose branch has received new commits
+since it was blocked is posted again, with a card to add the branch to the routine again.
+Anything the Chief proposes in reply to the watch waits for your button, even when the report
+names the branch. Limits and the watch's instructions: `data/watch.toml`.
 
 The Chief of Staff answers one message at a time; while it is thinking, wait for its reply
 before sending the next. If its model cannot be reached, it says so and answers from the
@@ -287,6 +551,11 @@ records only; nothing is started, stopped or changed until it can answer properl
   that has the agent, a checkout of the repository and the required capabilities, below its
   limit, least loaded first.
 * Only one job writes a given branch at a time, across all plans and machines.
+
+A job's worker is started by an SSH command, which does not read the login profile
+(`~/.profile`), so folders it adds to PATH, such as `~/.local/bin`, are missing. List such
+folders, as full paths, in the machine's `path_prepend` (Settings, Machines: "Folders added to
+PATH for jobs"); the worker puts them before PATH. On cleo this makes the `issue` CLI found.
 
 A Windows machine reached through SSH runs commands in WSL (`remote_shell = "windows-wsl"`).
 WSL stops the processes an SSH session started once the session ends, so such a machine needs
@@ -353,7 +622,19 @@ and shows the reason. A save that sends a setting its page does not list is refu
 the setting) rather than reported as saved; edit such settings on **Advanced**. The project
 page lists the project rules every fixer receives, the hosted copy reviewers read and how
 reviews reach the code. The previous file is backed up first. Comments outside the table you
-edit are kept.
+edit are kept. With `[paths] config_backup_mirror`, every backup and the settings in use are also
+copied to that folder (for example on the host of a container), so they survive the loss of the
+state folder.
+
+A change made to the file any other way (a restored backup, an edit by hand) is read before the
+service's next step: the file's time and size are checked on every pass and before every action
+of the Chief of Staff, and a changed file is loaded through the same checks. A file that does not
+load is not applied: the settings in use stay, and the reason is recorded once. Ask the Chief of
+Staff to reload the settings to do it at once.
+
+A section in the file that the program does not read (left over from an older version, or
+misspelt) has no effect. Every Settings page names such sections in a notice, and the service
+lists them when it starts; remove them under **Advanced**.
 
 ## 7. Secrets
 

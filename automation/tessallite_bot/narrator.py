@@ -20,7 +20,7 @@ from .content import load_toml
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["narrate", "sentence", "activity_line", "loop_board"]
+__all__ = ["narrate", "sentence", "activity_line", "loop_board", "cleared_key"]
 
 NARRATION_FILE = Path(__file__).resolve().parent / "data" / "narration.toml"
 CURSOR = "narrator_cursor"
@@ -96,6 +96,8 @@ def sentence(coordinator: "Coordinator", event: dict[str, Any],
         outcome = "failed"
     if kind == "integration_trust":
         outcome = "trusted" if detail.get("trusted") else "untrusted"
+    if kind == "scenario_enqueued" and detail.get("resumed"):
+        outcome = "resumed"   # a paused run continues at its own step, not at a new review
     template = None
     for key in _key_candidates(kind, adapter, outcome):
         if key in templates["events"]:
@@ -107,12 +109,14 @@ def sentence(coordinator: "Coordinator", event: dict[str, Any],
     evidence = _history(coordinator, detail.get("run_id")) if kind == "scenario_outcome" else {}
     values = {
         "branch": event.get("branch") or "",
-        "machine": event.get("machine") or detail.get("machine") or "",
+        # a job not yet placed ("any") is told as such, not as a machine called "any"
+        "machine": {"any": words["any_machine"]}.get(m := event.get("machine") or detail.get("machine") or "", m),
         # stored in the conversation: the Bot by id, named when the line is read (team_names.render)
         "bot": _token(coordinator, event.get("operator") or evidence.get("bot")) or words["bot_fallback"],
         "routine": (str(detail.get("scenario") or "").replace("_", " ") or words["routine_fallback"]),
         "integration": (scenario.integration_branch if scenario and scenario.integration_branch
                         else words["integration_fallback"]),
+        "chief": coordinator.config.chief.display_name,
         "severities": _severities(evidence.get("counts"), words),
         "reason": str(evidence.get("error") or detail.get("reason") or detail.get("error")
                       or words["reason_fallback"])[:240],
@@ -179,6 +183,11 @@ def activity_line(status: str, card: dict[str, Any] | None) -> str:
     return template.format_map({"branch": card["branch"]})
 
 
+def cleared_key(project: str) -> str:
+    """Conversation state: when the owner last cleared completed branches from the panel."""
+    return f"loop_cleared:{project}"
+
+
 def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The newest run of each branch in each routine, told as one plain line.
 
@@ -196,6 +205,7 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
         "JOIN scenario_runs r ON r.id = h.run_id WHERE h.outcome = 'reported' "
         "GROUP BY r.scenario, r.subject").fetchall()}
     switched_on: dict[str, bool] = {}
+    cleared: dict[str, str] = {}
     seen: set[tuple[str, str]] = set()
     board = []
     for run in runs:
@@ -204,6 +214,10 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
             continue
         seen.add(key)
         state, adapter = run["state"], run.get("adapter") or ""
+        if run["project"] not in cleared:
+            cleared[run["project"]] = conversation.state_get(coordinator.db, cleared_key(run["project"])) or ""
+        if state == "DONE" and run["updated_utc"] <= cleared[run["project"]]:
+            continue   # cleared from the panel; its history and the day's counts keep it
         context = run.get("context") or {}
         scenario = coordinator.config.scenarios.get(run["scenario"])
         evidence = _history(coordinator, run["id"]) if state in {"BLOCKED", "PAUSED"} else {}
@@ -237,6 +251,7 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
             "line": template.format_map(values), "reviews": reviews,
             "series": [item["counts"] for item in series.get(key, [])],
             "waiting": waiting,
+            "merged": state == "DONE" and adapter == "chief_merge",
             "tone": ("attention" if state in {"BLOCKED", "PAUSED"} else
                      "active" if state == "RUNNING" and not waiting else "done" if state == "DONE" else "waiting"),
         })

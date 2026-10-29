@@ -41,8 +41,8 @@ from .config_sections import (
     parse_saved_plans,
     parse_schedules,
 )
-from .models import AgentConfig, ConfigError, valid_plan_id, validate_output_file, validate_result_file
-from .roles import RoleConfig, parse_roles
+from .models import AgentConfig, ConfigError
+from .roles import RoleConfig, check_steps, parse_roles
 from .scenario_defs import ScenarioDefinition, parse_scenarios
 from .tool_registry import ADAPTER_OUTCOMES, ToolDefinition, parse_tools
 
@@ -117,6 +117,9 @@ class MachineConfig:
     # "systemd-user" (a transient systemd --user unit), needed where the session's end stops its
     # processes (WSL on Windows)
     worker_launch: str = "setsid"
+    # folders put before PATH when a job's worker starts: an SSH command does not read the
+    # login profile, so tools in folders it adds (~/.local/bin) are not found otherwise
+    path_prepend: tuple[str, ...] = ()
     # hold an SSH session open while jobs run there (machine_awake): WSL stops a distro it
     # considers idle, services inside do not count.  Default: on for windows-wsl machines.
     keep_awake: bool = False
@@ -139,6 +142,8 @@ class PlannerConfig:
     timeout_seconds: int
     extra_instructions: str
     follow_up_requires_dependency: bool = True
+    # harnesses the Chief of Staff moves to when ``agent`` is refused for a provider reason
+    fallback_agents: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -164,6 +169,8 @@ class WorkerConfig:
     # when git has already dropped it but files written as root by a test container remain;
     # empty: such leftovers stay and are reported
     leftover_cleanup_image: str = ""
+    # a job worktree kept for unsaved work (or left by a crash) is removed after this many hours
+    kept_worktree_hours: float = 48.0
 
 
 @dataclass(frozen=True)
@@ -194,6 +201,9 @@ class PathsConfig:
     database: Path
     plans_dir: Path
     local_work_dir: Path
+    # a second folder (on the host, outside the container) that keeps every settings backup
+    # and the settings in use (config_store.mirror); None: backups stay in the state folder
+    config_backup_mirror: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -205,6 +215,15 @@ class WebConfig:
     cors_origins: tuple[str, ...] = ()
     background_tick: bool = True
     background_tick_interval_seconds: float = 5.0
+
+
+# Every top-level section load_config reads.  Any other one stays in the file with no effect; it
+# is listed (Config.ignored_sections) rather than refused, so an old file still starts.
+KNOWN_SECTIONS = frozenset({
+    "actions", "agents", "aliases", "chat", "chief", "dispatch", "git", "machines", "modes",
+    "notifications", "operators", "paths", "planner", "plans", "repositories", "roles",
+    "scenarios", "schedules", "tools", "validation", "web", "worker",
+})
 
 
 @dataclass(frozen=True)
@@ -233,6 +252,8 @@ class Config:
     # the action catalogue and the roles (data/roles.toml with the file's [actions] and [roles])
     actions: dict[str, str] = field(default_factory=lambda: parse_roles(None, None)[0])
     roles: dict[str, RoleConfig] = field(default_factory=lambda: parse_roles(None, None)[1])
+    # top-level sections in the file that the program does not read (shown on the Settings page)
+    ignored_sections: tuple[str, ...] = ()
 
     # -- lookups ----------------------------------------------------------
     def agent(self, name: str) -> AgentConfig:
@@ -527,6 +548,7 @@ def _parse_machines(raw: dict[str, Any]) -> dict[str, MachineConfig]:
             checkouts={str(k): str(v) for k, v in (body.get("checkouts") or {}).items()},
             remote_shell=_remote_shell(body, where),
             worker_launch=_worker_launch(body, where),
+            path_prepend=_str_tuple(body.get("path_prepend"), f"{where}.path_prepend"),
             keep_awake=_bool(body, "keep_awake", where, _remote_shell(body, where) == "windows-wsl"),
         )
     return machines
@@ -551,6 +573,7 @@ def _parse_worker(raw: dict[str, Any]) -> WorkerConfig:
         job_process_grace_seconds=_float(raw, "job_process_grace_seconds", where, 10.0),
         wip_patch_max_bytes=_int(raw, "wip_patch_max_bytes", where, 5_000_000),
         leftover_cleanup_image=_str(raw, "leftover_cleanup_image", where, ""),
+        kept_worktree_hours=_float(raw, "kept_worktree_hours", where, 48.0),
     )
 
 
@@ -561,6 +584,7 @@ def _parse_paths(raw: dict[str, Any]) -> PathsConfig:
         database=_expand(_str(raw, "database", "paths", str(state_root / "state.sqlite3"))),
         plans_dir=_expand(_str(raw, "plans_dir", "paths", str(state_root / "plans"))),
         local_work_dir=_expand(_str(raw, "local_work_dir", "paths", str(state_root / "work"))),
+        config_backup_mirror=_expand(mirror) if (mirror := _str(raw, "config_backup_mirror", "paths", "")) else None,
     )
 
 
@@ -661,6 +685,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         follow_up_requires_dependency=_bool(
             planner_raw, "follow_up_requires_dependency", "planner", True
         ),
+        fallback_agents=_str_tuple(planner_raw.get("fallback_agents"), "planner.fallback_agents"),
     )
 
     dispatch = DispatchConfig(
@@ -682,21 +707,10 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         max_jobs_per_plan=_int(validation_raw, "max_jobs_per_plan", "validation", 32) or 32,
         plan_id_prefix=_str(validation_raw, "plan_id_prefix", "validation", "P"),
     )
-    # SQLite COUNT(*) can grow to a signed 64-bit integer. Budget its full
-    # decimal width rather than only the minimum three-digit display width.
-    if not valid_plan_id(f"{validation.plan_id_prefix}-20000101-{2**63 - 1}") or not re.fullmatch(
-        r"[A-Za-z0-9][A-Za-z0-9_.-]*", validation.plan_id_prefix
-    ):
-        raise ConfigError("validation.plan_id_prefix must be a safe name of at most 51 characters, leaving room for the daily sequence")
 
     paths = _parse_paths(paths_raw)
     worker = _parse_worker(raw.get("worker") or {})
-    validate_result_file(worker.result_file)
     agents = _parse_agents(raw.get("agents") or {})
-    for agent in agents.values():
-        validate_output_file(agent.output_file, worker.result_file)
-        if "TESSALLITE_BOT_DISPATCH" in agent.env:
-            raise ConfigError("agent env cannot override the reserved dispatch marker")
     modes = _parse_modes(raw.get("modes") or {})
     machines = _parse_machines(raw.get("machines") or {})
     aliases = {str(k): str(v) for k, v in (raw.get("aliases") or {}).items()}
@@ -739,6 +753,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         tools=parse_tools(raw.get("tools") or {}),
         actions=actions,
         roles=role_table,
+        ignored_sections=tuple(sorted(set(raw) - KNOWN_SECTIONS)),
     )
 
     _cross_validate(config)
@@ -778,6 +793,11 @@ def _cross_validate(config: Config) -> None:
         raise ConfigError(
             f"[planner].agent = {config.planner.agent!r} is not a configured agent "
             f"({', '.join(sorted(config.agents))})"
+        )
+    stray = [a for a in config.planner.fallback_agents if a not in config.agents]
+    if stray:
+        raise ConfigError(
+            f"[planner].fallback_agents names unconfigured agents: {', '.join(stray)}"
         )
     if not config.validation.allowed_modes:
         raise ConfigError("[validation].allowed_modes must list at least one mode")
@@ -824,6 +844,7 @@ def _cross_validate(config: Config) -> None:
                 )
             if tool and tool.projects and any(p not in tool.projects for p in scenario.projects):
                 raise ConfigError(f"[scenarios.{scenario.name}] tool {tool.name!r} excludes a selected project")
+    check_steps(config)
 
 
 def _cross_validate_fleet(config: Config) -> None:

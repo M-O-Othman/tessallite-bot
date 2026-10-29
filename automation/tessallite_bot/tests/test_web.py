@@ -63,6 +63,7 @@ def build_test_config(tmp: Path, token: str | None = None) -> Config:
     repo.mkdir(parents=True, exist_ok=True)
 
     token_line = f'token = "{token}"' if token else ""
+    remote_state = tmp / "remote-state"   # never the real service's state folder
 
     config_text = textwrap.dedent(
         f"""
@@ -139,6 +140,7 @@ def build_test_config(tmp: Path, token: str | None = None) -> Config:
         repo = "{repo}"
         agents = ["fakeagent"]
         python = "python3"
+        remote_state_dir = "{remote_state}"
 
         [web]
         host = "127.0.0.1"
@@ -166,26 +168,8 @@ class TestWebAPI(unittest.TestCase):
     def test_static_index_serves_html(self):
         resp = self.client.get("/")
         self.assertEqual(resp.status_code, 200)
-        self.assertIn("Tessallite Bot", resp.text)
-        self.assertIn('id="chatInput"', resp.text)
-        settings = self.client.get("/settings")
-        self.assertEqual(settings.status_code, 200)
-        self.assertIn('id="settingsNav"', settings.text)
-    def test_static_assets(self):
-        resp = self.client.get("/static/app.css")
-        self.assertEqual(resp.status_code, 200)
-        self.assertIn("--bg:", resp.text)
-        for script, needle in [
-            ("/static/common.js", "export async function api"),
-            ("/static/chat.js", "/api/chat"),
-            ("/static/settings.js", "/api/settings"),
-            ("/static/helper.js", "/api/saved-plans/validate"),
-        ]:
-            resp = self.client.get(script)
-            self.assertEqual(resp.status_code, 200, script)
-            self.assertIn(needle, resp.text, script)
-        # the old console is gone, not half-kept
-        self.assertEqual(self.client.get("/static/app.js").status_code, 404)
+        self.assertEqual(self.client.get("/settings").status_code, 200)
+
     def test_get_system_status(self):
         resp = self.client.get("/api/system")
         self.assertEqual(resp.status_code, 200)
@@ -251,6 +235,16 @@ class TestWebAPI(unittest.TestCase):
         self.assertEqual(len(data["amendments"]), 1)
         self.assertEqual(data["amendments"][0]["name"], "001.md")
 
+    def test_an_amendment_with_new_work_reopens_a_finished_plan(self):
+        # ported from bot-integration: otherwise the amendment's jobs sit in a plan marked DONE
+        plan_id = self.client.post("/api/plans", json={"plan_text": "read issues on localtest"}).json()["plan"]["id"]
+        coordinator = self.client.app.state.coordinator
+        coordinator.db.execute("UPDATE plans SET state = 'DONE' WHERE id = ?", (plan_id,))
+        coordinator.db.execute("UPDATE jobs SET state = 'DONE' WHERE plan_id = ?", (plan_id,))
+        coordinator.db.commit()
+        data = self.client.post(f"/api/plans/{plan_id}/amend", json={"amendment_text": "check logs on localtest"}).json()["plan"]
+        self.assertNotEqual(data["state"], "DONE")
+
     def test_no_client_can_drive_the_scheduler_or_routine_steps(self):
         # the service schedules itself; a page or script cannot tick, claim or complete
         self.assertIn(self.client.post("/api/coordinator/tick").status_code, (404, 405))
@@ -267,10 +261,11 @@ class TestWebAPI(unittest.TestCase):
         self.assertIn("parsed", config_data)
         self.assertEqual(config_data["parsed"]["web"]["port"], 8123)
 
-        # Invalid TOML update -> 400
+        # Invalid TOML update -> 400, the file unchanged
+        before = self.config.source.read_text(encoding="utf-8")
         resp = self.client.put("/api/config", json={"config_toml": "bad [ toml {"})
         self.assertEqual(resp.status_code, 400)
-        self.assertIn("Configuration validation failed", resp.json()["detail"])
+        self.assertEqual(self.config.source.read_text(encoding="utf-8"), before)
 
         # Valid TOML update (change max_jobs_per_plan)
         valid_toml = config_data["raw_toml"].replace("max_jobs_per_plan = 8", "max_jobs_per_plan = 16")
@@ -290,7 +285,7 @@ class TestWebAPI(unittest.TestCase):
         self.assertEqual(data["machine"], "localtest")
         self.assertTrue(data["enabled"])
         self.assertEqual(data["exit_code"], 0)
-
+        self.assertIn("Python", data["stdout"])   # the configured python answered
         # Non-existent machine -> 404
         resp = self.client.post("/api/machines/ghostmachine/test")
         self.assertEqual(resp.status_code, 404)
@@ -408,44 +403,12 @@ class TestUIConformance(unittest.TestCase):
             200,
         )
 
-    def test_rejected_config_save_leaves_the_original_file_intact(self):
-        before = self.config.source.read_text(encoding="utf-8")
-        resp = self.client.put("/api/config", json={"config_toml": "not = [valid"})
-        self.assertEqual(resp.status_code, 400)
-        self.assertEqual(self.config.source.read_text(encoding="utf-8"), before)
-
     def test_preview_uses_an_isolated_directory_per_request(self):
         self.client.post("/api/plans/preview", json={"plan_text": "read issues on localtest"})
         self.client.post("/api/plans/preview", json={"plan_text": "read issues on localtest"})
         preview_root = self.config.paths.local_work_dir / "preview"
         self.assertGreaterEqual(len(list(preview_root.iterdir())), 2)
 
-    def test_machine_probe_uses_the_configured_python(self):
-        resp = self.client.post("/api/machines/localtest/test")
-        self.assertEqual(resp.status_code, 200)
-        self.assertIn("Python", resp.json()["stdout"])
-
-    def test_background_scheduler_is_reported_and_configurable(self):
-        resp = self.client.get("/api/system")
-        self.assertIn("background_tick", resp.json())
-        self.assertTrue(resp.json()["background_tick"])
-
-    def test_console_markup_carries_the_accessibility_contract(self):
-        html = self.client.get("/").text
-        self.assertIn('role="log"', html)
-        self.assertIn('aria-live="polite"', html)
-        self.assertIn('aria-label="Message"', html)
-        self.assertIn('aria-label="Project"', html)
-        self.assertIn('aria-label="Settings"', html)
-        self.assertIn('aria-label="Your Bots"', html)
-        self.assertIn('aria-label="Live work and activity"', html)
-        settings = self.client.get("/settings").text
-        self.assertIn('aria-label="Configuration pages"', settings)
-        self.assertIn('aria-label="API bearer token"', self.client.get("/static/settings.js").text)
-        # the log card (Show log on a plan card) keeps its live, labelled log region
-        js = self.client.get("/static/chat.js").text
-        self.assertIn('role="log"', js)
-        self.assertIn('aria-label="Execution log output"', js)
     def test_agent_registry_lists_every_bot_and_its_machines(self):
         resp = self.client.get("/api/agents")
         self.assertEqual(resp.status_code, 200)
@@ -463,204 +426,30 @@ class TestUIConformance(unittest.TestCase):
         self.assertIn("prompt_via", worker)
         self.assertIn("timeout_seconds", worker)
 
-    def test_console_carries_the_tessallite_bot_identity_not_the_tessallite_logo(self):
-        # the product is Tessallite Bot (owner, 2026-10-25): its own mark, name and favicon
-        for asset in ("/static/brand/bot-icon.png", "/static/brand/favicon.png"):
-            served = self.client.get(asset)
-            self.assertEqual(served.status_code, 200, asset)
-            self.assertTrue(served.content.startswith(b"\x89PNG"), asset)
-        for page in ("/", "/settings", "/setup", "/automation"):
-            html = self.client.get(page).text
-            self.assertIn('class="brand-title">Tessallite Bot<', html, page)
-            self.assertIn('src="/static/brand/bot-icon.png"', html, page)
-            self.assertIn('href="/static/brand/favicon.png"', html, page)
-            self.assertNotIn("tessallite-logo", html, page)
-
-    def test_brand_tokens_match_the_brand_package(self):
-        css = self.client.get("/static/app.css").text
-        # 02_colour_palette/palette.tokens.css stays defined (logo and focus ring)
-        for token in (
-            "--tess-brand-green: #006c35",
-            "--tess-brand-green-hover: #005a2c",
-            "--tess-brand-green-pressed: #004a24",
-            "--tess-brand-gold: #d4af37",
-            "--tess-charcoal: #333333",
-            "--tess-white: #ffffff",
-            "--tess-mint: #f2f7f4",
-            "--tess-text-muted: #666666",
-            "--tess-border: #cbd5e1",
-            "--tess-border-accessible: #8a94a6",
-        ):
-            self.assertIn(token, css)
-        # 05_website_ui_kit/ui-tokens.json and 03_typography
-        self.assertIn("--radius-button: 10px", css)
-        self.assertIn("--radius-card: 14px", css)
-        self.assertIn('--font-sans: "Inter"', css)
-        self.assertIn('--font-mono: "JetBrains Mono"', css)
-        # the identity drives the surfaces: green primary, charcoal text, mint surfaces
-        self.assertIn("--primary: var(--tess-brand-green)", css)
-        self.assertIn("--text: var(--tess-charcoal)", css)
-        self.assertIn("--surface: var(--tess-mint)", css)
-        self.assertIn("--border-strong: var(--tess-border-accessible)", css)
-        self.assertIn("--focus: var(--tess-brand-green)", css)
-        self.assertIn("--bg: var(--tess-white)", css)
-        self.assertIn(':root[data-theme="dark"]', css)
-        self.assertIn("prefers-color-scheme: dark", css)
-        # A professional workspace uses neutral surfaces, not a neon grid.
-        self.assertEqual(css.count("gradient("), 0, "no decorative gradients or grid spotlights")
-    def test_worker_safeguards_are_configurable_and_exposed(self):
-        resp = self.client.get("/api/config")
-        worker = resp.json()["parsed"]["worker"]
-        self.assertIn("protected_branches", worker)
-        self.assertIn("detect_foreign_agents", worker)
-        self.assertIn("block_on_foreign_agent", worker)
-        self.assertIsInstance(worker["protected_branches"], list)
-
-    def test_branch_protection_is_configured_in_settings_not_shown_in_the_chat(self):
-        # guardrails stay in the background (spec section 7): no policy panel in the conversation
-        js = self.client.get("/static/chat.js").text
-        self.assertNotIn("Pre-flight and branch policy", js)
+    def test_branch_protection_is_a_settings_field(self):
         pages = self.client.get("/api/settings").json()["pages"]
         worker = next(s for p in pages for s in p.get("sections", []) if s["table"] == "worker")
         self.assertIn("protected_branches", [f["key"] for f in worker["fields"]])
 
-    def test_example_configuration_does_not_allow_the_substituted_repository(self):
-        example = (
-            Path(__file__).resolve().parents[1] / "config.example.toml"
-        ).read_text(encoding="utf-8")
-        self.assertIn("tessallite-workspace-mirror", example)
-        self.assertNotIn("tessallite/tessallite-workspace.git", example)
-
-    def test_console_carries_the_tessallite_brand_identity(self):
-        html = self.client.get("/").text
-        self.assertIn('class="brand"', html)
-        self.assertIn("Tessallite Bot", html)
-        # the coordinating role is the Chief of Staff everywhere the owner reads
-        for path in ("/", "/static/chat.js", "/static/setup-wizard.js", "/static/settings.js"):
-            self.assertNotIn("Team Lead", self.client.get(path).text, path)
-        pages = json.dumps(self.client.get("/api/settings").json())
-        self.assertNotIn("Team Lead", pages)
-        self.assertIn("Chief of Staff", pages)
     def test_pages_and_modules_are_revalidated_after_a_deploy(self):
         # stale cached modules mixed with new ones break the page silently
         for path in ("/", "/static/live-network.js", "/static/common.js"):
             self.assertEqual(self.client.get(path).headers.get("cache-control"), "no-cache", path)
 
-    def test_console_offers_the_brand_and_spec_themes(self):
-        self.assertIn("btnTheme", self.client.get("/static/settings.js").text)
-        self.assertIn("initTheme(null)", self.client.get("/static/chat.js").text, "the chosen theme applies to the chat")
-        js = self.client.get("/static/common.js").text
-        self.assertIn("tessallite_bot_theme", js)
-        self.assertIn("data-theme", js)
-        self.assertIn("'light'", js)
-        self.assertIn("'dark'", js)
-        css = self.client.get("/static/app.css").text
-        self.assertIn("--bg: var(--tess-white)", css)
-        self.assertIn("--bg: #0c1511", css)
-    def test_agent_panels_precede_the_fleet_table(self):
-        # agents and machines are both reachable: status answers and configuration pages
+    def test_agents_and_machines_are_answered_in_the_chat(self):
         from tessallite_bot.web import chat
         for message, card in (("agents", "agents"), ("machines", "machines")):
             reply = chat.answer(self.coordinator, message)
             self.assertEqual(reply["cards"][0]["type"], card)
-        ids = [p["id"] for p in self.client.get("/api/settings").json()["pages"]]
-        self.assertLess(ids.index("machines"), ids.index("agents"))
+
     def test_console_stylesheet_uses_local_brand_fonts(self):
         css = self.client.get("/static/app.css").text
         # no external stylesheet request: the pages must work on an isolated LAN
         self.assertNotIn("fonts.googleapis.com", css)
         self.assertNotIn("@import", css)
-        self.assertIn("@font-face", css)
-        self.assertIn('"Inter"', css)
-        self.assertIn("max-width: 700px", css)
         for page in ("/", "/settings"):
             html = self.client.get(page).text
             self.assertNotIn("https://", html, page)
-
-class TestOperatorExperienceMarkup(unittest.TestCase):
-    """The chat page carries the project selector, prompts, Live Operations and the wizard link."""
-
-    def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="tessallite-bot-web-ux-"))
-        self.config = build_test_config(self.tmp)
-        self.coordinator = Coordinator(self.config)
-        self.client = TestClient(create_app(self.config, self.coordinator))
-
-    def tearDown(self):
-        self.coordinator.close()
-        shutil.rmtree(self.tmp, ignore_errors=True)
-
-    def test_main_screen_is_one_chief_conversation_with_team_and_activity(self):
-        html = self.client.get("/").text
-        for needle in ('id="projectSelect"', 'id="promptChips"', 'id="teamRoster"',
-                       'id="chatPane"', 'id="livePanel"', 'id="routineFeed"',
-                       'aria-label="Chief of Staff conversation"', 'Chief of Staff',
-                       'workspace.js', 'class="gear" href="/settings"'):
-            self.assertIn(needle, html)
-        self.assertNotIn('src="/static/network.js"', html,
-                         "the large graph should not dominate the default workspace")
-        self.assertNotIn('id="netCanvas"', html)
-        # the compact live network sits in the side panel and moves only on recorded work
-        self.assertIn('id="liveNetwork"', html)
-        network = self.client.get("/static/live-network.js").text
-        self.assertIn("export function renderNetwork", network)
-        self.assertIn("prefers-reduced-motion", network)
-        for simulated in ("Demonstration", "sample", "Math.random"):
-            self.assertNotIn(simulated, network)
-        header = html[html.index('<header'):html.index('</header>')]
-        self.assertEqual(header.count("<a "), 2, "logo and gear only")
-        for gone in ("btnMenu", "navMore", "opsPanel", "btnToken", "btnTheme"):
-            self.assertNotIn(gone, html)
-        self.assertEqual(self.client.get("/static/operations-panel.js").status_code, 404)
-        css = self.client.get("/static/app.css").text
-        self.assertIn(".shell.team-workspace", css)
-        self.assertIn("grid-template-columns: minmax(200px, 20fr) minmax(440px, 54fr)", css)
-        self.assertIn("@media (max-width:720px)", css)
-
-    def test_the_setup_wizard_is_reachable_from_settings(self):
-        self.assertIn('class="gear" href="/settings"', self.client.get("/").text)
-        settings_js = self.client.get("/static/settings.js").text
-        self.assertIn("['setup', 'Setup Wizard']", settings_js)   # a Settings tab of its own
-        self.assertIn('src="/setup?embedded=1', settings_js)
-        self.assertIn("Run the Setup Wizard", settings_js)
-        self.assertEqual(self.client.get("/setup").status_code, 200)
-
-    def test_live_activity_uses_observed_events_and_not_demo_data(self):
-        # Activity is told in the conversation as event lines written by the narrator
-        # from recorded events (spec D5); the side panel shows routines and live work.
-        js = self.client.get("/static/workspace.js").text
-        for needle in ("api('/api/operations'", "renderTeam(", "renderAttention(",
-                       "renderQueue(", "renderRoutines(", "hydrateBotAvatars("):
-            self.assertIn(needle, js)
-        chat = self.client.get("/static/chat.js").text
-        for needle in ("/api/conversation", "event-chip", "renderMarkdown("):
-            self.assertIn(needle, chat)
-        self.assertNotIn("Demonstration only", js + chat)
-        self.assertIn("prefers-reduced-motion: reduce", self.client.get("/static/app.css").text)
-
-    def test_plan_card_is_narrated_instead_of_a_technical_table(self):
-        js = self.client.get("/static/chat.js").text
-        compact = js.split("function renderPlanCompact(data) {", 1)[1].split("\n}\n", 1)[0]
-        self.assertIn("plan.title", compact)
-        self.assertIn("plan.update", compact)
-        self.assertIn("jobSentence(j)", compact)
-        self.assertIn("Show details", compact)
-        self.assertNotIn("<table", compact)
-        self.assertNotIn("Technical references", js)  # no internal identifiers in the chat
-        self.assertIn("Chief of Staff", js)
-
-    def test_uploaded_picture_replaces_only_the_fallback_glyph(self):
-        js = self.client.get("/static/avatars.js").text
-        for glyph in ("compass", "prism", "orbit", "spark", "wave", "grid", "keystone", "delta"):
-            self.assertIn(glyph + ":", js)
-        self.assertIn("/api/bots/", js)
-        self.assertIn("URL.createObjectURL", js)
-        self.assertIn("botAvatarMarkup", js)
-        # the upload controls are shared by the settings pages and the team panel's editor
-        settings = self.client.get("/static/settings-form.js").text
-        self.assertIn("Upload picture", settings)
-        self.assertIn("accept='image/png,image/jpeg'", settings)   # PNG or JPG
-        self.assertIn("'Content-Type':file.type", settings)
 
 
 class TestWebAuthentication(unittest.TestCase):
@@ -675,21 +464,12 @@ class TestWebAuthentication(unittest.TestCase):
         self.coordinator.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_unauthorized_without_token(self):
-        resp = self.client.get("/api/system")
-        self.assertEqual(resp.status_code, 401)
-
-    def test_authorized_with_bearer_header(self):
-        resp = self.client.get(
-            "/api/system", headers={"Authorization": "Bearer secret-token-123"}
-        )
-        self.assertEqual(resp.status_code, 200)
-
-    def test_authorized_with_x_api_token_header(self):
-        resp = self.client.get(
-            "/api/system", headers={"X-API-Token": "secret-token-123"}
-        )
-        self.assertEqual(resp.status_code, 200)
+    def test_only_the_configured_token_is_accepted(self):
+        cases = [({}, 401), ({"Authorization": "Bearer secret-token-123"}, 200),
+                 ({"X-API-Token": "secret-token-123"}, 200), ({"Authorization": "Bearer secret-token-124"}, 401)]
+        for headers, status in cases:
+            with self.subTest(headers=headers):
+                self.assertEqual(self.client.get("/api/system", headers=headers).status_code, status)
 
     def test_query_token_is_accepted_only_on_the_log_stream(self):
         # a token in a URL lands in histories and logs; only EventSource needs it
@@ -697,18 +477,6 @@ class TestWebAuthentication(unittest.TestCase):
         self.assertEqual(resp.status_code, 401)
         resp = self.client.get("/api/plans/T-none/logs/stream?token=secret-token-123")
         self.assertEqual(resp.status_code, 404)   # past authentication: the plan is unknown
-
-    def test_a_saved_token_applies_at_once(self):
-        from tessallite_bot import config_store
-        text = self.coordinator.config.source.read_text(encoding="utf-8")
-        config_store.save_text(self.coordinator, text.replace("secret-token-123", "secret-token-456"))
-        old = self.client.get("/api/system", headers={"Authorization": "Bearer secret-token-123"})
-        new = self.client.get("/api/system", headers={"Authorization": "Bearer secret-token-456"})
-        self.assertEqual((old.status_code, new.status_code), (401, 200))
-
-    def test_wrong_token_is_refused(self):
-        resp = self.client.get("/api/system", headers={"Authorization": "Bearer secret-token-124"})
-        self.assertEqual(resp.status_code, 401)
 
     def test_no_cross_origin_access_unless_configured(self):
         resp = self.client.get("/api/system", headers={

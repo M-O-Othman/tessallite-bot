@@ -29,10 +29,12 @@ Typical steps (the `workday_loop` and `tessallite_loop` configurations):
 branch_queued ──review──► chief_assesses_branch ──needs_fix──► fix_branch ──pushed──► branch_queued
                                      │
                                      └──ready_to_merge──► merge_into_integration ──merged──► $done
-                                                                   │
-                       integration branch untrusted, enrolled ◄────┘
-integration_review ──review──► chief_assesses_integration ──trusted──► $done
-                                     └──needs_fix──► fix_integration ──pushed──► integration_review
+                                       (the Chief of Staff attends;  │   └──change_requested──► fix_branch
+                                        a deep conflict waits for    │      (the owner's change only)
+                                        the owner's decision)        │
+                       integration branch untrusted, enrolled ◄──────┘
+integration_review ──review──► chief_assesses_integration ──trusted (converged)──► $done
+                                     └──needs_fix / converging──► fix_integration ──pushed──► integration_review
 ```
 
 | Rule | Where |
@@ -45,9 +47,14 @@ integration_review ──review──► chief_assesses_integration ──truste
 | A branch is reviewed from its later fork point (main or the integration branch); the integration branch from the point before the merge or its last trusted commit | `loop_git.review_base` |
 | Only `- [SEVERITY] F<n>:` lines count as findings | `loop_adapters.severity_counts` |
 | A fix counts only when it fast-forwards the reviewed commit and the tip is the commit the fixer finished on | `loop_adapters.collect_fix` |
-| Only the reviewed commit is merged, never with force; before the merge step is recorded, the integration branch is untrusted and its review queued; nothing merges into it until it is trusted at its current tip | `loop_git.merge_into`, `loop_driver` |
+| Only the converged commit is merged, never with force, and the Chief of Staff attends every merge in a merge worktree: a straightforward conflict it resolves, stages and tests; it may add or change another file the merge needs when it names it with why; software refuses a resolution that leaves an unmerged file or a marker, changes an unnamed file outside the conflicts, leaves changes unstaged or fails its tests, and gives the problem back to the Chief for up to `merge_repair_rounds` repairs before the owner sees one card naming it; a deep conflict pauses the run behind one owner card per file (keep a side, or send the branch back for a change) | `chief_merge.attend`, `loop_git.open_merge` / `commit_and_push`, `merge_owner` |
+| Before the merge step is recorded, the integration branch is untrusted and its review queued; nothing merges into it until it is trusted at its current tip | `loop_driver._after_outcome` |
+| A converged branch is never reviewed again: a branch that moved after its review is reviewed for the new commits only; an owner's change is reviewed alone, without the converged report | `loop_driver._run_threaded`, `loop_adapters.collect_fix` |
+| The integration branch is trusted only once converged: no finding in its review and every carried tracker record (the merged branches' open MEDIUM and LOW, its own open ones) closed; until then `converging` sends it to its fixer, who gets the carried records; after `max_integration_cycles` the owner trusts it as it is or gives another round | `loop_driver._converging`, `issue_hub.carried`, `merge_owner.ask_not_converged` |
+| A run held by a provider limit goes as soon as a harness no limit holds can take it; the owner can release held runs (`retry_held`) | `loop_driver._hold_bypassed`, `scenario_runs.clear_holds` |
+| A job that never reached its machine uses none of the branch's retries; a machine that fails `machine_fault_limit` deliveries in a row is set aside for `machine_set_aside_seconds` | `loop_driver._machine_failed`, `loop_driver._free_bot` |
+| A routine step whose adapter needs an action its executor's roles do not hold is refused at load | `roles.check_steps`, `data/roles.toml` `[step_actions]` |
 | Trust is tied to the integration tip: a push outside the loop makes it untrusted and queues a review of what arrived; with no trusted starting point the owner is asked once (trust the current commit, or review it first) | `loop_driver._merge_allowed` |
-| Integration drift retries admission on the next scheduler pass without the merge cooldown. Deleting a previously recorded integration branch blocks merges and asks the owner to restore and enrol it for review; only a target with no recorded starting point may be created automatically | `loop_driver._merge_allowed`, `loop_driver._run_threaded` |
 | A step that fails for a passing reason is retried after the pause, up to `max_attempts`; a branch that moved after its review goes back to review; adding a paused branch again resumes it, adding the integration branch starts at its review | `loop_driver._retry_or_fail`, `scenario_runs.restart`, `loop_enrol.enrol` |
 | A fixer stopped by a provider error (matched in the last lines of the agent's output) uses `max_transient_attempts`, not `max_attempts`, waits `transient_retry_after_seconds`, and the next attempt gets the saved `wip.patch` applied on the same start commit; any other failure or a success drops the saved work | `loop_adapters.transient_error`, `loop_driver._retry_transient`, `loop_adapters._hand_on`, `wip_carry` |
 | A job's processes end with the job: processes carrying its `TESSALLITE_BOT_JOB` marker are stopped, and containers it started that mount its own folder are removed, also on Stop | `job_sweep`, `worker._end_job_processes` |
@@ -57,12 +64,6 @@ integration_review ──review──► chief_assesses_integration ──truste
 | A branch's history (steps with evidence, retries, pauses, questions and answers, each review's findings) is read from `scenario_history`, its run events and the saved reports; the board carries each branch's findings per review | `loop_history`, `GET /api/loop/history`, `narrator.loop_board` (`series`) |
 
 ## How a review reaches the code
-
-Integration pushes verify that the merged commit descends from the expected target and
-use an explicit SHA lease for the remote update. The lease is a compare-and-swap guard;
-the ancestry check forbids rewriting history. Deletion, rewind or creation of the target
-during the merge rejects the push. A missing previously recorded target changes trust
-and notifies the owner once per deletion, across repeated merge candidates and ticks.
 
 Each project chooses with `review_by` in `[repositories.<id>]`; without it the global
 `review_by` in `data/loop_prompts.toml` applies (`loop_adapters.start_review`).
@@ -81,6 +82,5 @@ fixed.
 
 ## Not built yet
 
-From spec section 6: a timeout count per commit with hold and notification, a resolution task for merge conflicts, carrying a merged
-branch's remaining findings to the integration branch, and a test-evidence gate before a
-push is accepted.
+From spec section 6: a timeout count per commit with hold and notification, and a test-evidence
+gate before a push is accepted.

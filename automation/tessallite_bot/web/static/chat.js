@@ -77,7 +77,7 @@ function decisionButtons(entry) {
   const decision = entry.decision || {};
   if (decision.resolved) {
     const chosen = (decision.options || []).find(o => o.id === decision.resolved.choice);
-    return `<div class="decision-done">${esc(chosen ? chosen.label : 'Answered')}</div>`;
+    return `<div class="decision-done">${esc(chosen ? chosen.label : (decision.resolved.note || 'Answered'))}</div>`;
   }
   return `<div class="decision-actions">${(decision.options || []).map((o, i) =>
     `<button class="${i === 0 ? 'primary' : 'ghost'}" data-decision="${entry.id}" data-choice="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`;
@@ -302,6 +302,14 @@ function renderPlan(data) {
       try {
         const fresh = await api(`/api/chat/plan/${encodeURIComponent(plan.id)}`);
         const replacement = renderPlan(fresh);
+        // keep what the owner opened: the log (with its live stream), an amendment being
+        // written and the expanded plan text survive the refresh
+        for (const part of ['[data-log]', '[data-amend]']) {
+          const open = node.querySelector(part);
+          if (open && open.childElementCount) replacement.querySelector(part).replaceWith(open);
+        }
+        const text = node.querySelector('details');
+        if (text && text.open) replacement.querySelector('details').open = true;
         node.replaceWith(replacement);
         clearInterval(timer);
         timers.delete(timer);
@@ -378,7 +386,6 @@ function jobSentence(job) {
     implement:'implementing', inspect:'inspecting', deploy:'deploying', merge:'merging'};
   const doing = verbs[purpose] || 'working';
   const target = branch || ' on the assigned task';
-  if (job.stop_requested && job.state === 'RUNNING') return 'Stop was requested for ' + person + '; waiting for termination.';
   if (job.approval === 'required' && job.state === 'QUEUED') return 'Your approval is needed before ' + person + ' can continue.';
   if (job.state === 'RUNNING') return person + ' is ' + doing + target + '.';
   if (job.state === 'DONE') return person + ' completed the task' + branch + '.';
@@ -455,6 +462,7 @@ const CARDS = {
         '<strong>'+esc(firstLine)+'</strong></div>'+
         '<div class="proposal-route">'+esc(route)+'</div>'+
         (j.depends_on && j.depends_on.length ? '<div class="proposal-note">Runs after its prerequisite work.</div>' : '')+
+        (j.conflict ? '<div class="job-error">Differs from your request: '+esc(j.conflict)+'</div>' : '')+
         (j.needs_approval ? '<div class="proposal-note">I will ask for your approval before this step.</div>' : '')+
         (j.outside_project ? '<div class="job-error">This step uses project '+esc(j.repository)+
           ', not the selected project '+esc(p.project)+'.</div>' : '')+

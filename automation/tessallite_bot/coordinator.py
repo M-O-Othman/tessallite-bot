@@ -12,15 +12,12 @@ templates, limits, timeouts, policy — comes from the configuration file.
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
-import os
 import re
 import shlex
 import sqlite3
 import subprocess
 import threading
-import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,13 +25,12 @@ from typing import Any, Iterable
 
 import fcntl
 
-from . import conversation, events, fleet, notify, roles, routines, saved_plans, schedules, scenario_runs, task_ledger, team_changes
+from . import config_watch, service_state, conversation, events, fleet, issue_hub, notify, roles, routines, saved_plans, schedules, scenario_runs, task_ledger
 from .agents import args_with_model
 from .branches import protected_set, protected_write_allowed, render_branch_name
 from .config import Config, ConfigError, MachineConfig
 from .machine_awake import KeepAwake
-from .models import valid_plan_id
-from .planner import PlanInterpretation, PlannedJob, interpret_plan, reserved_job_id, validate_jobs, valid_job_id
+from .planner import PlanInterpretation, PlannedJob, interpret_plan, validate_jobs
 
 __all__ = ["Coordinator", "JobView", "PlanView"]
 
@@ -73,13 +69,6 @@ MIGRATIONS = {
         "requires_json": "TEXT",
         "operator": "TEXT",
         "purpose": "TEXT",
-        "stop_requested": "INTEGER NOT NULL DEFAULT 0",
-        "attempt": "INTEGER NOT NULL DEFAULT 0",
-        "machine_intent": "TEXT",
-        "needs_approval": "INTEGER",
-        "dispatch_dir": "TEXT",
-        "placement_json": "TEXT",
-        "launch_protocol": "TEXT",
     },
 }
 
@@ -87,7 +76,7 @@ MIGRATIONS = {
 LIVE_LOG_BYTES = 400_000
 
 # Files the coordinator ships to a worker host for every job.
-WORKER_MODULES = ("worker.py", "launch.py", "agents.py", "models.py", "branches.py", "job_sweep.py", "wip_carry.py")
+WORKER_MODULES = ("worker.py", "agents.py", "models.py", "branches.py", "job_sweep.py", "wip_carry.py")
 
 
 def _now() -> str:
@@ -95,16 +84,15 @@ def _now() -> str:
 
 
 class _FileLock:
-    """Exclusive file lock; scheduler passes are non-blocking by default.
+    """Exclusive, non-blocking file lock.
 
     Used so that two schedulers (for example the web console's background
     tick and a separate ``tessallite-bot watch`` process) never dispatch the same job
     at the same time.  If the lock is held, the caller simply skips this pass.
     """
 
-    def __init__(self, path: Path, blocking: bool = False) -> None:
+    def __init__(self, path: Path) -> None:
         self.path = Path(path)
-        self.blocking = blocking
         self._handle = None
         self.acquired = False
 
@@ -112,7 +100,7 @@ class _FileLock:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             handle = open(self.path, "a+")
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | (0 if self.blocking else fcntl.LOCK_NB))
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             self.acquired = False
             return self
@@ -148,19 +136,10 @@ class JobView:
     requires: list[str] | None = None
     operator: str | None = None
     purpose: str | None = None
-    stop_requested: bool = False
-    attempt: int = 0
-    machine_intent: str | None = None
-    needs_approval: bool | None = None
-    dispatch_dir: str | None = None
-    launch_protocol: str | None = None
 
     @property
     def short_id(self) -> str:
-        short_id = self.id.split(":", 1)[-1]
-        if not valid_job_id(short_id):
-            raise ConfigError(f"invalid job id {short_id!r}")
-        return short_id
+        return self.id.split(":", 1)[-1]
 
 
 @dataclass
@@ -200,29 +179,32 @@ def _text(raw: bytes) -> str:
 def _start_command(machine: MachineConfig, folder: str, unit: str) -> str:
     """Start the worker in ``folder`` so it outlives the SSH session; prints the worker's pid.
 
-    The launcher supervises the worker's entire child tree. The detached launch
-    acknowledges the worker PID; a user unit reports its supervisor PID.
+    The worker leads its own process group either way, so Stop can end the worker and the
+    agent it started together.
     """
-    run = f"{shlex.quote(machine.python)} launch.py run < /dev/null > agent.log 2>&1"
+    run = f"{shlex.quote(machine.python)} worker.py --payload payload.json < /dev/null > agent.log 2>&1"
+    # set before either launch, so both the worker and systemd-run's --setenv=PATH see it
+    path = "".join(f"{shlex.quote(d)}:" for d in machine.path_prepend)
+    folder_cd = f"cd {shlex.quote(folder)} || exit 1; " + (f'export PATH={path}"$PATH"; ' if path else "")
     if machine.worker_launch == "systemd-user":
         # a transient user unit belongs to the user's systemd, not to the SSH session, so the
         # session's end cannot stop it (WSL stops the session's own processes, setsid or not);
         # PATH is passed on because the unit does not start from the login shell
         unit = re.sub(r"[^A-Za-z0-9_.-]", "-", unit)
-        return (f"cd {shlex.quote(folder)} || exit 1; "
+        return (f"{folder_cd}"
                 f"systemd-run --user --collect --quiet --unit={unit} --setenv=PATH "
                 f"-p WorkingDirectory={shlex.quote(folder)} /bin/sh -c {shlex.quote('exec ' + run)} "
                 f"&& systemctl --user show -p MainPID --value {unit}")
-    # start detaches a child supervisor and acknowledges only after the worker's
-    # birth receipt is durable. Its log descriptors do not hold the SSH channel.
-    start = f"{shlex.quote(machine.python)} launch.py start < /dev/null"
-    return f"cd {shlex.quote(folder)} || exit 1; nohup setsid {start}"
+    # "cd || exit;" and not "cd &&": with "&&" the "&" backgrounds the whole list in a subshell
+    # that holds the SSH channel open until the worker ends (the start then times out) and "$!"
+    # names that subshell instead of the worker.
+    return f"{folder_cd}nohup setsid {run} & echo $!"
 
 
 class Coordinator:
     def __init__(self, config: Config) -> None:
         self.config = config
-        self._remote_homes: dict[tuple, Path] = {}
+        self._config_print = config_watch.fingerprint(config.source)   # reloaded when it changes
         self._init_state()
         self.awake = KeepAwake(self._ssh_argv)
 
@@ -242,21 +224,13 @@ class Coordinator:
         self.db.executescript(scenario_runs.SCENARIO_SCHEMA)
         self.db.executescript(task_ledger.TASK_SCHEMA)
         self.db.executescript(conversation.CONVERSATION_SCHEMA)
+        self.db.executescript(issue_hub.HUB_SCHEMA)
         self.db.executescript(routines.ROUTINES_SCHEMA)
-        for table, columns in MIGRATIONS.items():
+        for table, columns in {**MIGRATIONS, **task_ledger.MIGRATIONS}.items():
             present = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
             for column, kind in columns.items():
                 if column not in present:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
-        # Older dispatchers stored a controller diagnostic as BLOCKED when the
-        # launch reply was lost. Restore its reservation before fleet admission.
-        for row in self.db.execute("SELECT * FROM jobs WHERE state='BLOCKED'").fetchall():
-            job = self._job_view(row)
-            result = self.job_result(job) or {}
-            if str(result.get("error") or "").startswith("cannot start worker on "):
-                self.db.execute("UPDATE jobs SET state='RUNNING' WHERE id=?", (job.id,))
-                self.db.execute("UPDATE plans SET state='RUNNING' WHERE id=? AND state!='STOPPED'", (job.plan_id,))
-        team_changes.recover_placements(self)
         task_ledger.reconcile_jobs(self)  # idempotent backfill after migrations
         self.db.commit()
 
@@ -266,37 +240,7 @@ class Coordinator:
 
     # -- plans -----------------------------------------------------------
     def plan_dir(self, plan_id: str) -> Path:
-        if not valid_plan_id(plan_id):
-            raise ConfigError(f"invalid plan id {plan_id!r}")
-        folder = self.config.paths.plans_dir / plan_id
-        if folder.is_symlink() or folder.resolve().parent != self.config.paths.plans_dir.resolve():
-            raise ConfigError("plan directory escapes the plans root")
-        return folder
-
-    def _job_dir(self, plan_id: str, short_id: str) -> Path:
-        """Guard persisted identifiers and symlinks at every job artifact boundary."""
-        if not valid_job_id(short_id):
-            raise ConfigError(f"invalid job id {short_id!r}")
-        root = self.plan_dir(plan_id)
-        folder = root / short_id
-        if folder.is_symlink() or folder.resolve().parent != root.resolve() or any(p.is_symlink() for p in folder.rglob("*")):
-            raise ConfigError(f"job id {short_id!r} escapes its plan directory through a symlink")
-        return folder
-
-    def _review_dir(self, plan_id: str, short_id: str, attempt: int | None = None) -> Path:
-        self._job_dir(plan_id, short_id)
-        root = self.plan_dir(plan_id)
-        folder = root / "reviews" / short_id
-        if (folder.is_symlink() or (root / "reviews").is_symlink()
-                or folder.resolve().parent != (root / "reviews").resolve()
-                or (root / "reviews").resolve().parent != root.resolve()
-                or any(p.is_symlink() for p in folder.rglob("*"))):
-            raise ConfigError("review artifacts escape the plan directory")
-        if attempt is not None:
-            folder = folder / f"attempt-{int(attempt)}"
-            if folder.is_symlink():
-                raise ConfigError("review artifacts escape the plan directory")
-        return folder
+        return self.config.paths.plans_dir / plan_id
 
     def plan_workplan_path(self, plan: PlanView) -> Path:
         """The workplan text of a plan.
@@ -469,6 +413,7 @@ class Coordinator:
         )
         self._insert_jobs(plan_id, interpretation.jobs, avoid_existing=True)
         if plan.state in {"DONE", "FAILED", "BLOCKED"} and interpretation.jobs:
+            # an amendment with new work reopens a finished plan (ported from bot-integration)
             self.db.execute("UPDATE plans SET state = 'RUNNING' WHERE id = ?", (plan_id,))
             self._sync_plan_state(plan)
         self.db.commit()
@@ -478,13 +423,6 @@ class Coordinator:
         self, plan_id: str, jobs: Iterable[PlannedJob], avoid_existing: bool = False
     ) -> None:
         jobs = list(jobs)
-        incoming = {job.id for job in jobs}
-        if len(incoming) != len(jobs) or any(not valid_job_id(job.id) or reserved_job_id(job.id) for job in jobs):
-            raise ConfigError("invalid or duplicate job id; no job artifacts were written")
-        taken = {row["id"].split(":", 1)[1] for row in self.db.execute(
-            "SELECT id FROM jobs WHERE plan_id = ?", (plan_id,))}
-        if not avoid_existing and incoming & taken:
-            raise ConfigError("duplicate job id; existing job artifacts were preserved")
         # a job id that is already taken in this plan gets a fresh suffix, so an
         # amendment never silently drops work
         renames: dict[str, str] = {}
@@ -493,37 +431,28 @@ class Coordinator:
                 continue
             candidate = job.id
             suffix = 2
-            while candidate in taken or (candidate != job.id and candidate in incoming):
-                ending = f"-{suffix}"
-                candidate = f"{job.id[:80 - len(ending)]}{ending}"
+            while self.db.execute(
+                "SELECT 1 FROM jobs WHERE id = ?", (f"{plan_id}:{candidate}",)
+            ).fetchone():
+                candidate = f"{job.id}-{suffix}"
                 suffix += 1
             if candidate != job.id:
                 renames[job.id] = candidate
                 job.id = candidate
-            taken.add(candidate)
         if renames:
             for job in jobs:
                 job.depends_on = [renames.get(dep, dep) for dep in job.depends_on]
 
-        root = self.plan_dir(plan_id).resolve()
-        for job in jobs:
-            folder = self._job_dir(plan_id, job.id)
-            if folder.exists() and not folder.is_dir():
-                raise ConfigError(f"job id {job.id!r} collides with plan metadata; no jobs were inserted")
-            if folder.resolve().parent != root or (folder / "instructions.txt").resolve().parent != folder.resolve():
-                raise ConfigError(f"job id {job.id!r} escapes its plan directory")
-            if (folder / "instructions.txt").exists() and not (folder / "instructions.txt").is_file():
-                raise ConfigError(f"job id {job.id!r} has invalid instruction artifacts; no jobs were inserted")
         constraints = self.constraints(plan_id)
         for job in jobs:
             job_id = f"{plan_id}:{job.id}"
             # the assigned text is an artefact, not a database column
-            job_dir = self._job_dir(plan_id, job.id)
+            job_dir = self.plan_dir(plan_id) / job.id
             job_dir.mkdir(parents=True, exist_ok=True)
             (job_dir / "instructions.txt").write_text(job.instructions, encoding="utf-8")
             if job.state != "BLOCKED" and job.branch_rule == "dynamic" and not job.branch:
                 self._resolve_dynamic_branch(plan_id, job, constraints)
-            approval = "required" if job.needs_approval else None
+            approval = "required" if job.needs_approval and job.state != "BLOCKED" else None
             result_path = None
             if job.state == "BLOCKED" and job.problems:
                 result_path = self._write_result(
@@ -531,10 +460,10 @@ class Coordinator:
                 )
                 self._event("job_blocked", job, plan_id, error="; ".join(job.problems))
             self.db.execute(
-                "INSERT INTO jobs "
+                "INSERT OR REPLACE INTO jobs "
                 "(id, plan_id, machine, agent, branch, mode, depends_on_json, state, "
                 " result_path, remote_pid, repository, branch_rule, approval, requires_json, "
-                " operator, purpose, machine_intent, needs_approval) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " operator, purpose) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     job_id,
                     plan_id,
@@ -552,8 +481,6 @@ class Coordinator:
                     json.dumps(job.requires or []),
                     job.operator,
                     job.purpose,
-                    job.machine,
-                    int(job.needs_approval),
                 ),
             )
             task_ledger.record_job(self, job_id)
@@ -585,44 +512,11 @@ class Coordinator:
             job.state = "BLOCKED"
             return
         try:
-            inputs_file = self._job_dir(plan_id, job.id) / "branch-inputs.json"
-            values = {"plan_id": plan_id, "job_id": job.id, "task": job.instructions, "repository": repo.name}
-            if inputs_file.is_file():
-                original = json.loads(inputs_file.read_text(encoding="utf-8"))
-                date = original.get("date") if isinstance(original, dict) else None
-                if (not isinstance(date, str) or not re.fullmatch(r"[0-9]{8}", date)
-                        or original != {**values, "date": date}):
-                    raise ValueError("the recorded dynamic branch inputs do not match this job")
-                values["date"] = date
-            else:
-                # Upgrade compatibility: use the persisted job creation time
-                # (including amendments), or the plan's time for older ledgers.
-                existing = self.db.execute("SELECT * FROM jobs WHERE id=?", (f"{plan_id}:{job.id}",)).fetchone()
-                created = self.db.execute("SELECT created_utc FROM work_tasks WHERE source_key=?",
-                                          (f"job:{plan_id}:{job.id}",)).fetchone() if existing else None
-                if existing and created is None:
-                    created = self.db.execute("SELECT created_utc FROM plans WHERE id=?", (plan_id,)).fetchone()
-                values["date"] = (datetime.fromisoformat(created["created_utc"]).astimezone(timezone.utc)
-                                  if created else datetime.now(timezone.utc)).strftime("%Y%m%d")
-                if existing and existing["branch"]:
-                    # A blocked job may first have received its name days after
-                    # creation. Match the persisted branch against recorded run
-                    # dates, rather than publishing an incorrect creation date.
-                    dates = [values["date"]]
-                    for event in self.db.execute(
-                            "SELECT utc FROM events WHERE job_id=? AND branch=? AND kind='job_started' ORDER BY id",
-                            (existing["id"], existing["branch"])):
-                        dates.append(datetime.fromisoformat(event["utc"]).astimezone(timezone.utc).strftime("%Y%m%d"))
-                    result = self.job_result(self._job_view(existing)) or {}
-                    if (self._result_matches(self._job_view(existing), result) and result.get("started_utc")):
-                        dates.append(datetime.fromisoformat(result["started_utc"]).astimezone(timezone.utc).strftime("%Y%m%d"))
-                    matches = [date for date in dict.fromkeys(dates)
-                               if render_branch_name(pattern, {**values, "date": date}) == existing["branch"]]
-                    if not matches:
-                        raise ValueError("the recorded dynamic branch has no matching historical derivation date")
-                    values["date"] = matches[0]
-            name = render_branch_name(pattern, values)
-        except (OSError, ValueError, TypeError) as exc:
+            name = render_branch_name(
+                pattern,
+                {"plan_id": plan_id, "job_id": job.id, "task": job.instructions, "repository": repo.name},
+            )
+        except ValueError as exc:
             job.problems.append(str(exc))
             job.state = "BLOCKED"
             return
@@ -631,21 +525,12 @@ class Coordinator:
             job.problems.append(f"the dynamic branch name {name!r} is a protected branch")
             job.state = "BLOCKED"
             return
-        if not inputs_file.is_file():
-            try:
-                temporary = inputs_file.with_suffix(".json.tmp")
-                temporary.write_text(json.dumps(values, sort_keys=True), encoding="utf-8")
-                os.replace(temporary, inputs_file)
-            except OSError as exc:
-                job.problems.append(f"could not record dynamic branch inputs: {exc}")
-                job.state = "BLOCKED"
-                return
         job.branch = name
 
     def _write_result(
         self, plan_id: str, short_id: str, machine: str, agent: str, state: str, error: str
     ) -> str:
-        local_dir = self._job_dir(plan_id, short_id)
+        local_dir = self.plan_dir(plan_id) / short_id
         local_dir.mkdir(parents=True, exist_ok=True)
         path = local_dir / "result.json"
         path.write_text(
@@ -767,30 +652,18 @@ class Coordinator:
             requires=json.loads(row["requires_json"] or "[]"),
             operator=row["operator"],
             purpose=row["purpose"],
-            stop_requested=bool(row["stop_requested"]),
-            attempt=row["attempt"],
-            machine_intent=row["machine_intent"],
-            needs_approval=bool(row["needs_approval"]) if row["needs_approval"] is not None else None,
-            dispatch_dir=row["dispatch_dir"],
-            launch_protocol=row["launch_protocol"],
         )
 
     def job_result(self, job: JobView) -> dict[str, Any] | None:
-        folder = self._job_dir(job.plan_id, job.short_id)
-        result = None
-        if job.result_path:
-            path = Path(job.result_path)
-            if not path.resolve().is_relative_to(folder.resolve()):
-                raise ConfigError("job result escapes its plan directory")
-            if path.is_file():
-                try:
-                    result = json.loads(path.read_text(encoding="utf-8"))
-                except json.JSONDecodeError:
-                    pass
-        retry_error = folder / "retry-error.txt"
-        if job.state == "BLOCKED" and retry_error.is_file():
-            return {**(result or {}), "state": "BLOCKED", "error": retry_error.read_text(encoding="utf-8")}
-        return result
+        if not job.result_path:
+            return None
+        path = Path(job.result_path)
+        if not path.is_file():
+            return None
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return None
 
     # -- ssh helpers ------------------------------------------------------
     def _ssh_argv(self, machine: MachineConfig, remote_command: str) -> list[str]:
@@ -860,7 +733,7 @@ class Coordinator:
         return fleet.branch_owner(self.db, self.config, repository, branch, job_id)
 
     def _job_instructions(self, plan: PlanView, job: JobView) -> str:
-        path = self._job_dir(plan.id, job.short_id) / "instructions.txt"
+        path = self.plan_dir(plan.id) / job.short_id / "instructions.txt"
         if path.is_file():
             return path.read_text(encoding="utf-8")
         return ""
@@ -898,7 +771,7 @@ class Coordinator:
         worker's branch evidence covers the whole repository; so one job at a time per
         checkout keeps that evidence sound.
         """
-        state_dir = self._remote_state_dir(machine)
+        state_dir = Path(machine.remote_state_dir).expanduser()
         if self.config.machine_capacity(machine) <= 1:
             return str(state_dir / self.config.worker.lock_file)
         safe = "".join(c if c.isalnum() else "_" for c in checkout).strip("_")[-120:]
@@ -919,7 +792,6 @@ class Coordinator:
         return {
             "plan_id": plan.id,
             "job_id": job.short_id,
-            "attempt": job.attempt,
             "machine": machine.name,
             "agent_name": agent.name,
             "bot_id": job.operator,
@@ -968,10 +840,14 @@ class Coordinator:
                 "job_process_grace_seconds": self.config.worker.job_process_grace_seconds,
                 "wip_patch_max_bytes": self.config.worker.wip_patch_max_bytes,
                 "leftover_cleanup_image": self.config.worker.leftover_cleanup_image,
+                "kept_worktree_hours": self.config.worker.kept_worktree_hours,
             },
             # an earlier attempt's unfinished work, left by the loop in the job folder
             "resume": self._resume_work(plan, job),
-            "previous_attempt": self._previous_attempt(plan, job),
+            # where the job keeps its temporary files (data/roles.toml [workspace])
+            "scratch_note": roles.scratch_note(),
+            # every agent works alone (data/roles.toml [workspace] agent_rules)
+            "agent_rules": roles.agent_rules(),
             "agent": {
                 "name": agent.name,
                 "command": agent.command,
@@ -991,103 +867,13 @@ class Coordinator:
         }
 
     def _resume_work(self, plan: PlanView, job: JobView) -> dict[str, Any] | None:
-        path = self._job_dir(plan.id, job.short_id) / "resume.json"
+        path = self.plan_dir(plan.id) / job.short_id / "resume.json"
         if not path.is_file():
             return None
         try:
             return json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
-            raise ConfigError("saved retry work is invalid; refusing to discard it")
-
-    def _previous_attempt(self, plan: PlanView, job: JobView) -> dict[str, Any] | None:
-        path = self._job_dir(plan.id, job.short_id) / "previous-attempt.json"
-        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
-
-    def _prepare_retry(self, plan: PlanView, job: JobView, previous: dict[str, Any] | None) -> None:
-        """Verify and preserve the previous attempt before any worker can overwrite it."""
-        folder = self._job_dir(plan.id, job.short_id)
-        archive = folder / "attempts" / str(job.attempt)
-        prepared = archive / "prepared.json"
-
-        def atomic_json(path: Path, value: Any) -> None:
-            temporary = path.with_suffix(".json.tmp")
-            temporary.write_text(json.dumps(value), encoding="utf-8")
-            os.replace(temporary, path)
-
-        def activate(evidence: dict[str, Any]) -> None:
-            for name, key in (("resume.json", "resume"), ("previous-attempt.json", "identity")):
-                if evidence[key] is None:
-                    (folder / name).unlink(missing_ok=True)
-                else:
-                    atomic_json(folder / name, evidence[key])
-            for name in ("result.json", "agent.log", "wip.patch", "wip-head.patch", "launch-evidence.json"):
-                (folder / name).unlink(missing_ok=True)
-
-        if prepared.is_file():
-            # The receipt was published before active files changed. A restart
-            # before the DB attempt increment replays exactly that preparation.
-            activate(json.loads(prepared.read_text(encoding="utf-8")))
-            return
-        previous = previous or {}
-        wip = previous.get("wip") or {}
-        if wip.get("error"):
-            raise ConfigError(f"unfinished work could not be saved: {wip['error']}")
-
-        def verified(saved: dict[str, Any]) -> dict[str, Any]:
-            name = saved["patch"]
-            if name not in {"wip.patch", "wip-head.patch"}:
-                raise ConfigError("invalid unfinished work patch name")
-            patch_file = folder / name
-            if not patch_file.is_file():
-                raise ConfigError("unfinished work patch is missing; retry was not queued")
-            patch = patch_file.read_bytes()
-            digest = hashlib.sha256(patch).hexdigest()
-            if (len(patch) != saved.get("bytes") or len(patch) > self.config.worker.wip_patch_max_bytes
-                    or not re.fullmatch(r"[0-9a-f]{40,64}", str(saved.get("base_sha") or ""))
-                    or (saved.get("sha256") and digest != saved["sha256"])):
-                raise ConfigError("unfinished work patch failed verification; retry was not queued")
-            return {**saved, "from_plan": plan.id, "patch_b64": base64.b64encode(patch).decode("ascii"),
-                    "sha256": digest, "required": True}
-
-        resume = verified(wip) if wip.get("patch") else None
-        if resume and wip.get("head"):
-            resume["head"] = verified(wip["head"])
-        archive.mkdir(parents=True, exist_ok=True)
-        # retry-error.txt describes the latest preparation/validation failure.
-        # It is mutable controller state, not immutable worker attempt evidence.
-        for name in ("result.json", "agent.log", "wip.patch", "wip-head.patch", "resume.json", "previous-attempt.json", "launch-evidence.json"):
-            source = folder / name
-            if source.is_file():
-                # Retry preparation may have been interrupted: never overwrite saved evidence.
-                target = archive / name
-                if target.exists() and target.read_bytes() != source.read_bytes():
-                    raise ConfigError("retry archive already contains different evidence")
-                temporary = target.with_suffix(target.suffix + ".tmp")
-                temporary.write_bytes(source.read_bytes())
-                os.replace(temporary, target)
-        # A worker that ran owns the new work snapshot, including an empty one.
-        # Dispatch/preflight failures retain the input they have not consumed.
-        executed = previous.get("agent_started") or "agent_exit_code" in previous or any(
-            command.get("argv", [])[:1] == ["<agent>"] for command in previous.get("commands", []))
-        if not executed:
-            # Stop can interrupt restoring the input before the agent starts.
-            # Such a partial snapshot must not replace the complete saved work.
-            resume = self._resume_work(plan, job) or resume
-        identity = self._previous_attempt(plan, job)
-        # Record the previous attempt's actual branch identity, not just its requested name.
-        if previous.get("worktree") and previous.get("end_sha"):
-            identity = {key: previous.get(key) for key in
-                        ("plan_id", "job_id", "machine", "branch", "worktree", "end_sha", "attempt")}
-            # Baseline workers did not emit branch/attempt. The worker still
-            # proves the expected worktree, local branch and exact tip before
-            # accepting this legacy identity.
-            if ("branch" not in previous and "attempt" not in previous and job.attempt == 0
-                    and previous.get("plan_id") == plan.id and previous.get("job_id") == job.short_id
-                    and previous.get("machine") == job.machine):
-                identity.update(branch=job.branch, attempt=0)
-        evidence = {"resume": resume, "identity": identity, "dispatch_dir": job.dispatch_dir}
-        atomic_json(prepared, evidence)
-        activate(evidence)
+            return None
 
     def _dispatch(self, plan: PlanView, job: JobView, machine: MachineConfig | None = None) -> str | None:
         """Dispatch one job; return an error message when it could not start."""
@@ -1119,7 +905,7 @@ class Coordinator:
             job.machine = machine.name
 
         plan_text = self.plan_workplan_path(plan).read_text(encoding="utf-8")
-        job_dir = self._job_dir(plan.id, job.short_id)
+        job_dir = self.plan_dir(plan.id) / job.short_id
         job_dir.mkdir(parents=True, exist_ok=True)
         instructions = self._job_instructions(plan, job)
         if not instructions:
@@ -1127,22 +913,18 @@ class Coordinator:
         (job_dir / "instructions.txt").write_text(instructions, encoding="utf-8")
 
         prompt = self._build_prompt(plan, job, plan_text)
-        try:
-            payload = self._payload(plan, job, plan_text, prompt, machine)
-            remote_dir = (self._remote_state_dir(machine) / "jobs" / plan.id / job.short_id
-                          / f"attempt-{job.attempt}-{uuid.uuid4().hex}")
-            payload["dispatch_id"] = remote_dir.name
-        except ConfigError as exc:
-            return str(exc)
+        payload = self._payload(plan, job, plan_text, prompt, machine)
+
+        remote_dir = (
+            Path(machine.remote_state_dir).expanduser() / "jobs" / plan.id / job.short_id
+        )
         remote_dir_str = str(remote_dir)
         # a result left by an earlier attempt (for example "machine busy") must not
         # be collected as this attempt's result
-        code, _, err = self._run_remote(
+        self._run_remote(
             machine,
             f"rm -f {shlex.quote(remote_dir_str + '/' + self.config.worker.result_file)}",
         )
-        if code != 0:
-            return f"cannot clear the previous result on {machine.name}: {err.strip()[:400]}"
         code, _, err = self._put_remote_file(
             machine, f"{remote_dir_str}/payload.json", json.dumps(payload, indent=2).encode()
         )
@@ -1158,24 +940,10 @@ class Coordinator:
             if code != 0:
                 return f"cannot deliver {module} to {machine.name}: {err.strip()[:400]}"
 
-        # Commit ownership before a launch can reach the machine. A failed SSH
-        # reply cannot prove that the detached worker did not start.
-        self.db.execute(
-            "UPDATE jobs SET state='RUNNING', remote_pid=NULL, dispatch_dir=?, result_path=?, launch_protocol='flock-v1' WHERE id=?",
-            (remote_dir_str, str(job_dir / "result.json"), job.id),
-        )
-        self.db.commit()
-        job.dispatch_dir = remote_dir_str
-        job.launch_protocol = "flock-v1"
-        start_command = _start_command(machine, remote_dir_str, f"tessallite-bot-{plan.id}-{job.short_id}-{remote_dir.name}")
+        start_command = _start_command(machine, remote_dir_str, f"tessallite-bot-{plan.id}-{job.short_id}")
         code, out, err = self._run_remote(machine, start_command)
         if code != 0:
-            (job_dir / "launch-error.txt").write_text(
-                f"worker launch acknowledgement unavailable; ownership retained: {err.strip()[:400]}",
-                encoding="utf-8")
-            self._event("job_started", job, plan.id, launch_uncertain=True)
-            self.db.commit()
-            return None
+            return f"cannot start worker on {machine.name}: {err.strip()[:400]}"
         pid_text = out.strip().splitlines()[-1].strip() if out.strip() else ""
         try:
             remote_pid = int(pid_text)
@@ -1205,10 +973,6 @@ class Coordinator:
             with self._lock:
                 changed = 0
                 for plan in self.plans():
-                    if plan.state == "STOPPED":
-                        # Pausing dispatch does not prove remote workers have terminated.
-                        changed += self._collect_results(plan)
-                        continue
                     if plan.state != "RUNNING":
                         continue
                     changed += self._collect_results(plan)
@@ -1266,34 +1030,23 @@ class Coordinator:
         self.emit(event[terminal], plan.id, f"plan {plan.id} ended {terminal}")
         return 1
 
-    def _scheduler_lock(self, *, blocking: bool = False):
-        """Serialize dispatch and retry; only explicit commands wait for the lock."""
-        return _FileLock(self.config.paths.state_root / "coordinator.lock", blocking=blocking)
+    def _scheduler_lock(self):
+        """Exclusive, non-blocking scheduler lock (never blocks the caller)."""
+        return _FileLock(self.config.paths.state_root / "coordinator.lock")
 
     def _collect_results(self, plan: PlanView) -> int:
         changed = 0
         for job in plan.jobs:
             if job.state != "RUNNING":
                 continue
-            if job.stop_requested:
-                if self._try_stop(job):
-                    changed += 1
-                continue
-            collected = self._collect_job_result(plan, job)
-            if collected:
+            if self._collect_job_result(plan, job):
                 changed += 1
-                continue
-            if collected is None:
-                worker = self._worker_state(job)
-                self._note_machine_answer(job.machine, worker != "unknown")
-                if worker == "unknown":
-                    self._note_unreachable(plan, job)
-                elif worker == "alive":
-                    self._fetch_live_log(plan, job)
                 continue
             # no result yet.  An unreachable machine says nothing about the
             # worker: the job stays RUNNING (and keeps its branch) until the
             # machine answers again.
+            if not job.remote_pid:
+                continue
             worker = self._worker_state(job)
             self._note_machine_answer(job.machine, worker != "unknown")
             if worker == "alive":
@@ -1304,11 +1057,8 @@ class Coordinator:
                 continue
             # The worker is gone.  It writes its result and then exits, so look
             # once more: it may have finished between the two checks.
-            collected = self._collect_job_result(plan, job)
-            if collected:
+            if self._collect_job_result(plan, job):
                 changed += 1
-                continue
-            if collected is None:
                 continue
             path = self._write_result(
                 plan.id, job.short_id, job.machine, job.agent, "FAILED",
@@ -1340,63 +1090,15 @@ class Coordinator:
         else:
             events.record(self.db, kind, plan_id=plan_id, **detail)
 
-    def _dispatch_probe(self, job: JobView, *, stop: bool = False) -> str:
-        machine = self.config.machines.get(job.machine)
-        if machine is None:
-            return "unknown"
-        legacy = job.launch_protocol in {None, "legacy-fenced-v1"}
-        try:
-            folder = self._legacy_dispatch_dir(job, machine) or self._remote_job_dir(job.plan_id, machine, job.short_id)
-        except ConfigError:
-            return "unknown"
-        # Upgrade the probe, not the running worker. Old dispatches did not
-        # contain this recovery protocol, and current workers may predate it.
-        here = Path(__file__).resolve().parent
-        for source, destination in (("launch.py", "recovery/launch.py"), ("job_sweep.py", "recovery/job_sweep.py")):
-            code, _, _ = self._put_remote_file(machine, str(folder / destination), (here / source).read_bytes())
-            if code != 0:
-                return "unknown"
-        expected = {"plan_id": job.plan_id, "job_id": job.short_id, "machine": job.machine,
-                    "attempt": job.attempt, "dispatch_id": folder.name}
-        contract = {"repo": self.config.checkout(machine, job.repository), "branch": job.branch,
-                    "agent_name": job.agent}
-        command = (f"cd {shlex.quote(str(folder))} && {shlex.quote(machine.python)} recovery/launch.py "
-                   f"{'stop' if stop else 'probe'} --identity {shlex.quote(json.dumps(expected))}")
-        if legacy:
-            command += f" --contract {shlex.quote(json.dumps(contract))}"
-        code, out, _ = self._run_remote(machine, command)
-        if code != 0:
-            return "unknown"
-        try:
-            evidence = json.loads(out)
-        except ValueError:
-            return "unknown"
-        if not isinstance(evidence, dict) or any(evidence.get(k) != v for k, v in expected.items()):
-            return "unknown"
-        state = evidence.get("state")
-        if state not in {"alive", "dead"}:
-            return "unknown"
-        if legacy:
-            self.db.execute("UPDATE jobs SET dispatch_dir=?,launch_protocol='legacy-fenced-v1' WHERE id=?",
-                            (str(folder), job.id))
-            job.dispatch_dir = str(folder)
-            job.launch_protocol = "legacy-fenced-v1"
-        # Retain exactly the verified reply with the local attempt evidence.
-        (self._job_dir(job.plan_id, job.short_id) / "launch-evidence.json").write_text(
-            json.dumps(evidence, sort_keys=True), encoding="utf-8")
-        return state
-
     def _worker_state(self, job: JobView) -> str:
         """'alive', 'dead', or 'unknown' when the machine cannot be asked.
 
         Only an answer from the machine proves the worker gone; an SSH failure
         or timeout proves nothing.
         """
-        if job.dispatch_dir or job.launch_protocol in {"flock-v1", "legacy-fenced-v1"} or not job.remote_pid:
-            return self._dispatch_probe(job)
         machine = self.config.machines.get(job.machine)
         if machine is None or not job.remote_pid:
-            return "unknown"
+            return "dead"
         code, out, _ = self._run_remote(
             machine,
             f"if kill -0 {int(job.remote_pid)} 2>/dev/null; then echo worker-alive; "
@@ -1411,78 +1113,20 @@ class Coordinator:
     def _worker_alive(self, job: JobView) -> bool:
         return self._worker_state(job) == "alive"
 
-    def _remote_state_dir(self, machine: MachineConfig) -> Path:
-        path = Path(machine.remote_state_dir)
-        if machine.local:
-            return path.expanduser()
-        if path.is_absolute():
-            return path
-        if machine.remote_state_dir.startswith("~") and path.parts[0] != "~":
-            raise ConfigError("remote_state_dir supports only the worker's own home (~)")
-        key = (machine.name, machine.ssh, machine.ssh_user, machine.ssh_options, machine.remote_shell)
-        if key not in self._remote_homes:
-            code, out, _ = self._run_remote(machine, 'printf \'%s\\n\' "$HOME"')
-            home = out.strip().splitlines()[-1] if out.strip() else ""
-            if code != 0 or not Path(home).is_absolute():
-                raise ConfigError(f"cannot resolve the home directory on {machine.name}")
-            self._remote_homes[key] = Path(home)
-        relative = Path(*path.parts[1:]) if path.parts and path.parts[0] == "~" else path
-        return self._remote_homes[key] / relative
-
     def _remote_job_dir(self, plan_id: str, machine: MachineConfig, short_id: str) -> Path:
-        self._job_dir(plan_id, short_id)
-        row = self.db.execute("SELECT dispatch_dir, machine FROM jobs WHERE id=?",
-                              (f"{plan_id}:{short_id}",)).fetchone()
-        if row and row["dispatch_dir"] and row["machine"] == machine.name:
-            return Path(row["dispatch_dir"])
-        return self._remote_state_dir(machine) / "jobs" / plan_id / short_id
-
-    def _result_matches(self, job: JobView, result: Any) -> bool:
-        if not isinstance(result, dict):
-            return False
-        if any(result.get(key) != value for key, value in
-               (("plan_id", job.plan_id), ("job_id", job.short_id), ("machine", job.machine))):
-            return False
-        if job.dispatch_dir and re.fullmatch(r"attempt-[0-9]+-[0-9a-f]{32}", Path(job.dispatch_dir).name):
-            return (result.get("attempt") == job.attempt
-                    and result.get("dispatch_id") == Path(job.dispatch_dir).name)
-        # A baseline result can only belong to the original attempt.
-        return result.get("attempt", 0) == job.attempt
-
-    def _legacy_dispatch_dir(self, job: JobView, machine: MachineConfig) -> Path | None:
-        """Recover the old controller-expanded location only with its payload proof."""
-        if job.dispatch_dir or job.attempt:
-            return None
-        legacy = Path(machine.remote_state_dir).expanduser() / "jobs" / job.plan_id / job.short_id
-        code, out, _ = self._run_remote(machine, f"cat {shlex.quote(str(legacy / 'payload.json'))} 2>/dev/null")
-        if code != 0:
-            return None
-        try:
-            payload = json.loads(out)
-        except (ValueError, TypeError):
-            return None
-        if (not self._result_matches(job, payload) or payload.get("branch") != job.branch
-                or payload.get("repo") != self.config.checkout(machine, job.repository)
-                or payload.get("agent_name") != job.agent):
-            return None
-        self.db.execute("UPDATE jobs SET dispatch_dir=? WHERE id=?", (str(legacy), job.id))
-        job.dispatch_dir = str(legacy)
-        return legacy
+        return Path(machine.remote_state_dir).expanduser() / "jobs" / plan_id / short_id
 
     def _fetch_live_log(self, plan: PlanView, job: JobView) -> None:
         """Copy the running agent's log so far, for the logs card and stream."""
         machine = self.config.machines.get(job.machine)
         if machine is None:
             return
-        try:
-            remote_log = self._remote_job_dir(plan.id, machine, job.short_id) / "agent.log"
-        except ConfigError:
-            return
+        remote_log = self._remote_job_dir(plan.id, machine, job.short_id) / "agent.log"
         code, text, _ = self._run_remote(
             machine, f"tail -c {LIVE_LOG_BYTES} {shlex.quote(str(remote_log))} 2>/dev/null"
         )
         if code == 0 and text:
-            local_dir = self._job_dir(plan.id, job.short_id)
+            local_dir = self.plan_dir(plan.id) / job.short_id
             local_dir.mkdir(parents=True, exist_ok=True)
             (local_dir / "agent.log").write_text(text, encoding="utf-8", errors="replace")
 
@@ -1495,59 +1139,36 @@ class Coordinator:
             events.record(self.db, "machine_reachable", machine=machine)
 
     def _note_unreachable(self, plan: PlanView, job: JobView) -> None:
-        local_dir = self._job_dir(plan.id, job.short_id)
+        local_dir = self.plan_dir(plan.id) / job.short_id
         local_dir.mkdir(parents=True, exist_ok=True)
         (local_dir / "unreachable.txt").write_text(
             f"{_now()} machine {job.machine!r} did not answer; the job stays RUNNING\n",
             encoding="utf-8",
         )
 
-    def _collect_job_result(self, plan: PlanView, job: JobView) -> bool | None:
-        """True: collected; False: no valid result; None: collection pending."""
+    def _collect_job_result(self, plan: PlanView, job: JobView) -> bool:
+        """Fetch one job's result from the worker host, if it has produced one."""
         machine = self.config.machines.get(job.machine)
         if machine is None:
             return False
-        current = self.db.execute("SELECT attempt, machine, dispatch_dir FROM jobs WHERE id=?", (job.id,)).fetchone()
-        if (current is None or current["attempt"] != job.attempt or current["machine"] != job.machine
-                or current["dispatch_dir"] != job.dispatch_dir):
+        remote_dir = (
+            Path(machine.remote_state_dir).expanduser() / "jobs" / plan.id / job.short_id
+        )
+        result_file = remote_dir / self.config.worker.result_file
+        code, out, _ = self._run_remote(
+            machine, f"cat {shlex.quote(str(result_file))} 2>/dev/null"
+        )
+        if code != 0 or not out.strip():
             return False
         try:
-            remote_dir = self._legacy_dispatch_dir(job, machine) or self._remote_job_dir(plan.id, machine, job.short_id)
-        except ConfigError:
+            result = json.loads(out)
+        except json.JSONDecodeError:
             return False
-        result_file = remote_dir / self.config.worker.result_file
-        local_dir = self._job_dir(plan.id, job.short_id)
+        local_dir = self.plan_dir(plan.id) / job.short_id
         local_dir.mkdir(parents=True, exist_ok=True)
-        pending = local_dir / "pending-result.json"
-        result = None
-        if pending.is_file():
-            saved = json.loads(pending.read_text(encoding="utf-8"))
-            candidate = saved.get("result")
-            if (saved.get("dispatch_dir") == job.dispatch_dir and self._result_matches(job, candidate)
-                    and candidate.get("state") in TERMINAL_STATES | {"QUEUED"}):
-                result = candidate
-        if result is None:
-            absence = ("import os,sys\ntry: os.stat(sys.argv[1])\n"
-                       "except FileNotFoundError: sys.exit(44)\nexcept OSError: sys.exit(45)\nsys.exit(45)")
-            code, out, _ = self._run_remote(
-                machine, f"cat {shlex.quote(str(result_file))} 2>/dev/null || "
-                f"{shlex.quote(machine.python)} -c {shlex.quote(absence)} {shlex.quote(str(result_file))}"
-            )
-            if code == 44:
-                return False  # explicit absence, distinct from transport/read failure
-            if code != 0:
-                return None
-            try:
-                result = json.loads(out)
-            except json.JSONDecodeError:
-                return False
-            if not self._result_matches(job, result) or result.get("state") not in TERMINAL_STATES | {"QUEUED"}:
-                return False
-            temporary = pending.with_suffix(".json.tmp")
-            temporary.write_text(json.dumps({"dispatch_dir": job.dispatch_dir, "result": result}), encoding="utf-8")
-            os.replace(temporary, pending)
-        # Collection metadata is controller-owned, never accepted from a worker.
-        result.pop("output_collected_attempt", None)
+        (local_dir / "result.json").write_text(
+            json.dumps(result, indent=2, sort_keys=True), encoding="utf-8"
+        )
         # keep a copy of the worker's log next to the result
         remote_log = remote_dir / "agent.log"
         code, log_text, _ = self._run_remote(
@@ -1562,36 +1183,22 @@ class Coordinator:
             code, output_text, _ = self._run_remote(
                 machine, f"cat {shlex.quote(str(remote_output))} 2>/dev/null"
             )
-            if code != 0:
-                # A terminal worker result does not prove its report reached us.
-                # Keep ownership and retry collection; never publish a stale report.
-                return None
-            name = Path(output_artifact).name
-            review_dir = self._review_dir(plan.id, job.short_id, job.attempt)
-            review_dir.mkdir(parents=True, exist_ok=True)
-            (review_dir / name).write_text(output_text, encoding="utf-8", errors="replace")
-            (local_dir / name).write_text(output_text, encoding="utf-8", errors="replace")
-            result["output_collected_attempt"] = job.attempt
+            if code == 0:
+                name = Path(output_artifact).name
+                # the specification's layout: reviews/<job>/<artefact>
+                review_dir = self.plan_dir(plan.id) / "reviews" / job.short_id
+                review_dir.mkdir(parents=True, exist_ok=True)
+                (review_dir / name).write_text(output_text, encoding="utf-8", errors="replace")
+                (local_dir / name).write_text(output_text, encoding="utf-8", errors="replace")
         # a failed writing job's unfinished work, for the next attempt
         wip = result.get("wip") or {}
-        for saved in (wip, wip.get("head") or {}):
-            if not saved.get("patch"):
-                continue
-            remote_patch = remote_dir / Path(saved["patch"]).name
+        if wip.get("patch"):
+            remote_patch = remote_dir / Path(wip["patch"]).name
             code, encoded, _ = self._run_remote(
                 machine, f"base64 -w0 {shlex.quote(str(remote_patch))} 2>/dev/null"
             )
-            if code != 0:
-                return None
-            try:
-                patch = base64.b64decode(encoded.strip(), validate=True)
-            except ValueError:
-                return None
-            (local_dir / Path(saved["patch"]).name).write_bytes(patch)
-        # A result is written just before worker exit. Orphaned descendants can
-        # still write after a crash; publication must retain their reservation.
-        if (job.dispatch_dir or job.launch_protocol or job.remote_pid) and self._worker_state(job) != "dead":
-            return None
+            if code == 0 and encoded.strip():
+                (local_dir / Path(wip["patch"]).name).write_bytes(base64.b64decode(encoded.strip()))
         # the agent's final message feeds the follow-up planning pass
         message = result.get("agent_message")
         if message:
@@ -1599,15 +1206,11 @@ class Coordinator:
         state = result.get("state", "FAILED")
         if state not in JOB_STATES:
             state = "FAILED"
-        (local_dir / "result.json").write_text(
-            json.dumps(result, indent=2, sort_keys=True), encoding="utf-8"
-        )
         self.db.execute(
             "UPDATE jobs SET state = ?, result_path = ? WHERE id = ?",
             (state, str(local_dir / "result.json"), job.id),
         )
         self._record_outcome(plan, job, state, result)
-        pending.unlink(missing_ok=True)
         return True
 
     def _record_outcome(self, plan: PlanView, job: JobView, state: str, result: dict[str, Any]) -> None:
@@ -1621,12 +1224,13 @@ class Coordinator:
             self._event("git_sha_observed", job, plan.id, start_sha=start, end_sha=end)
         artifact = result.get("output_artifact")
         if state == "DONE" and artifact:
-            collected = result.get("output_collected_attempt") == job.attempt
-            saved = self._review_dir(plan.id, job.short_id, job.attempt if collected else None) / Path(artifact).name
+            saved = self.plan_dir(plan.id) / "reviews" / job.short_id / Path(artifact).name
             if saved.is_file() and saved.stat().st_size > 0:
                 self._event("review_artifact_saved", job, plan.id, artifact=str(saved), bytes=saved.stat().st_size)
 
     def _dispatch_ready(self, plan: PlanView) -> int:
+        if service_state.drain_mode(self.config):
+            return 0   # a clean stop or pause: running jobs finish, nothing new starts
         changed = 0
         allowed = (self.constraints(plan.id) or {}).get("machines") or None
         for job in plan.jobs:
@@ -1639,6 +1243,8 @@ class Coordinator:
             owner = self._branch_writer(job.branch, plan.id, job.id, job.repository)
             if owner:
                 continue
+            if fleet.operator_busy(self.db, job.operator, job.id):
+                continue   # its Bot is on another task; this one waits for it
             placement = fleet.place_job(
                 self.db, self.config, job.machine, job.agent, job.repository, job.requires or [], allowed
             )
@@ -1779,52 +1385,10 @@ class Coordinator:
             return {}
 
     # -- user commands ----------------------------------------------------
-    def _try_stop(self, job: JobView) -> bool:
-        """Keep the RUNNING reservation until the worker confirms it is gone."""
-        plan = self.plan(job.plan_id)
-        collected = self._collect_job_result(plan, job) if plan is not None else False
-        if collected:
-            final = self.db.execute("SELECT state FROM jobs WHERE id = ?", (job.id,)).fetchone()
-            if final["state"] in TERMINAL_STATES:
-                self.db.execute("UPDATE jobs SET stop_requested = 0 WHERE id = ?", (job.id,))
-                return True
-        machine = self.config.machines.get(job.machine)
-        if job.dispatch_dir or job.launch_protocol in {"flock-v1", "legacy-fenced-v1"} or not job.remote_pid:
-            self._dispatch_probe(job, stop=True)
-        elif machine is not None and job.remote_pid:
-            pid = int(job.remote_pid)
-            self._run_remote(
-                machine, f"kill -TERM -{pid} 2>/dev/null || kill -TERM {pid} 2>/dev/null || true"
-            )
-        worker = self._worker_state(job)
-        self._note_machine_answer(job.machine, worker != "unknown")
-        if worker != "dead":
-            self.db.execute("UPDATE jobs SET state = 'RUNNING' WHERE id = ?", (job.id,))
-            return False
-        collected = self._collect_job_result(plan, job) if plan is not None else False
-        if collected:
-            final = self.db.execute("SELECT state FROM jobs WHERE id = ?", (job.id,)).fetchone()
-            if final["state"] in TERMINAL_STATES:
-                self.db.execute("UPDATE jobs SET stop_requested = 0 WHERE id = ?", (job.id,))
-                return True
-        if collected is None:
-            return False
-        path = self._write_result(job.plan_id, job.short_id, job.machine, job.agent,
-                                  "STOPPED", "worker termination confirmed after Stop")
-        self.db.execute(
-            "UPDATE jobs SET state = 'STOPPED', result_path = ?, remote_pid = NULL, stop_requested = 0 WHERE id = ?",
-            (path, job.id),
-        )
-        self._event("job_stopped", job, job.plan_id)
-        return True
-
     def stop(self, plan_id: str, job_id: str | None = None) -> list[str]:
         """Stop a plan or one job; remote workers are terminated if possible."""
-        with self._scheduler_lock(blocking=True) as lock:
-            if not lock.acquired:
-                raise ConfigError("cannot lock the coordinator for Stop; try again")
-            with self._lock:
-                return self._stop(plan_id, job_id)
+        with self._lock:
+            return self._stop(plan_id, job_id)
 
     def _stop(self, plan_id: str, job_id: str | None = None) -> list[str]:
         affected: list[str] = []
@@ -1835,16 +1399,16 @@ class Coordinator:
         for row in rows:
             if job_id and row["id"].split(":", 1)[-1] != job_id:
                 continue
-            job = self._job_view(row)
-            if job.state == "RUNNING":
-                self.db.execute("UPDATE jobs SET stop_requested = 1 WHERE id = ?", (job.id,))
-                self._event("job_stop_requested", job, plan_id)
-                stopped = self._try_stop(job)
-                affected.append(job.id if stopped else f"{job.id} (stop requested; awaiting termination)")
-            else:
-                self.db.execute("UPDATE jobs SET state = 'STOPPED' WHERE id = ?", (job.id,))
-                self._event("job_stopped", job, plan_id)
-                affected.append(job.id)
+            machine = self.config.machines.get(row["machine"])
+            if machine is not None and row["remote_pid"]:
+                pid = int(row["remote_pid"])
+                # the whole process group: the worker and the agent it started
+                self._run_remote(
+                    machine, f"kill -TERM -{pid} 2>/dev/null || kill -TERM {pid} 2>/dev/null || true"
+                )
+            self.db.execute("UPDATE jobs SET state = 'STOPPED' WHERE id = ?", (row["id"],))
+            self._event("job_stopped", self._job_view(row), plan_id)
+            affected.append(row["id"])
         if job_id is None:
             self.db.execute("UPDATE plans SET state = 'STOPPED' WHERE id = ?", (plan_id,))
         self.db.commit()
@@ -1858,145 +1422,33 @@ class Coordinator:
 
     def resume(self, plan_id: str) -> list[str]:
         """Re-open a stopped plan, inspecting running workers before relaunching."""
-        # Share tick's cross-process lock: collection must finish publishing its
-        # evidence before another controller can archive it and replace the attempt.
-        with self._scheduler_lock(blocking=True) as lock:
-            if not lock.acquired:
-                raise ConfigError("cannot lock the coordinator for Resume; try again")
-            with self._lock:
-                return self._resume(plan_id)
+        with self._lock:
+            return self._resume(plan_id)
 
     def _resume(self, plan_id: str) -> list[str]:
         plan = self.plan(plan_id)
         if plan is None:
             raise ConfigError(f"unknown plan {plan_id!r}")
-        if not plan.jobs:
-            raise ConfigError("this plan has no jobs; amend or replan it before resuming")
-        # Preflight the whole batch before reading instructions or moving any artifacts.
-        for job in plan.jobs:
-            self._job_dir(plan.id, job.short_id)
-        authorized_text = self.plan_workplan_path(plan).read_text(encoding="utf-8")
-        for amendment in sorted((self.plan_dir(plan_id) / "amendments").glob("*.md")):
-            authorized_text += "\n" + amendment.read_text(encoding="utf-8")
-        placements = {}
-        for j in plan.jobs:
-            placement = self.db.execute("SELECT placement_json FROM jobs WHERE id=?", (j.id,)).fetchone()[0]
-            if placement:
-                try:
-                    evidence = json.loads(placement)
-                except ValueError:
-                    continue
-                if isinstance(evidence, dict):
-                    placements[j.short_id] = {key: evidence.get(key) for key in ("operator", "machine", "agent")}
-        checked, _ = validate_jobs(self.config, {"jobs": [
-            {"id": j.short_id, "machine": j.machine_intent or j.machine, "agent": j.agent, "mode": j.mode,
-             "repository": j.repository, "branch": None if j.branch_rule == "dynamic" else j.branch,
-             "branch_rule": j.branch_rule, "depends_on": j.depends_on,
-             "instructions": self._job_instructions(plan, j), "requires": j.requires,
-             "needs_approval": j.needs_approval if j.needs_approval is not None else
-                 bool(j.approval or self.config.modes.get(j.mode) and self.config.modes[j.mode].writes),
-             "operator": j.operator, "purpose": j.purpose}
-            for j in plan.jobs]}, authorized_text, authorized_placements=placements,
-            existing_ids={j.short_id for j in plan.jobs})
-        checked_by_id = {j.id: j for j in checked}
-        constraints = self.constraints(plan_id)
-        saved_plans.apply_constraints(self.config, checked, constraints)
-        original = {str(j.get("id")): j for j in self._interpreted(plan).get("jobs", []) if isinstance(j, dict)}
-        for job in plan.jobs:
-            validated = checked_by_id.get(job.short_id)
-            if validated and validated.branch_rule == "dynamic" and job.branch:
-                # Legacy saved-plan validation could label a rejected fixed
-                # branch dynamic. Only a genuinely derived name may be reused.
-                self._resolve_dynamic_branch(plan_id, validated, constraints)
-                if (validated.branch != job.branch
-                        or original.get(job.short_id, {}).get("branch") not in (None, "", "null")):
-                    validated.problems.append("the recorded branch is not an authorized dynamic branch")
-                validated.branch = None
         self.db.execute("UPDATE plans SET state = 'RUNNING' WHERE id = ?", (plan_id,))
         resumed: list[str] = []
         for job in plan.jobs:
-            if job.state == "DONE":
+            if job.state not in {"STOPPED", "QUEUED", "RUNNING"}:
                 continue
-            previous = self.job_result(job)
-            # Old collectors could publish FAILED after losing the worker while
-            # its agent was still alive. Terminal results do not prove termination.
-            prepared = self._job_dir(plan.id, job.short_id) / "attempts" / str(job.attempt) / "prepared.json"
-            uncertain = str((previous or {}).get("error") or "").startswith("cannot start worker on ")
-            finished = (not uncertain and (job.state in {"FAILED", "BLOCKED"}
-                        or (previous or {}).get("state") in TERMINAL_STATES or prepared.is_file()))
-            dispatched = bool(job.dispatch_dir or job.launch_protocol or job.remote_pid or uncertain
-                              or (previous or {}).get("error") == "the worker process is gone and produced no result file")
-            if dispatched:
-                termination = self._worker_state(job)
-                if (finished or termination == "dead") and not (job.dispatch_dir or job.launch_protocol):
-                    # A historical bare PID can prove liveness, never complete
-                    # termination. Recover and verify that dispatch before retry.
-                    termination = self._dispatch_probe(job)
-                if termination != "dead":
-                    self.db.execute("UPDATE jobs SET state = 'RUNNING' WHERE id = ?", (job.id,))
-                    note = ("worker still running, re-adopted" if termination == "alive"
-                            else "dispatch termination unverified; ownership retained")
-                    resumed.append(f"{job.id} ({note})")
-                    continue
-            if not finished and (job.remote_pid or job.state == "RUNNING" or uncertain):
-                collected = self._collect_job_result(plan, job)
-                if collected is None:
-                    resumed.append(f"{job.id} (result collection pending; ownership retained)")
-                    continue
-                if collected:
-                    current = self.db.execute("SELECT * FROM jobs WHERE id = ?", (job.id,)).fetchone()
-                    previous = self.job_result(self._job_view(current))
-                    finished = (previous or {}).get("state") in TERMINAL_STATES
-            if (previous or {}).get("state") == "DONE":
-                self.db.execute("UPDATE jobs SET state = 'DONE' WHERE id = ?", (job.id,))
+            # a worker that is still alive is re-adopted, never launched twice
+            machine = self.config.machines.get(job.machine)
+            alive = machine is not None and bool(job.remote_pid) and self._worker_alive(job)
+            if alive:
+                self.db.execute("UPDATE jobs SET state = 'RUNNING' WHERE id = ?", (job.id,))
+                resumed.append(f"{job.id} (worker still running, re-adopted)")
+                continue
+            # a worker that finished while we were away leaves its result behind
+            if self._collect_job_result(plan, job):
                 resumed.append(f"{job.id} (result found, job closed)")
                 continue
-            worker = self._worker_state(job) if not finished and (job.remote_pid or job.state == "RUNNING" or uncertain) else "dead"
-            if worker != "dead":
-                self.db.execute("UPDATE jobs SET state = 'RUNNING' WHERE id = ?", (job.id,))
-                note = "worker still running, re-adopted" if worker == "alive" else "worker unreachable; ownership retained"
-                if job.stop_requested:
-                    note = "stop requested; awaiting termination"
-                resumed.append(f"{job.id} ({note})")
-                continue
-            validated = checked_by_id.get(job.short_id)
-            problems = validated.problems if validated else ["job failed current validation"]
-            if not problems:
-                try:
-                    if job.state != "QUEUED" or finished:
-                        self._prepare_retry(plan, job, previous)
-                except (ConfigError, OSError, ValueError) as exc:
-                    problems = [str(exc)]
-            if problems:
-                # Keep the original result and its WIP metadata intact for a later retry.
-                folder = self._job_dir(plan_id, job.short_id)
-                (folder / "retry-error.txt").write_text("; ".join(problems), encoding="utf-8")
-                self.db.execute("UPDATE jobs SET state = 'BLOCKED', remote_pid = NULL WHERE id = ?", (job.id,))
-                self._event("job_blocked", job, plan_id, error="; ".join(problems))
-                resumed.append(f"{job.id} (blocked by current validation or saved work)")
-                continue
-            branch = job.branch if validated.branch_rule == "dynamic" else validated.branch
-            if validated.branch_rule == "dynamic" and not branch:
-                self._resolve_dynamic_branch(plan_id, validated, constraints)
-                branch = validated.branch
-                if validated.problems:
-                    self.db.execute("UPDATE jobs SET state = 'BLOCKED' WHERE id = ?", (job.id,))
-                    resumed.append(f"{job.id} (blocked by branch validation)")
-                    continue
-            approval = job.approval
-            if validated.needs_approval and approval != "granted":
-                approval = "required"
-            (self._job_dir(plan_id, job.short_id) / "retry-error.txt").unlink(missing_ok=True)
-            attempt = job.attempt + (job.state != "QUEUED" or finished)
-            self.db.execute(
-                "UPDATE jobs SET state = 'QUEUED', machine = ?, branch = ?, approval = ?, needs_approval = ?, "
-                "remote_pid = NULL, result_path = NULL, dispatch_dir = NULL, launch_protocol = NULL, stop_requested = 0, attempt = ? WHERE id = ?",
-                (validated.machine, branch, approval, int(validated.needs_approval), attempt, job.id),
-            )
+            self.db.execute("UPDATE jobs SET state = 'QUEUED' WHERE id = ?", (job.id,))
             resumed.append(f"{job.id} (re-queued)")
         task_ledger.reconcile_jobs(self)
         self.db.commit()
-        self._sync_plan_state(plan)
         return resumed
 
     def logs(self, plan_id: str, job_id: str | None = None) -> str:
@@ -2007,7 +1459,7 @@ class Coordinator:
         for job in plan.jobs:
             if job_id and job.short_id != job_id:
                 continue
-            log_path = self._job_dir(plan_id, job.short_id) / "agent.log"
+            log_path = self.plan_dir(plan_id) / job.short_id / "agent.log"
             chunks.append(f"----- {job.id} -----")
             if log_path.is_file():
                 chunks.append(log_path.read_text(encoding="utf-8", errors="replace"))

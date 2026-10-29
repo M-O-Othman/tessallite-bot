@@ -23,7 +23,7 @@ Inside Elkabeer:
 | `/root/.local/share/tessallite-bot` | database, plans, reports, decisions |
 | `/root/.local/share/caddy` | Caddy's certificates |
 | `/root/.local/state/elkabeer/*.log` | logs of sshd, the bot and Caddy |
-| `/root/.local/bin/caddy` | Caddy (`GPT` and `gpt-signin` are in `/usr/local/bin` in every container) |
+| `/root/.local/bin/caddy` | Caddy (`GPT`, `gpt-signin` and `issue` are in `/usr/local/bin` in every container) |
 
 Elkabeer: `/root/work/checkouts/<repository>` and `/root/work/worktrees`. Team container
 `<Name>`: `/shared/work/<Name>/checkouts/<repository>` and `/shared/work/<Name>/worktrees`
@@ -31,8 +31,11 @@ Elkabeer: `/root/work/checkouts/<repository>` and `/root/work/worktrees`. Team c
 all of this survives a container being recreated.
 
 On the VM: `/opt/agents/compose.override.yaml` (Elkabeer's command, ports 80/443, the
-read-only mount of `/opt/agents/elkabeer`) and `/opt/agents/elkabeer/` (the files of this
-folder).
+read-only mount of `/opt/agents/elkabeer`), `/opt/agents/elkabeer/` (the files of this
+folder) and `/opt/agents/elkabeer-config/` (root only): a copy of every settings backup
+(`backups/`) and of the settings in use (`config-current.toml`), mounted into Elkabeer only
+(`[paths] config_backup_mirror`). When Elkabeer's volume is lost, `setup.sh` restores the
+settings from it; the token `.env` is not copied there.
 
 ## Supervision
 
@@ -93,9 +96,37 @@ gcloud secrets versions access latest --secret TESSALLITE_BOT_VM1_WEB_TOKEN --pr
 ```
 
 The script is idempotent: run it again after every change to this folder. It never
-overwrites `config.toml` or `.env` once they exist.
+overwrites `config.toml` or `.env` once they exist, so a change to the shipped routines reaches
+an existing `config.toml` only through its migration in `deploy/migrations/` (back the file up
+first; each migration changes nothing when run twice). The 28 Oct 2026 one moves the routines to
+the merge the Chief of Staff attends, the fixers to a scratch folder per job, and the Codex and
+Claude harnesses to `--ephemeral` and `--no-session-persistence`, and switches their subagents
+off (`--disable multi_agent`, `--disallowedTools=Agent`):
+
+```bash
+$VM sudo docker exec Elkabeer sh -c 'cp ~/.config/tessallite-bot/config.toml ~/.config/tessallite-bot/config.toml.bak-20261028 && \
+  /root/.venvs/tessallite-bot/bin/python /root/tessallite-bot/deploy/migrations/2026-10-28-attended-merge.py ~/.config/tessallite-bot/config.toml'
+```
+
+Check the checkout path inside Elkabeer before running it (`setup.sh` names it).
 
 ## Restart
+
+Restart the bot cleanly: nothing new starts, the jobs and routine steps already running finish,
+then the bot restarts by itself and carries on where it was. `setup.sh` does this on its own
+when the checkout has newer code than the bot runs (step 9). In the conversation, ask the Chief
+of Staff to restart or pause the team.
+
+```bash
+BOT='set -a; . /root/.config/tessallite-bot/.env; set +a; cd /root/tessallite-bot/automation; /root/.venvs/tessallite-bot/bin/python -m tessallite_bot'
+$VM "sudo docker exec Elkabeer bash -c '$BOT service status'"            # drain state, running and checkout code, jobs running
+$VM "sudo docker exec Elkabeer bash -c '$BOT service drain --restart'"   # finish running work, then restart
+$VM "sudo docker exec Elkabeer bash -c '$BOT service drain --pause'"     # finish running work, then stay idle
+$VM "sudo docker exec Elkabeer bash -c '$BOT service resume'"            # take on new work again
+```
+
+Only when the bot does not respond (a running job is then left to its own process and collected
+after the restart):
 
 ```bash
 $VM sudo docker exec Elkabeer pkill -f 'tessallite_bot web'   # the bot is back within 5 s
@@ -109,12 +140,14 @@ $VM sudo docker exec Elkabeer tail -f /root/.local/state/elkabeer/tessallite-bot
 ```bash
 $VM sudo docker exec Elkabeer git -C /root/tessallite-bot log --oneline -5
 $VM sudo docker exec Elkabeer git -C /root/tessallite-bot checkout <commit>   # detached
-$VM sudo docker exec Elkabeer pkill -f 'tessallite_bot web'
+$VM "sudo docker exec Elkabeer bash -c '$BOT service drain --restart'"   # restarts when idle
 ```
 
 Return to the current code with `git -C /root/tessallite-bot checkout main` and run
-`setup.sh`. A configuration change made from the pages keeps a backup next to
-`config.toml`; copy the backup back and restart the bot. To undo the deployment's compose
+`setup.sh`. Every settings change keeps a backup, in `/root/.local/share/tessallite-bot/backups`
+and on the VM in `/opt/agents/elkabeer-config/backups`. To go back to one, copy it over
+`/root/.config/tessallite-bot/config.toml` in Elkabeer: the bot reads the changed file before
+its next step (or ask the Chief of Staff to reload the settings); no restart is needed. To undo the deployment's compose
 change, remove `/opt/agents/compose.override.yaml` and run
 `cd /opt/agents && sudo docker compose up -d elkabeer`.
 
@@ -130,6 +163,15 @@ $VM sudo docker exec Elkabeer pkill -f 'tessallite_bot web'
 ```
 
 Then paste the new token in the page (gear, **This browser**).
+
+## Skills
+
+The team's skills (deep-review, execute-review-loop and the others) ship with tessallite-bot in
+`skills/` and are written for any project: a project's own rules come from its CLAUDE.md /
+AGENTS.md. `setup.sh` (step 5c) installs them from `origin/main` of each container's
+tessallite-bot checkout into `~/.claude/skills` and `~/.codex/skills`. After changing a skill,
+push it to tessallite-bot `main` and run `setup.sh` again. Check a container with
+`bash skills/install.sh --check` from its tessallite-bot checkout.
 
 ## Sign-ins (the owner, once per container)
 
@@ -163,6 +205,19 @@ Sign in (or again, when GPT reports "Not logged in"):
 `/opt/agents/browser.env` (root only) holds that user and password for the Browser container.
 `codex_review` (GPT through the Codex sign-in) is the fallback reviewer.
 
+Every project's review reads the exact commit in a private GitHub mirror, never a pasted diff,
+so a review has no size limit:
+
+| Project | Repository on git.tessallite.io | GitHub mirror |
+|---|---|---|
+| `sample` | `tessallite/File-Commander` | `M-O-Othman/File-Commander-mirror` |
+| `tessallite` | `tessallite/tessallite-workspace` | `M-O-Othman/tessallite-workspace-mirror` |
+| `tessallite_bot` | `tessallite/tessallite-bot` | `M-O-Othman/tessallite-bot` |
+
+Forgejo push-mirrors every branch on each commit. Never push to a mirror by hand. After a mirror
+is added or edited in Forgejo, remove the `fetch = +refs/*:refs/*` line Forgejo writes into the
+repository's git config for it: with that line a sync deletes branches on both sides.
+
 ## The Tessallite loop
 
 `tessallite_loop` (project `tessallite`, integration branch `integration-work`) is configured
@@ -192,6 +247,43 @@ Move the loop here from linuxOX. Never run it on both: both would merge into `in
 Every waiting branch continues at the step it had reached, with its review report, so nothing
 is reviewed again; the integration branch keeps its trust. Which linuxOX Bot worked on a
 branch is not carried: the next step goes to a free Bot here.
+
+## The tessallite-bot loop
+
+`tessallite_bot_loop` (project `tessallite_bot`, integration branch `bot-integration`) improves
+the bot's own code. `main` is protected: the owner promotes `bot-integration`. Reviews read the
+private GitHub mirror `M-O-Othman/tessallite-bot` (`review_by = "repository"`), so a review has
+no size limit. The routine follows the linuxOX Tessallite loop:
+
+- every ready branch merges into `bot-integration` together, and one review covers the batch
+  (`merge_in_batches`);
+- the Chief of Staff attends every merge: it resolves a straightforward conflict without a new
+  review of the branch, and a deep one goes to the owner, who keeps a side per file or sends the
+  branch back for a change (`change_requested`);
+- `bot-integration` is trusted only once it has converged: while its review leaves MEDIUM or LOW
+  findings, or carried tracker records of the merged branches are open, it goes to a fixer
+  (`converging`) and merges wait; after three such rounds the owner decides.
+
+## Issue Hub
+
+Every finding of a loop review of tessallite-bot is registered in the Issue Hub
+(https://issues.tessallite.io, project and repository `tessallite-bot`), and fixers update those
+records. `setup.sh` (step 5e) keeps the Hub's client in `/shared/repos/tessallite-issue-hub`,
+installs the `issue` command in every container and links each container's
+`~/.config/tessallite-issue-hub/config.json` to `/shared/issue-hub/config.json`.
+
+That file holds the Hub address and token, with `tessallite-bot` as the default project and
+repository; `setup.sh` never writes or prints it. To install or replace it, from a machine that
+has a working Hub configuration (only the address and token are copied):
+
+```bash
+python3 -c 'import json,os; c=json.load(open(os.path.expanduser("~/.config/tessallite-issue-hub/config.json"))); print(json.dumps({"ISSUE_HUB_URL": c["ISSUE_HUB_URL"], "ISSUE_HUB_TOKEN": c["ISSUE_HUB_TOKEN"], "ISSUE_HUB_PROJECT": "tessallite-bot", "ISSUE_HUB_REPOSITORY": "tessallite-bot"}))' \
+  | ssh -i ~/.ssh/oracle_vm_1.key opc@132.145.24.186 \
+    'sudo docker exec -i Elkabeer bash -c "umask 077; mkdir -p /shared/issue-hub; cat > /shared/issue-hub/config.json"'
+```
+
+Check it from any container: `issue --project tessallite-bot --repository tessallite-bot find "loop" --project tessallite-bot --repository tessallite-bot`
+answers `"ok": true`. After the Hub token is rotated, copy the file again.
 
 ## Add a team container
 

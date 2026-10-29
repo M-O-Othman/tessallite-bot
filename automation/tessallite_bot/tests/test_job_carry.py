@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import base64
+import json
 import time
 from pathlib import Path
 
-from tessallite_bot import loop_adapters, scenario_runs
+from tessallite_bot import harness_limits, loop_adapters, scenario_runs
 from tessallite_bot.loop_driver import LoopDriver
 from tessallite_bot.tests.test_loop import LoopCase
 from tessallite_bot.tests import test_orchestrator
@@ -63,16 +64,8 @@ class TestWorkerCarriesAndCleans(ConfigDrivenTestCase):
     def test_a_process_the_agent_detached_ends_with_the_job(self):
         repo = self._make_repo("repo-sweep", "https://example.invalid/mirror.git")
         pid_file = self.tmp / "orphan.pid"
-        child_script = ("import os, sys, time; "
-                        f"open({str(pid_file)!r}, 'w').write(str(os.getpid())); "
-                        "os.write(int(sys.argv[1]), b'ready'); time.sleep(300)")
         agent = write_executable(self.tmp / "detaching-agent",
-                                 "#!/usr/bin/env python3\nimport os, subprocess, sys\n"
-                                 "ready, notify = os.pipe()\n"
-                                 f"child = subprocess.Popen([sys.executable, '-c', {child_script!r}, str(notify)], "
-                                 "pass_fds=(notify,), start_new_session=True, "
-                                 "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
-                                 "os.close(notify)\nassert os.read(ready, 5) == b'ready'\n")
+                                 f"#!/bin/sh\nsetsid sleep 300 > /dev/null 2>&1 < /dev/null &\necho $! > {pid_file}\nexit 0\n")
         result = execute_job(self._payload(repo, "T-3", str(agent)), self.tmp / "job-3")
         pid = int(pid_file.read_text())
         self.assertEqual([p["pid"] for p in result["cleanup"]["processes_stopped"]], [pid])
@@ -98,7 +91,7 @@ class TestProviderErrorRetry(LoopCase):
         self.assertIsNone(scenario_runs.list_runs(self.coordinator, "default")[0]["context"]["resume_from"])
 
     def test_a_rate_limit_above_a_teardown_trace_is_still_a_provider_error(self):
-        # the 16:07 review: ChatGPT's rate limit, then 14 lines of asyncio teardown noise
+        # a rate limit, then asyncio teardown noise
         trace = ["Exception ignored in: <function BaseSubprocessTransport.__del__ at 0x7>",
                  "Traceback (most recent call last):"] + [f'  File "x.py", line {i}, in f' for i in range(12)] + [
                  "RuntimeError: Event loop is closed"]
@@ -128,7 +121,7 @@ class TestProviderErrorRetry(LoopCase):
         driver._retry_transient(task, evidence["error"], evidence)
         context = scenario_runs.get(self.coordinator, run["id"])["context"]
         self.assertNotIn(f"attempts:{task['event']}", context)
-        self.assertEqual(context[f"transient:{task['event']}"], 1)
+        self.assertNotIn(f"transient:{task['event']}", context, "the machine's fault uses none of the branch's retries")
         pause = driver._cooldown[task["run_id"]] - time.monotonic()
         self.assertLessEqual(pause, float(loop_adapters.settings()["machine_retry_after_seconds"]))
         self.assertEqual(loop_adapters.machine_error("agent exited with code 1"), "")   # a real failure stays one
@@ -143,6 +136,42 @@ class TestProviderErrorRetry(LoopCase):
         context = scenario_runs.list_runs(self.coordinator, "default")[0]["context"]
         self.assertEqual((context[f"attempts:{task['event']}"], context["resume_from"]), (1, saved))
 
+    def test_a_fix_that_times_out_on_its_last_attempt_keeps_its_work_for_a_resume(self):
+        driver = LoopDriver(self.coordinator)
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        task = scenario_runs.claim(self.coordinator, "review")
+        limit = int(loop_adapters.settings()["max_attempts"])
+        task["context"][f"attempts:{task['event']}"] = limit - 1
+        saved = {"plan_id": "P-3", "patch": str(self.tmp / "wip.patch"), "base_sha": "a" * 40, "files": ["y"]}
+        driver._retry_or_fail(task, "agent timed out", {"timed_out": True, "wip": saved})
+        stopped = scenario_runs.get(self.coordinator, run["id"])
+        self.assertEqual((stopped["state"], stopped["context"]["resume_from"]), ("BLOCKED", saved))
+
+        resumed = scenario_runs.resume(self.coordinator, "loop", "default", "demo")
+        self.assertEqual((resumed["state"], resumed["event"]), ("QUEUED", task["event"]))
+        self.assertNotIn(f"attempts:{task['event']}", resumed["context"])   # fresh attempts
+        self.assertEqual(resumed["context"]["resume_from"], saved)
+
+    def test_a_run_stopped_without_saved_work_is_not_resumed(self):
+        driver = LoopDriver(self.coordinator)
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        task = scenario_runs.claim(self.coordinator, "review")
+        task["context"][f"attempts:{task['event']}"] = int(loop_adapters.settings()["max_attempts"]) - 1
+        driver._retry_or_fail(task, "agent exited with code 1", {})
+        self.assertIsNone(scenario_runs.resume(self.coordinator, "loop", "default", "demo"))
+
+    def test_a_step_that_crashes_while_starting_goes_back_to_the_queue(self):
+        from unittest import mock
+        driver = LoopDriver(self.coordinator)
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        task = scenario_runs.claim(self.coordinator, "review")
+        with mock.patch.object(loop_adapters, "start_review", side_effect=KeyError("earlier")), \
+                self.assertLogs("tessallite_bot.loop_driver", "ERROR"):
+            driver._launch("gpt_bridge", task)
+        self.assertEqual(scenario_runs.get(self.coordinator, run["id"])["state"], "QUEUED")
+        self.assertNotIn(run["id"], driver._inflight)
+        self.assertGreater(driver._cooldown[run["id"]], time.monotonic())   # not claimed again at once
+
 
 class TestRecoveryKeepsBotsFree(LoopCase):
     def test_after_a_restart_a_review_does_not_hold_the_bot_of_an_earlier_fix(self):
@@ -150,38 +179,278 @@ class TestRecoveryKeepsBotsFree(LoopCase):
         scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
         task = scenario_runs.claim(self.coordinator, "review")
         scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
-                             {"loop_bot": "ada"})   # left by an earlier fix
+                             {"loop_plan": "P-9", "loop_plan_step": task["step_index"],
+                              "loop_bot": "ada"})   # the review's own plan; the Bot is left by an earlier fix
         driver = LoopDriver(self.coordinator)
-        self.addCleanup(driver._pool.shutdown)
-        driver._track_plan(task, "P-9", {})
-        driver._inflight.clear()  # process-local state is lost on restart
         with mock.patch.object(self.coordinator, "plan", return_value=object()):
             driver._recover()
         self.assertIn(task["run_id"], driver._inflight)
         self.assertEqual(driver.busy_bots(), set())
 
+    def test_after_a_restart_a_plan_left_by_an_earlier_step_is_not_read_again(self):
+        from unittest import mock
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        review = scenario_runs.claim(self.coordinator, "review")
+        scenario_runs.attach(self.coordinator, review["run_id"], review["claim_token"],
+                             {"loop_plan": "P-7", "loop_plan_step": review["step_index"]})
+        scenario_runs.complete(self.coordinator, review["run_id"], review["claim_token"], "reported", {"r": 1})
+        decision = scenario_runs.claim(self.coordinator, "chief")   # the next step carries P-7 along
+        self.assertEqual(decision["context"]["loop_plan"], "P-7")
+        driver = LoopDriver(self.coordinator)
+        with mock.patch.object(self.coordinator, "plan", return_value=object()):
+            driver._recover()
+        self.assertNotIn(run["id"], driver._inflight)   # released, decided again
+        self.assertEqual(scenario_runs.get(self.coordinator, run["id"])["state"], "QUEUED")
 
-class TestOrphanedWorktree(ConfigDrivenTestCase):
-    def test_only_a_worktree_git_has_dropped_is_removed_through_a_container(self):
+
+class TestLeftWorktrees(ConfigDrivenTestCase):
+    """Job worktrees never pile up: leftovers are saved and removed, root-owned files go through the
+    cleanup image, and worktrees kept for unsaved work go after the retention."""
+    _make_repo = test_orchestrator.TestWorkerRepositoryGuards._make_repo
+    _base_payload = test_orchestrator.TestWorkerRepositoryGuards._payload
+    _payload = TestWorkerCarriesAndCleans._payload
+
+    @staticmethod
+    def git(repo, *args) -> str:
+        import subprocess
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout
+
+    def docker(self, calls):
         import shutil
+        import subprocess
+
+        def run(*args):   # stands in for `docker run ... rm -rf /leftover/<name>` as root
+            calls.append(args)
+            target = Path(args[args.index("-v") + 1].split(":")[0]) / args[-1].rsplit("/", 1)[-1]
+            subprocess.run(["chmod", "-R", "u+w", str(target)], check=False)
+            shutil.rmtree(target)
+            return 0, ""
+        return run
+
+    def test_a_finished_job_with_leftover_files_saves_them_and_its_worktree_goes(self):
+        repo = self._make_repo("repo-left", "https://example.invalid/mirror.git")
+        agent = write_executable(self.tmp / "messy-agent", "#!/bin/sh\necho output > test-run.log\nexit 0\n")
+        result = execute_job(self._payload(repo, "T-4", str(agent)), self.tmp / "job-4")
+        self.assertEqual(result["state"], "DONE")
+        self.assertTrue(result["worktree_removed"])
+        self.assertEqual(result["leftover_wip"]["files"], ["test-run.log"])
+        self.assertTrue((self.tmp / "job-4" / result["leftover_wip"]["patch"]).is_file())
+        self.assertFalse(Path(result["worktree"]).exists())
+
+    def test_files_git_cannot_delete_go_through_the_cleanup_image_and_git_forgets_the_worktree(self):
         from unittest import mock
         from tessallite_bot import job_sweep
-        root = self.tmp
-        known, orphan = root / "known", root / "orphan"
-        (root / "meta").mkdir(exist_ok=True)
-        for folder, gitdir in ((known, root / "meta"), (orphan, root / "gone")):
-            folder.mkdir()
-            (folder / ".git").write_text(f"gitdir: {gitdir}\n")
-        calls = []
-        def docker(*args):   # stands in for `docker run ... rm -rf`, which removes the root-owned files
-            calls.append(args)
-            shutil.rmtree(orphan)
-            return 0, ""
-        with mock.patch.object(job_sweep, "_docker", docker):
-            self.assertFalse(job_sweep.remove_orphaned_worktree(str(known), "alpine:3.20")["removed"])
-            self.assertIn("set [worker] leftover_cleanup_image",
-                          job_sweep.remove_orphaned_worktree(str(orphan), "")["error"])
-            self.assertTrue(job_sweep.remove_orphaned_worktree(str(orphan), "alpine:3.20")["removed"])
-        self.assertTrue(known.exists())
+        repo = self._make_repo("repo-root", "https://example.invalid/mirror.git")
+        # a folder the job's user cannot write, as a test container's root-owned output is
+        agent = write_executable(self.tmp / "root-agent",
+                                 "#!/bin/sh\nmkdir -p build && echo x > build/egg && chmod 555 build\nexit 0\n")
+        payload = self._payload(repo, "T-5", str(agent))
+        payload["worker"]["leftover_cleanup_image"] = "alpine:3.20"
+        calls: list = []
+        with mock.patch.object(job_sweep, "_docker", self.docker(calls)):
+            result = execute_job(payload, self.tmp / "job-5")
+        self.assertTrue(result["worktree_removed"], result.get("worktree_kept"))
         self.assertEqual(len(calls), 1)
-        self.assertIn("--network", calls[0])
+        self.assertNotIn(result["worktree"], self.git(repo, "worktree", "list"))
+        payload["worker"]["leftover_cleanup_image"] = ""
+        payload["plan_id"] = "T-6"
+        kept = execute_job(payload, self.tmp / "job-6")
+        self.assertFalse(kept["worktree_removed"])
+        self.assertIn("set [worker] leftover_cleanup_image", kept["worktree_kept"])
+        __import__("subprocess").run(["chmod", "-R", "u+w", kept["worktree"]], check=False)   # tmp cleanup
+
+    def test_a_worktree_git_still_holds_for_its_work_is_not_removed_without_release(self):
+        from tessallite_bot import job_sweep
+        folder = self.tmp / "known"
+        (self.tmp / "meta").mkdir()
+        folder.mkdir()
+        (folder / ".git").write_text(f"gitdir: {self.tmp / 'meta'}\n")
+        self.assertFalse(job_sweep.remove_left_worktree(str(self.tmp), str(folder), "alpine:3.20")["removed"])
+        self.assertTrue(folder.exists())
+
+    def test_worktrees_kept_past_the_retention_are_swept_and_the_current_one_never(self):
+        import os
+        from unittest import mock
+        from tessallite_bot import job_sweep
+        repo = self._make_repo("repo-sweep-kept", "https://example.invalid/mirror.git")
+        space, jobs = self.tmp / "space", self.tmp / "state" / "jobs"
+        for name in ("P-1_J1", "P-2_J1", "P-3_J1"):
+            self.git(repo, "worktree", "add", "--detach", str(space / name))
+        (jobs / "P-1" / "J1").mkdir(parents=True)
+        (jobs / "P-1" / "J1" / "result.json").write_text("{}")
+        old = time.time() - 72 * 3600
+        os.utime(jobs / "P-1" / "J1" / "result.json", (old, old))   # ended three days ago
+        os.utime(space / "P-3_J1", (old, old))                       # no result: left by a crash
+        with mock.patch.object(job_sweep, "_docker", self.docker([])):
+            swept = job_sweep.sweep_kept_worktrees(repo, str(space), str(jobs), 48, "alpine:3.20",
+                                                   current=str(space / "P-3_J1"))
+        self.assertEqual(swept, ["P-1_J1"])
+        self.assertTrue((space / "P-2_J1").exists(), "recent: kept")
+        self.assertTrue((space / "P-3_J1").exists(), "the job about to run")
+        self.assertEqual(job_sweep.sweep_kept_worktrees(repo, str(space), str(jobs), 0, "", ""), [])
+
+
+USAGE_LIMIT = ("ERROR: You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase "
+               "more credits or try again at Nov 2nd, 2099 6:04 AM.")
+
+
+class TestProviderLimitWithAResetTime(LoopCase):
+    def test_the_reset_time_is_read_from_the_message(self):
+        moment = loop_adapters.retry_at(USAGE_LIMIT)
+        self.assertEqual((moment.year, moment.month, moment.day, moment.hour, moment.minute), (2099, 11, 2, 6, 4))
+        self.assertIsNone(loop_adapters.retry_at("Rate limit reached. Wait before trying again."))
+
+    def test_a_run_is_held_until_the_limit_ends_without_using_a_retry(self):
+        driver = LoopDriver(self.coordinator)
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
+        task = scenario_runs.claim(self.coordinator, "review")
+        until = loop_adapters.retry_at(USAGE_LIMIT).isoformat()
+        driver._retry_transient(task, "usage limit", {"transient": USAGE_LIMIT, "retry_at": until})
+        context = scenario_runs.get(self.coordinator, run["id"])["context"]
+        self.assertEqual(context["hold_until"], until)
+        self.assertNotIn(f"transient:{task['event']}", context)
+        driver._cooldown.clear()   # as after a restart: the hold on the run still applies
+        self.assertIsNone(scenario_runs.claim(self.coordinator, "review", accept=driver._acceptor("gpt_bridge")))
+
+    def test_the_chief_of_staff_running_out_of_quota_is_a_provider_error(self):
+        from unittest import mock
+        from types import SimpleNamespace
+        report = self.tmp / "report.md"
+        report.write_text("- [HIGH] F1: a.py:1 - Broken. Why.\nREVIEW_SEVERITIES: CRITICAL=0 HIGH=1 MEDIUM=0 LOW=0\n")
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40, start_event="assess",
+                              context={"report_path": str(report)})
+        task = scenario_runs.claim(self.coordinator, "chief")
+
+        def refused(agent, context, cwd):
+            Path(context.log_file).write_text("[stderr] hook: SessionStart\n[stderr] " + USAGE_LIMIT + "\n")
+            return SimpleNamespace(exit_code=1, timed_out=False, message="")
+
+        with mock.patch.object(harness_limits, "run_agent", refused):
+            with self.assertRaises(loop_adapters.ProviderError) as caught:
+                loop_adapters.decide(self.coordinator, task)
+        self.assertIn("usage limit", caught.exception.line)
+
+    def test_a_decision_is_bound_by_the_branchs_review_only_while_it_stands(self):
+        from unittest import mock
+        from types import SimpleNamespace
+        prompts = []
+
+        def chief(agent, context, cwd):
+            prompts.append(Path(context.prompt_file).read_text())
+            return SimpleNamespace(exit_code=0, timed_out=False, message='{"outcome": "ready", "reason": "fine"}')
+
+        def decide():
+            run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40, start_event="assess")
+            task = scenario_runs.claim(self.coordinator, "chief")
+            with mock.patch.object(harness_limits, "run_agent", chief):
+                outcome, evidence = loop_adapters.decide(self.coordinator, task)
+            self.coordinator.db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (run["id"],))
+            return run["id"], outcome, evidence
+
+        def history(run_id, tool, outcome, evidence):
+            self.coordinator.db.execute(
+                "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+                "VALUES (?,?,?,?,?,?,?)", (run_id, "now", "step", tool, outcome, "next", json.dumps(evidence)))
+            self.coordinator.db.commit()
+
+        first, outcome, _ = decide()   # no review in the routine: the Chief decides by the step
+        self.assertEqual(outcome, "ready")
+        self.assertIn("No review of this branch stands", prompts[-1])
+        report = self.tmp / "report.md"
+        report.write_text("- [HIGH] F1: a.py:1 - Broken. Why.\nREVIEW_SEVERITIES: CRITICAL=0 HIGH=1 MEDIUM=0 LOW=0\n")
+        history(first, "review", "reported", {"report": str(report), "counts": {"HIGH": 1}})
+        _, outcome, evidence = decide()   # an earlier run's review stands: its HIGH finding binds
+        self.assertEqual((outcome, evidence["carried"]["report_path"]), ("needs_fix", str(report)))
+        history(first, "fixer", "pushed", {})
+        _, outcome, _ = decide()   # a fix pushed since: that review no longer stands
+        self.assertEqual(outcome, "ready")
+
+class TestPolicyDecidesWhenTheChiefIsUnavailable(LoopCase):
+    def _decide(self, report_text: str, start: str = "assess", branch: str = "demo"):
+        from unittest import mock
+        report = self.tmp / f"report-{branch}.md"
+        report.write_text(report_text)
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", branch, sha="a" * 40, start_event=start,
+                                    context={"report_path": str(report)})
+        task = scenario_runs.claim(self.coordinator, "chief")
+        driver = LoopDriver(self.coordinator)
+
+        def refused(coordinator, task):
+            raise loop_adapters.ProviderError(USAGE_LIMIT)
+
+        with mock.patch.object(loop_adapters, "decide", refused):
+            driver._run_threaded("chief_of_staff", task)
+        return scenario_runs.get(self.coordinator, run["id"])
+
+    def test_findings_the_rules_settle_are_decided_by_them(self):
+        clean = self._decide("- [MEDIUM] F1: a.py:1 - Minor. Why.\n", branch="ok-branch")
+        self.assertEqual(clean["event"], "merge")                     # approved: no blocking finding
+        broken = self._decide("- [HIGH] F1: a.py:1 - Broken. Why.\n", branch="bad-branch")
+        self.assertEqual(broken["event"], "fix")
+        self.assertEqual(broken["context"]["decision"]["decided_by"], "policy")
+
+    def test_a_decision_that_needs_judgment_waits_for_the_chief_of_staff(self):
+        # the integration branch with minor findings: trust needs none, so only a waiver could pass it
+        held = self._decide("- [MEDIUM] F1: a.py:1 - Minor. Why.\n", start="integration_assess",
+                            branch="loop-integration")
+        self.assertEqual((held["state"], held["event"]), ("QUEUED", "integration_assess"))
+        self.assertTrue(held["context"]["hold_until"])
+
+
+class TestJobScratch(ConfigDrivenTestCase):
+    """Each job keeps its temporary files in a scratch folder of its own, gone when the job ends."""
+    _make_repo = test_orchestrator.TestWorkerRepositoryGuards._make_repo
+    _base_payload = test_orchestrator.TestWorkerRepositoryGuards._payload
+    _payload = TestWorkerCarriesAndCleans._payload
+
+    def test_the_agent_is_told_its_scratch_folder_its_temp_files_go_there_and_it_is_removed(self):
+        from tessallite_bot import roles
+        repo = self._make_repo("repo-scratch", "https://example.invalid/mirror.git")
+        seen = self.tmp / "seen.txt"
+        agent = write_executable(self.tmp / "scratch-agent",
+                                 f"#!/bin/sh\necho \"$TMPDIR\" > {seen}\nmkdir -p \"$TMPDIR/cache\"\n"
+                                 "head -c 1000 /dev/zero > \"$TMPDIR/cache/blob\"\nexit 0\n")
+        payload = self._payload(repo, "T-7", str(agent))
+        payload["scratch_note"] = roles.scratch_note()
+        result = execute_job(payload, self.tmp / "job-7")
+        self.assertEqual(seen.read_text().strip(), str(Path(result["scratch"], "tmp")))
+        self.assertIn(result["scratch"], (self.tmp / "job-7" / "prompt.txt").read_text())
+        self.assertTrue(result["scratch_removed"])
+        self.assertFalse(Path(result["scratch"]).exists())
+
+    def test_every_job_agent_is_told_to_work_alone(self):
+        from tessallite_bot import roles
+        repo = self._make_repo("repo-alone", "https://example.invalid/mirror.git")
+        agent = write_executable(self.tmp / "alone-agent", "#!/bin/sh\nexit 0\n")
+        payload = self._payload(repo, "T-8", str(agent))
+        payload["agent_rules"] = roles.agent_rules()
+        execute_job(payload, self.tmp / "job-8")
+        self.assertIn(roles.agent_rules(), (self.tmp / "job-8" / "prompt.txt").read_text())
+
+    def test_ending_a_job_leaves_another_run_of_the_same_job_id_alone(self):
+        import os
+        import subprocess
+        import sys
+        from tessallite_bot import job_sweep
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                                 env={**os.environ, job_sweep.MARKER: "T-7:J1"})
+        self.addCleanup(other.kill)
+        repo = self._make_repo("repo-other-run", "https://example.invalid/mirror.git")
+        agent = write_executable(self.tmp / "quick-agent", "#!/bin/sh\nexit 0\n")
+        execute_job(self._payload(repo, "T-7", str(agent)), self.tmp / "job-other-run")
+        self.assertIsNone(other.poll(), "a run with the same plan and job id was stopped")
+
+    def test_a_stale_scratch_entry_is_swept_and_a_recent_one_kept(self):
+        import os
+        from tessallite_bot import job_sweep
+        space = self.tmp / "space"
+        old, new = space / "scratch" / "faza3-old", space / "scratch" / "P-9_J1"
+        for folder in (old, new):
+            (folder / "tmp").mkdir(parents=True)
+            (folder / "tmp" / "f").write_text("x")
+        past = time.time() - 72 * 3600
+        for item in (old / "tmp" / "f", old / "tmp", old):
+            os.utime(item, (past, past))
+        swept = job_sweep.sweep_kept_worktrees(str(self.tmp), str(space), str(self.tmp / "jobs"), 48, "", "")
+        self.assertEqual(swept, ["scratch/faza3-old"])
+        self.assertTrue(new.exists())

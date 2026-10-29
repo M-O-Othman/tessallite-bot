@@ -381,8 +381,7 @@ def apply_constraints(config: Config, jobs: list[PlannedJob], constraints: dict[
             elif rule == "dynamic":
                 if job.branch:
                     problems.append("the saved plan derives branch names; this job named a fixed branch")
-                else:
-                    job.branch_rule = "dynamic"
+                job.branch_rule = "dynamic"
             elif rule == NONE_WORD:
                 problems.append("the saved plan only reads; this job would write")
         if points and approval_matches(points, job.mode, job.instructions):

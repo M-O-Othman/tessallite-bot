@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import config_store, saved_plans
+from .. import config_store, saved_plans, service_state
 from ..config import Config, ConfigError
 from ..coordinator import Coordinator
 
@@ -81,6 +81,28 @@ def workflow_templates(cfg: Config) -> list[dict[str, str]]:
         {"id": key, "label": str(body.get("label", key)), "content": str(body.get("text", "")).format_map(values)}
         for key, body in snippets.items()
     ]
+
+
+class ServiceRequest(BaseModel):
+    action: str            # "drain" or "resume"
+    mode: str | None = None   # with drain: "restart" or "pause"
+
+
+@router.get("/service")
+def get_service(request: Request) -> dict[str, Any]:
+    """Drain or pause state, the code running and in the checkout, and the work under way."""
+    return service_state.status(request.app.state.coordinator, request.app.state.loop)
+
+
+@router.post("/service")
+def post_service(body: ServiceRequest, request: Request) -> dict[str, Any]:
+    """A clean stop (drain, then restart or stay paused) or a resume; nothing is killed."""
+    coordinator: Coordinator = request.app.state.coordinator
+    try:
+        service_state.apply(coordinator, body.action, body.mode, by="web")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return service_state.status(coordinator, request.app.state.loop)
 
 
 @router.get("/agents")

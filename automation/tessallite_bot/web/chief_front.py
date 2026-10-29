@@ -9,9 +9,19 @@ conversation, a facts snapshot and the action catalogue, and returns
 * ``switch_routine`` becomes a decision card; the owner's button switches it
 * ``prepare_branch`` becomes a decision card; the owner's button creates the copy and enrols it
 * ``set_bot_model``  becomes a decision card; the owner's button saves the Bot's model and effort
+* ``set_bot_roles``  becomes a decision card; the owner's button saves the Bot's roles
 * ``run_plan``       becomes a plan preview card; the owner's Start work button starts it
 * ``design_routine`` is checked by the configuration loader and drawn as a routine card;
                      Save writes it, Change asks what to change, Discard drops it
+* ``show_routine``   draws a saved routine as it is now (no buttons)
+* ``change_settings`` shows changes to setting tables as before and after; Save writes them
+* ``request_change``  a change to the project's code as a task; Start runs it (change_requests.py)
+* ``ask_owner``      becomes a question card; the button sends its option's words as the
+                     owner's reply
+* ``pause_work``     becomes a decision card; the owner's button drains the service (nothing new
+                     starts, running work finishes), then it restarts or stays paused
+* ``resume_work``    runs at once: new work starts again
+* ``reload_settings`` runs at once: the settings file is read again
 
 If the model is unavailable or its answer cannot be read, a read-only status answer from
 the records is given instead, so the owner never meets a dead end.  Model, Git and planner
@@ -28,12 +38,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import conversation, roles, routine_design, routines, team_names
+from .. import (chief_merge, config_watch, conversation, loop_questions, merge_owner, roles, routine_design,
+               routines, scenario_runs, settings_change, team_names)
 from ..config import ConfigError
+from ..loop_adapters import ProviderError, retry_at
 from ..content import load_toml
 from ..scenario_defs import describe_scenario
 from . import chat
-from .chief_chat import _snapshot, ask_model
+from .chief_chat import _snapshot, ask_model, finished_work
 from .chief_actions import apply, carry_out, say
 
 if TYPE_CHECKING:
@@ -53,6 +65,10 @@ def _prompts() -> dict[str, Any]:
     return load_toml(PROMPTS_FILE)
 
 
+def ask_owner_limits() -> dict[str, Any]:
+    return _prompts()["ask_owner"]
+
+
 def suggestions() -> dict[str, Any]:
     return _prompts().get("suggestions", {})
 
@@ -68,7 +84,12 @@ def pending(coordinator: "Coordinator", project: str | None) -> bool:
 # -- facts ---------------------------------------------------------------------
 
 def _facts(coordinator: "Coordinator", project: str | None) -> dict[str, Any]:
-    facts = _snapshot(coordinator, project)
+    # what waits for the owner comes first: the prompt cuts the facts at a length
+    facts = {"merge_decisions": merge_owner.waiting(coordinator, project),
+             "fixer_questions": loop_questions.waiting(coordinator, project),
+             "held_runs": scenario_runs.held(coordinator, project),
+             "merges_in_progress": chief_merge.in_progress(coordinator, project)}
+    facts.update(_snapshot(coordinator, project))
     cfg = coordinator.config
     facts["bot_models"] = [{
         "bot": bot.display_name, "preferred_harness": cfg.operator_harness(bot),
@@ -98,8 +119,9 @@ def _history(coordinator: "Coordinator", project: str | None) -> list[dict[str, 
     return [{"who": e["kind"], "text": team_names.render(coordinator.config, e["text"], gone)[:600]} for e in items]
 
 
-def _prompt(coordinator: "Coordinator", project: str | None, message: str) -> str:
-    prompts = _prompts()["respond"]
+def _prompt(coordinator: "Coordinator", project: str | None, message: str, source: str = "owner") -> str:
+    content = _prompts()
+    prompts, limits = content["respond"], content["facts"]
     chief = coordinator.config.chief
     identity = [prompts["identity"].format(name=chief.display_name, role=chief.role)]
     if chief.personality.strip():
@@ -114,11 +136,31 @@ def _prompt(coordinator: "Coordinator", project: str | None, message: str) -> st
         + "\n\nRECENT CONVERSATION (oldest first):\n"
         + json.dumps(_history(coordinator, project), ensure_ascii=False)
         + "\n\nRECORDED FACTS:\n"
-        + json.dumps(_facts(coordinator, project), ensure_ascii=False, default=str)[:16000]
+        + json.dumps(_facts(coordinator, project), ensure_ascii=False, default=str)[:int(limits["recorded_chars"])]
+        + "\n\nFINISHED WORK (newest first; each job's own final report and the branches it pushed):\n"
+        + json.dumps(finished_work(coordinator, project, int(limits["finished_jobs"]), int(limits["report_chars"])),
+                     ensure_ascii=False, default=str)
+        + "\n\nSETTINGS (current values by table; change them with change_settings):\n"
+        + json.dumps(settings_change.view(coordinator), ensure_ascii=False, default=str)
         + "\n\nROUTINE BUILDING (tools, their outcomes, and the routines that exist):\n"
-        + json.dumps(_routine_facts(coordinator, project), ensure_ascii=False, default=str)[:12000]
-        + "\n\nOWNER'S LATEST MESSAGE:\n" + message
+        + json.dumps(_routine_facts(coordinator, project), ensure_ascii=False, default=str)[:int(limits["routine_chars"])]
+        + "\n\n" + _header(source, prompts) + "\n" + message
     )
+
+
+def _header(source: str, prompts: dict[str, Any]) -> str:
+    """What the message below is: the owner's words, the watch's report, or the owner's answer
+    to a fixer's question (already passed to the fixer)."""
+    if source == "watch":
+        return _watch_header()
+    if source == "answer":
+        return prompts["answer_header"].strip()
+    return "OWNER'S LATEST MESSAGE:"
+
+
+def _watch_header() -> str:
+    from .. import watch   # data/watch.toml: what the watch tells the Chief
+    return watch.settings()["prompt"]["header"]
 
 
 def _parse(raw: str | None) -> dict[str, Any] | None:
@@ -140,32 +182,53 @@ def _parse(raw: str | None) -> dict[str, Any] | None:
 
 # -- entry points --------------------------------------------------------------
 
-def _fallback(coordinator: "Coordinator", project: str | None, message: str) -> None:
+def _fallback(coordinator: "Coordinator", project: str | None, message: str, provider: str = "") -> None:
+    """A read-only answer from the records; with the provider's refusal line, says why and until when."""
     with coordinator._lock:
         reply = chat.answer(coordinator, message, project)
-    text = _prompts()["fallback"]["unavailable"] + "\n\n" + str(reply.get("text") or "")
+    words = _prompts()["fallback"]
+    if provider:
+        until = retry_at(provider)
+        lead = words["provider"].format(
+            line=provider, until=until.strftime(words["until_format"]) if until else words["until_unknown"])
+    else:
+        lead = words["unavailable"]
+    text = lead + "\n\n" + str(reply.get("text") or "")
     # text only: the status cards carry plan ids, hosts and paths the owner has no use for
     say(coordinator, project, "chief", text)
 
 
-def respond(coordinator: "Coordinator", project: str | None, message: str) -> None:
-    """Produce the Chief of Staff's reply to the owner's latest message (slow: calls the model)."""
+def respond(coordinator: "Coordinator", project: str | None, message: str, source: str = "owner") -> None:
+    """Produce the Chief of Staff's reply to the owner's latest message, to the watch's report
+    of problems in running work (``source="watch"``), or to the owner's answer to a fixer's
+    question (``source="answer"``); slow: calls the model."""
+    owner = source == "owner"
     try:
+        config_watch.refresh(coordinator)   # a settings file changed outside the service is read first
         with coordinator._lock:
-            prompt = _prompt(coordinator, project, message)
-        parsed = _parse(ask_model(coordinator, prompt))
+            prompt = _prompt(coordinator, project, message, source)
+        try:
+            parsed, provider = _parse(ask_model(coordinator, prompt)), ""
+        except ProviderError as exc:
+            parsed, provider = None, exc.line
         if parsed is None:
-            _fallback(coordinator, project, message)
+            if owner or source == "watch":
+                _fallback(coordinator, project, message, provider)
+            else:
+                LOG.warning("the Chief of Staff could not read the owner's answer to a fixer")
         else:
-            say(coordinator, project, "chief", parsed["reply"][:4000])
-            apply(coordinator, project, parsed["actions"], message)
+            if parsed["reply"].strip():
+                say(coordinator, project, "chief", parsed["reply"][:4000])
+            # only the owner's own words can confirm a branch; the watch's report never does
+            apply(coordinator, project, parsed["actions"], message if owner else "")
     except Exception:
         LOG.exception("the Chief of Staff could not answer")
         say(coordinator, project, "chief", _prompts()["fallback"]["failed"])
     finally:
-        with coordinator._lock:
-            conversation.state_set(coordinator.db, _pending_key(project), None)
-            coordinator.db.commit()
+        if owner:   # the flag is the owner's message being answered; other replies never set it
+            with coordinator._lock:
+                conversation.state_set(coordinator.db, _pending_key(project), None)
+                coordinator.db.commit()
 
 
 def _still_answering(coordinator: "Coordinator", project: str | None) -> bool:

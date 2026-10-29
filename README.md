@@ -8,7 +8,9 @@ You talk to a **Chief of Staff**. It understands what you ask, assigns the work 
 **Bots** (coding team members on your machines) and **tools** (GPT review, merge, tests), and
 keeps you informed in the same conversation. Recurring work, such as reviewing and fixing
 pushed branches until they can be merged, runs as a **routine** you switch on or off.
-Everything it tells you is backed by a recorded event.
+Everything it tells you is backed by a recorded event, including each finished job's own
+report and the commits it pushed. Every hour it also checks the running work and tells you about
+blocked runs, overdue jobs, repeated failures and machines that do not answer.
 
 The Chief of Staff is fixed: always on, always in that role, and running inside the service on
 the machine it is deployed on. Bots come and go: deleting one hands its waiting work to a
@@ -23,7 +25,16 @@ holding it sees in every turn (Settings, Roles).
 - **Centre:** the conversation with the Chief of Staff, with the loop's progress told as short
   event lines, and questions for you as buttons.
 - **Right:** the live network of the team at work, routines with their switches, what needs
-  you, what is running, the branches in the loop and what comes next.
+  you, what is running, the branches in the loop (completed ones marked, with Clear completed)
+  and what comes next.
+
+The Chief of Staff can change settings and routines from the conversation: it shows each change
+before and after, and nothing is saved until you press Save (`settings_change.py`).
+
+Work is done in tasks: an instruction given to one agent, with optional context (repository,
+branch, commits, review findings). The loop assigns them; one Bot works one task at a time. A
+change you ask for ("add a button") is a task on a new branch that then enters its routine
+(`change_requests.py`).
 
 ## Quick start
 
@@ -50,18 +61,42 @@ Then tell the Chief of Staff what you want: "build a routine that reviews every 
 designs a routine with you; "add branch my-task to the loop" queues a branch. A routine runs
 only while its switch is on (Routines panel).
 
+The Chief of Staff attends every merge into the integration branch: it resolves a
+straightforward conflict without a new review of the branch, and reconciles a deep one too, keeping
+what both sides meant; it asks you, on one card per branch, only when both cannot hold together. A converged branch is never
+reviewed again in full; its open findings follow it to the integration branch, which is trusted,
+and takes the next merge, only once it has converged.
+
+Every finding of a loop review is registered in the project's Issue Hub as soon as the review
+is read, and the fixer is given the record IDs (`issue_hub_project` on the project;
+`tessallite-bot hub-sync` registers findings missed while the Hub was down).
+
 A fix stopped by a provider error (capacity, rate or usage limit) keeps its unfinished work
-for the next attempt and does not use up the step's attempts; every process and container a
-job starts ends with the job. See the [user guide](docs/guides/user-guide.md).
+for the next attempt and does not use up the step's attempts; a harness out of usage is left
+until its limit ends, and the Bot (or the Chief of Staff, `[planner] fallback_agents`) carries on
+with its next allowed harness. Every process and container a job starts ends with the job, and
+so does the job's scratch folder. Every agent works alone: no subagents and no other worktrees
+(the prompt says so and the shipped Codex and Claude harnesses switch subagents off). See
+the [user guide](docs/guides/user-guide.md).
 
 Run it as a service with [`deploy/systemd/tessallite-bot-web.service`](deploy/systemd/tessallite-bot-web.service)
-(see [deployment](docs/architecture/deployment.md)).
+(see [deployment](docs/architecture/deployment.md)). Restart it with
+`tessallite-bot service drain --restart` (running work finishes first; nothing is killed), pause
+it with `--pause` and `service resume`; a restart asked while paused restarts and stays paused.
+A changed settings file is read without a restart, while the checkout is the commit the service
+runs; settings and prompts committed with newer code wait for the restart onto that code.
 
 ## Tests
 
 ```bash
 python -m pytest
 ```
+
+The tests keep their folders in `/dev/shm` (in memory) when it exists; on disk every state
+database commit waits for a flush. `TESSALLITE_BOT_TEST_TMP` names another folder.
+They run in parallel (`pytest-xdist`, installed with `pip install -e .[test]`); the whole suite
+takes about 22 seconds. Tests prove behaviour and guard regressions that an ordinary edit could
+bring back; no ceremonial tests.
 
 ## Repository layout
 
@@ -79,6 +114,8 @@ python -m pytest
 ## Documentation
 
 - [Product requirements](docs/product/requirements.md) and the governing [specification](docs/product/spec.md)
+- [Solution architecture](docs/architecture/solution-architecture.md): fixed code, AI and your settings; what the repository ships and what you set
+- [Configuration guide](docs/architecture/configuration.md): every settings section, how they refer to each other, with examples
 - [Architecture](docs/architecture/overview.md)
 - [User guide](docs/guides/user-guide.md) and [command line and configuration](docs/guides/usage.md)
 - [Current plan](work/team-experience-plan.md)

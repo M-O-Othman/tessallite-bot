@@ -1,0 +1,276 @@
+"""The Chief of Staff attends every merge into the integration branch (owner, 28 Oct 2026).
+
+Software starts the merge of the converged commit in a worktree of its own and does not commit
+it.  The Chief of Staff, in code mode in that worktree, classifies every conflicted file (and
+every file both sides changed): a straightforward conflict it resolves, tests and stages; a deep
+one (contradicting work) goes to the owner, who keeps one side per file or sends the branch back
+for a change (merge_owner.py).  The branch is not reviewed again: its findings follow it to the
+integration branch, whose review runs after the merge.
+
+Software then checks the Chief's work before it commits and pushes: no unmerged path and no
+conflict marker is left, no file outside the conflicted and owner-decided ones changed unless
+the Chief names it in ``also_changed`` with why (a migration joining two heads, a regenerated
+file: the Chief does the merge as an engineer would, owner 29 Oct 2026), an owner-decided file
+is exactly the chosen side, and the files the Chief changed passed their focused tests.  A
+problem goes back to the Chief in the same worktree for up to ``merge_repair_rounds`` repairs;
+only a problem left after them reaches the owner, named as the problem, not as contradicting
+files.  Prompts: data/loop_prompts.toml [prompts] chief_merge, chief_merge_repair.
+
+Deep files the Chief reconciles too, keeping both intents (owner, 29 Oct 2026;
+``chief_reconciles_deep``), and the files the owner asks it to reconcile (``merge_reconcile``):
+it may change them even where git merged them without a conflict; the same checks then apply,
+and the integration branch's review follows.  Only files where both intents cannot hold go
+to the owner.
+"""
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from . import harness_limits, loop_adapters, loop_git, scenario_runs, task_ledger
+from .models import AgentContext, ConfigError
+from .planner import _extract_json
+
+if TYPE_CHECKING:
+    from .coordinator import Coordinator
+
+__all__ = ["attend", "in_progress"]
+
+MARKER = re.compile(r"^(<{7}|>{7})( |$)", re.MULTILINE)
+SIDES = ("branch", "integration")
+
+
+def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
+    """Merge the run's converged commit; evidence of the merge, or ``owner_decision`` with the
+    deep files.  Raises ConfigError for a merge that cannot be done now (retried), and
+    loop_adapters.ProviderError when the Chief's model is refused."""
+    config = coordinator.config
+    scenario = config.scenarios[task["scenario"]]
+    if not scenario.integration_branch:
+        raise ConfigError(f"scenario {scenario.name!r} has no integration_branch to merge into")
+    # the branch as the run last recorded it: what its review read or its fix pushed, or, in a
+    # routine without either, the state it was enrolled at
+    sha = task["context"].get("head_sha") or task["context"].get("submitted_sha")
+    if not sha:
+        raise ConfigError("the run has not recorded which state of the branch to merge")
+    decided = {f: side for f, side in (task["context"].get("merge_resolutions") or {}).items() if side in SIDES}
+    asked = task["context"].get("merge_reconcile") or []
+    repo = loop_git.local_checkout(config, task["project"])
+    work = config.paths.local_work_dir / "merges" / f"{task['run_id']}-{uuid.uuid4().hex[:8]}"
+    merge = None
+    try:
+        merge = loop_git.open_merge(config, task["project"], repo, work, source_branch=task["branch"],
+                                    source_sha=sha, target=scenario.integration_branch)
+        facts = {"target": merge.target, "source_sha": sha, "start_sha": merge.start, "created": merge.created,
+                 "conflicts": merge.conflicted, "overlap": merge.overlap, "decided": decided}
+        if merge.already_merged:
+            return {**facts, "merged_sha": merge.start, "note": "the integration branch already has this commit"}
+        every = merge.conflicted + merge.overlap if loop_adapters.settings()["chief_reconciles_deep"] else []
+        reconcile = [f for f in dict.fromkeys(list(asked) + every) if f not in decided]
+        facts["reconciled"] = reconcile
+        for path, side in decided.items():
+            loop_git.take_side(merge, path, side)
+        before = loop_git.index_entries(merge)
+        guarded = {p: e for p, e in before.items()
+                   if p not in merge.conflicted and p not in decided and p not in reconcile}
+        verdict = _ask_chief(coordinator, task, merge, decided, reconcile)
+        rounds = int(loop_adapters.settings()["merge_repair_rounds"])
+        while True:
+            facts.update(record=verdict["record"], tests=verdict["tests"], reason=verdict["reason"],
+                         also_changed=verdict["also_changed"])
+            deep = [] if reconcile and verdict["outcome"] == "merged" else _deep_files(verdict, merge.conflicted, decided)
+            if deep:
+                return {**facts, "owner_decision": True, "files": deep}
+            # a file git merged that the Chief rewrote needs its tests as much as a conflicted one
+            rewritten = any(loop_git.index_entries(merge).get(p) != before.get(p)
+                            for p in reconcile if p not in merge.conflicted)
+            problem = _check(merge, guarded, decided, verdict, rewritten, reconcile)
+            if not problem or rounds <= 0:
+                break
+            # as an engineer would: the Chief fixes what the check found, in the same worktree
+            rounds -= 1
+            facts.setdefault("repaired", []).append(problem)
+            verdict = _ask_chief(coordinator, task, merge, decided, reconcile, problem=problem)
+        if problem:
+            # the Chief could not settle it cleanly even after its repair rounds: the owner decides,
+            # nothing is merged
+            return {**facts, "owner_decision": True, "unfinished": True, "reason": problem,
+                    "files": [_unclassified(p, problem) for p in merge.conflicted if p not in decided]
+                    or [_unclassified(p, problem) for p in merge.overlap]}
+        message = f"Merge {task['branch']} ({sha[:12]}) into {merge.target} [{scenario.name}]"
+        return {**facts, "merged_sha": loop_git.commit_and_push(merge, message),
+                "resolved_by": "chief" if set(merge.conflicted) - set(decided) else
+                               "owner" if decided else "none"}
+    finally:
+        loop_git.close_merge(repo, merge, work)
+
+
+def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_git.OpenMerge",
+               decided: dict[str, str], reconcile: list[str], problem: str = "") -> dict[str, Any]:
+    config = coordinator.config
+
+    def listed(paths) -> str:
+        return "\n".join(f"- {p}" for p in paths) or "- none"
+
+    folder = config.paths.local_work_dir / "merge-decisions" / uuid.uuid4().hex
+    folder.mkdir(parents=True, mode=0o700)
+    # the merge is followed as a task: the Chief writes its steps here as it finishes them
+    progress = folder / "steps.txt"
+    prompt = loop_adapters._render(
+        "chief_merge", progress_file=str(progress), branch=task["branch"], source_sha=merge.source_sha, target=merge.target,
+        target_sha=merge.start, conflicted=listed(merge.conflicted), overlap=listed(merge.overlap),
+        decided=listed(f"{p} ({side})" for p, side in sorted(decided.items())),
+        project_rules=config.repository(task["project"]).instructions.strip() or "None.",
+        governing_files=", ".join(config.worker.governing_files) or "the repository's governing files",
+        deep_rule=loop_adapters._render("chief_merge_reconcile" if reconcile else "chief_merge_deep_owner",
+                                        files=", ".join(reconcile), branch=task["branch"], target=merge.target))
+    if problem:
+        prompt += loop_adapters._render("chief_merge_repair", problem=problem, branch=task["branch"],
+                                        target=merge.target)
+    (folder / "prompt.txt").write_text(prompt, encoding="utf-8")
+    if task.get("claim_token"):
+        # where the merge's own log is, so the Chief in the chat can say what it is doing
+        scenario_runs.attach(coordinator, task["run_id"], task["claim_token"],
+                             {"merge_log": str(folder / "agent.log"), "merge_progress": str(progress)})
+    work = str(merge.work)
+    _, run = harness_limits.run_chief(config, lambda agent: AgentContext(
+        repo=work, mode="code", plan_id="merge", job_id=task["branch"],
+        prompt_file=str(folder / "prompt.txt"), message_file=str(folder / "message.txt"),
+        log_file=str(folder / "agent.log"), plan_file=str(folder / "prompt.txt"),
+        sandbox=agent.sandbox_by_mode.get("code", ""),
+    ), cwd=work)
+    _record_steps(coordinator, task, progress)
+    if run.exit_code != 0 or run.timed_out:
+        log = folder / "agent.log"
+        line = loop_adapters._provider_line(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "")
+        if line:
+            raise loop_adapters.ProviderError(line)
+        raise ConfigError(f"the Chief of Staff could not attend the merge (exit {run.exit_code})")
+    try:
+        answer = _extract_json(run.message)
+    except (ValueError, json.JSONDecodeError):
+        raise ConfigError("the Chief of Staff did not answer the merge with a JSON object") from None
+    (folder / "verdict.json").write_text(json.dumps(answer, indent=2), encoding="utf-8")
+    tests = answer.get("tests") if isinstance(answer.get("tests"), dict) else {}
+    files = [f for f in answer.get("files") or [] if isinstance(f, dict) and str(f.get("file") or "").strip()]
+    also = [f for f in answer.get("also_changed") or [] if isinstance(f, dict) and str(f.get("file") or "").strip()]
+    return {
+        "outcome": str(answer.get("outcome") or ""),
+        "files": [{key: str(f.get(key) or "").strip()[:600]
+                   for key in ("file", "kind", "why", "branch_side", "integration_side")} for f in files],
+        "also_changed": [{"file": str(f["file"]).strip(), "why": str(f.get("why") or "").strip()[:600]}
+                         for f in also],
+        "tests": {"run": str(tests.get("run") or "")[:400], "passed": tests.get("passed") is True,
+                  "summary": str(tests.get("summary") or "")[:600]},
+        "reason": str(answer.get("reason") or "")[:1500],
+        "record": str(folder / "verdict.json"),
+    }
+
+
+def _deep_files(verdict: dict[str, Any], conflicted: list[str], decided: dict[str, str]) -> list[dict[str, str]]:
+    """The files the owner must decide: every one the Chief called deep, and every conflicted
+    file it did not classify; all open conflicted files when it asked for the owner without naming one."""
+    named = {f["file"]: f for f in verdict["files"]}
+    deep = [f for f in verdict["files"] if f["kind"] != "straightforward" and f["file"] not in decided]
+    deep += [_unclassified(p, "the Chief of Staff did not classify this file")
+             for p in conflicted if p not in named and p not in decided]
+    if not deep and verdict["outcome"] != "merged":
+        deep = [_unclassified(p, verdict["reason"] or "the Chief of Staff asked for the owner's decision")
+                for p in conflicted if p not in decided]
+    return deep
+
+
+def _unclassified(path: str, why: str) -> dict[str, str]:
+    return {"file": path, "kind": "deep", "why": why, "branch_side": "see the branch", "integration_side":
+            "see the integration branch"}
+
+
+def _check(merge: "loop_git.OpenMerge", guarded: dict[str, tuple[str, str, str]], decided: dict[str, str],
+           verdict: dict[str, Any], rewritten: bool = False, reconciled: list[str] = ()) -> str:
+    """What is wrong with the Chief's resolution, or '' when software may commit it."""
+    entries = loop_git.index_entries(merge)
+    open_paths = sorted(p for p, (_, _, stage) in entries.items() if stage != "0")
+    if open_paths:
+        return f"unmerged files are left: {', '.join(open_paths[:10])}"
+    # a file the merge needs (a migration joining two heads, a regenerated file) is allowed when
+    # the Chief names it with why; an unnamed change is not
+    declared = {f["file"] for f in verdict.get("also_changed", []) if f.get("why")}
+    changed = sorted(p for p, e in guarded.items() if entries.get(p) != e and p not in declared)
+    # files the Chief was asked to reconcile are neither guarded nor new
+    added = sorted(set(entries) - set(guarded) - set(merge.conflicted) - set(decided) - set(reconciled)
+                   - declared)
+    if changed or added:
+        return (f"files outside the conflicts changed without being listed in also_changed: "
+                f"{', '.join((changed + added)[:10])}")
+    left = loop_git.unstaged(merge)
+    if left:
+        return f"changes were left unstaged: {', '.join(left[:10])}"
+    for path in merge.conflicted:
+        file = merge.work / path
+        if path in entries and file.is_file() and MARKER.search(file.read_text(encoding="utf-8", errors="replace")):
+            return f"conflict markers are left in {path}"
+    for path, side in decided.items():
+        if (entries.get(path) or (None, None))[1] != loop_git.blob(merge, side, path):
+            return f"{path} is not the {side} version the owner chose"
+    if (rewritten or declared or set(merge.conflicted) - set(decided)) and not verdict["tests"]["passed"]:
+        return "the focused tests of the resolved files did not pass" + (
+            f": {verdict['tests']['summary']}" if verdict["tests"]["summary"] else "")
+    return ""
+
+
+def _steps(progress: Path) -> list[dict[str, str]]:
+    """The steps the merging Chief reported in its progress file (STEP <step>: <state> - <note>)."""
+    if not progress.is_file():
+        return []
+    text = progress.read_text(encoding="utf-8", errors="replace")
+    return [{"step": m.group(1).strip()[:120], "state": m.group(2).lower(), "note": m.group(3).strip()[:300]}
+            for m in loop_adapters.STEP_LINE.finditer(text)]
+
+
+def _record_steps(coordinator: "Coordinator", task: dict[str, Any], progress: Path) -> None:
+    """The merge is followed as a task: its reported steps go on the merge step's task, as a
+    review's or a fix's do."""
+    steps = _steps(progress)
+    work = task.get("work_task")
+    if not steps or not work:
+        return
+    with coordinator._lock:
+        task_ledger.record_steps(coordinator.db, work, steps)
+        coordinator.db.commit()
+
+
+def in_progress(coordinator: "Coordinator", project: str | None) -> list[dict[str, Any]]:
+    """Merges the Chief is attending now: since when, and the last lines of its log (facts for
+    the Chief in the chat, which otherwise sees only "running")."""
+    limits = loop_adapters.settings()["merge_activity"]
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT id FROM scenario_runs WHERE state = 'RUNNING' "
+            "AND json_extract(context_json, '$.merge_log') IS NOT NULL"
+            + (" AND project = ?" if project else ""), (project,) if project else ()).fetchall()
+    found = []
+    for row in rows:
+        run = scenario_runs.get(coordinator, row["id"])
+        log = Path(run["context"]["merge_log"])
+        lines: list[str] = []
+        if log.is_file():
+            with log.open("rb") as handle:
+                handle.seek(max(0, log.stat().st_size - int(limits["tail_bytes"])))
+                tail = handle.read().decode("utf-8", errors="replace")
+            noise = [re.compile(p) for p in limits["noise"]]
+            for line in tail.splitlines()[1:]:
+                line = re.sub(r"^\[std(?:out|err)\]\s*", "", line).strip()
+                if line and not any(n.search(line) for n in noise):
+                    lines.append(line[:300])
+        progress = run["context"].get("merge_progress")
+        steps = _steps(Path(progress))[-int(limits["steps"]):] if progress else []
+        found.append({"branch": run["subject"], "run_id": run["id"], "since_utc": run["claimed_utc"],
+                      "steps": steps,
+                      "log_updated_utc": datetime.fromtimestamp(log.stat().st_mtime, timezone.utc).isoformat()
+                      if log.is_file() else None,
+                      "latest_activity": lines[-int(limits["lines"]):]})
+    return found

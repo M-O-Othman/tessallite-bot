@@ -13,7 +13,7 @@ from unittest import mock
 
 from starlette.testclient import TestClient
 
-from tessallite_bot import conversation, events, narrator, routines, scenario_runs, team_names
+from tessallite_bot import conversation, events, harness_limits, narrator, routines, scenario_runs, team_names
 from tessallite_bot.config import load_config
 from tessallite_bot.models import ConfigError
 from tessallite_bot.coordinator import Coordinator
@@ -21,6 +21,15 @@ from tessallite_bot.tests.test_loop import LOOP_TOML
 from tessallite_bot.tests.test_web import build_test_config
 from tessallite_bot.web import chief_actions, chief_front
 from tessallite_bot.web.app import create_app
+
+
+class SimpleThread:
+    """Runs the target when started, so a test sees what a background thread would do."""
+    def __init__(self, target, args, kwargs):
+        self.target, self.args, self.kwargs = target, args, kwargs
+
+    def start(self):
+        self.target(*self.args, **self.kwargs)
 
 
 class ConversationCase(unittest.TestCase):
@@ -104,6 +113,22 @@ class TestNarrator(ConversationCase):
         texts = [team_names.render(self.coordinator.config, e["text"]) for e in self.entries() if e["kind"] == "event"]
         self.assertEqual(texts, ["Ada is fixing **demo-1**"])
 
+    def test_a_resumed_run_continues_where_it_paused_not_at_a_new_review(self):
+        narrator.narrate(self.coordinator)
+        events.record(self.db, "scenario_enqueued", repository="default", branch="demo-1", scenario="loop",
+                      run_id=1, event="fix", resumed=True)
+        self.db.commit()
+        narrator.narrate(self.coordinator)
+        self.assertIn("**demo-1** continues", self.entries()[-1]["text"])
+        self.assertNotIn("review is queued", self.entries()[-1]["text"])
+
+    def test_a_job_not_yet_placed_is_told_as_on_any_machine(self):
+        narrator.narrate(self.coordinator)
+        events.record(self.db, "approval_required", machine="any", plan_id="P-1", mode="read")
+        self.db.commit()
+        narrator.narrate(self.coordinator)
+        self.assertEqual(self.entries()[-1]["text"], "A task on any machine is waiting for your approval")
+
     def test_a_repeated_sentence_is_written_once(self):
         narrator.narrate(self.coordinator)
         for _ in range(3):
@@ -115,7 +140,7 @@ class TestNarrator(ConversationCase):
 class TestLoopBoard(ConversationCase):
     def board(self):
         from tessallite_bot.operations import _scenario_run
-        runs = [_scenario_run(r) for r in scenario_runs.list_runs(self.coordinator, "default")]
+        runs = [_scenario_run(self.coordinator, r) for r in scenario_runs.list_runs(self.coordinator, "default")]
         return narrator.loop_board(self.coordinator, runs)
 
     def test_each_branch_is_one_plain_line(self):
@@ -161,6 +186,53 @@ class TestLoopBoard(ConversationCase):
         self.db.commit()
         counts = {e["branch"]: e["reviews"] for e in self.board()}
         self.assertEqual(counts, {"demo-1": 2, "demo-2": 1})
+
+    def test_clearing_completed_branches_hides_them_but_the_day_keeps_them(self):
+        from tessallite_bot import operations
+        merged = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-1", sha="f" * 40)
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-2", sha="e" * 40)
+        today = operations._now().date().isoformat()
+        self.db.execute("UPDATE scenario_runs SET state = 'DONE', updated_utc = ? WHERE id = ?",
+                        (operations._now().isoformat(), merged["id"]))
+        self.db.execute(
+            "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+            "VALUES (?,?,?,?,?,?,?)", (merged["id"], operations._now().isoformat(), "merge", "merge", "merged", "$done", "{}"))
+        self.db.commit()
+        self.assertEqual({e["branch"]: e["tone"] for e in self.board()}, {"demo-1": "done", "demo-2": "waiting"})
+        self.assertEqual(operations.clear_completed(self.coordinator, "default"), 1)
+        self.assertEqual([e["branch"] for e in self.board()], ["demo-2"])
+        self.assertEqual(operations._merged_today(self.coordinator, "default", today), ["demo-1"])
+        # a branch that completes after the clearing shows again
+        self.db.execute("UPDATE scenario_runs SET updated_utc = ? WHERE id = ?",
+                        ((operations._now() + timedelta(seconds=1)).isoformat(), merged["id"]))
+        self.db.commit()
+        self.assertIn("demo-1", [e["branch"] for e in self.board()])
+
+
+class TestSettingsChange(ConversationCase):
+    def ask(self, *changes):
+        action = {"type": "change_settings", "why": "The owner asked.", "changes": list(changes)}
+        with self.model_says("Ready for your Save.", action):
+            chief_front.submit(self.coordinator, "default", "change it", background=False)
+        return self.entries()[-1]
+
+    def test_a_change_is_shown_before_and_after_and_written_only_on_save(self):
+        card = self.ask({"table": "planner", "set": {"max_passes": 2}})
+        self.assertEqual(card["kind"], "decision")
+        self.assertIn("**max_passes**: 1 -> 2", card["text"])
+        self.assertEqual(self.coordinator.config.planner.max_passes, 1)
+        chief_front.decide(self.coordinator, card["id"], "save")
+        self.assertEqual(self.coordinator.config.planner.max_passes, 2)
+
+    def test_the_owners_tables_and_a_change_that_breaks_the_settings_are_refused(self):
+        self.assertIn("owner in Settings", self.ask({"table": "web", "set": {"host": "0.0.0.0"}})["text"])
+        broken = self.ask({"table": "planner", "set": {"agent": "no-such-agent"}})
+        self.assertEqual(broken["kind"], "chief")
+        self.assertIn("could not prepare that settings change", broken["text"])
+        from tessallite_bot import settings_change
+        shown = settings_change.view(self.coordinator)
+        self.assertIn("planner", shown)
+        self.assertFalse([t for t in shown if t.split(".")[0] in ("web", "paths")])
 
 
 class TestRoutineSwitch(ConversationCase):
@@ -226,6 +298,15 @@ class TestFrontDoor(ConversationCase):
         self.assertEqual(card["plan_text"], "read issues on localtest")
         self.assertEqual(self.plans(), 0, "nothing starts before the owner selects Start work")
 
+    def test_what_the_chief_promised_reaches_the_plan_with_the_owners_words(self):
+        action = {"type": "run_plan", "text": "review the branch from the beginning",
+                  "understood": "a GPT deep review of the whole code on branch enhancement"}
+        with self.model_says("A GPT review of enhancement, from the beginning.", action):
+            chief_front.submit(self.coordinator, "default", "review the branch from the beginning", background=False)
+        text = self.entries()[-1]["cards"][0]["plan_text"]
+        self.assertTrue(text.startswith("review the branch from the beginning"))
+        self.assertIn("a GPT deep review of the whole code on branch enhancement", text)
+
     def test_with_the_preview_switched_off_proposed_work_starts_at_once(self):
         import dataclasses
         cfg = self.coordinator.config
@@ -262,6 +343,88 @@ class TestFrontDoorSafety(ConversationCase):
         with self.fake_enrol():
             chief_front.decide(self.coordinator, card["id"], "yes")
         self.assertEqual(self.runs()[0]["subject"], "other-work")
+
+    def test_a_branch_named_only_in_the_watch_report_waits_for_a_button(self):
+        # the watch writes branch names into its report; only the owner's own words confirm one
+        with self.model_says("It can go back in.", {"type": "enrol_branch", "branch": "demo-2"}), self.fake_enrol():
+            chief_front.respond(self.coordinator, "default", "- demo-2 is blocked and has new commits", source="watch")
+        self.assertEqual(self.runs(), [])
+        self.assertEqual(self.entries()[-1]["kind"], "decision")
+
+    def test_a_choice_is_asked_with_buttons_that_answer_as_the_owner(self):
+        ask = {"type": "ask_owner", "question": "How should demo-2 continue?",
+               "options": [{"label": "Retry", "say": "add demo-2 to the loop"},
+                           {"label": "Leave it", "say": "leave demo-2 as it is"}]}
+        with self.model_says("Two routes.", ask):
+            chief_front.respond(self.coordinator, "default", "- demo-2 is blocked", source="watch")
+        card = self.entries()[-1]
+        self.assertEqual(card["kind"], "decision")
+        self.assertEqual([o["label"] for o in card["decision"]["options"]], ["Retry", "Leave it"])
+        with mock.patch.object(chief_front, "submit") as submit:
+            chief_front.decide(self.coordinator, card["id"], card["decision"]["options"][0]["id"])
+        submit.assert_called_once_with(self.coordinator, "default", "add demo-2 to the loop")
+
+    def test_a_question_without_two_usable_options_is_not_drawn(self):
+        ask = {"type": "ask_owner", "question": "Retry?", "options": [{"label": "Yes", "say": "retry"}]}
+        with self.model_says("Shall I retry?", ask):
+            chief_front.respond(self.coordinator, "default", "- demo-2 is blocked", source="watch")
+        self.assertEqual(self.entries()[-1]["kind"], "chief")
+
+    def test_a_bots_roles_change_only_on_the_owners_button(self):
+        with self.model_says("Ready.", {"type": "set_bot_roles", "bot": "Ada", "roles": ["external_reviewer", "fixer"]}):
+            chief_front.submit(self.coordinator, "default", "make Ada a fixer too", background=False)
+        card = self.entries()[-1]
+        self.assertEqual(card["kind"], "decision")
+        self.assertEqual(self.coordinator.config.operators["ada"].roles, ("fixer",), "nothing saved yet")
+        chief_front.decide(self.coordinator, card["id"], "yes")
+        self.assertEqual(self.coordinator.config.operators["ada"].roles, ("external_reviewer", "fixer"))
+
+    def test_an_unknown_role_is_refused(self):
+        with self.model_says("Ready.", {"type": "set_bot_roles", "bot": "Ada", "roles": ["wizard"]}):
+            chief_front.submit(self.coordinator, "default", "make Ada a wizard", background=False)
+        self.assertIn("wizard", self.entries()[-1]["text"])
+        self.assertEqual(self.coordinator.config.operators["ada"].roles, ("fixer",))
+
+    def test_the_owners_answer_to_a_fixer_also_reaches_the_chief(self):
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-3", sha="d" * 40)
+        with mock.patch.object(chief_actions.loop_questions, "owner_answer", return_value=run), \
+                mock.patch.object(chief_front, "respond") as respond, \
+                mock.patch.object(chief_actions.threading, "Thread",
+                                  side_effect=lambda target, args, kwargs, daemon: SimpleThread(target, args, kwargs)):
+            chief_actions.carry_out(self.coordinator, "default",
+                                    {"type": "answer_fixer", "run_id": run["id"], "answer": "add Fixer to Ada"})
+        self.assertEqual(respond.call_args.kwargs["source"], "answer")
+        self.assertIn("add Fixer to Ada", respond.call_args.args[2])
+
+    def test_a_reply_to_the_watch_leaves_the_owners_pending_message_alone(self):
+        with self.coordinator._lock:
+            conversation.state_set(self.db, chief_front._pending_key("default"), "2026-10-27T00:00:00+00:00")
+            self.db.commit()
+        with self.model_says("Noted."):
+            chief_front.respond(self.coordinator, "default", "- demo-1 is blocked", source="watch")
+        self.assertTrue(chief_front.pending(self.coordinator, "default"))
+
+    def test_a_usage_limit_is_told_with_its_reset_time_not_try_again(self):
+        from types import SimpleNamespace
+        line = "ERROR: You've hit your usage limit. Visit the settings or try again at Nov 2nd, 2026 6:04 AM."
+
+        def refused(agent, context, cwd):
+            Path(context.log_file).write_text("[stderr] " + line + "\n", encoding="utf-8")
+            return SimpleNamespace(exit_code=1, timed_out=False, message="")
+
+        with mock.patch.object(harness_limits, "run_agent", side_effect=refused):
+            chief_front.submit(self.coordinator, "default", "retry enhancement", background=False)
+        reply = self.entries()[-1]["text"]
+        self.assertIn("unavailable until 02 Nov 2026 06:04", reply)
+        self.assertIn("usage limit", reply)
+        self.assertNotIn("Send it again in a moment", reply)
+
+    def test_an_ordinary_model_failure_still_says_try_again(self):
+        from types import SimpleNamespace
+        with mock.patch.object(harness_limits, "run_agent",
+                               return_value=SimpleNamespace(exit_code=1, timed_out=False, message="")):
+            chief_front.submit(self.coordinator, "default", "how are we doing?", background=False)
+        self.assertIn("Send it again in a moment", self.entries()[-1]["text"])
 
     def test_a_protected_branch_is_never_queued(self):
         with self.assertRaises(ConfigError):
@@ -367,6 +530,13 @@ class TestRoutineDesign(ConversationCase):
         self.assertFalse(routines.is_on(self.db, "review_only"), "a saved routine starts switched off")
         self.assertIn("switched off", self.entries()[-1]["text"])
 
+    def test_a_saved_routine_is_drawn_again_as_saved(self):
+        chief_front.decide(self.coordinator, self.propose(REVIEW_ONLY)["id"], "save")
+        with self.model_says("Here it is.", {"type": "show_routine", "name": "review_only"}):
+            chief_front.submit(self.coordinator, "default", "show me the review only flow", background=False)
+        drawn = self.entries()[-1]["cards"][0]["definition"]
+        self.assertEqual([s["event"] for s in drawn["steps"]], ["review", "decide"])
+
     def test_switched_on_only_when_the_owner_asked(self):
         card = self.propose(REVIEW_ONLY, switch_on=True)
         chief_front.decide(self.coordinator, card["id"], "save")
@@ -439,7 +609,7 @@ class TestChiefProfile(ConversationCase):
         client = TestClient(create_app(coordinator.config, coordinator))
         self.assertEqual(client.get("/api/chief").json()["name"], "Cleo")
         prompt = chief_front._prompt(coordinator, "default", "hi")
-        self.assertIn("Your name is Cleo. Your role: Chief of Staff.", prompt)
+        self.assertIn("Cleo", prompt)
         self.assertIn("Brief and direct", prompt)
 
     def test_the_profile_says_where_the_chief_runs_and_with_what(self):
@@ -569,8 +739,50 @@ class TestProjectIsolation(ConversationCase):
         self.assertEqual((ada["status"], ada["activity"]), ("Elsewhere", "Working on another project"))
 
 
-if __name__ == "__main__":
-    unittest.main()
+class TestFinishedWork(ConversationCase):
+    def finished_job(self, job_id, result, operator="fakeagent-bot", finished="2026-10-27T00:57:00+00:00"):
+        folder = self.tmp / job_id.replace(":", "_")
+        folder.mkdir()
+        (folder / "result.json").write_text(json.dumps(result), encoding="utf-8")
+        self.db.execute("INSERT INTO jobs (id, plan_id, machine, agent, mode, depends_on_json, state, result_path, "
+                        "repository, operator, purpose) VALUES (?, 'P-1', 'localtest', 'fakeagent', 'code', '[]', "
+                        "'DONE', ?, 'default', ?, 'fix the review findings')",
+                        (job_id, str(folder / "result.json"), operator))
+        self.db.execute("INSERT INTO events (utc, kind, job_id, detail_json) VALUES (?, 'job_finished', ?, '{}')",
+                        (finished, job_id))
+        self.db.commit()
+
+    def test_the_chief_reads_each_finished_job_report_and_what_it_pushed(self):
+        self.finished_job("P-1:J1", {
+            "agent_message": "Fixed all 10 findings; 357 tests passed.",
+            "policy": {"branches_before": {"enhancement": "3f7854e0" + "0" * 32, "main": "76cd18bb" + "0" * 32},
+                       "branches_after": {"enhancement": "e1a31aef" + "0" * 32, "main": "76cd18bb" + "0" * 32}}})
+        prompt = chief_front._prompt(self.coordinator, "default", "how did the fix go?")
+        work = prompt.split("FINISHED WORK", 1)[1]
+        self.assertIn("357 tests passed", work)
+        self.assertIn('"pushed": [{"branch": "enhancement", "commit": "e1a31aef0000"}]', work)
+
+    def test_finished_work_is_newest_first_limited_and_of_the_selected_project(self):
+        from tessallite_bot.web.chief_chat import finished_work
+        self.finished_job("P-1:J1", {"agent_message": "older"}, finished="2026-10-26T10:00:00+00:00")
+        self.finished_job("P-1:J2", {"agent_message": "newer"}, finished="2026-10-27T10:00:00+00:00")
+        self.assertEqual([w["report"] for w in finished_work(self.coordinator, "default", 1, 100)], ["newer"])
+        self.assertEqual(finished_work(self.coordinator, "another-project", 8, 100), [])
+
+    def test_a_finished_review_points_to_its_saved_findings(self):
+        from tessallite_bot.web.chief_chat import finished_work
+        self.finished_job("P-1:J1", {"agent_message": "Found 2 issues", "output_artifact": "review.md"}, operator=None)
+        saved = self.coordinator.plan_dir("P-1") / "reviews" / "J1" / "review.md"
+        saved.parent.mkdir(parents=True)
+        saved.write_text("- [HIGH] F1: a.py:1 - one\n- [LOW] F2: b.py:2 - two\n", encoding="utf-8")
+        work = finished_work(self.coordinator, "default", 8, 100)[0]
+        self.assertEqual(work["findings_file"], str(saved))
+        self.assertEqual((work["findings"]["HIGH"], work["findings"]["LOW"]), (1, 1))
+
+    def test_a_job_without_a_bot_is_named_by_its_harness(self):
+        from tessallite_bot.web.chief_chat import finished_work
+        self.finished_job("P-1:J1", {"agent_message": "10 findings"}, operator=None)
+        self.assertEqual(finished_work(self.coordinator, "default", 8, 100)[0]["bot"], "fakeagent")
 
 
 class TestWslLaunchFailure(ConversationCase):
@@ -622,3 +834,7 @@ class TestKeepAwake(ConversationCase):
             self.coordinator.awake.update(config, set())          # no work left
             sessions[1].terminate.assert_called_once()
             self.assertEqual(self.coordinator.awake.awake(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

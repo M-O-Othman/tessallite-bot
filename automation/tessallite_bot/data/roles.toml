@@ -48,6 +48,47 @@ write_specification = "Write a specification"
 write_plan = "Write a plan"
 analyse_requirements = "Analyse requirements"
 
+# Every job with a worktree gets a scratch folder of its own, next to it, removed when the job
+# ends; temporary files point there (TMPDIR).  Told to the agent in every such job; {scratch} is
+# the folder's path.
+[workspace]
+scratch_note = """
+Scratch folder for this job: {scratch}
+Keep temporary files, pip/uv/npm caches, test work directories and test-container data there
+(TMPDIR already points to {scratch}/tmp), never in /tmp, your home directory or the worktree.
+It is removed when this job ends: keep nothing there that the next job needs.
+"""
+# Given to every agent call: fixers, reviewers (GPT included) and the Chief of Staff
+agent_rules = """
+Work alone. Do not create, start or use subagents, sub-tasks, background agents, parallel
+agents or any other agent sessions, and do not create or switch to other git worktrees or
+clones. Do all of this task yourself, in this working directory, in this one session.
+
+Tests: prove each fix by running a test for the issue, but do not add that test to the
+project's test suite unless the issue could come back through an ordinary later edit of the
+code as it is after your change.  A test you keep proves real behaviour, once.  Never add
+ceremonial or theatrical tests: asserting constants, prompt or configuration wording, page
+markup, that a function exists, or what a mock was told to return; repeating what an existing
+test covers; testing a defect the new code can no longer produce.  No bug numbers, review ids,
+dates or narrative history in test names or comments.  A reviewer reports a missing test only
+under the same rule, and reports a ceremonial or duplicate test as a finding to remove.
+"""
+
+# The action each routine step adapter needs from the member who carries it out, and who that is
+# ("chief": the Chief of Staff; "bot": the Bot the loop gives it to).  A routine whose step needs
+# an action its executor's roles do not hold is refused when the settings load.
+[step_actions.chief_merge]
+action = "merge"
+executor = "chief"
+
+[step_actions.chief_of_staff]
+action = "register_outcome"
+executor = "chief"
+
+[step_actions.fixer_bot]
+action = "address_findings"
+executor = "bot"
+
 [roles.chief_of_staff]
 label = "Chief of Staff"
 description = "The manager: plans, assigns and moves work, answers members' questions, keeps the owner informed."
@@ -73,7 +114,17 @@ connect to a stack that is already deployed there (other members' stacks, demos)
 starting, list what is running (docker ps, ss -ltn) and choose ports no running container or
 process uses, a unique project name (docker compose -p) and your own volumes and networks.
 When testing ends, pass or fail, remove your stack with its containers, volumes and networks,
-and say in your report what you deployed and that it was removed."""
+and say in your report what you deployed and that it was removed.
+Test what you changed, not everything: run the focused tests, meaning the tests of the code you
+changed and of its direct callers and consumers, and the tests you added. Do not run full test
+suites or whole CI jobs unless the change carries a risk focused tests cannot cover: a shared
+module many services import, a database migration or schema change, a security, tenant or
+row-security boundary, configuration, build or dependency changes, or a change across several
+services. When you run a full suite, name in your report the risk that required it. To show a
+failure is not yours, run only that failing test on the base commit, not the whole suite.
+Every review finding within your branch's task is yours to fix, whatever its severity; MEDIUM and
+LOW findings do not block a merge, but they are not optional. Record a finding outside the task in
+the issue tracker as out of scope for the branch, with the reason, instead of fixing it there."""
 
 [roles.reviewer]
 label = "Reviewer"

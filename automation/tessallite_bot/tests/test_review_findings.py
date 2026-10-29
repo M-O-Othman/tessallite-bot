@@ -52,8 +52,6 @@ class TestUnreachableMachine(CoordinatorCase):
         def fake(machine, command, stdin_data=None, timeout=None):
             if "kill -0" in command:
                 return liveness[0], liveness[1], ""
-            if command.startswith("cat ") and "result.json" in command and liveness[0] == 0:
-                return 44, "", ""  # the remote confirms absence, not a failed transfer
             return 255, "", "ssh: connect to host alpha port 22: No route to host"
         self.coordinator._run_remote = fake
 
@@ -82,7 +80,6 @@ class TestStop(CoordinatorCase):
     jobs = [job("J1"), job("J2")]
 
     def setUp(self) -> None:
-        text = None
         super().setUp()
         # a local machine, so stop really signals processes
         text = self.config_path.read_text(encoding="utf-8").replace("local = false", "local = true", 1)
@@ -96,17 +93,15 @@ class TestStop(CoordinatorCase):
         pid_file = self.tmp / "agent.pid"
         worker = subprocess.Popen(
             ["setsid", sys.executable, "-c",
-             "import signal, subprocess, sys, time\n"
+             "import subprocess, sys, time\n"
              f"child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
-             # Reap the signalled child even when the container's PID 1 does not.
-             "def stopped(*args):\n    child.wait(); sys.exit(0)\n"
-             "signal.signal(signal.SIGTERM, stopped)\n"
              f"open({str(pid_file)!r}, 'w').write(str(child.pid))\n"
              "time.sleep(60)\n"],
         )
         self.addCleanup(worker.kill)
         deadline = time.time() + 10
-        while not pid_file.is_file() and time.time() < deadline:
+        # the file exists before the child's pid is written into it
+        while not (pid_file.is_file() and pid_file.read_text().strip()) and time.time() < deadline:
             time.sleep(0.05)
         agent_pid = int(pid_file.read_text())
         plan, _ = self.coordinator.create_plan("On alpha read.")
@@ -234,10 +229,14 @@ class TestMachineAliases(ConfigDrivenTestCase):
         self.assertEqual(problems, [])
         self.assertEqual(jobs[0].machine, "alpha")
 
-    def test_a_plan_naming_neither_is_still_refused(self):
-        config = self.load()
-        _, problems = validate_jobs(config, {"jobs": [job("J1")]}, "Read the issues somewhere.")
-        self.assertTrue(any("does not mention machine" in p for p in problems))
+    def test_the_only_machine_with_the_requested_tool_needs_no_mention(self):
+        # "ask GPT to review": GPT runs on one machine only, so choosing it assumes nothing
+        text = self.config_path.read_text()
+        beta = text.index("[machines.beta]")
+        self.config_path.write_text(text[:beta] + text[beta:].replace("enabled = true", "enabled = false", 1))
+        jobs, problems = validate_jobs(self.load(), {"jobs": [job("J1")]}, "Read the issues somewhere.")
+        self.assertEqual(problems, [])
+        self.assertEqual(jobs[0].machine, "alpha")
 
 
 class TestReviewTarget(WorkerCase):

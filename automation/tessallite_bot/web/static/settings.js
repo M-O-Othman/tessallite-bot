@@ -271,6 +271,16 @@ function pageActions(page, container) {
   container.appendChild(out);
 }
 
+// sections in the file the program does not read: they look like settings but change nothing
+function ignoredNotice() {
+  const names = state.ignored_sections || [];
+  if (!names.length) return '';
+  return `<div class="notice">The settings file has ${names.length === 1 ? 'a section' : 'sections'} the
+    program does not read, so ${names.length === 1 ? 'it has' : 'they have'} no effect:
+    ${names.map(n => `<span class="mono">[${esc(n)}]</span>`).join(', ')}. Remove ${names.length === 1 ? 'it' : 'them'}
+    under Advanced, or move the values to the section that now holds them.</div>`;
+}
+
 async function show() {
   const { page: pageId, name } = route();
   if (pageId === 'access' || !state) { showAccess(); return; }
@@ -288,7 +298,7 @@ async function show() {
   main.innerHTML = `<div class="entry-head"><h1 style="font-size:22px;margin:0 0 6px">${esc(page.title)}</h1>
     <a class="btn btn-primary" href="#setup${SETUP_STEP[page.id] ? '/' + SETUP_STEP[page.id] : ''}">Run the Setup Wizard</a></div>
     <p class="page-intro">${esc(page.intro)}</p>
-    <p class="card-sub mono">${esc(state.source)}</p>`;
+    <p class="card-sub mono">${esc(state.source)}</p>${ignoredNotice()}`;
   pageActions(page, main);
   if (page.raw) { await renderAdvanced(main); return; }
   for (const section of page.sections || []) {

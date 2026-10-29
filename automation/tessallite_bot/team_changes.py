@@ -25,43 +25,6 @@ __all__ = ["departure", "hand_on"]
 OPEN_TASKS = ("QUEUED", "ASSIGNED", "RUNNING", "BLOCKED")
 
 
-def recover_placements(coordinator: "Coordinator") -> None:
-    """Recover baseline handovers from the job's own recorded team change.
-
-    Old hand_on changed placement but left machine_intent unchanged. Its task
-    history identifies the authorized replacement; current configuration must
-    still agree with the exact Bot, machine and harness before adopting it.
-    """
-    db, config = coordinator.db, coordinator.config
-    retired = team_names.retired(db)
-    for row in db.execute("SELECT * FROM jobs WHERE placement_json IS NULL AND operator IS NOT NULL").fetchall():
-        bot = config.operators.get(row["operator"])
-        if (bot is None or bot.machine != row["machine"]
-                or row["agent"] not in config.operator_harnesses(bot)):
-            continue
-        task = task_ledger.by_source(db, "job:" + row["id"])
-        if not task or task["source_type"] != "job":
-            continue
-        history = db.execute("SELECT detail_json FROM work_task_history WHERE task_id=? "
-                             "AND actor='team change' ORDER BY id DESC LIMIT 1", (task["id"],)).fetchone()
-        if history is None:
-            continue
-        try:
-            detail = json.loads(history["detail_json"])
-        except ValueError:
-            continue
-        if not isinstance(detail, dict) or detail.get("owner") != bot.name or detail.get("executor") != bot.name:
-            continue
-        leaving = next((key for key, name in retired.items()
-                        if detail.get("progress") == f"Handed over from {name}, who left the team"), None)
-        if leaving is None or leaving == bot.name:
-            continue
-        evidence = {"from": leaving, "operator": bot.name, "machine": bot.machine,
-                    "agent": row["agent"], "history_task": task["id"]}
-        db.execute("UPDATE jobs SET machine_intent=?, placement_json=? WHERE id=? AND placement_json IS NULL",
-                   (bot.machine, json.dumps(evidence), row["id"]))
-
-
 def _load(coordinator: "Coordinator") -> dict[str, int]:
     rows = coordinator.db.execute(
         "SELECT operator, COUNT(*) n FROM jobs WHERE state IN ('QUEUED','RUNNING') AND operator IS NOT NULL "
@@ -129,11 +92,8 @@ def hand_on(coordinator: "Coordinator", plan: dict[str, Any], loop: "LoopDriver 
     with coordinator._lock:
         for move in plan["moves"]:
             bot = config.operators[move["to"]]
-            harness = config.operator_harness(bot)
-            evidence = json.dumps({"from": bot_id, "operator": bot.name, "machine": bot.machine, "agent": harness})
-            db.execute("UPDATE jobs SET operator=?, machine=?, machine_intent=?, agent=?, placement_json=? "
-                       "WHERE id=? AND state='QUEUED'",
-                       (bot.name, bot.machine, bot.machine, harness, evidence, move["job"]))
+            db.execute("UPDATE jobs SET operator = ?, machine = ?, agent = ? WHERE id = ? AND state = 'QUEUED'",
+                       (bot.name, bot.machine, config.operator_harness(bot), move["job"]))
         for item in plan["tasks"]:
             task_ledger.change(db, item["task"], owner=item["to"], executor=item["to"],
                                progress=f"Handed over from {plan['name']}, who left the team",

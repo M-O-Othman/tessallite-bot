@@ -1,3 +1,512 @@
+## FIXED (2026-10-29): the Chief in the chat could not tell a working merge from a stalled one
+
+- 13:25 the owner asked what happened to the merge of issue-group-13-EVIDENCE; the Chief
+  said it was "still marked running, awaiting the merge tool's result". The merge agent was
+  working (26 minutes in, focused tests running, 6 failures being checked against the base
+  commit), but the chat's facts carried only the run's state.
+- Fixed: the merge records where its log is (`merge_log`), and `chief_merge.in_progress`
+  puts each attended merge's start, last log time and latest meaningful lines in the Chief's
+  facts (`[merge_activity]` in `data/loop_prompts.toml`). Guard:
+  `test_the_chief_in_the_chat_sees_what_its_running_merge_is_doing`.
+
+## FIXED (2026-10-29): a merge died an hour in on a prompt written for newer code
+
+- 16:15: the issue-group-13-EVIDENCE merge (started 15:17 on aa44252) failed with
+  `KeyError: 'progress_file'` and was released to start again. e1ec319 was committed while it
+  ran; its loop_prompts.toml added the `{progress_file}` placeholder, the running service read
+  the changed file at once (content files reload on change), and the old code rendered the
+  repair prompt without that value. An hour of merge work was lost.
+- Fixed: `content.pin_code` pins the commit the service runs (service_state.record_running);
+  while the checkout is that commit a changed file is read at once, but once a newer commit is
+  checked out the service keeps what it read until it restarts onto it. Shipped data files are
+  read at start. Guard:
+  `test_a_file_committed_for_newer_code_waits_for_the_restart_and_an_edit_does_not`.
+
+## FIXED (2026-10-29): the Chief in the chat could not follow a running merge
+
+- The owner asked about the merge of issue-group-13-EVIDENCE; the Chief answered from the
+  merge log's last lines, which were Issue Hub command help, and could not say what the merge
+  had done. Reviews and fixes report STEP lines that go on their task; the merge ran as a
+  direct agent call with no job, so its task never got steps and the chat saw only the log.
+- Fixed (owner: follow the merge as a task): the chief_merge prompt has the Chief append a
+  STEP line to a progress file as it finishes each step; `in_progress` gives the chat those
+  steps, and the merge records them on the merge step's task when it answers. Guards:
+  `test_the_chief_in_the_chat_sees_what_its_running_merge_is_doing`,
+  `test_the_merge_reports_its_steps_on_the_merge_task`.
+
+## FIXED (2026-10-29): the tessallite loop merged 9 branches in 3.5 days
+
+Measured from the loop's records, 26-29 Oct: 98 branch reviews, 73 fix rounds, 9 merges;
+252 h queued for a review, 292 h in fix rounds; 33 reviews and 362 h after a branch had first
+converged. Causes and outcome:
+
+- Converged branches reviewed again: a merge conflict sent the branch to a fixer, who merged
+  the integration branch in, and the branch was reviewed again, often finding HIGHs in the
+  absorbed code; OPTIMIZER converged three times. Removed with the attended merge (28 Oct)
+  and the Chief finishing merges itself (aa44252); no such review since 28 Oct 16:00.
+- An out-of-scope finding never cleared: the fixer registered it as another group's work, the
+  next review reported it again, and the Chief sent the branch back (DRILL-REST: F7 and F8 for
+  six rounds, four of them pushing only notes). Fixed: `OUT_OF_SCOPE:` lines are kept in the
+  run and the next review does not count them; small ones are fixed; CI and test-fixture
+  problems are always fixed on the spot. Guard:
+  `test_a_fix_round_hands_on_its_out_of_scope_findings_and_its_handout`.
+- Fixers rotated without context: the next fixer now gets the previous fixer's whole session
+  handout and is told to trust it, not to verify or explore again.
+- Open, not changed: 23 of 148 review jobs and 52 of 177 fix jobs stopped without a result
+  (provider usage limits, an unsupported model name on 26 Oct, timeouts, machine alex
+  unreachable); 5 commits were reviewed to completion twice. The integration gate (merges wait
+  for a trusted integration branch) stays as the owner's safety rule.
+
+## FIXED (2026-10-29): a merge that needed one more file went to the owner as ten contradictions
+
+- 14:52: Elkabeer resolved issue-group-23-OPTIMIZER's 10 conflicts and added
+  `0276_merge_optimizer_period.py`, the migration that joins the two branches' migration heads.
+  The prompt said "change no other file" and `_check` refused any unlisted file, so software
+  rejected the merge, and `attend` posted the rejection as a "contradiction" on every conflicted
+  file: the owner saw a list of conflict files instead of a question.
+- Fixed (owner: Elkabeer does the merge himself, as if the owner had asked it): the Chief may
+  change a file the merge needs when it names it in `also_changed` with why; a check problem
+  goes back to the Chief for `merge_repair_rounds` repairs; a problem left after them posts the
+  `unfinished` card, which names the problem. Guards:
+  `test_a_file_the_merge_needs_is_added_when_the_chief_names_it`,
+  `test_the_chief_repairs_what_the_check_found_and_the_merge_completes`,
+  `test_an_unfinished_merge_names_its_problem_not_contradicting_files`.
+
+## FIXED (2026-10-29): a reconciled merge was refused for the files it was asked to reconcile
+
+- 12:59: Elkabeer reconciled group-32-issue-intervension (8 conflicts, 29 files checked,
+  focused suites passing), and software refused it: "files outside the conflicts changed",
+  listing files both sides had changed that git merged cleanly. `chief_merge.attend` removed
+  the reconcile files from the guarded set, and `_check` then counted every unguarded file
+  that was not conflicted as added. Introduced with `chief_reconciles_deep` (e338bc0).
+- Fixed: `_check` takes the reconcile files and counts neither them as added. Guard:
+  `test_a_file_both_sides_changed_cleanly_may_be_reconciled_and_needs_its_tests` (fails on
+  the old check).
+
+## FIXED (2026-10-29): the owner could answer a Bot's question only with the Chief's options
+
+- Faza3's F12 question offered A or B; the owner's answer was neither (union the predicate
+  variants into one pocket up to the row limit), and nothing carried free words to the Bot.
+- Fixed: the Chief's `answer_fixer_question` action drafts the owner's answer on a card; "Send
+  it" continues the waiting run with it (`chief_actions._fixer_answer_card`). Guard:
+  `test_the_owners_own_words_reach_the_fixer_after_they_confirm_them`.
+
+## FIXED (2026-10-29): Bots on remote machines did not find tools in ~/.local/bin
+
+- At 02:54 Faza3 on cleo reported "the `issue` CLI is not installed", so no Issue Hub record
+  was updated. It is installed at `/home/oz/.local/bin/issue`, but the worker starts through
+  a non-login SSH command (`coordinator._start_command`) whose PATH lacks `~/.local/bin`
+  (cleo's `.profile` adds it only for login shells).
+- Fixed: a machine's `path_prepend` folders go before PATH for both launch kinds; cleo has
+  `path_prepend = ["/home/oz/.local/bin"]`. Guard: `tests/test_worker_start.py`.
+
+## FIXED (2026-10-29): the stop test could read the agent's pid file before it was written
+
+- `TestStop.test_stop_ends_the_worker_and_the_agent_it_started` failed once in a full parallel
+  run and passed alone: it waited only for `agent.pid` to exist, and the child creates the file
+  before writing the pid. Fixed: the test waits until the file holds the pid.
+
+## CHANGED (2026-10-29): the Chief of Staff reconciles deep merge conflicts itself
+
+- Owner, 29 Oct: Elkabeer reconciles a deep conflict, keeping both sides' intents, and asks
+  the owner only when both cannot hold together (`chief_reconciles_deep` in
+  `data/loop_prompts.toml`; prompts `chief_merge_reconcile` and `chief_merge_deep_owner`).
+  Tests are required for every file it rewrote, including ones git merged without a conflict.
+  The five branches waiting since 05:10 on linuxOX were sent back to it.
+
+## OPEN (2026-10-29): decision cards stay open after their subject is settled
+
+- linuxOX has 24 open cards from 26-28 Oct whose subject no longer waits: "Switch on the
+  tessallite loop?" (it is on), two copies of nine "Add <branch> to the tessallite loop?" cards
+  (every branch is in the loop), and two cards about alex being unreachable. Nothing retires a
+  card when what it asks about is settled another way (`conversation.resolve` is only called
+  by its own button). Not fixed yet; the owner decides whether to retire such cards.
+
+## FIXED (2026-10-29): one merge card per deep file flooded the chat; the Chief could not see them
+
+- Between 04:48 and 05:10 five converged branches met deep conflicts merging into
+  integration-work, and the Chief posted 28 decision cards, one per file
+  (`merge_owner.ask_files`). Asked about them at 06:30, the Chief said the records omitted the
+  conflict details: the facts held file names only, and the whole facts text was cut at a
+  hard-coded 16000 characters (`web/chief_front.py`), with the merge decisions near its end.
+- Fixed: one card per branch listing every deep file with its notes; buttons let the Chief
+  reconcile both sides in the merge (`merge_owner.reconcile`, `chief_merge` with
+  `merge_reconcile`, prompt `chief_merge_reconcile`), keep one side for every file
+  (`choose_all`) or send the branch back. The notes are kept on the run and are in the Chief's
+  facts; what waits for the owner comes first in the facts, and the cut lengths are
+  `[facts] recorded_chars` and `routine_chars` in `data/chief_prompts.toml`. The open cards on
+  linuxOX were regrouped by `deploy/migrations/2026-10-29-one-merge-card-per-branch.py`.
+  Guards: `test_the_owner_keeps_a_side_and_the_chief_merges_without_a_review`,
+  `test_the_owner_lets_the_chief_reconcile_the_deep_files_in_the_merge`,
+  `test_a_deep_file_the_owner_lets_the_chief_reconcile_is_merged_once_its_tests_pass`.
+
+## FIXED (2026-10-29): a fixer's question card showed its STEP lines, not the question
+
+- At 02:54 Faza3's question on issue-group-22-DRILL-REST reached the owner as
+  "l or configure the `issue` CLI ..." followed by 15 STEP lines: the card showed the last 1200
+  characters of the fixer's message, and the STEP report (added 28 Oct) comes last. The Chief's
+  facts did not list fixers' questions at all, so at 04:28 it said the question was missing.
+- Fixed: `loop_questions.asked()` drops STEP lines (they are recorded on the task) before the
+  card and the facts take the end of the question (`owner_question_chars` in
+  `data/loop_prompts.toml`); `loop_questions.waiting()` puts the open questions in the Chief's
+  facts. Guard: `test_the_owner_and_the_chief_see_the_question_not_the_step_lines_after_it`.
+
+## FIXED: the web tests used the live service's state folder for their test machine
+
+`tests/test_web.py` gave its `localtest` machine no `remote_state_dir`, so it defaulted to
+`~/.local/share/tessallite-bot`, the state folder of the service running on the same computer.
+Test jobs wrote their folders there (six `T-...` job folders found in the live folder) and every
+test shared the live service's machine lock; with the suite in parallel, two tests contended
+for that lock and one failed now and then. Fix: the test machine's state folder is in the test's
+own temporary folder; the left-over test folders were removed.
+
+## FIXED: merged branches stayed in the live network
+
+`web/static/live-network.js` drew every branch's newest routine run, a finished (merged) one as a
+dimmed tile, so the network kept growing with branches no longer in the loop. Fix: it draws only
+branches still in a routine.
+
+## FIXED: the live network showed a changed tool as it was when the run started
+
+`operations._scenario_run` took a step's adapter and label from the tool contract pinned in the
+run's snapshot, while the loop driver runs the tool as configured now. After the 28 Oct migration
+(`integration_merge` from `git_merge` to `chief_merge`), a branch being merged by the Chief of Staff
+was drawn without its merge connection and read "Waiting for its review". Fix: the feed uses the
+configured tool; the pinned contract only for a tool no longer configured.
+
+## FIXED: a restart asked while paused dropped the pause
+
+`service_state.request` replaced a pause with the restart request, and the restart cleared it, so
+the service came back working. `setup.sh` step 9 asks for a restart whenever the checkout has new
+code; on VM 1 (28 Oct) this would have started routine steps on settings not yet migrated. Fix: a
+restart asked while paused restores the pause once it is fulfilled (`service_state._restarted`).
+
+## FIXED: the 28 Oct settings migration could leave "trusted" without a severity guard
+
+`deploy/migrations/2026-10-28-attended-merge.py` moved `trusted` out of `clean_outcomes` but added
+it to `approving_outcomes` only when that list was exactly `["ready_to_merge"]`. A routine with
+another approving outcome (the sample seed's `["ready"]`, linuxOX `workday_loop_seed`) then let
+the Chief of Staff answer `trusted` with HIGH findings open. The same migration chose the steps
+that get the review test rule by their wording, so it put the rule on two fixer steps and missed
+reviews whose task does not mention tests; and joined it without a full stop. Fix: the lists are
+edited as lists; the rule goes on every step whose tool is a review (adapter `gpt_bridge`) and
+off every other step. The shipped seed and the VM 1 template were brought to the migrated form
+(the template's `tessallite_loop` lacked `converging`).
+
+## FIXED: ending a job could stop another run of the same job id
+
+`worker.py` marked a job's processes with `TESSALLITE_BOT_JOB=<plan>:<job>` and stopped every
+process with that marker when the job ended (`job_sweep.stop_marked`). Plan ids are dated
+(`T-YYYYMMDD-NNN`), so two controllers using one machine, or two runs of one job, share the
+marker and one run's end stops the other's agent. Found when the tests ran in parallel: agents
+of other tests were killed (exit -15). Fix: the marker carries a per-run id.
+
+## FIXED: the test suite took over five minutes
+
+Every state database commit in the tests waited for a disk flush (the test folders were on
+disk), and the suite carried ceremonial and duplicate tests. Fix: `tests/conftest.py` keeps
+test folders in `/dev/shm`; ceremonial, duplicate and cannot-regress tests removed; the suite
+runs in parallel (`pytest-xdist`, `-n auto` in `pyproject.toml`): about 22 s for 396 tests.
+
+## FIXED: a Chief of Staff decision step with no review report fails instead of deciding
+
+On VM 1 (28 Oct 17:35) the owner made `branch_queued` of `tessallite_bot_loop` a Chief of Staff
+decision. `loop_adapters.decide` required a review report on the run and raised without one, so a
+newly enrolled branch failed its first step; this lane put the step back on the review at 17:47,
+which undid the owner's change on the Automation page. Fix: the decision stands on the branch's
+latest review task while no fix task has pushed to the branch since, in this run or an earlier
+run of the routine (`loop_adapters.current_review`); an earlier run's review travels with the run
+to the next steps. A routine need not review: without a standing review the Chief of Staff decides
+by the step's task. The merge step merges the branch as the run last recorded it (its review, its
+fix's push, or its enrolment) and refuses when another lane pushed since (`loop_git.BranchMoved`).
+The owner's change was restored.
+
+## FIXED: the Chief of Staff could not draw a saved routine again
+
+The chat drew a routine only as a proposal (`design_routine`, with Save, Change and Discard).
+Asked to show a saved routine, the Chief of Staff had no way to draw it. Fix: action
+`show_routine` draws the saved routine as it is now.
+
+## FIXED: agents started subagents, each in a worktree of its own
+
+On 28 Oct the fixers' Codex and Claude sessions started subagents, and each subagent worked in an
+isolated worktree of its own: work outside the job's worktree, more disk and more provider use.
+Nothing told an agent to work alone, and both harnesses allow subagents by default (Codex feature
+`multi_agent`, Claude Code tool `Agent`). Fix: every agent call gets `[workspace] agent_rules`
+(`data/roles.toml`): the worker adds it to every job prompt (fixes and GPT reviews,
+`worker.py`), `harness_limits.run_chief` to every Chief of Staff call; the shipped Codex harness
+runs with `--disable multi_agent` and Claude Code with `--disallowedTools=Agent`; the 28 Oct
+migration adds both to a live settings file.
+
+## FIXED: job worktrees and the harnesses' own files filled the disk
+
+On 28 Oct cleo's `/work` was 96% full with 42 GB in one Bot's `scratch` folder: the project rules
+told every fixer to keep temporary files, caches and test-container data in `../scratch`, shared
+by all of the Bot's jobs and never emptied. Fix: each job gets `scratch/<plan>_<job>` (TMPDIR
+points there, the agent is told its path, `data/roles.toml` `[workspace]`), removed when the job
+ends (`job_sweep.remove_scratch`); older entries are swept after `kept_worktree_hours`; the
+project rules name the job's folder.
+On 28 Oct `/media/oz/work` was 99% full: 16 GB of finished fix worktrees on linuxOX
+(`worktrees/bots/*/P-*_J1`, one full Tessallite checkout each, 41 of them). 16 were stopped by
+files a test container wrote as root: `git worktree remove` failed with "Permission denied", git
+kept its record, and `job_sweep.remove_orphaned_worktree` then refused because git still knew the
+worktree (it assumed git drops its record first; it does not). One finished job left untracked
+files, which git refuses without `--force`. Worktrees kept for unsaved work (a 22 MB patch over
+`wip_patch_max_bytes`) or left without a result were never reclaimed. Codex's own
+`~/.codex/thread_history_1.sqlite` (2.2 GB) and Claude Code's `~/.claude/projects` grew with
+every job. Fix: `worker.py` saves a finished job's leftovers to `wip.patch` and then removes the
+worktree; `job_sweep.remove_left_worktree` removes a folder git accepted removing (or that git
+dropped) through `leftover_cleanup_image`, then prunes git's record; `sweep_kept_worktrees`
+removes kept worktrees after `[worker] kept_worktree_hours` (48) at the next job on the machine;
+the shipped Codex and Claude harnesses run with `--ephemeral` and `--no-session-persistence`.
+
+## FIXED: a converged branch that conflicts is sent through fixes and full reviews again
+
+`merge_into_integration` is a plain git merge by the controller; a conflict goes to
+`resolve_conflicts`, a fixer on the full fix instruction (`loop_adapters.start_fix`,
+`data/loop_prompts.toml` `fix_conflict`), which also works on the report's MEDIUM findings, and
+then to `branch_queued`, a full review. The re-review waited up to 4 h, the integration branch
+moved, and the merge conflicted again: OPTIMIZER 3 times, FIELDLIST 2 times (26-27 Oct). The
+re-review also measured the integration branch's merged code as the branch's own change and
+reported other branches' findings against it. Fix (owner's decision, 28 Oct;
+docs/decisions/questions/questions_merge-flow.md): the Chief of Staff attends every merge
+(`chief_merge.py`); a straightforward conflict it resolves and tests, a deep one goes to the
+owner (`merge_owner.py`); no full review of a converged branch; the merged branch's MEDIUM and
+LOW records go to the integration fixer, and the integration branch is trusted only once
+converged. `resolve_conflicts`, `fix_conflict` and `loop_git.merge_into` are gone.
+
+## FIXED: a routine can give a step to a role that does not allow it
+
+`data/roles.toml` gives `merge` to the Chief of Staff only, but the routine's `resolve_conflicts`
+step tells a fixer to merge the integration branch. Roles guide by prompt only; nothing checks a
+step's tool against the roles of the member who runs it. Fix: `data/roles.toml` `[step_actions]`
+names the action each step adapter needs and who carries it out; `roles.check_steps` refuses a
+routine that breaks it when the settings load. Merges are the Chief of Staff's (`chief_merge`).
+
+## FIXED: asking the Chief of Staff to retry held branches offers buttons that always fail
+
+`data/chief_prompts.toml` describes `enrol_branch` as the way to retry a blocked run, but a
+branch whose run is queued (held by a provider limit) is refused as "already active"; there is
+no action that clears `hold_until`. Seen 28 Oct: two rounds of nine failing cards. Fix: the
+Chief's facts list `held_runs`; its action `retry_held` offers them on a card and **Retry now**
+clears the holds (`scenario_runs.clear_holds`); `enrol_branch` is described for stopped runs only.
+
+## FIXED: a run held by a provider limit waits although another Bot could take it
+
+`LoopDriver._acceptor` (`loop_driver.py`) refuses a run with a future `hold_until` before it
+looks for a free Bot. Holds recorded before `harness_limits.py` (27 Oct) kept nine runs waiting
+until 2 Nov although the limit had ended; they were cleared by hand on 28 Oct. Fix:
+`LoopDriver._hold_bypassed` lets a held fix go when a Bot has a harness no limit holds, and a held
+Chief of Staff step when one of its harnesses is free; the in-memory pause after a hold is
+`harness_switch_retry_seconds`, not the whole limit.
+
+## FIXED: a machine that cannot receive jobs keeps being given them
+
+On 28 Oct alex's WSL stopped answering (`0x8007274c`); from 12:57 to 13:22 the loop sent a fix
+there about every 3 minutes, each failed delivery used one of that branch's provider or machine
+error retries (`max_transient_attempts`), and the branches were tried one after another. Fix: a
+machine error uses none of the branch's retries; `machine_fault_limit` failed deliveries in a row
+set the machine aside for `machine_set_aside_seconds` (`LoopDriver._machine_failed`), its Bots
+get no fixes meanwhile, and the Chief of Staff tells the owner once.
+
+## OPEN: fix rounds can add more blocking findings than they remove
+
+On VM 1 (28 Oct) each fix round of `bot-integration` added about 960 lines, and the review after
+the second round found 4 HIGH (2 before), three of them in the module the fix created. No limit
+applies to fix rounds for blocking findings. Questions for the owner:
+docs/decisions/questions/questions_fix-convergence.md.
+
+## FIXED (2026-10-28): every merge was handled twice
+
+- On VM 1 at 14:07 the merge of `enhancement` into `bot-integration` recorded "enhancement merged;
+  waiting for review" twice. `loop_driver._run_threaded` applies a merge's consequences (untrust
+  the integration branch, open or extend the batch, queue its review) before the step is recorded,
+  so a crash cannot leave it trusted; `_finish` then applied them again. The batch had a guard
+  against the second pass (`merge_batch.note_merge`), the trust record did not.
+- Fixed: `_finish(..., handled=True)` for a merge skips the second pass. Guard:
+  `tests/test_merge_batch.py` `test_a_merge_untrusts_the_integration_branch_once` (fails without
+  the fix). Tier: T1.
+
+## FIXED: a settings section the program does not read was accepted without a word
+
+`config.load` reads only the sections it knows and ignores any other top-level table, so a
+leftover or misspelt section stayed in the file looking as if it had effect (the live file has a
+`[gpt]` table nothing has read since review harnesses moved to `[agents.<id>]`). Owner, 27 Oct:
+warn. Fix: `Config.ignored_sections` (against `config.KNOWN_SECTIONS`); every Settings page shows
+them in a notice, `/api/settings` returns them and the service prints them at start.
+
+## FIXED: a settings file changed outside the service waited for a restart
+
+Only a save through the service applied at once; a restored backup or an edit by hand needed a
+restart, and VM 1's restarts were done by killing the process. Fix: `config_watch.refresh` before
+every scheduler pass and every Chief of Staff action (modification time and size); an invalid
+file keeps the running settings and is recorded once; the Chief of Staff's `reload_settings`.
+
+## FIXED: a usage limit on one harness stopped the whole team for days
+
+VM 1's Bots and its Chief of Staff all used one Codex account; from 27 Oct it was out of usage
+until 2 Nov, and every fix and decision waited, although the Bots allow Claude too. Fix:
+`harness_limits.py` records a refused harness per machine until the provider's time; fixes move
+to the Bot's next allowed harness and the Chief of Staff to `[planner] fallback_agents`.
+
+## FIXED: restarting the service meant killing it
+
+A deployment pulled new code but kept running the old one until someone killed the process, and
+only while no job ran. Fix: `service_state.py` (drain, pause, resume; the service records the
+commit it runs), `tessallite-bot service`, `/api/service`, the Chief of Staff's `pause_work` and
+`resume_work`; VM 1's `setup.sh` asks for a clean restart when the checkout moved on. The restart
+ends uvicorn from inside, not by a signal: a SIGTERM exit (status 143) is not restarted by
+systemd's `Restart=on-failure`.
+
+## FIXED: the VM 1 configuration template no longer loaded
+
+`deploy/oracle-vm1/config.template.toml` still set `[chief].role`, which the program refuses since
+the Chief of Staff's role became fixed (69e8bd2). The live VM 1 file had lost the key through a
+settings save, so nothing showed it, but a fresh install (setup.sh step 6 copies the template)
+would not have started. Nothing loaded the shipped templates. Fix: the key is removed;
+`test_setup.TestShippedConfigurations` loads `config.example.toml` and every
+`deploy/*/config.template.toml`.
+
+## FIXED (instruction): fixers were told MEDIUM and LOW findings were optional
+
+The fix prompt said "Fix every CRITICAL/HIGH finding ... Fix lower findings when the fix is small
+and safe", so minor findings were often left: of 194 loop-registered Hub records on 27 Oct, 105
+were open, about 60 of them MEDIUM/LOW on branches already merged. The owner's rule: every finding
+within the branch's task is addressed; MEDIUM and LOW only do not block the merge. Fix: the fix
+prompt and the fixer role say so; out-of-scope findings are recorded as such in the tracker.
+Follow-up (owner's choices): a fix job is given the open records near its work, including merged
+branches' (`issue_hub.open_records`); the integration branch's minor findings are fixed while it is
+trusted (`trusted_with_findings`, at most `max_minor_fix_rounds` per batch).
+
+## FIXED: with the Chief of Staff's model out of quota, clean branches could not merge
+
+From 27 Oct 10:10 every review stopped at the Chief of Staff's decision (Codex usage limit until
+2 Nov), including group-33 with no findings and DRILL-REST with one MEDIUM, although the
+routine's own rules settle both. Fix: `loop_adapters.policy_outcome` and
+`loop_driver._decide_by_policy` take a decision the rules leave to one outcome when the Chief of
+Staff's model refuses for a provider reason; merges and GPT reviews do not need Codex.
+
+## FIXED: a usage limit lasting days would have stopped every branch within hours
+
+On 27 Oct at 09:45 Codex refused with "You've hit your usage limit ... try again at Nov 2nd,
+2026 6:04 AM." The Chief of Staff and all three fixers run on Codex. Fixes were retried every 30
+minutes and would stop after six provider errors (three hours); the Chief of Staff's refused
+decisions counted as ordinary failed attempts and would stop runs after three. Fix: the reset
+time is read (`loop_adapters.retry_at`) and the run is held until then without using a retry
+(`hold_until` on the run, honoured after a restart); a refused decision raises
+`ProviderError` and is held the same way.
+
+## FIXED: a branch approved seconds after a batch review started waited a whole review
+
+On 27 Oct OPTIMIZER's review ended at 09:01:13 and freed the reviewer; the batch review of
+ui-design-update took it at once, and the Chief of Staff approved OPTIMIZER at 09:01:32, too late
+to join. Fix: the batch stays open while a branch is at a Chief of Staff step with an outcome that
+leads straight to a merge (`loop_driver._close_merge_batches`).
+
+## FIXED: branches without fix rounds waited hours for a review
+
+Branches that had spent more fix cycles always went first. With one GPT reviewer and nine
+branches waiting, group-32 and group-33 (one cycle) had waited from 02:06 to 05:36 on 27 Oct
+and FRONTEND-PANELS from 02:34. Fix: `max_queue_wait_minutes` (90, `data/loop_prompts.toml`):
+past it a branch goes first after the integration branch, the longest-waiting first
+(`scenario_runs.claim`).
+
+## FIXED: after a restart, a step re-read the plan of the step before it
+
+At the 04:43 restart (27 Oct) DRILL-REST was at the Chief of Staff's decision; its context still
+held `loop_plan` from the review before it. Recovery reattached that plan, read the old review
+again (its findings were registered twice, with the same records), then tried to finish the
+decision as a plan step and raised `KeyError: 'chief_of_staff'`, leaving the run claimed with
+nothing running. The same stale reference caused the four leaked review claims at 02:00.
+Fix: a tracked plan records its step (`loop_plan_step`, the run's transition count) and recovery
+reattaches only a plan of the current step, for a step that runs plans
+(`loop_driver._recover`, `PLAN_PURPOSE`); plans tracked before the change are reattached when
+their job is of the step's kind and still running.
+
+## FIXED: a fix that pushed and then ran out of time counted as a failed attempt
+
+Hagras pushed the SQL-DIALECT fix (74512fc) and kept running the full suites until the two-hour
+limit (27 Oct 04:40). The loop read only the job's state (timed out), counted a failed attempt
+and queued another fix instead of reviewing the pushed commit. Fix: `collect_fix` sends the
+branch to review when the timed-out job's own final commit is the branch tip and builds on the
+reviewed commit (`_pushed_before_time_ran_out`).
+
+## FIXED: a branch ready minutes after a batch closed waited a whole review; a merge was listed twice
+
+On 27 Oct AGENT-SVC merged at 04:14 and the batch closed; OPTIMIZER became ready at 04:24, while
+the batch review had not started (it then waited 30 minutes after a provider error), and had to
+wait for that review. The batch also listed AGENT-SVC twice: the merge outcome is handled before
+the step is recorded and again while recording it. Fix (`merge_batch.py`): a branch joins any
+batch whose review has not started, the batch's open state follows whether a merge runs or a
+ready branch waits, and a merge already recorded is not added again.
+ChatGPT side: when the model menu is missing (page still loading), the review opens a fresh chat
+and tries once more (chatgpt-cli `8464e7a`).
+
+## FIXED: a routine change did not reach the branches already in it
+
+Each run keeps a copy of its routine from when it was queued, and nothing refreshed it, so the
+conflict route added on 27 Oct 03:40 reached none of the 14 open runs, including the four
+conflicting merges. Fix: `scenario_runs.adopt_definition`, called by the loop driver when the
+configuration changes; a run whose current step was removed keeps its copy, and pinned tool
+contracts stay pinned.
+
+## FIXED: a branch that conflicted with the integration branch was retried and then stopped
+
+At 03:23 on 27 Oct the first merge batch found CI-GATES, AGENT-SVC, OPTIMIZER and DEMO-DEPLOY
+in conflict with integration-work. A conflict counted as a passing failure: the merge was
+retried after a pause and the run stopped after three attempts, although retrying cannot
+change a conflict. Fix: `loop_git.MergeConflict` names the conflicted files; a merge step that
+declares the optional outcome `conflict` sends the branch there (`loop_driver._run_threaded`),
+and the fixer is told to merge the integration branch in and resolve the files
+(`fix_conflict` in `data/loop_prompts.toml`). The Tessallite loop routes it to
+`resolve_conflicts`, then review, then merge.
+
+## FIXED: ready branches waited for one integration review each
+
+Each merge made the integration branch untrusted until its own review, so six approved
+branches needed six reviews in a row (25-45 minutes each) before the last could merge.
+Owner's standing instruction (27 Oct): merge all ready branches together and review once.
+Fix: policy `merge_in_batches` (`merge_batch.py`, `loop_driver._merge_allowed` and
+`_close_merge_batches`), on for the Tessallite loop.
+
+## FIXED: a step that crashed while starting stayed claimed, and the next run was claimed too
+
+On 27 Oct at 02:00 the linuxOX checkout was updated to new commits without a restart; the running
+code read the new `loop_prompts.toml`, whose review prompt has an `{earlier}` placeholder it did
+not fill, and every review start raised `KeyError`. Only `ConfigError` was caught, so each claimed
+run stayed RUNNING with no job; the review capacity counts only started work, so the next queued
+review was claimed 15 s later (four "Review started" lines, no Chrome). Fix: any error while a
+step starts releases the run to the queue with the usual pause, and is logged
+(`loop_driver._launch`). The four runs were returned to the queue and the service restarted on the
+matching code. Deploying: pull and restart together; a pull alone mixes old code with new prompts.
+
+## FIXED: a fix that timed out on its last attempt lost its saved work
+
+When the third attempt of a fix ran out of time, the run stopped without the work the attempt
+had saved, and enrolling the branch again started over (issue-group-11-SQL-DIALECT, 27 Oct 01:49,
+two hours and a 132 KB patch). Fix: the stopped run keeps the saved work
+(`loop_driver._retry_or_fail`), and enrolling the branch again resumes such a run at its step
+with fresh attempts and the work (`scenario_runs.resume`). The SQL-DIALECT run was resumed so.
+
+## FIXED: reviews failed with "Failed to connect to browser" on a busy linuxOX
+
+nodriver gives Chrome under three seconds to open its debugging port; at load 16 with 1 GB free
+Chrome often needs longer. Fix (chatgpt-cli `scripts/browser_engine.py`, also in the shared skills
+copy): the Chrome left behind is closed and the start retried after a growing pause
+(`CHATGPT_BROWSER_START_TRIES`, `CHATGPT_BROWSER_START_PAUSE`).
+
+## FIXED: review findings were not registered in the Issue Hub until a fixer started, and never on approved branches
+
+The loop itself did not register findings: it relied on each fixer following the project's
+rules. Integration findings stayed out of the Hub for hours while the fix waited for a free
+Bot (the 00:53 integration review's HIGH F1, fast-deploy tenant selection, was still missing
+at 01:07), and MEDIUM/LOW findings on branches approved for merge were never registered (28 on
+the six branches waiting to merge on 27 Oct).
+Fix: `issue_hub.py` registers every finding when the review is read
+(`loop_adapters.collect_review`), the fixer prompt carries the record IDs, repeat findings
+keep their record (`hub_findings` table plus a title search), and `tessallite-bot hub-sync`
+registers what was missed. Configured per project (`issue_hub_project`).
+
 ## FIXED: empty GPT reviews hid their reason (rate limit, busy browser, no answer within an hour)
 
 - 11 GPT reviews on 2026-10-26 ended "the agent produced no output". 7 were the morning's model
@@ -312,3 +821,244 @@
 - Renaming a Bot: records keep its id; its old name is kept in `previous_names`, so plans, saved
   plans and schedules still find it; names may not clash.
 - Remaining: the task ledger's default actor text is still "Chief of Staff" (`task_ledger.change`).
+
+## FIXED (2026-10-27): a review asked for with GPT ran on Codex on a fixer's container
+
+- Found 2026-10-27 on Oracle VM 1 (P-20261027-001): the owner asked for the branch to be reviewed
+  "from the beginning"; the Chief of Staff answered that a GPT deep review of the whole code on
+  `enhancement` would run, but its `run_plan` action sends only the owner's words, so the plan
+  said "review the branch from the begining". The planner, told nothing about which harness is
+  for what, chose `codex_review` on machine "any" with no branch, and Faza3 ran it.
+- Fixed: `run_plan` carries `understood` (what the Chief told the owner) and the workplan is the
+  owner's words plus that line (`web/chief_actions.py`); the planner always checks its jobs
+  against the request (`data/planner_rules.toml`) and marks a job that differs with `conflict`,
+  which makes it wait for the owner's approval; the preview shows "Differs from your request".
+  Tests: `test_what_the_chief_promised_reaches_the_plan_with_the_owners_words`,
+  `test_a_job_that_differs_from_the_request_waits_for_approval`,
+  `test_the_planner_is_always_told_to_check_its_jobs_against_the_request`.
+
+## FIXED (2026-10-27): work on a Bot's container without a named Bot was invisible
+
+- A job with no Bot was listed as `<machine> · <harness>` and the Bot on that container stayed
+  Idle; the live network draws only Bots, so the work did not appear.
+- Fixed (`operations.py`): when exactly one Bot lives on the job's machine, the job is that Bot's
+  work; with none or several, it keeps its machine entry. Tests in `test_operators_operations.py`.
+
+## FIXED (2026-10-27): "Show log" on a running plan closed after a few seconds
+
+- A running plan's card redraws itself every 5 seconds and dropped the open log, an amendment
+  being written and the expanded plan text. Fixed (`web/static/chat.js`): the redraw keeps them.
+  Guard: none automated (no browser tests for the page scripts); checked on the live page.
+
+## OPEN: a branch with no changes ends as a generic failure; the Chief offers to re-add an active run
+
+- `enhancement` (a copy of `main`) was postponed twice ("adds nothing relative to main or
+  bot-integration"), then the third attempt ended the review as "failed" and blocked run #6. The
+  owner sees a failure, not "nothing to review". While the run was still queued, the Chief
+  offered to add the branch again and only then found it active.
+- Wanted: a branch with nothing to review stops at once with that reason; the Chief checks
+  whether a branch is already in the loop before offering to add it. The hourly watch
+  (work/chief-hourly-watch-plan.md) reports such runs meanwhile.
+
+## FIXED (2026-10-27): the Chief could not tell what a finished job did or pushed
+
+- After Faza3 fixed the ten findings on `enhancement` (commit pushed, 357 tests passed), the
+  Chief of Staff told the owner the records did not show what was fixed or whether tests passed.
+  Its facts listed jobs and their states but never a job's final report or the commits it pushed.
+- Fixed: `web/chief_chat.py` `finished_work()` adds a FINISHED WORK section to every Chief prompt
+  (the latest finished jobs of the project: Bot, purpose, state, final report, branches moved,
+  from each job's result); limits in `[facts]` of `data/chief_prompts.toml`.
+  Test escape: the facts were tested for runs and Bots, never for job results.
+  Guard: `tests/test_conversation.py` TestFinishedWork. Tier: T1.
+
+## FIXED (2026-10-27): a blocked run did not notice new commits on its branch
+
+- Run #6 (`enhancement`) was blocked on "adds nothing relative to main"; Faza3 then pushed a fix,
+  but nothing noticed: the watch had already reported the run once, and the run kept its old
+  verdict.
+- Fixed: `watch.py` `_note_new_commits()` fetches the project and compares a blocked run's
+  branch with the commit the run knew; a moved branch is a new finding, and the watch's
+  instructions (`data/watch.toml`) have the Chief offer to add the branch again.
+  Guard: `tests/test_watch.py` (moved and unchanged branch; project without a checkout). Tier: T1.
+
+## FIXED (2026-10-27): a watch report could enrol a branch without the owner's button
+
+- A branch the owner names in a message is enrolled at once. The watch's report goes through
+  the same path and names branches, so a Chief reply to the watch proposing `enrol_branch` would
+  have queued the branch without the owner's confirmation.
+- Fixed: `web/chief_front.py` `respond()` passes the owner's text to the actions only when the
+  owner wrote it; for the watch every proposal becomes a decision card.
+  Test escape: the watch tests mocked the Chief's reply path. Guard: `tests/test_conversation.py`
+  `test_a_branch_named_only_in_the_watch_report_waits_for_a_button`. Tier: T1.
+
+## FIXED (2026-10-27): each integration review was larger than the last
+
+- The integration branch's review starting point was set once, when the run began, and never
+  moved. After every fix round the whole change was reviewed again with the new fix on top, so
+  the change only grew; on VM 1 run #5 (`sample-loop-integration`) blocked at 93,906 characters
+  against the 90,000 limit.
+- Fixed: `loop_adapters.py` `collect_fix()` records the reviewed commit as `review_base` and the
+  review report as `previous_report` for an integration run; `start_review()` measures from there
+  and adds the previous report (`earlier_review` in `data/loop_prompts.toml`, up to
+  `earlier_report_chars`), so findings the fix did not remove are reported again. Branch
+  reviews still cover the whole branch.
+  Test escape: the loop tests faked the review and fix steps; no test followed a real fix round
+  on the integration branch. Guard: `tests/test_loop.py`
+  `test_after_a_fix_the_integration_review_covers_the_fix_with_the_report_it_answers`. Tier: T2.
+- Run #5 itself stays blocked: its next start needs the owner (re-add `sample-loop-integration`).
+
+## FIXED (2026-10-27): the Chief asked the owner's choices in text
+
+- The watch's instructions asked for a decision card, but the Chief had no action for a free
+  choice, so it wrote "Which route do you prefer?" as a sentence and the owner had to type.
+- Fixed: the `ask_owner` action (`web/chief_actions.py` `_question_card`) draws two to four
+  buttons; a button sends its words as the owner's message (`owner_says`). Limits in
+  `[ask_owner]` of `data/chief_prompts.toml`. Guard: `tests/test_conversation.py`
+  `test_a_choice_is_asked_with_buttons_that_answer_as_the_owner`. Tier: T1.
+
+## FIXED (2026-10-27): the Chief could not point a fixer at a review's findings
+
+- On "fix the reported findings on enhancement" the Chief prepared a plan saying "the findings
+  aren't included in these records". Fixed: FINISHED WORK shows a review's findings by severity
+  and its saved report (`findings_file`), which the Chief puts in the plan for the fixer.
+  Guard: `test_a_finished_review_points_to_its_saved_findings`. Tier: T1.
+
+## FIXED (2026-10-27): a review was stopped when someone else moved a protected branch during it
+
+- On VM 1 the GPT review of `enhancement` (run #7, plan P-20261027-003) ran 26 minutes and then
+  ended BLOCKED with "a protected branch changed on the remote during the job: main", because
+  tessallite-bot `main` was pushed from outside the loop while it ran. The run lost one of its
+  three attempts. A review is pinned to its commit range, so an update elsewhere cannot affect it.
+- Root cause: `worker._made_by_job()` took a pushed commit as the job's own when it existed in
+  the job's checkout and grew from the job's start. The checkout shares its repository with the
+  controller, whose fetches brought in the outside push, so it was blamed on the review (its
+  result shows `pushed_by_job: ['main']`).
+- Fixed: a commit is the job's own only when the job's checkout had it at HEAD (its HEAD reflog).
+  Others' updates no longer stop any job, review or fix; a job's own push to a protected branch
+  is still blocked, and a read-only job that changes its checkout is still caught.
+  Test escape: the test pushed the foreign commit but never fetched it into the job's repository.
+  Guard: `tests/test_loop.py` `test_only_the_jobs_own_pushes_are_its_pushes_LOOP_4` (fetched
+  foreign commit). Tier: T2.
+
+## FIXED (2026-10-27): the loop gave fixes to Bots whose roles do not fix
+
+- On VM 1 the fix of `enhancement` (run #7) went to Dr. Babie, whose only role is External
+  reviewer (read-only); the Bot rightly stopped and asked. `loop_driver._free_bot()` chose any
+  free Bot with a checkout, and the Chief's list of fixers (`team_names._fixers`) did the same.
+- Fixed: `roles.can_fix()`: a Bot is given a fix only when one of its roles allows
+  `address_findings`; both places use it. Guard: `tests/test_loop.py`
+  `test_only_a_bot_whose_role_addresses_findings_is_given_a_fix`. Tier: T1.
+
+## FIXED (2026-10-27): the owner's answer to a fixer could ask for a change nobody made
+
+- The owner answered Dr. Babie's question with "Approve adding Fixer to Dr_Rabie and retry in code
+  mode". The answer only went into the next fix job's prompt (given to Faza3); the Chief had no
+  action for a Bot's roles, so the role was never added.
+- Fixed: the `set_bot_roles` action (a card the owner confirms, saved through the validated,
+  backed-up save), and `answer_fixer` also hands the answer to the Chief (`source="answer"`,
+  `answer_header` in `data/chief_prompts.toml`), which offers such a change as a card.
+  Guards: `test_a_bots_roles_change_only_on_the_owners_button`,
+  `test_the_owners_answer_to_a_fixer_also_reaches_the_chief`. Tier: T1.
+
+## FIXED (2026-10-27): a reply to the watch cleared the owner's "being answered" flag
+
+- `chief_front.respond()` cleared the per-project pending flag after every reply, also for the
+  watch, so an owner message sent during a watch reply lost its flag and a second message could
+  cross it. Fixed: only a reply to the owner clears it. Guard:
+  `test_a_reply_to_the_watch_leaves_the_owners_pending_message_alone`. Tier: T1.
+
+## FIXED (2026-10-27): a resumed run was told as "its review is queued"
+
+- When a paused run continued (run #7 at its fix step), the conversation said "Enrolled ... its
+  review is queued". Fixed: `scenario_enqueued` with `resumed` reads "continues in the routine
+  where it paused" (`data/narration.toml`). Guard:
+  `test_a_resumed_run_continues_where_it_paused_not_at_a_new_review`. Tier: T0.
+
+## FIXED (2026-10-27): a branch's re-review grew until it hit the review size limit
+
+- After Faza3's second fix round, the re-review of `enhancement` (run #7 on VM 1) was refused:
+  153,509 characters against `max_diff_chars` 90,000. Every review of a branch measured the
+  whole branch from `main`, so each fix round made the next review larger.
+- Fixed: `loop_adapters.collect_fix()` records the reviewed commit for every run, and
+  `start_review()` measures a branch from it after a fix round, with the previous report
+  (`earlier_review`). The first review still covers the whole branch. Guard:
+  `tests/test_loop.py` `test_after_a_fix_a_branch_review_covers_the_fix_and_its_first_review_the_whole_branch`.
+  Tier: T2. On VM 1 the tessallite-bot project also reviews from its private GitHub mirror now,
+  so a large first review is not refused either.
+
+## FIXED (2026-10-27): a step's failed attempts outlived the step's success
+
+- Run #7's review lost an attempt at 01:59 (the false protected-branch stop), succeeded at
+  02:30, and at the next cycle was on "attempt 2 of 3": `attempts:<step>` was cleared only when
+  a blocked run was re-added. Fixed: `scenario_runs.complete()` clears the completed step's
+  attempts. Guard: `test_a_step_that_succeeds_has_all_its_attempts_the_next_time` (fails
+  without the fix). Tier: T1.
+
+## FIXED (2026-10-27): the Chief offered a settings change it cannot make
+
+- The Chief offered to "raise the limit" on the owner's "proceed", then turned it into a plan
+  of read-only jobs that changed nothing. Fixed: its instructions (`data/chief_prompts.toml`)
+  allow only changes its actions make, say plainly when it cannot, and forbid a run_plan that
+  changes the bot itself. Guard: none automated (model instruction).
+
+## FIXED (2026-10-27): a GPT review job was refused for the only machine that has GPT
+
+- In that plan the GPT review job was BLOCKED: "the workplan does not mention machine
+  'elkabeer'". `require_plan_mentions_machine` refused the only machine with the GPT agent.
+  Fixed: `planner.validate_jobs` accepts an unnamed machine when it is the only enabled one with
+  the job's agent and checkout. Guard: `tests/test_review_findings.py`
+  `test_the_only_machine_with_the_requested_tool_needs_no_mention`. Tier: T1.
+
+## FIXED (2026-10-27): "A task on any is waiting for your approval"
+
+- A job not yet placed on a machine was told as on a machine called "any". Fixed: it reads
+  "any machine" (`[words] any_machine` in `data/narration.toml`). Guard:
+  `test_a_job_not_yet_placed_is_told_as_on_any_machine`. Tier: T0.
+
+
+## FIXED (2026-10-27): the GitHub push mirror deleted tessallite-bot's loop branches on git.tessallite.io
+
+- Between 03:09 and 03:26 UTC on 27 Oct `enhancement` and `bot-integration` vanished from
+  git.tessallite.io and GitHub (not the first time). Forgejo recorded no deletion and still
+  listed both branches. Run #7 on VM 1 blocked because its fix could not fetch the branch.
+- Root cause, reproduced in a sandbox with the server's exact remote settings: Forgejo's push
+  mirror remote had `fetch = +refs/*:refs/*` and `mirror = true`, and the mirror's branch
+  filter (`main`) limited its push refspec. A sync runs `git push --force --mirror`, which
+  deletes every GitHub branch outside the filter; because of the fetch refspec, git then
+  "updates the tracking refs", which are the server's own branches, and deletes them too.
+  No receive hook runs, so Forgejo's branch table and branch protection never see it.
+- Trigger this time: at 03:08 `enhancement` and `bot-integration` were pushed to GitHub by hand
+  (for the GPT review) while the filter was still `main`; the sync after the 03:20 push removed
+  them on both sides. Earlier losses fit the same pattern (an old all-branches mirror remote put
+  branches on GitHub; the `main`-only mirror then removed them everywhere).
+- Fixed on the server (backups in /var/lib/forgejo/mirror-config-backups-20261027): every push
+  mirror (tessallite-bot, tessallite-workspace, chatgpt-cli, tessallite-issue-hub) pushes all
+  branches and tags, and its `fetch` line is removed, so a mirror push can never change the
+  server's branches even if a filter is set again. The orphaned old tessallite-bot mirror
+  remote was removed. Branches restored at their last commits; Forgejo protection on
+  `bot-integration` and `enhancement` stays, but it does not stop this kind of deletion.
+- Watch: editing a push mirror in Forgejo's settings may write the `fetch` line again; check
+  `git config --get-regexp remote` in the repository afterwards.
+## FIXED (2026-10-27): the watch left the Chief guessing where a blocked run's branch was
+
+- At 04:10 the watch reported run #7 (blocked: "couldn't find remote ref enhancement") and the
+  Chief told the owner "the records do not explain the fetch failure" and offered to
+  investigate, although the branch had been restored at the same commit. The watch said where a
+  blocked run's branch was only when it had moved.
+- Fixed: `watch._note_new_commits()` always states it: not on the remote, on the remote at the
+  commit the run had (adding it again resumes the run), or moved. Guard: `tests/test_watch.py`
+  (unchanged, moved, gone). Tier: T1.
+
+## FIXED (2026-10-27): the Chief said "send it again in a moment" during a six-day usage limit
+
+- At 12:40 the owner pressed "Investigate and recover" on run #7's card; the Chief answered in
+  four seconds "I could not reach my planning model just now ... Send it again in a moment".
+  The real reason: the Codex account every VM 1 container shares had hit its usage limit
+  ("try again at Nov 2nd, 2026 6:04 AM"). `chief_chat.ask_model()` returned None for every
+  failure, so the reply could not say why.
+- Fixed: `ask_model()` raises `loop_adapters.ProviderError` with the provider's own line (read
+  with the loop's `_provider_line`, the same patterns), and `chief_front._fallback()` says the
+  model is unavailable until the time the provider names (`retry_at`), that Bots on the same
+  account are stopped too, and how to continue sooner (`[fallback] provider` in
+  `data/chief_prompts.toml`). Guards: `test_a_usage_limit_is_told_with_its_reset_time_not_try_again`,
+  `test_an_ordinary_model_failure_still_says_try_again`. Tier: T1.

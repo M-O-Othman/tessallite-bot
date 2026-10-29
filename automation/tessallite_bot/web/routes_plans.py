@@ -13,7 +13,6 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from ..coordinator import Coordinator, JobView, PlanView
-from ..models import ConfigError
 from ..operations import project_of_plan
 
 router = APIRouter(prefix="/api/plans", tags=["plans"])
@@ -54,7 +53,6 @@ def _serialize_job(job: JobView, coordinator: Coordinator, include_result: bool 
         "state": job.state,
         "result_path": job.result_path,
         "remote_pid": job.remote_pid,
-        "stop_requested": job.stop_requested,
         "repository": job.repository,
         "branch_rule": job.branch_rule,
         "approval": job.approval,
@@ -86,7 +84,7 @@ def _human_title(text: str, plan: PlanView, coordinator: Coordinator) -> str:
     if plan.saved_plan:
         return plan.saved_plan.replace("_", " ").replace("-", " ")
     for job in plan.jobs:
-        task_path = coordinator._job_dir(plan.id, job.short_id) / "instructions.txt"
+        task_path = coordinator.plan_dir(plan.id) / job.short_id / "instructions.txt"
         if task_path.is_file():
             try:
                 task = task_path.read_text(encoding="utf-8").strip().splitlines()[0].strip()
@@ -106,8 +104,6 @@ def _human_progress(plan: PlanView, coordinator: Coordinator) -> str:
         return "The Chief of Staff is preparing the work."
     if not jobs:
         return "No tasks were scheduled."
-    if any(j.stop_requested and j.state == "RUNNING" for j in jobs):
-        return "Stop was requested; waiting for the worker to confirm termination."
     approvals = [j for j in jobs if j.state == "QUEUED" and j.approval == "required"]
     working = next((j for j in jobs if j.state == "RUNNING"), None)
     if working:
@@ -232,6 +228,7 @@ def run_preview(coordinator: Coordinator, text: str, project: str | None = None)
             "depends_on": j.depends_on,
             "instructions": j.instructions,
             "problems": j.problems,
+            "conflict": j.conflict,
         })
         problems.extend(j.problems)
 
@@ -358,10 +355,7 @@ def resume_plan(plan_id: str, request: Request) -> dict[str, Any]:
     plan = coordinator.plan(plan_id)
     if plan is None:
         raise HTTPException(status_code=404, detail=f"Plan {plan_id!r} not found")
-    try:
-        resumed = coordinator.resume(plan_id)
-    except ConfigError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from None
+    resumed = coordinator.resume(plan_id)
     return {"plan_id": plan_id, "resumed": resumed}
 
 

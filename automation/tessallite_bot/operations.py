@@ -20,7 +20,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
-from . import events, harness_defaults, narrator, scenario_runs, task_ledger
+from . import conversation, events, harness_defaults, narrator, scenario_runs, task_ledger
 from .agents import harness_model
 from .config import ConfigError
 
@@ -130,7 +130,7 @@ def _unreachable(coordinator: "Coordinator") -> set[str]:
 
 def _job_card(coordinator: "Coordinator", row: dict[str, Any], facts: dict[str, Any]) -> dict[str, Any]:
     job = row["view"]
-    instructions = coordinator._job_dir(job.plan_id, job.short_id) / "instructions.txt"
+    instructions = coordinator.plan_dir(job.plan_id) / job.short_id / "instructions.txt"
     task = instructions.read_text(encoding="utf-8").strip() if instructions.is_file() else ""
     return {
         "id": job.id,
@@ -154,15 +154,46 @@ def _job_card(coordinator: "Coordinator", row: dict[str, Any], facts: dict[str, 
     }
 
 
-def _scenario_run(run: dict[str, Any]) -> dict[str, Any]:
-    """A run without its snapshot, plus the tool its current step uses (for the live network)."""
+def _merged_today(coordinator: "Coordinator", project: str | None, today: str) -> list[str]:
+    """Branches merged today, from the routine history (clearing the panel does not touch it)."""
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT DISTINCT r.subject FROM scenario_history h JOIN scenario_runs r ON r.id = h.run_id "
+            "WHERE h.outcome = 'merged' AND h.utc >= ? AND (? IS NULL OR r.project = ?) ORDER BY r.subject",
+            (today, project, project)).fetchall()
+    return [row[0] for row in rows]
+
+
+def clear_completed(coordinator: "Coordinator", project: str | None) -> int:
+    """The owner clears completed branches from the right panel: runs finished so far are left
+    out of the loop board.  Nothing is deleted; histories and the day's counts keep them."""
+    if project:
+        coordinator.config.repository(project)   # an unknown project is refused
+    names = [project] if project else [p["id"] for p in projects(coordinator)]
+    moment = _now().isoformat()
+    with coordinator._lock:
+        hidden = coordinator.db.execute(
+            "SELECT COUNT(*) FROM scenario_runs WHERE state = 'DONE' AND project IN (%s)"
+            % ",".join("?" * len(names)), names).fetchone()[0] if names else 0
+        for name in names:
+            conversation.state_set(coordinator.db, narrator.cleared_key(name), moment)
+        events.record(coordinator.db, "loop_board_cleared", repository=project, runs=hidden)
+        coordinator.db.commit()
+    return int(hidden)
+
+
+def _scenario_run(coordinator: "Coordinator", run: dict[str, Any]) -> dict[str, Any]:
+    """A run without its snapshot, plus the tool its current step uses (for the live network).
+    The tool as configured now, which is what the loop driver runs; the contract pinned to the
+    run only for a tool no longer configured."""
     snapshot = run.get("snapshot") or {}
     step = next((s for s in snapshot.get("steps", []) if s.get("event") == run.get("event")), {})
     tool = step.get("tool", "")
     contract = (snapshot.get("tool_contracts") or {}).get(tool) or {}
+    live = coordinator.config.tools.get(tool)
     item = {k: v for k, v in run.items() if k != "snapshot"}
-    item.update(tool=tool, tool_label=contract.get("label") or tool, adapter=contract.get("adapter", ""),
-                task=step.get("task", ""))
+    item.update(tool=tool, tool_label=(live.label if live else contract.get("label")) or tool,
+                adapter=live.adapter if live else contract.get("adapter", ""), task=step.get("task", ""))
     return item
 
 
@@ -211,11 +242,20 @@ def _operators(coordinator, rows, index, unreachable, project: str | None = None
             "harnesses": list(cfg.operator_harnesses(op)), "preferred_harness": op.preferred_harness,
             "rows": [],
         }
+    # Bots by the machine they work on: a job given to no Bot still runs in a Bot's
+    # container, and when exactly one Bot lives there it is that Bot's work
+    residents: dict[str, list[str]] = {}
+    for op in cfg.operators.values():
+        residents.setdefault(op.machine, []).append(op.name)
     for row in rows:
         job = row["view"]
         key = job.operator if job.operator in groups else None
+        if key is None and job.operator is None:
+            sole = residents.get(job.machine, [])
+            key = sole[0] if len(sole) == 1 and sole[0] in groups else None
         if key is None:
-            # no configured operator: shown under its real machine and harness, nothing invented
+            # no Bot can be named (none or several live on the machine): shown under its
+            # real machine and harness, nothing invented
             key = f"{job.machine}/{job.agent}"
             groups.setdefault(key, {
                 "id": key, "name": f"{job.machine} · {job.agent}", "avatar": None, "configured": False,
@@ -328,7 +368,7 @@ def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) 
         task_brief = task_ledger.brief(coordinator.db, project)
         task_brief["narration"] = task_ledger.narration(task_brief)
         work_items = task_ledger.list_tasks(coordinator.db, project=project, limit=60)
-    runs = [_scenario_run(run) for run in scenario_runs.list_runs(coordinator, project, limit=40)]
+    runs = [_scenario_run(coordinator, run) for run in scenario_runs.list_runs(coordinator, project, limit=40)]
     team = _operators(coordinator, rows, index, unreachable, project)
     today = _now().date().isoformat()
     day_events = [e for e in events.recent(coordinator.db, project, 500) if e["utc"].startswith(today)]
@@ -352,6 +392,7 @@ def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) 
             "reviews": sum(1 for e in day_events if e["kind"] == "review_artifact_saved"),
             "branches_touched": len({(e["repository"], e["branch"]) for e in day_events if e["branch"]}),
             "approvals_requested": sum(1 for e in day_events if e["kind"] == "approval_required"),
+            "merged": _merged_today(coordinator, project, today),
         },
         "operators": team,
         "bots": team,

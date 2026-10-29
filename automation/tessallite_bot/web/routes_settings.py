@@ -88,6 +88,7 @@ def get_settings(request: Request) -> dict[str, Any]:
             values[table] = _redact(section, node)
     return {
         "source": str(coordinator.config.source),
+        "ignored_sections": list(coordinator.config.ignored_sections),
         "pages": pages(),
         "options": _options(coordinator),
         "values": values,

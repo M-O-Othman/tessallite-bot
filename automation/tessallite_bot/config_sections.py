@@ -118,6 +118,8 @@ class ChiefConfig:
     avatar: str = "keystone"
     personality: str = ""
     instructions: str = ""
+    # the hourly watch over running work (watch.py); 0 turns it off
+    watch_interval_minutes: int = 60
 
 
 @dataclass(frozen=True)
@@ -147,6 +149,11 @@ class RepositoryConfig:
     review_by: str = ""
     # rules every fixer on this project receives (tests to run, where to push, scratch space)
     instructions: str = ""
+    # the project's issue tracker: every loop review finding is registered there as soon as
+    # the review is read (issue_hub.py); empty project = no registration
+    issue_hub_project: str = ""
+    issue_hub_repository: str = ""
+    issue_hub_command: tuple[str, ...] = ("issue",)
 
     @property
     def label(self) -> str:
@@ -288,8 +295,22 @@ def parse_repositories(raw: dict[str, Any]) -> dict[str, RepositoryConfig]:
             review_repository=str(body.get("review_repository", "")).strip(),
             review_by=_review_by(body, where),
             instructions=str(body.get("instructions", "")),
+            issue_hub_project=str(body.get("issue_hub_project", "")).strip(),
+            issue_hub_repository=str(body.get("issue_hub_repository", "")).strip(),
+            issue_hub_command=_command(body, "issue_hub_command", where, ("issue",)),
         )
     return repositories
+
+
+def _command(body: dict[str, Any], key: str, where: str, default: tuple[str, ...]) -> tuple[str, ...]:
+    """A command as a list of words, or one line split on spaces."""
+    value = body.get(key)
+    if value in (None, "", []):
+        return default
+    words = value.split() if isinstance(value, str) else value
+    if not isinstance(words, list) or not all(isinstance(w, str) and w for w in words):
+        raise ConfigError(f"[{where}].{key} must be a command (a list of words)")
+    return tuple(words)
 
 
 REVIEW_BY = ("repository", "diff")
@@ -367,11 +388,15 @@ def parse_chief(raw: dict[str, Any]) -> ChiefConfig:
     avatar = _opt_str(body, "avatar", "chief") or default.avatar
     if avatar not in AVATARS:
         raise ConfigError(f"[chief].avatar must be one of {', '.join(AVATARS)}, got {avatar!r}")
+    interval = body.get("watch_interval_minutes", default.watch_interval_minutes)
+    if isinstance(interval, bool) or not isinstance(interval, int) or interval < 0:
+        raise ConfigError("[chief].watch_interval_minutes must be a whole number of minutes, 0 or more")
     return ChiefConfig(
         display_name=str(body.get("display_name") or default.display_name),
         avatar=avatar,
         personality=str(body.get("personality", "")),
         instructions=str(body.get("instructions", "")),
+        watch_interval_minutes=interval,
     )
 
 

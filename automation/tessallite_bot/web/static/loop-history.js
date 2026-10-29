@@ -73,7 +73,7 @@ const STEP_WORDS = {
   gpt_bridge: { reported: 'Reviewed', failed: 'Review failed' },
   chief_of_staff: {},
   fixer_bot: { pushed: 'Fix pushed', failed: 'Fix failed' },
-  git_merge: { merged: 'Merged into the integration branch', failed: 'Merge failed' },
+  chief_merge: { merged: 'Merged into the integration branch', failed: 'Merge failed', change_requested: 'Sent back for the owner\'s change' },
 };
 
 function when(utc) {
@@ -89,6 +89,10 @@ function describe(e) {
     const words = STEP_WORDS[e.adapter] || {};
     if (e.adapter === 'gpt_bridge' && e.outcome === 'reported') return ['Reviewed', said(ev.counts)];
     if (e.adapter === 'chief_of_staff') return [chiefName + ' decided: ' + String(ev.final || e.outcome).replace(/_/g, ' '), ev.reason || ''];
+    if (e.adapter === 'chief_merge' && e.outcome === 'merged') {
+      const how = { chief: chiefName + ' resolved the conflicts', owner: 'merged with your choices', none: 'no conflict' };
+      return ['Merged by ' + chiefName, (how[ev.resolved_by] || '') + ((ev.conflicts || []).length ? ': ' + ev.conflicts.join(', ') : '')];
+    }
     if (e.adapter === 'fixer_bot' && e.outcome === 'pushed')
       return ['Fix pushed' + (ev.bot ? ' by ' + ev.bot : ''), (ev.previous_sha || '').slice(0, 8) + ' → ' + (ev.pushed_sha || '').slice(0, 8)];
     return [words[e.outcome] || (e.step + ': ' + e.outcome).replace(/_/g, ' '), ev.error || ''];
@@ -103,6 +107,7 @@ function describe(e) {
     return [head, 'Question: ' + (d.question || '').slice(-600) + '\n' + answer];
   }
   if (e.kind === 'fixer_answered') return ['You answered', d.answer || ''];
+  if (e.kind === 'merge_owner_asked') return ['Merge needs your decision', (d.files || []).join(', ')];
   return [e.kind, ''];
 }
 
@@ -112,8 +117,12 @@ function historyTable(entries) {
     const findings = (e.findings || []).length ? `<details><summary>${e.findings.length} finding${e.findings.length === 1 ? '' : 's'}</summary><ul>`
       + e.findings.map((f) => `<li><span class="sev-label">${esc(f.severity)}</span> ${esc(f.id)} <code>${esc(f.where)}</code> ${esc(f.title)}</li>`).join('')
       + '</ul></details>' : '';
+    // the steps the Bot or reviewer reported on its task, in its own words
+    const steps = (e.task_steps || []).length ? `<details><summary>${e.task_steps.length} step${e.task_steps.length === 1 ? '' : 's'}</summary><ul>`
+      + e.task_steps.map((t) => `<li><strong>${esc(t.step)}</strong>: ${esc(t.state)}${t.note ? ' - ' + esc(t.note) : ''}</li>`).join('')
+      + '</ul></details>' : '';
     return `<tr><td class="nowrap">${esc(when(e.utc))}</td><td><strong>${esc(what)}</strong>`
-      + (more ? `<div class="history-more">${esc(more)}</div>` : '') + findings + '</td></tr>';
+      + (more ? `<div class="history-more">${esc(more)}</div>` : '') + findings + steps + '</td></tr>';
   });
   return `<table class="history-table"><thead><tr><th>When</th><th>What happened</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
 }

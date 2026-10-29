@@ -5,9 +5,10 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..agents import run_agent
+from .. import harness_limits
+from ..loop_adapters import ProviderError, _provider_line, severity_counts
 from ..models import AgentContext
-from ..operations import summary as operations_summary
+from ..operations import job_project, summary as operations_summary
 from ..team_names import bot_name, performer, retired, roster
 
 if TYPE_CHECKING:
@@ -86,14 +87,54 @@ def _snapshot(coordinator: "Coordinator", project: str | None) -> dict:
     }
 
 
+def finished_work(coordinator: "Coordinator", project: str | None, limit: int, report_chars: int) -> list[dict]:
+    """The latest finished jobs, newest first: what each reported in its own words and the
+    branches it moved (from its result's branch heads before and after the work)."""
+    config = coordinator.config
+    with coordinator._lock:
+        gone = retired(coordinator.db)
+        rows = coordinator.db.execute(
+            "SELECT j.*, MAX(e.utc) AS finished_utc FROM jobs j JOIN events e ON e.job_id = j.id "
+            "AND e.kind IN ('job_finished', 'job_failed', 'job_blocked', 'job_stopped') "
+            "GROUP BY j.id ORDER BY finished_utc DESC").fetchall()
+    out: list[dict] = []
+    for row in rows:
+        job = coordinator._job_view(row)
+        if project and job_project(coordinator, job.repository) != project:
+            continue
+        result = coordinator.job_result(job) or {}
+        policy = result.get("policy") or {}
+        before, after = policy.get("branches_before") or {}, policy.get("branches_after") or {}
+        out.append({
+            # a job without a Bot (a tool such as the GPT review) is named by its harness
+            "bot": bot_name(config, job.operator or result.get("bot_id"), gone) or job.agent,
+            "purpose": job.purpose, "state": job.state, "finished_utc": row["finished_utc"][:16],
+            "report": str(result.get("agent_message") or result.get("error") or "")[:report_chars],
+            "pushed": [{"branch": branch, "commit": sha[:12]} for branch, sha in after.items()
+                       if sha and before.get(branch) != sha],
+            **_saved_findings(coordinator, job, result),
+        })
+        if len(out) >= limit:
+            break
+    return out
 
 
+def _saved_findings(coordinator: "Coordinator", job, result: dict) -> dict:
+    """A review's saved report: where it is (for a fixer's instructions) and its counts."""
+    artifact = result.get("output_artifact")
+    saved = coordinator.plan_dir(job.plan_id) / "reviews" / job.short_id / Path(artifact).name if artifact else None
+    if not saved or not saved.is_file():
+        return {}
+    counts = severity_counts(saved.read_text(encoding="utf-8", errors="replace"))
+    return {"findings_file": str(saved), "findings": counts}
 
 
 def ask_model(coordinator: "Coordinator", prompt: str) -> str | None:
-    """Run the Chief of Staff model once, read-only, in a private folder; None on any failure."""
+    """Run the Chief of Staff model once, read-only, in a private folder; None on any failure.
+
+    A refusal for a provider reason (a usage or rate limit) raises ProviderError with the
+    provider's own line, so the owner is told why and until when, not "try again"."""
     config = coordinator.config
-    agent = config.agent(config.planner.agent)
     parent = config.paths.local_work_dir / "chief-questions"
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
@@ -102,14 +143,17 @@ def ask_model(coordinator: "Coordinator", prompt: str) -> str | None:
             folder.chmod(0o700)
             prompt_file = folder / "question.txt"
             prompt_file.write_text(prompt, encoding="utf-8")
-            context = AgentContext(
+            _, response = harness_limits.run_chief(config, lambda agent: AgentContext(
                 repo=str(folder), mode="read", plan_id="question", job_id="chief",
                 prompt_file=str(prompt_file), message_file=str(folder / "answer.txt"),
                 log_file=str(folder / "agent.log"), plan_file=str(prompt_file),
                 sandbox=agent.sandbox_by_mode.get("read", ""),
-            )
-            response = run_agent(agent, context, cwd=str(folder))
+            ), cwd=str(folder))
             if response.exit_code or response.timed_out or not response.message.strip():
+                log = folder / "agent.log"
+                line = _provider_line(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "")
+                if line:
+                    raise ProviderError(line)
                 return None
             return response.message.strip()
     except (OSError, ValueError):

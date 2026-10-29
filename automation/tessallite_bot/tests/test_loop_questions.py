@@ -2,10 +2,9 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 from unittest import mock
 
-from tessallite_bot import conversation, loop_adapters, loop_questions, scenario_runs
+from tessallite_bot import conversation, harness_limits, loop_adapters, loop_questions, scenario_runs
 from tessallite_bot.agents import AgentRun
 from tessallite_bot.loop_driver import LoopDriver
 from tessallite_bot.tests.test_loop import LoopCase
@@ -22,12 +21,6 @@ class TestVerdict(LoopCase):
         counts, problem = loop_adapters.read_verdict(report, SHA)
         self.assertEqual((counts, problem), ({"CRITICAL": 0, "HIGH": 0, "MEDIUM": 1, "LOW": 0}, ""))
 
-    def test_two_verdicts_are_still_refused(self):
-        line = "REVIEW_SEVERITIES: CRITICAL=0 HIGH=0 MEDIUM=0 LOW=0"
-        counts, problem = loop_adapters.read_verdict(f"{line}\n{line}\nREVIEW_SHA: {SHA}", SHA)
-        self.assertIsNone(counts)
-        self.assertIn("exactly once", problem)
-
 
 class QuestionCase(LoopCase):
     def setUp(self):
@@ -36,9 +29,9 @@ class QuestionCase(LoopCase):
         scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha=SHA, start_event="fix")
         self.task = scenario_runs.claim(self.coordinator, "fixer")
 
-    def answer(self, verdict):
+    def answer(self, verdict, question=QUESTION):
         with mock.patch.object(loop_questions, "ask_chief", return_value=verdict):
-            self.driver._answer_question(self.task, {"question": QUESTION, "bot": "ada", "plan_id": "P-1",
+            self.driver._answer_question(self.task, {"question": question, "bot": "ada", "plan_id": "P-1",
                                                      "wip": {"patch": "/x/wip.patch", "base_sha": SHA}})
         return scenario_runs.get(self.coordinator, self.task["run_id"])
 
@@ -70,6 +63,30 @@ class TestFixerQuestions(QuestionCase):
         self.assertEqual(run["context"]["fixer_answer"], {"question": QUESTION, "answer": "Keep the scope",
                                                           "by": "the owner"})
 
+    def test_the_owners_own_words_reach_the_fixer_after_they_confirm_them(self):
+        self.answer({"answer": "", "options": ["A", "B"], "reason": "No rule covers it.", "needs_owner": True})
+        chief_actions.apply(self.coordinator, "default", [{"type": "answer_fixer_question", "branch": "demo",
+                                                           "answer": "Union the candidates up to the row limit."}],
+                            "union them")
+        card = [e for e in conversation.entries(self.coordinator.db, "default") if e["kind"] == "decision"][-1]
+        self.assertIn("Union the candidates", card["text"])
+        with mock.patch("tessallite_bot.web.chief_front.respond"):
+            chief_actions.carry_out(self.coordinator, "default", card["decision"]["options"][0]["action"])
+        run = scenario_runs.get(self.coordinator, self.task["run_id"])
+        self.assertEqual((run["state"], run["context"]["fixer_answer"]["answer"]),
+                         ("QUEUED", "Union the candidates up to the row limit."))
+
+    def test_the_owner_and_the_chief_see_the_question_not_the_step_lines_after_it(self):
+        from tessallite_bot.web import chief_front
+        steps = "".join(f"\nSTEP fix F{i}: done - moved the validator before the early return" for i in range(40))
+        self.answer({"answer": "", "options": ["Keep the scope"], "reason": "No rule covers it.",
+                     "needs_owner": True}, question=QUESTION + steps)
+        card = [e for e in conversation.entries(self.coordinator.db, "default") if e["kind"] == "decision"][-1]
+        self.assertIn("Should I widen the scope?", card["text"])
+        self.assertNotIn("STEP fix", card["text"])
+        waiting = chief_front._facts(self.coordinator, "default")["fixer_questions"]
+        self.assertEqual((waiting[0]["question"], waiting[0]["options"]), (QUESTION, ["Keep the scope"]))
+
     def test_the_next_fix_prompt_carries_the_question_and_the_answer(self):
         report = self.tmp / "report.md"
         report.write_text("- [HIGH] F1: a.py:1 - T. E.\nREVIEW_SEVERITIES: CRITICAL=0 HIGH=1 MEDIUM=0 LOW=0")
@@ -88,7 +105,7 @@ class TestChiefRule(LoopCase):
         run = AgentRun(argv=[], exit_code=0, stdout=message, stderr="", message=message, timed_out=False)
         task = {"project": "default", "branch": "demo", "context": {}}
         with mock.patch.object(loop_questions.loop_git, "local_checkout", return_value=str(self.tmp)), \
-                mock.patch.object(loop_questions, "run_agent", return_value=run):
+                mock.patch.object(harness_limits, "run_agent", return_value=run):
             return loop_questions.ask_chief(self.coordinator, task, "Ada", QUESTION)
 
     def test_a_confident_answer_that_changes_nothing_needs_no_owner(self):

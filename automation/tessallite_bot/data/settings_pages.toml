@@ -37,6 +37,7 @@ intro = "Worker hosts. Each machine is reached by its host name over SSH (or run
     { key = "python", type = "text", label = "Python command" },
     { key = "remote_shell", type = "select", label = "Shell on the machine", options = ["posix", "windows-wsl"], help = "windows-wsl: a Windows host whose SSH opens cmd.exe; commands run in WSL bash." },
     { key = "worker_launch", type = "select", label = "How jobs are started", options = ["setsid", "systemd-user"], help = "systemd-user: each job runs as a systemd user unit, so it survives the end of the SSH session. Needed on Windows (WSL), where the session's end stops its processes; WSL must run systemd." },
+    { key = "path_prepend", type = "list", label = "Folders added to PATH for jobs", help = "Full paths put before PATH when a job starts, such as /home/me/.local/bin. A job started over SSH does not read the login profile, so tools installed there are not found otherwise." },
     { key = "keep_awake", type = "bool", label = "Keep it awake while jobs run", help = "Holds an SSH session open while it has work. Needed on Windows (WSL), which stops a distro it considers idle; on by default there." },
     { key = "remote_state_dir", type = "text", label = "State folder on the machine" },
   ]
@@ -62,6 +63,7 @@ intro = "The one Chief of Staff you talk to. It plans, assigns work to Bots and 
     { key = "avatar", type = "select", label = "Fallback symbol", options_from = "avatars", help = "Upload a PNG or JPG picture on this page. This symbol is used until a picture is uploaded." },
     { key = "personality", type = "textarea", label = "Personality and attitude", help = "How it talks to you: direct, warm, sceptical, brief. Does not override facts or rules." },
     { key = "instructions", type = "textarea", label = "Standing instructions", help = "Permanent guidance, for example how to report or what to escalate." },
+    { key = "watch_interval_minutes", type = "int", label = "Watch over running work, every (minutes)", help = "The Chief of Staff checks the running plans and routines this often: it fixes settings it can, tells you about problems and asks when a choice is yours. 0 turns it off. Default: 60." },
   ]
 
 [[pages]]
@@ -127,6 +129,7 @@ intro = "Coding harness commands installed on your machines and assigned to Bots
   title = "Chief of Staff"
   fields = [
     { key = "agent", type = "select", label = "Chief of Staff harness", options_from = "agents" },
+    { key = "fallback_agents", type = "list", label = "Harnesses when it is limited", help = "Used in this order when the Chief of Staff's harness is refused for a usage or rate limit, until the limit ends." },
     { key = "max_passes", type = "int", label = "Planning passes" },
     { key = "timeout_seconds", type = "int", label = "Timeout (seconds)" },
     { key = "follow_up_requires_dependency", type = "bool", label = "Follow-up pass only for plans with dependencies" },
@@ -159,6 +162,9 @@ intro = "Repositories the fleet works on, their protected branches and the namin
     { key = "instructions", type = "textarea", label = "Project rules for fixers", help = "Every fixer on this project receives these rules: tests to run, where to push, scratch space." },
     { key = "review_repository", type = "text", label = "Hosted copy for reviews", help = "owner/name of the copy a reviewer reads when the remote itself is not reachable. Empty: taken from the remote URL." },
     { key = "review_by", type = "text", label = "How reviews reach the code", help = "repository (the reviewer opens the hosted copy) or diff (the change is put in the prompt). Empty: the loop default." },
+    { key = "issue_hub_project", type = "text", label = "Issue tracker project", help = "Every finding of a loop review is registered in this Issue Hub project as soon as the review is read. Empty: findings are not registered by the loop." },
+    { key = "issue_hub_repository", type = "text", label = "Issue tracker repository", help = "The Issue Hub repository for this project. Empty: the same as the tracker project." },
+    { key = "issue_hub_command", type = "list", label = "Issue tracker command", help = "The Issue Hub command-line client, as a full path when it is not on the service's PATH. Default: issue" },
   ]
 
   [[pages.sections]]
@@ -327,6 +333,7 @@ intro = "Scheduling, validation, worker safeguards, the chat page and the web se
     { key = "database", type = "text", label = "Database file" },
     { key = "plans_dir", type = "text", label = "Plans folder" },
     { key = "local_work_dir", type = "text", label = "Work folder" },
+    { key = "config_backup_mirror", type = "text", label = "Second copy of settings backups", help = "A folder outside this machine's state (for example on the host of a container): every settings backup and the settings in use are copied there. Empty: backups stay in the state folder only." },
   ]
 
 [[pages]]

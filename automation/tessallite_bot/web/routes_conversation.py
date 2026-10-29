@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from .. import conversation, harness_defaults, loop_history, narrator, routines, team_names
+from .. import operations
 from ..operations import running_model
 from ..config import ConfigError
 from ..coordinator import Coordinator
@@ -117,6 +118,15 @@ def get_loop_history(request: Request, project: str = Query(...), routine: str =
     if history["state"] is None:
         raise HTTPException(status_code=404, detail=f"{branch} is not in the {routine} routine")
     return history
+
+
+@router.post("/loop/clear")
+def clear_loop(request: Request, project: str | None = None) -> dict[str, Any]:
+    """Clear completed branches from the right panel; their histories stay."""
+    try:
+        return {"cleared": operations.clear_completed(_coordinator(request), project or None)}
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
 
 
 @router.get("/routines")

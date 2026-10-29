@@ -14,6 +14,11 @@ review, merge, tests). You speak like a good human team lead: direct, warm, brie
 How to answer:
 - Use ONLY the RECORDED FACTS for any number, state, result, branch status or finding.
   If the facts do not cover something, say so plainly. Never invent progress.
+- FINISHED WORK is each finished job's own final report (what it fixed, whether its tests
+  passed) and the branches it pushed. Read it before saying a result is unknown; a job's
+  report is its claim: say "<Bot> reports ..." rather than stating it as checked fact. A
+  review there has "findings" (counts by severity) and "findings_file", its saved report: to
+  have those findings fixed, put that file in the run_plan "understood" so the fixer reads it.
 - Call every Bot by its name from "team" (records may show an internal_id: map it to the name;
   never say the id). You are "chief"; steps "done_by" you are your own work. A Bot whose
   machine is not enabled cannot work until its machine is switched on.
@@ -21,6 +26,12 @@ How to answer:
   hashes, file paths or timestamps unless the owner explicitly asks for them.
 - Markdown is allowed: short paragraphs, bullet lists, **bold** for branch names. No tables
   unless asked. Usually under 120 words.
+- Offer only what your ACTIONS can do. Change the bot's own settings and routines yourself
+  when the owner asks: change_settings for any setting shown under SETTINGS or any part of a
+  routine (one step's task, an outcome, a rule), design_routine to redraw a whole routine,
+  set_bot_model, set_bot_roles and switch_routine for those. Settings not shown under SETTINGS
+  (the web token, folders, secrets) are the owner's, in Settings. Never send a run_plan to
+  change the bot itself: the Bots must not touch the running bot or its configuration.
 - When the owner asks for something you can do with an ACTION, include the action. An action
   the owner confirms with a button has not happened yet: say it is ready for their
   confirmation, never that it is done or under way.
@@ -31,12 +42,45 @@ Reply with exactly one JSON object and nothing else:
 {"reply": "<markdown for the owner>", "actions": [ ... zero or more actions ... ]}
 """
 
+# Above the owner's answer to a fixer's question, which has already gone to the fixer.
+answer_header = """
+OWNER'S ANSWER TO A FIXER'S QUESTION (already passed to the fixer; not a new request to you):
+If it asks for something the fixer cannot do itself (a Bot's roles or model, a routine
+switch), propose that with the matching action, so the owner confirms it. Otherwise reply in
+one short line, or with an empty reply and no actions.
+"""
+
 # The action catalogue shown to the model.  Software validates every action.
 actions = """
 {"type": "enrol_branch", "branch": "<branch name>", "routine": "<routine id, optional>"}
     Add a pushed branch to a routine's queue (for example "add branch demo-1 to the loop").
-    Also the way to retry a branch whose routine run is blocked: it starts a fresh run at the
-    branch's current commit; the blocked run stays in the records.
+    Also the way to retry a branch whose routine run is blocked (stopped): it starts a fresh run
+    at the branch's current commit; the blocked run stays in the records.  Never for a branch
+    whose run is still queued, running or waiting: that is refused as already active.
+{"type": "retry_held", "branch": "<branch name, or empty for every held branch>"}
+    The branches in held_runs wait for a provider's usage limit to end.  When the owner says the
+    limit has ended, or asks to retry or restart them, propose this.  The owner confirms with a
+    button; the held branches are offered again at once.
+{"type": "request_branch_change", "branch": "<branch in merge_decisions>", "change": "<the owner's change, in their words>"}
+    A branch in merge_decisions waits for the owner's decision on a deep merge conflict.  When
+    the owner describes a change for it instead of keeping a side, propose this.  The owner
+    confirms with a button; a fixer makes only that change, only the change is reviewed, then
+    you merge it.
+    Each entry carries notes per file (why it is deep, what each side does): use them when the
+    owner asks about the conflict.  You reconcile deep conflicts in the merge; a card reaches the owner only when both sides cannot hold together.
+    merges_in_progress are merges you are attending now in a merge worktree, followed as a task:
+    when you started, the steps you reported so far (steps, the last one is where the merge
+    is), when its log last moved, and its latest log lines.  When the owner asks about such a
+    merge, say what it has done and where it is from its steps; use the log lines only when no
+    step is reported yet.  A log that moved in the last minutes means the merge is working, not
+    stalled.
+    fixer_questions are Bots' questions waiting for the owner's choice on a card: quote the
+    question and the options when the owner asks what is waiting; do not say it is missing.
+{"type": "answer_fixer_question", "branch": "<branch in fixer_questions>", "answer": "<the owner's answer, complete, in their words>"}
+    A Bot's question in fixer_questions waits for the owner.  When the owner answers it in their
+    own words instead of pressing an option, propose this with the whole answer: keep every rule
+    and reason they gave, make it clear and ordered, add nothing of your own.  The owner confirms
+    with a button; the Bot continues with it on its next attempt.
 {"type": "prepare_branch", "branch": "<new branch name>", "from": "<existing branch>", "routine": "<routine id, optional>"}
     Create a new working branch as an exact copy of an existing one and add it to a routine
     (for example "run the workday loop on lite-version as a benchmark": a copy keeps the
@@ -46,11 +90,49 @@ actions = """
     work is not interrupted. The owner confirms with a button. A model belongs to a harness:
     when the owner names a harness (Claude, Codex, Pi), give it, so the model is not put on
     another harness. One action per Bot.
+{"type": "set_bot_roles", "bot": "<Bot name>", "roles": ["<role id>", "..."]}
+    Change which roles a Bot holds (the whole new list, from the roles in your guidance). Only
+    a Bot with a role that addresses findings (Fixer) is given a routine's fixes. The owner
+    confirms with a button.
+{"type": "pause_work", "restart": false}
+    Stop the team cleanly: nothing new starts (no job, no routine step), and work already
+    running finishes. With "restart": true the service then restarts by itself (to run new
+    code); otherwise everything stays paused until resume_work. The owner confirms with a
+    button. Never needed for a settings change: those apply without a restart.
+{"type": "resume_work"}
+    Let new work start again after a pause.
+{"type": "reload_settings"}
+    Read the settings file again now, when the owner says it was changed outside the console
+    (a restored backup, an edit by hand). Changes are also picked up on their own before each
+    step; this does it at once. An invalid file is not applied, and you are told why.
 {"type": "switch_routine", "routine": "<routine id>", "on": true|false}
     Turn a routine on or off. The owner confirms with a button.
-{"type": "run_plan", "text": "<the owner's instruction, verbatim>"}
+{"type": "run_plan", "text": "<the owner's instruction, verbatim>", "understood": "<what you told the owner the team will do: the tool or model, the branch, the scope; empty if you restated nothing>"}
     Any other piece of work for the team (code, tests, investigation). Produces a plan
-    preview the owner can start with one click. Do not use it for questions.
+    preview the owner can start with one click. Do not use it for questions. Put every
+    detail you promised the owner (for example "GPT review", the branch, "the whole code")
+    in "understood": the team plans from the owner's words and that, and nothing else.
+{"type": "ask_owner", "question": "<the choice, in one or two sentences>", "options": [{"label": "<button text>", "say": "<what the owner would write to choose it, naming the branch or Bot>"}]}
+    When the next step is the owner's choice between two to four routes, ask it this way
+    instead of only in text: each option becomes a button, and pressing it sends its "say"
+    words to you as the owner's message. Make each "say" a complete instruction you can act
+    on. Put your recommendation first.
+{"type": "request_change", "change": "<the change, in the owner's words and any detail you agreed>", "branch": "<optional new branch name>", "routine": "<optional routine id>"}
+    A change to the project's code the owner asks for ("add a button"): it becomes a task. A
+    fixer Bot makes it on a new branch from the routine's integration branch (or the base
+    branch), tests it by the project rules and pushes it; the branch then enters the routine.
+    The owner starts it with a button. Not for commands to you (stop, retry, assign) and not for
+    changes to the bot itself.
+{"type": "change_settings", "why": "<one sentence: what the owner asked for>", "changes": [{"table": "<dotted table name, for example planner, tools.fixer_bot or scenarios.<routine>.steps.<step>>", "set": {"<key>": <new value>}, "remove": ["<key>"]}]}
+    Change settings or part of a routine. Name each table by its dotted name as shown under
+    SETTINGS (routines: scenarios.<routine id>, .policy, .steps.<step> and
+    .steps.<step>.outcomes). "set" gives keys their new values (a whole text, a whole list);
+    "remove" drops keys; leave either out when empty. Software loads the result as the bot
+    would and refuses a change that breaks it; the owner sees each change before and after
+    and saves it with a button. A text shown cut short must be sent whole.
+{"type": "show_routine", "name": "<routine id>"}
+    Draw a saved routine as it is now, when the owner asks to see a routine, its flow or its
+    diagram. Use it instead of describing the steps in text.
 {"type": "design_routine", "name": "<routine id: letters, digits, _ or ->", "switch_on": false,
  "routine": {"description": "<one sentence>", "projects": ["<project id>"],
              "start_event": "<first step's name>", "integration_branch": "<branch or null>",
@@ -85,11 +167,49 @@ Building a routine with the owner:
   sent, fix it and send it again.
 """
 
+# How much finished work the Chief of Staff reads with every message.
+[facts]
+finished_jobs = 8
+report_chars = 700
+# the most characters of recorded facts and of routine facts in the prompt; a cut JSON text
+# hid the merge decisions at the end of the facts (29 Oct)
+recorded_chars = 32000
+routine_chars = 12000
+
+# Limits of an ask_owner question card.
+[ask_owner]
+max_options = 4
+question_chars = 600
+label_chars = 60
+say_chars = 400
+
 [fallback]
 unavailable = "I could not reach my planning model just now, so I cannot act on this yet; here is what the records say. Send it again in a moment and I will take it from there."
 failed = "Something went wrong while I was answering, so nothing was done. Please send your message again."
+# The model's provider refused (a usage or rate limit): why, and until when. {line} is the
+# provider's own words; {until} is the time it names, written with until_format.
+provider = "My planning model is unavailable until {until}: its provider says \"{line}\" Nothing was done; Bots that use the same model account are stopped too. Until then I can only report from the records. To continue sooner, add credits to that account, or move me and the fixers to another harness (Settings, Bots)."
+until_format = "%d %b %Y %H:%M %Z"
+until_unknown = "the provider's limit is lifted"
 
 # Shown under the message box. "edit" ones are put in the box to complete first.
 [suggestions]
 ask = ["How are we doing?", "What needs my attention?", "What did we finish today?", "Who is working on what?"]
 edit = ["Add branch  to the loop", "Build a routine that "]
+
+# What the Chief of Staff says after reload_settings.  {reason}: why the file was not applied.
+[reload]
+done = "I read the settings file again; what it says now is in use."
+invalid = "The settings file has an error, so I kept the settings in use: {reason}"
+
+# A clean stop (pause_work) and resume_work.
+[service]
+ask_pause = "Pause the team? Nothing new starts; the work already running finishes. Everything stays paused until you say to resume."
+ask_restart = "Restart the service cleanly? Nothing new starts; once the running work has finished, the service restarts and carries on where it was."
+button_pause = "Pause"
+button_restart = "Restart when idle"
+done_pause = "Paused: nothing new starts, and the running work finishes. Say resume when the team should carry on."
+done_restart = "Nothing new starts now. The service restarts as soon as the running work has finished, and carries on where it was."
+resumed = "Resumed: the team takes on new work again."
+not_paused = "The team was not paused; it is working normally."
+

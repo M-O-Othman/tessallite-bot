@@ -8,11 +8,14 @@ minutes.  Only the writes take the lock (``say``).
 from __future__ import annotations
 
 import re
+import threading
 from typing import TYPE_CHECKING, Any
 
-from .. import config_store, conversation, loop_enrol, loop_git, loop_questions, routine_design, routines, scenario_runs, team_names
+from .. import (change_requests, config_store, config_watch, conversation, loop_enrol, loop_git, loop_questions, merge_owner,
+               routine_design, routines, scenario_runs, service_state, settings_change, team_names)
 from ..config import ConfigError
 from ..config_sections import model_value
+from ..scenario_defs import describe_scenario
 from . import chat
 from .routes_plans import run_preview
 
@@ -117,6 +120,43 @@ def _prepare_card(coordinator: "Coordinator", project: str | None, action: dict[
          details={"routine": scenario.name, "from": source, "branch": target})
 
 
+def _roles_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """The Bot's whole new role list, for the owner to confirm with a button."""
+    config = coordinator.config
+    bot = config.find_operator(str(action.get("bot") or ""))
+    if bot is None:
+        say(coordinator, project, "chief", "I could not find that Bot. Tell me its name as shown in the team.")
+        return
+    wanted = [str(r).strip() for r in action.get("roles") or [] if str(r).strip()]
+    known = {name: role for name, role in config.roles.items() if not role.pinned}
+    unknown = [r for r in wanted if r not in known]
+    if not wanted or unknown:
+        say(coordinator, project, "chief",
+             f"A Bot's roles must come from: {', '.join(r.label for r in known.values())}."
+             + (f" I do not know {', '.join(unknown)}." if unknown else ""))
+        return
+    labels = ", ".join(known[r].label for r in wanted)
+    say(coordinator, project, "decision",
+         f"Give **{bot.display_name}** the roles {labels}? It applies from its next task; work in "
+         "progress is not interrupted.",
+         decision={"options": [
+             {"id": "yes", "label": "Change roles", "action": {"type": "set_bot_roles", "bot": bot.name,
+                                                               "roles": wanted}},
+             {"id": "no", "label": "Keep as is", "action": {"type": "none"}},
+         ]})
+
+
+def _save_bot_roles(coordinator: "Coordinator", bot_id: str, wanted: list[str]) -> None:
+    with coordinator._lock:  # read, change and save as one step
+        text = coordinator.config.source.read_text(encoding="utf-8")
+        table = dict(config_store.read_table(text, ("operators", bot_id)) or {})
+        if not table:
+            raise ConfigError("that Bot is no longer in the team")
+        table["roles"] = list(wanted)
+        config_store.save_text(coordinator, config_store.replace_table(text, ("operators", bot_id), table),
+                               label="bot-roles")
+
+
 def _model_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
     bot = coordinator.config.find_operator(str(action.get("bot") or ""))
     model, effort = str(action.get("model") or "").strip(), str(action.get("effort") or "").strip()
@@ -183,6 +223,11 @@ def _run_plan(coordinator: "Coordinator", project: str | None, action: dict[str,
     text = str(action.get("text") or "").strip()
     if not text:
         return
+    # what the Chief told the owner it would do goes to the planner with the owner's words,
+    # so a promise made in the conversation (a GPT review, a branch) is not lost on the way
+    understood = str(action.get("understood") or "").strip()
+    if understood:
+        text = f"{text}\n\nAs the Chief of Staff confirmed with the owner: {understood}"
     if not coordinator.config.chat.confirm_before_dispatch:
         # the owner turned the preview off ([chat].confirm_before_dispatch = false)
         plan, _ = coordinator.create_plan(text, default_repository=project)
@@ -224,6 +269,57 @@ def _routine_card(coordinator: "Coordinator", project: str | None, action: dict[
          details={"routine": name})
 
 
+def _show_routine(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """Draw a saved routine as it is now; nothing to save or change."""
+    name = str(action.get("name") or "").strip()
+    scenario = coordinator.config.scenarios.get(name)
+    if scenario is None or (project and project not in scenario.projects):
+        known = ", ".join(s.name for s in coordinator.config.scenarios.values()
+                          if not project or project in s.projects) or "none"
+        say(coordinator, project, "chief", f"There is no routine named {name!r} here. Routines: {known}.")
+        return
+    state = "switched on" if routines.is_on(coordinator.db, name) else "switched off"
+    say(coordinator, project, "chief", f"The **{name.replace('_', ' ')}** routine as saved ({state}):",
+        cards=[{"type": "routine", "name": name, "definition": describe_scenario(scenario),
+                "tools": routine_design.catalogue(coordinator, project)["tools"]}],
+        details={"routine": name})
+
+
+def _change_request_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """The owner's change as a task, ready to start: a new branch, a fixer Bot, tests, push."""
+    change = str(action.get("change") or "").strip()
+    if not project or not change:
+        say(coordinator, project, "chief", "Which project, and what should change?")
+        return
+    say(coordinator, project, "decision",
+        f"Start this change as a task? A fixer Bot makes it on a new branch, tests it and pushes it:\n> {change}",
+        decision={"options": [
+            {"id": "start", "label": "Start", "action": {"type": "start_change", "change": change,
+                                                        "branch": action.get("branch"),
+                                                        "routine": action.get("routine")}},
+            {"id": "discard", "label": "Discard", "action": {"type": "none"}},
+        ]})
+
+
+def _settings_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """Show a settings change as before and after, with Save and Discard; nothing is saved yet."""
+    changes = action.get("changes")
+    try:
+        shown = settings_change.propose(coordinator, changes)
+    except ConfigError as exc:
+        # the model sees this in the conversation and sends a corrected change
+        say(coordinator, project, "chief", f"I could not prepare that settings change: {exc}.")
+        return
+    why = str(action.get("why") or "").strip()
+    say(coordinator, project, "decision",
+        ((why + "\n\n") if why else "") + "Change these settings?\n"
+        + "\n".join(settings_change.card_lines(shown)),
+        decision={"options": [
+            {"id": "save", "label": "Save", "action": {"type": "save_settings", "changes": changes}},
+            {"id": "discard", "label": "Discard", "action": {"type": "none"}},
+        ]})
+
+
 def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[str, Any]],
            message: str) -> None:
     for action in actions[:MAX_ACTIONS]:
@@ -247,9 +343,136 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
             _model_card(coordinator, project, action)
         elif kind == "design_routine":
             _routine_card(coordinator, project, action)
+        elif kind == "show_routine":
+            _show_routine(coordinator, project, action)
+        elif kind == "change_settings":
+            _settings_card(coordinator, project, action)
+        elif kind == "request_change":
+            _change_request_card(coordinator, project, action)
+        elif kind == "ask_owner":
+            _question_card(coordinator, project, action)
+        elif kind == "set_bot_roles":
+            _roles_card(coordinator, project, action)
+        elif kind == "reload_settings":
+            _reload(coordinator, project)
+        elif kind == "pause_work":
+            _pause_card(coordinator, project, action.get("restart") is True)
+        elif kind == "resume_work":
+            _resume(coordinator, project)
+        elif kind == "request_branch_change":
+            _change_card(coordinator, project, action)
+        elif kind == "retry_held":
+            _held_card(coordinator, project, action)
+        elif kind == "answer_fixer_question":
+            _fixer_answer_card(coordinator, project, action)
+
+
+def _change_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """The owner described a change for a branch waiting at its merge: confirm before a fixer gets it."""
+    branch, change = str(action.get("branch") or "").strip(), str(action.get("change") or "").strip()
+    waiting = {w["branch"]: w for w in merge_owner.waiting(coordinator, project)}
+    if branch not in waiting or not change:
+        names = ", ".join(waiting) or "none"
+        say(coordinator, project, "chief", f"No branch I know of waits for a change with that name (waiting: {names}). "
+             "Tell me the branch and the change.")
+        return
+    say(coordinator, project, "decision",
+         f"Send **{branch}** back to a fixer with this change, instead of choosing a side?\n\n> {change[:1500]}",
+         decision={"options": [
+             {"id": "yes", "label": "Send it", "action": {"type": "branch_change", "run_id": waiting[branch]["run_id"],
+                                                         "change": change[:4000]}},
+             {"id": "no", "label": "Not now", "action": {"type": "none"}},
+         ]}, details={"branch": branch})
+
+
+def _fixer_answer_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """The owner answered a Bot's waiting question in their own words: confirm before it goes."""
+    branch, answer = str(action.get("branch") or "").strip(), str(action.get("answer") or "").strip()
+    waiting = {w["branch"]: w for w in loop_questions.waiting(coordinator, project)}
+    if branch not in waiting or not answer:
+        names = ", ".join(waiting) or "none"
+        say(coordinator, project, "chief", f"No Bot's question waits on a branch with that name (waiting: {names}). "
+             "Tell me the branch and your answer.")
+        return
+    say(coordinator, project, "decision",
+         f"Send this answer to the Bot on **{branch}**?\n\n> {answer[:3000].replace(chr(10), chr(10) + '> ')}",
+         decision={"options": [
+             {"id": "yes", "label": "Send it", "action": {"type": "answer_fixer", "run_id": waiting[branch]["run_id"],
+                                                         "answer": answer[:4000]}},
+             {"id": "no", "label": "Not now", "action": {"type": "none"}},
+         ]}, details={"branch": branch})
+
+
+def _held_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """The owner says a provider limit has ended: offer the held branches again."""
+    branch = str(action.get("branch") or "").strip() or None
+    held = [h for h in scenario_runs.held(coordinator, project) if not branch or h["branch"] == branch]
+    if not held:
+        say(coordinator, project, "chief", "No branch is held by a provider limit.")
+        return
+    names = ", ".join(f"**{h['branch']}**" for h in held)
+    say(coordinator, project, "decision",
+         f"{names} {'is' if len(held) == 1 else 'are'} held by a provider limit until "
+         f"{held[0]['held_until'][:16].replace('T', ' ')} UTC. Retry {'it' if len(held) == 1 else 'them'} now?",
+         decision={"options": [
+             {"id": "yes", "label": "Retry now", "action": {"type": "retry_held", "branch": branch}},
+             {"id": "no", "label": "Not now", "action": {"type": "none"}},
+         ]})
+
+
+def _pause_card(coordinator: "Coordinator", project: str | None, restart: bool) -> None:
+    """A clean stop: nothing new starts, running work finishes; then a restart or a pause."""
+    from .chief_front import _prompts   # data/chief_prompts.toml [service]
+
+    texts = _prompts()["service"]
+    mode = "restart" if restart else "pause"
+    say(coordinator, project, "decision", texts[f"ask_{mode}"],
+        decision={"options": [
+            {"id": "yes", "label": texts[f"button_{mode}"], "action": {"type": "drain_service", "mode": mode}},
+            {"id": "no", "label": "Not now", "action": {"type": "none"}},
+        ]})
+
+
+def _resume(coordinator: "Coordinator", project: str | None) -> None:
+    from .chief_front import _prompts   # data/chief_prompts.toml [service]
+
+    done = service_state.apply(coordinator, "resume", None, by="owner")
+    say(coordinator, project, "chief", _prompts()["service"]["resumed" if done else "not_paused"])
+
+
+def _reload(coordinator: "Coordinator", project: str | None) -> None:
+    """Read the settings file again now (the owner asked); nothing changes when it is invalid."""
+    from .chief_front import _prompts   # data/chief_prompts.toml [reload]
+
+    texts = _prompts()["reload"]
+    outcome = config_watch.refresh(coordinator, force=True)
+    if outcome.startswith("invalid"):
+        say(coordinator, project, "chief", texts["invalid"].format(reason=outcome.split(": ", 1)[-1]))
+    else:
+        say(coordinator, project, "chief", texts["done"])
+
+
+def _question_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """A choice for the owner as buttons; each button sends its option's words as the owner's
+    reply, so the Chief of Staff acts on it exactly as on a typed message."""
+    from .chief_front import ask_owner_limits   # data/chief_prompts.toml [ask_owner]
+
+    limits = ask_owner_limits()
+    question = str(action.get("question") or "").strip()[:int(limits["question_chars"])]
+    options = [(str(o.get("label") or "").strip()[:int(limits["label_chars"])],
+                str(o.get("say") or "").strip()[:int(limits["say_chars"])])
+               for o in action.get("options") or [] if isinstance(o, dict)]
+    options = [(label, words) for label, words in options if label and words]
+    if not question or not 2 <= len(options) <= int(limits["max_options"]):
+        return   # the reply already says it in words; a malformed card is left out
+    say(coordinator, project, "decision", question,
+        decision={"options": [{"id": f"o{n}", "label": label, "action": {"type": "owner_says", "text": words}}
+                              for n, (label, words) in enumerate(options, 1)]},
+        details={"asked": question})
 
 
 def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    config_watch.refresh(coordinator)   # act on the settings as they are in the file now
     kind = action.get("type")
     if kind == "prepare_branch":
         created = loop_git.copy_branch(coordinator.config, project, action["from"], action["branch"])
@@ -272,11 +495,61 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
              f"**{branch}** is trusted from its current commit. Every merge after it will be reviewed.")
     elif kind == "enrol_branch":
         _enrol(coordinator, project, action)
+    elif kind == "owner_says":
+        # the owner chose this answer on a question card: it is their message to the Chief
+        from .chief_front import submit
+        submit(coordinator, project, str(action["text"]))
     elif kind == "answer_fixer":
         # the owner's answer to a fixer's question: the waiting run continues with it
         run = loop_questions.owner_answer(coordinator, int(action["run_id"]), str(action["answer"]))
         say(coordinator, project, "chief",
              f"Thank you. **{run['subject']}** continues with your answer on its next fix.")
+        # the answer may ask for more than the fixer can do (a role, a model): the Chief reads it too
+        from .chief_front import respond
+        threading.Thread(target=respond, daemon=True, kwargs={"source": "answer"}, args=(
+            coordinator, project,
+            f"On **{run['subject']}** the owner answered the fixer's question: {action['answer']}")).start()
+    elif kind == "merge_side":
+        say(coordinator, project, "chief",
+            merge_owner.choose(coordinator, int(action["run_id"]), str(action["file"]), str(action["side"])))
+    elif kind == "merge_side_all":
+        say(coordinator, project, "chief",
+            merge_owner.choose_all(coordinator, int(action["run_id"]), str(action["side"])))
+    elif kind == "merge_reconcile":
+        say(coordinator, project, "chief", merge_owner.reconcile(coordinator, int(action["run_id"])))
+    elif kind == "merge_change":
+        say(coordinator, project, "chief", merge_owner.change_pending(coordinator, int(action["run_id"])))
+    elif kind == "branch_change":
+        say(coordinator, project, "chief",
+            merge_owner.request_change(coordinator, int(action["run_id"]), str(action["change"])))
+    elif kind == "integration_round":
+        run = merge_owner.another_round(coordinator, int(action["run_id"]))
+        say(coordinator, project, "chief", f"**{run['subject']}** gets another fix round; merges still wait.")
+    elif kind == "integration_trust_as_is":
+        run = scenario_runs.get(coordinator, int(action["run_id"]))
+        repo = loop_git.local_checkout(coordinator.config, run["project"])
+        loop_git.fetch(repo)
+        tip = loop_git.remote_sha(repo, run["subject"])
+        if tip is None:
+            raise ValueError(f"{run['subject']} is not on the remote")
+        merge_owner.trust_as_is(coordinator, run["id"], tip)
+        say(coordinator, project, "chief", f"**{run['subject']}** is trusted as it is; merges continue.")
+    elif kind == "retry_held":
+        released = scenario_runs.clear_holds(coordinator, project, action.get("branch") or None)
+        say(coordinator, project, "chief",
+            ("Released " + ", ".join(f"**{b}**" for b in released) + "; each starts at its next turn.")
+            if released else "No branch was held any more.")
+    elif kind == "drain_service":
+        from .chief_front import _prompts   # data/chief_prompts.toml [service]
+
+        service_state.apply(coordinator, "drain", str(action["mode"]), by="owner")
+        say(coordinator, project, "chief", _prompts()["service"][f"done_{action['mode']}"])
+    elif kind == "set_bot_roles":
+        _save_bot_roles(coordinator, action["bot"], list(action["roles"]))
+        bot = coordinator.config.operators[action["bot"]]
+        labels = ", ".join(coordinator.config.roles[r].label for r in bot.roles if r in coordinator.config.roles)
+        say(coordinator, project, "chief",
+             f"Done. **{team_names.bot_token(action['bot'])}** now has the roles {labels}.")
     elif kind == "set_bot_model":
         _save_bot_model(coordinator, action["bot"], action.get("model", ""), action.get("effort", ""),
                         action.get("harness", ""))
@@ -287,6 +560,17 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
              f"Done. **{team_names.bot_token(action['bot'])}** uses {harness} with "
              f"{model or 'its default model'}"
              f"{' at ' + effort + ' effort' if effort else ''} from its next task.")
+    elif kind == "start_change":
+        started = change_requests.start(coordinator, project, action["change"], branch=action.get("branch"),
+                                        routine=action.get("routine"))
+        say(coordinator, project, "chief",
+            f"{started['bot']} is making the change on **{started['branch']}** (from {started['source']})."
+            + (f" Once pushed it goes into the {started['routine'].replace('_', ' ')}." if started["routine"] else ""))
+    elif kind == "save_settings":
+        saved = settings_change.save(coordinator, action["changes"])
+        say(coordinator, project, "chief",
+            "Saved. Work assigned from now on uses the new settings; work already running keeps "
+            "what it started with.\n" + "\n".join(settings_change.card_lines(saved["changes"])))
     elif kind == "save_routine":
         name = action["name"]
         routine_design.save(coordinator, name, action["routine"])

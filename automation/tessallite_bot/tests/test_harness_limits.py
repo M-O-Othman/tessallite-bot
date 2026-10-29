@@ -1,0 +1,157 @@
+"""Another harness when a provider limit hits: the Chief of Staff's calls and the fixers."""
+from __future__ import annotations
+
+import dataclasses
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from tessallite_bot import harness_limits, loop_adapters, loop_driver, scenario_runs
+from tessallite_bot.models import AgentContext
+from tessallite_bot.tests.test_loop import SHA, LoopCase
+
+USAGE_LIMIT = "ERROR: You've hit your usage limit. Upgrade to Pro, or try again at Nov 2nd, 2026 6:04 AM."
+
+
+def _context(folder: Path):
+    def build(agent):
+        return AgentContext(repo=str(folder), mode="read", plan_id="t", job_id="t",
+                            prompt_file=str(folder / "p.txt"), message_file=str(folder / "m.txt"),
+                            log_file=str(folder / "a.log"), plan_file=str(folder / "p.txt"),
+                            sandbox=agent.sandbox_by_mode.get("read", ""))
+    return build
+
+
+class HarnessCase(LoopCase):
+    def setUp(self):
+        super().setUp()
+        config = self.coordinator.config
+        planner = dataclasses.replace(config.planner, fallback_agents=("fakeagent",))
+        self.coordinator.config = dataclasses.replace(config, planner=planner)
+        (self.tmp / "p.txt").write_text("question")
+
+    def _runner(self, refuse: set[str], calls: list[str]):
+        def run(agent, context, cwd):
+            calls.append(agent.name)
+            if agent.name in refuse:
+                Path(context.log_file).write_text(USAGE_LIMIT + "\n")
+                return SimpleNamespace(exit_code=1, timed_out=False, message="")
+            return SimpleNamespace(exit_code=0, timed_out=False, message="answer")
+        return run
+
+
+class TestChiefOfStaff(HarnessCase):
+    def test_a_refused_call_is_answered_by_the_next_harness_which_then_comes_first(self):
+        calls: list[str] = []
+        with mock.patch.object(harness_limits, "run_agent", self._runner({"fakeplanner"}, calls)):
+            agent, run = harness_limits.run_chief(self.coordinator.config, _context(self.tmp), str(self.tmp))
+            self.assertEqual((agent.name, run.message), ("fakeagent", "answer"))
+            limit = harness_limits.limited(self.coordinator.config, harness_limits.CONTROLLER, "fakeplanner")
+            self.assertEqual(datetime.fromisoformat(limit["until"]).year, 2026, "held until the provider's time")
+            calls.clear()
+            harness_limits.run_chief(self.coordinator.config, _context(self.tmp), str(self.tmp))
+        self.assertEqual(calls, ["fakeagent"], "the limited harness is not asked again")
+
+    def test_when_every_harness_is_refused_the_refusal_is_returned(self):
+        calls: list[str] = []
+        with mock.patch.object(harness_limits, "run_agent", self._runner({"fakeplanner", "fakeagent"}, calls)):
+            _, run = harness_limits.run_chief(self.coordinator.config, _context(self.tmp), str(self.tmp))
+        self.assertEqual(run.exit_code, 1)
+        self.assertEqual(calls, ["fakeplanner", "fakeagent"])
+
+    def test_a_failure_that_is_not_a_provider_limit_is_not_retried_elsewhere(self):
+        def broken(agent, context, cwd):
+            Path(context.log_file).write_text("SyntaxError: bad prompt\n")
+            return SimpleNamespace(exit_code=2, timed_out=False, message="")
+        with mock.patch.object(harness_limits, "run_agent", side_effect=broken) as run:
+            harness_limits.run_chief(self.coordinator.config, _context(self.tmp), str(self.tmp))
+        self.assertEqual(run.call_count, 1, "the failure goes back to the caller as it is")
+        self.assertIsNone(harness_limits.limited(self.coordinator.config, harness_limits.CONTROLLER, "fakeplanner"))
+
+    def test_every_chief_call_is_told_to_work_alone_once_even_on_the_next_harness(self):
+        from tessallite_bot import roles
+        prompts: list[str] = []
+
+        def run(agent, context, cwd):
+            prompts.append(Path(context.prompt_file).read_text())
+            return self._runner({"fakeplanner"}, [])(agent, context, cwd)
+        with mock.patch.object(harness_limits, "run_agent", side_effect=run):
+            harness_limits.run_chief(self.coordinator.config, _context(self.tmp), str(self.tmp))
+        self.assertEqual(len(prompts), 2)
+        for prompt in prompts:
+            self.assertTrue(prompt.startswith("question"))
+            self.assertEqual(prompt.count(roles.agent_rules()), 1)
+
+
+class TestFixers(HarnessCase):
+    def _two_harnesses(self, name: str) -> None:
+        config = self.coordinator.config
+        bot = dataclasses.replace(config.operators[name], allowed_harnesses=("fakeagent", "fakeplanner"),
+                                  preferred_harness="fakeagent")
+        self.coordinator.config = dataclasses.replace(config, operators={**config.operators, name: bot})
+
+    def test_a_bot_moves_to_its_next_allowed_harness_and_back_when_the_limit_ends(self):
+        self._two_harnesses("ada")
+        config = self.coordinator.config
+        ada = config.operators["ada"]
+        self.assertEqual(harness_limits.bot_harness(config, ada), "fakeagent")
+        harness_limits.note(config, ada.machine, "fakeagent", USAGE_LIMIT,
+                            datetime.now(timezone.utc) + timedelta(hours=1))
+        self.assertEqual(harness_limits.bot_harness(config, ada), "fakeplanner")
+        harness_limits.note(config, ada.machine, "fakeagent", USAGE_LIMIT,
+                            datetime.now(timezone.utc) - timedelta(seconds=1))   # ended: default hold
+        self.assertEqual(harness_limits.bot_harness(config, ada), "fakeplanner")
+        self.assertTrue(harness_limits.has_free_harness(config, ada))
+
+    def test_a_bot_that_allows_one_harness_keeps_it(self):
+        config = self.coordinator.config
+        bo = config.operators["bo"]
+        harness_limits.note(config, bo.machine, "fakeagent", USAGE_LIMIT,
+                            datetime.now(timezone.utc) + timedelta(hours=1))
+        self.assertEqual(harness_limits.bot_harness(config, bo), "fakeagent")
+        self.assertFalse(harness_limits.has_free_harness(config, bo))
+
+    def test_a_refused_fix_is_offered_again_soon_on_a_free_harness_without_using_an_attempt(self):
+        self._two_harnesses("ada")
+        config = self.coordinator.config
+        harness_limits.note(config, "localtest", "fakeagent", USAGE_LIMIT,
+                            datetime.now(timezone.utc) + timedelta(days=5))
+        driver = loop_driver.LoopDriver(self.coordinator)
+        self.assertEqual(driver._free_bot("default", "loop"), "ada", "the Bot with a free harness first")
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "fix-me", sha=SHA, start_event="fix")
+        task = scenario_runs.claim(self.coordinator, "fixer")
+        until = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+        with mock.patch.object(driver, "_release") as release:
+            driver._retry_transient(task, "refused", {"transient": USAGE_LIMIT, "retry_at": until,
+                                                      "harness": "fakeagent"})
+        self.assertEqual(release.call_args.kwargs["pause"], 60)
+        context = scenario_runs.get(self.coordinator, run["id"])["context"]
+        self.assertNotIn("hold_until", context)
+        self.assertFalse(any(k.startswith("transient:") for k in context))
+
+    def test_when_no_fixer_has_a_free_harness_the_fix_waits_for_the_limit(self):
+        config = self.coordinator.config
+        harness_limits.note(config, "localtest", "fakeagent", USAGE_LIMIT,
+                            datetime.now(timezone.utc) + timedelta(days=5))
+        driver = loop_driver.LoopDriver(self.coordinator)
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "fix-me", sha=SHA, start_event="fix")
+        task = scenario_runs.claim(self.coordinator, "fixer")
+        until = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+        with mock.patch.object(driver, "_release"):
+            driver._retry_transient(task, "refused", {"transient": USAGE_LIMIT, "retry_at": until,
+                                                      "harness": "fakeagent"})
+        self.assertEqual(scenario_runs.get(self.coordinator, run["id"])["context"]["hold_until"], until)
+
+    def test_the_fix_job_names_the_free_harness(self):
+        self._two_harnesses("ada")
+        harness_limits.note(self.coordinator.config, "localtest", "fakeagent", USAGE_LIMIT,
+                            datetime.now(timezone.utc) + timedelta(hours=1))
+        report = self.tmp / "report.md"
+        report.write_text("- [HIGH] F1: a.py:1 - T. E.\nREVIEW_SEVERITIES: CRITICAL=0 HIGH=1 MEDIUM=0 LOW=0")
+        task = {"run_id": 1, "scenario": "loop", "project": "default", "branch": "demo", "task": "fix",
+                "context": {"report_path": str(report)}}
+        with mock.patch.object(loop_adapters, "_start_plan", return_value="P-2") as start:
+            loop_adapters.start_fix(self.coordinator, task, "ada")
+        self.assertEqual(start.call_args.args[3]["agent"], "fakeplanner")
+

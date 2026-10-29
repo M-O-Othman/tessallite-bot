@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import json
 import re
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .agents import AgentContext, run_agent
+from . import harness_limits
+from .agents import AgentContext
 from .branches import protected_set, protected_write_allowed
 from .config import Config, ConfigError
 from .config_sections import JOB_PURPOSES
@@ -46,6 +48,7 @@ class PlannedJob:
     repository: str | None = None
     branch_rule: str | None = None  # None/"fixed" = the named branch; "dynamic" = derived
     needs_approval: bool = False
+    conflict: str | None = None   # how the job differs from the request; it then needs approval
     requires: list[str] = field(default_factory=list)
     operator: str | None = None
     purpose: str | None = None
@@ -117,6 +120,12 @@ def _capability_summary(config: Config) -> str:
     return "\n".join(lines)
 
 
+def _request_check_rules() -> str:
+    """The check of the job list against the request (data/planner_rules.toml)."""
+    path = Path(__file__).with_name("data") / "planner_rules.toml"
+    return str(tomllib.loads(path.read_text(encoding="utf-8"))["rules"]).strip()
+
+
 def render_plan_prompt(
     config: Config,
     plan_text: str,
@@ -125,7 +134,7 @@ def render_plan_prompt(
     existing_job_ids: list[str] | None = None,
 ) -> str:
     """Build the planner prompt from the configured system prompt + facts."""
-    parts = [config.planner.system_prompt]
+    parts = [config.planner.system_prompt, _request_check_rules()]
     if config.planner.extra_instructions:
         parts.append(config.planner.extra_instructions)
     parts.append("Available machines, modes and aliases:")
@@ -204,12 +213,12 @@ def _mentions(text: str, needle: str) -> bool:
 
 
 def valid_job_id(value: str) -> bool:
-    """Job IDs are single bounded path components, also used after a colon in DB keys."""
+    """A job id is one bounded path component: it becomes a folder name and a key after a colon."""
     return value not in {".", ".."} and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", value) is not None
 
 
 def reserved_job_id(value: str) -> bool:
-    """Names owned by plan metadata, including future planning passes."""
+    """Names a plan folder already uses for its own files."""
     return value.casefold() in {
         "original-workplan.md", "constraints.json", "interpreted-jobs.json", "passes.json",
         "interpretation-error.txt", "followup-error.txt", "amendments", "reviews", "planner",
@@ -222,8 +231,6 @@ def validate_jobs(
     plan_text: str,
     known_extra_ids: set[str] | None = None,
     default_repository: str | None = None,
-    authorized_placements: dict[str, dict[str, str]] | None = None,
-    existing_ids: set[str] | None = None,
 ) -> tuple[list[PlannedJob], list[str]]:
     """Validate the planner's job list against the configuration and the plan."""
     problems: list[str] = []
@@ -234,21 +241,19 @@ def validate_jobs(
 
     jobs: list[PlannedJob] = []
     seen_ids: set[str] = set()
-    invalid_batch = False
 
     for index, raw_job in enumerate(raw_jobs):
         if not isinstance(raw_job, dict):
             problems.append(f"job #{index + 1} is not an object")
-            invalid_batch = True
             continue
         job_id = str(raw_job.get("id") or f"J{index + 1}")
-        if not valid_job_id(job_id) or (reserved_job_id(job_id) and job_id not in (existing_ids or set())):
-            problems.append(f"invalid job id {job_id!r}: use a safe 1-80 character path component that is not reserved for plan metadata")
-            invalid_batch = True
+        # the planner's ids come from a model and become folder names (ported from bot-integration)
+        if not valid_job_id(job_id) or reserved_job_id(job_id):
+            problems.append(f"invalid job id {job_id!r}: use a safe 1-80 character path component "
+                            "that is not reserved for plan metadata")
             continue
         if job_id in seen_ids:
             problems.append(f"duplicate job id {job_id!r}")
-            invalid_batch = True
             continue
         seen_ids.add(job_id)
 
@@ -258,6 +263,11 @@ def validate_jobs(
         branch_rule = raw_job.get("branch_rule")
         branch_rule = str(branch_rule) if branch_rule not in (None, "", "null") else None
         needs_approval = bool(raw_job.get("needs_approval", False))
+        # the planner found that this job differs from the request: the owner confirms it first
+        conflict = raw_job.get("conflict")
+        conflict = str(conflict).strip() if conflict not in (None, "", "null") else None
+        if conflict:
+            needs_approval = True
         requires = [str(r) for r in (raw_job.get("requires") or [])]
         purpose = raw_job.get("purpose")
         purpose = str(purpose).lower() if purpose not in (None, "", "null") else None
@@ -356,8 +366,6 @@ def validate_jobs(
             if (
                 config.validation.require_plan_mentions_machine
                 and not _mentions(plan_text, machine.name)
-                and not (operator and (authorized_placements or {}).get(job_id) ==
-                         {"operator": operator.name, "machine": machine.name, "agent": agent_name})
                 # the owner may name the machine by any of its aliases ("machine 1")
                 and not any(
                     _mentions(plan_text, alias)
@@ -370,6 +378,9 @@ def validate_jobs(
                     for op in config.operators.values()
                     if op.machine == machine.name
                 )
+                # or the plan asks for a tool only this machine has ("GPT review"): no assumption
+                and [m.name for m in config.enabled_machines() if agent_name in m.agents
+                     and (repository is None or config.checkout(m, repository.name))] != [machine.name]
             ):
                 job_problems.append(
                     f"the workplan does not mention machine {machine.name!r}; refusing to "
@@ -436,6 +447,14 @@ def validate_jobs(
         if not instructions:
             job_problems.append("job has no instructions")
 
+        for dependency in depends_on:
+            if (
+                dependency not in seen_ids
+                and dependency not in known_extra_ids
+                and dependency not in {str(j.get("id")) for j in raw_jobs[index + 1 :]}
+            ):
+                job_problems.append(f"dependency {dependency!r} refers to an unknown job")
+
         if job_problems:
             problems.extend(f"{job_id}: {problem}" for problem in job_problems)
 
@@ -456,27 +475,20 @@ def validate_jobs(
                 requires=requires,
                 operator=operator.name if operator is not None else None,
                 purpose=purpose,
+                conflict=conflict,
             )
         )
 
-    known_job_ids = {job.id for job in jobs}
-    for job in jobs:
-        for dependency in job.depends_on:
-            if dependency not in known_job_ids | known_extra_ids:
-                reason = f"dependency {dependency!r} refers to an unknown job"
-                job.problems.append(reason)
-                job.state = "BLOCKED"
-                problems.append(f"{job.id}: {reason}")
-
-    # Topological removal leaves cycles and the jobs that cannot proceed because of them.
-    graph = {job.id: set(job.depends_on) & known_job_ids for job in jobs}
+    # a dependency cycle blocks every job in it (ported from bot-integration)
+    known = {job.id for job in jobs}
+    graph = {job.id: set(job.depends_on) & known for job in jobs}
     ready = [key for key, deps in graph.items() if not deps]
     while ready:
         done = ready.pop()
         graph.pop(done)
         for key, deps in graph.items():
             if done in deps:
-                deps.remove(done)
+                deps.discard(done)
                 if not deps:
                     ready.append(key)
     if graph:
@@ -492,7 +504,7 @@ def validate_jobs(
             f"planner returned {len(jobs)} jobs, more than the configured maximum "
             f"({config.validation.max_jobs_per_plan})"
         )
-    return ([] if invalid_batch else jobs), problems
+    return jobs, problems
 
 
 # --------------------------------------------------------------------------
@@ -510,7 +522,6 @@ def interpret_plan(
     default_repository: str | None = None,
 ) -> PlanInterpretation:
     """Run one planning pass and return validated jobs."""
-    agent = config.agent(config.planner.agent)
     work_dir.mkdir(parents=True, exist_ok=True)
     prompt_file = work_dir / "planner-prompt.txt"
     message_file = work_dir / "planner-message.txt"
@@ -521,7 +532,7 @@ def interpret_plan(
     )
     prompt_file.write_text(prompt, encoding="utf-8")
 
-    context = AgentContext(
+    agent, run = harness_limits.run_chief(config, lambda agent: AgentContext(
         repo=str(work_dir),
         mode="read",
         plan_id="plan",
@@ -531,9 +542,7 @@ def interpret_plan(
         log_file=str(log_file),
         plan_file=str(prompt_file),
         sandbox=agent.sandbox_by_mode.get("read", ""),
-    )
-
-    run = run_agent(agent, context, cwd=str(work_dir))
+    ), cwd=str(work_dir))
     if run.exit_code != 0:
         return PlanInterpretation(
             jobs=[],
