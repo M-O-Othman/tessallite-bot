@@ -8,9 +8,13 @@ for a change (merge_owner.py).  The branch is not reviewed again: its findings f
 integration branch, whose review runs after the merge.
 
 Software then checks the Chief's work before it commits and pushes: no unmerged path and no
-conflict marker is left, no file outside the conflicted and owner-decided ones changed, an
-owner-decided file is exactly the chosen side, and a conflict the Chief resolved passed its
-focused tests.  Prompt: data/loop_prompts.toml [prompts] chief_merge.
+conflict marker is left, no file outside the conflicted and owner-decided ones changed unless
+the Chief names it in ``also_changed`` with why (a migration joining two heads, a regenerated
+file: the Chief does the merge as an engineer would, owner 29 Oct 2026), an owner-decided file
+is exactly the chosen side, and the files the Chief changed passed their focused tests.  A
+problem goes back to the Chief in the same worktree for up to ``merge_repair_rounds`` repairs;
+only a problem left after them reaches the owner, named as the problem, not as contradicting
+files.  Prompts: data/loop_prompts.toml [prompts] chief_merge, chief_merge_repair.
 
 Deep files the Chief reconciles too, keeping both intents (owner, 29 Oct 2026;
 ``chief_reconciles_deep``), and the files the owner asks it to reconcile (``merge_reconcile``):
@@ -74,17 +78,27 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
         guarded = {p: e for p, e in before.items()
                    if p not in merge.conflicted and p not in decided and p not in reconcile}
         verdict = _ask_chief(coordinator, task, merge, decided, reconcile)
-        facts.update(record=verdict["record"], tests=verdict["tests"], reason=verdict["reason"])
-        deep = [] if reconcile and verdict["outcome"] == "merged" else _deep_files(verdict, merge.conflicted, decided)
-        if deep:
-            return {**facts, "owner_decision": True, "files": deep}
-        # a file git merged that the Chief rewrote needs its tests as much as a conflicted one
-        rewritten = any(loop_git.index_entries(merge).get(p) != before.get(p)
-                        for p in reconcile if p not in merge.conflicted)
-        problem = _check(merge, guarded, decided, verdict, rewritten, reconcile)
+        rounds = int(loop_adapters.settings()["merge_repair_rounds"])
+        while True:
+            facts.update(record=verdict["record"], tests=verdict["tests"], reason=verdict["reason"],
+                         also_changed=verdict["also_changed"])
+            deep = [] if reconcile and verdict["outcome"] == "merged" else _deep_files(verdict, merge.conflicted, decided)
+            if deep:
+                return {**facts, "owner_decision": True, "files": deep}
+            # a file git merged that the Chief rewrote needs its tests as much as a conflicted one
+            rewritten = any(loop_git.index_entries(merge).get(p) != before.get(p)
+                            for p in reconcile if p not in merge.conflicted)
+            problem = _check(merge, guarded, decided, verdict, rewritten, reconcile)
+            if not problem or rounds <= 0:
+                break
+            # as an engineer would: the Chief fixes what the check found, in the same worktree
+            rounds -= 1
+            facts.setdefault("repaired", []).append(problem)
+            verdict = _ask_chief(coordinator, task, merge, decided, reconcile, problem=problem)
         if problem:
-            # the Chief could not settle it cleanly: the owner decides, nothing is merged
-            return {**facts, "owner_decision": True, "reason": problem,
+            # the Chief could not settle it cleanly even after its repair rounds: the owner decides,
+            # nothing is merged
+            return {**facts, "owner_decision": True, "unfinished": True, "reason": problem,
                     "files": [_unclassified(p, problem) for p in merge.conflicted if p not in decided]
                     or [_unclassified(p, problem) for p in merge.overlap]}
         message = f"Merge {task['branch']} ({sha[:12]}) into {merge.target} [{scenario.name}]"
@@ -96,7 +110,7 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
 
 
 def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_git.OpenMerge",
-               decided: dict[str, str], reconcile: list[str]) -> dict[str, Any]:
+               decided: dict[str, str], reconcile: list[str], problem: str = "") -> dict[str, Any]:
     config = coordinator.config
 
     def listed(paths) -> str:
@@ -110,6 +124,9 @@ def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_gi
         governing_files=", ".join(config.worker.governing_files) or "the repository's governing files",
         deep_rule=loop_adapters._render("chief_merge_reconcile" if reconcile else "chief_merge_deep_owner",
                                         files=", ".join(reconcile), branch=task["branch"], target=merge.target))
+    if problem:
+        prompt += loop_adapters._render("chief_merge_repair", problem=problem, branch=task["branch"],
+                                        target=merge.target)
     folder = config.paths.local_work_dir / "merge-decisions" / uuid.uuid4().hex
     folder.mkdir(parents=True, mode=0o700)
     (folder / "prompt.txt").write_text(prompt, encoding="utf-8")
@@ -137,10 +154,13 @@ def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_gi
     (folder / "verdict.json").write_text(json.dumps(answer, indent=2), encoding="utf-8")
     tests = answer.get("tests") if isinstance(answer.get("tests"), dict) else {}
     files = [f for f in answer.get("files") or [] if isinstance(f, dict) and str(f.get("file") or "").strip()]
+    also = [f for f in answer.get("also_changed") or [] if isinstance(f, dict) and str(f.get("file") or "").strip()]
     return {
         "outcome": str(answer.get("outcome") or ""),
         "files": [{key: str(f.get(key) or "").strip()[:600]
                    for key in ("file", "kind", "why", "branch_side", "integration_side")} for f in files],
+        "also_changed": [{"file": str(f["file"]).strip(), "why": str(f.get("why") or "").strip()[:600]}
+                         for f in also],
         "tests": {"run": str(tests.get("run") or "")[:400], "passed": tests.get("passed") is True,
                   "summary": str(tests.get("summary") or "")[:600]},
         "reason": str(answer.get("reason") or "")[:1500],
@@ -173,11 +193,16 @@ def _check(merge: "loop_git.OpenMerge", guarded: dict[str, tuple[str, str, str]]
     open_paths = sorted(p for p, (_, _, stage) in entries.items() if stage != "0")
     if open_paths:
         return f"unmerged files are left: {', '.join(open_paths[:10])}"
-    changed = sorted(p for p, e in guarded.items() if entries.get(p) != e)
+    # a file the merge needs (a migration joining two heads, a regenerated file) is allowed when
+    # the Chief names it with why; an unnamed change is not
+    declared = {f["file"] for f in verdict.get("also_changed", []) if f.get("why")}
+    changed = sorted(p for p, e in guarded.items() if entries.get(p) != e and p not in declared)
     # files the Chief was asked to reconcile are neither guarded nor new
-    added = sorted(set(entries) - set(guarded) - set(merge.conflicted) - set(decided) - set(reconciled))
+    added = sorted(set(entries) - set(guarded) - set(merge.conflicted) - set(decided) - set(reconciled)
+                   - declared)
     if changed or added:
-        return f"files outside the conflicts changed: {', '.join((changed + added)[:10])}"
+        return (f"files outside the conflicts changed without being listed in also_changed: "
+                f"{', '.join((changed + added)[:10])}")
     left = loop_git.unstaged(merge)
     if left:
         return f"changes were left unstaged: {', '.join(left[:10])}"
@@ -188,7 +213,7 @@ def _check(merge: "loop_git.OpenMerge", guarded: dict[str, tuple[str, str, str]]
     for path, side in decided.items():
         if (entries.get(path) or (None, None))[1] != loop_git.blob(merge, side, path):
             return f"{path} is not the {side} version the owner chose"
-    if (rewritten or set(merge.conflicted) - set(decided)) and not verdict["tests"]["passed"]:
+    if (rewritten or declared or set(merge.conflicted) - set(decided)) and not verdict["tests"]["passed"]:
         return "the focused tests of the resolved files did not pass" + (
             f": {verdict['tests']['summary']}" if verdict["tests"]["summary"] else "")
     return ""

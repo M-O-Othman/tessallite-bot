@@ -138,10 +138,14 @@ class TestConflicts(AttendedMerge):
             (Path(cwd) / "a.txt").write_text("rewritten\n")
             _git("add", "b.txt", "a.txt", cwd=Path(cwd))
         self.edits = overreach
-        self.answers = [self.merged(files=[{"file": "b.txt", "kind": "straightforward"}])]
+        # the first answer and both repair rounds leave a.txt changed without naming it
+        self.answers = [self.merged(files=[{"file": "b.txt", "kind": "straightforward"}])] * 3
         result = self.attend()
         self.assertTrue(result["owner_decision"])
+        self.assertTrue(result["unfinished"])
         self.assertIn("outside the conflicts", result["reason"])
+        self.assertEqual(len(result["repaired"]), 2)
+        self.assertIn("Software checked your work", self.prompts[-1])
         self.assertEqual(self.remote("loop-integration"), self.start)
 
         def resolve(cwd):
@@ -149,20 +153,52 @@ class TestConflicts(AttendedMerge):
             _git("add", "b.txt", cwd=Path(cwd))
         self.edits = resolve
         self.answers = [self.merged(files=[{"file": "b.txt", "kind": "straightforward"}],
-                                    tests={"run": "pytest", "passed": False, "summary": "1 failed"})]
+                                    tests={"run": "pytest", "passed": False, "summary": "1 failed"})] * 3
         result = self.attend()
         self.assertTrue(result["owner_decision"])
         self.assertIn("tests", result["reason"])
 
+    def test_a_file_the_merge_needs_is_added_when_the_chief_names_it(self):
+        # both sides add a migration: the merge needs a third that joins the two heads
+        def resolve(cwd):
+            (Path(cwd) / "b.txt").write_text("integration\ntask\n")
+            (Path(cwd) / "0003_merge_heads.py").write_text("down_revision = ('0001', '0002')\n")
+            _git("add", "b.txt", "0003_merge_heads.py", cwd=Path(cwd))
+        self.edits = resolve
+        self.answers = [self.merged(files=[{"file": "b.txt", "kind": "straightforward"}],
+                                    also_changed=[{"file": "0003_merge_heads.py", "why": "joins two heads"}],
+                                    tests={"run": "pytest", "passed": True, "summary": "ok"})]
+        result = self.attend()
+        self.assertNotIn("owner_decision", result)
+        self.assertIn("also_changed", self.prompts[0])
+        self.assertEqual(_git("show", f"{result['merged_sha']}:0003_merge_heads.py", cwd=self.repo),
+                         "down_revision = ('0001', '0002')")
+
+    def test_the_chief_repairs_what_the_check_found_and_the_merge_completes(self):
+        def resolve(cwd):
+            (Path(cwd) / "b.txt").write_text("integration\ntask\n")
+            (Path(cwd) / "0003_merge_heads.py").write_text("down_revision = ('0001', '0002')\n")
+            _git("add", "b.txt", "0003_merge_heads.py", cwd=Path(cwd))
+        self.edits = resolve
+        listed = [{"file": "b.txt", "kind": "straightforward"}]
+        self.answers = [self.merged(files=listed, tests={"run": "pytest", "passed": True, "summary": "ok"}),
+                        self.merged(files=listed, tests={"run": "pytest", "passed": True, "summary": "ok"},
+                                    also_changed=[{"file": "0003_merge_heads.py", "why": "joins two heads"}])]
+        result = self.attend()
+        self.assertNotIn("owner_decision", result)
+        self.assertEqual(len(result["repaired"]), 1)
+        self.assertIn("0003_merge_heads.py", self.prompts[1])
+        self.assertTrue(result["merged_sha"])
+
     def test_an_unclassified_conflict_or_a_left_marker_is_never_merged(self):
-        self.answers = [self.merged()]   # "merged" without naming the conflicted file
+        self.answers = [self.merged()] * 3   # "merged" without naming or resolving the conflicted file
         self.assertTrue(self.attend()["owner_decision"])
 
         def markers(cwd):
             (Path(cwd) / "b.txt").write_text("<<<<<<< HEAD\nintegration\n=======\ntask\n>>>>>>> x\n")
             _git("add", "b.txt", cwd=Path(cwd))
         self.edits = markers
-        self.answers = [self.merged(files=[{"file": "b.txt", "kind": "straightforward"}])]
+        self.answers = [self.merged(files=[{"file": "b.txt", "kind": "straightforward"}])] * 3
         result = self.attend()
         self.assertTrue(result["owner_decision"])
         self.assertIn("conflict markers", result["reason"])
@@ -173,10 +209,11 @@ class TestConflicts(AttendedMerge):
             _git("add", "b.txt", cwd=Path(cwd))
         self.edits = reconcile
         deep = [{"file": "b.txt", "kind": "deep", "why": "both rewrite the rule"}]
+        # the first answer's tests fail; its repair round passes them, in the same merge
         self.answers = [self.merged(files=deep, tests={"run": "pytest", "passed": False, "summary": "1 failed"}),
                         self.merged(files=deep, tests={"run": "pytest", "passed": True, "summary": "ok"})]
-        self.assertIn("tests", self.attend()["reason"])
         result = self.attend()
+        self.assertIn("tests", result["repaired"][0])
         self.assertIn("Reconcile deep files too", self.prompts[-1])
         self.assertEqual(_git("show", f"{result['merged_sha']}:b.txt", cwd=self.repo), "integration and task")
 
@@ -198,8 +235,8 @@ class TestConflicts(AttendedMerge):
         deep = [{"file": "c.txt", "kind": "deep", "why": "both change the list"}]
         self.answers = [self.merged(files=deep, tests={"run": "", "passed": False, "summary": "not run"}),
                         self.merged(files=deep, tests={"run": "pytest", "passed": True, "summary": "ok"})]
-        self.assertIn("tests", self.attend("task-two", sha)["reason"])
         result = self.attend("task-two", sha)
+        self.assertIn("tests", result["repaired"][0])
         self.assertEqual(result["overlap"], ["c.txt"])
         self.assertEqual(_git("show", f"{result['merged_sha']}:c.txt", cwd=self.repo), "ONE\ntwo\nTHREE, both")
 

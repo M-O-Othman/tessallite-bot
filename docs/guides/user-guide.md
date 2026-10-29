@@ -306,9 +306,15 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
 - A straightforward conflict it resolves, keeping both sides, stages, and tests with the
   focused tests of the resolved files. The merge is then committed and pushed without a new
   review of the branch.
+- It does the merge as an engineer asked to do it would (owner, 29 Oct): when the merged
+  result needs another file added or changed to be correct (a migration that joins two
+  migration heads, a regenerated generated file, a test the combination breaks), it makes the
+  change and names the file with why.
 - Before committing, software checks the work: no unmerged file and no conflict marker is
-  left, no file outside the conflicted ones changed, nothing was left unstaged, and the
-  focused tests passed. When a check fails, nothing is merged and the owner decides.
+  left, no file outside the conflicted ones changed unless the Chief named it, nothing was
+  left unstaged, and the focused tests passed. When a check fails, the Chief gets the problem
+  back in the same worktree and fixes it (up to `merge_repair_rounds`, default 2). Only a
+  problem left after that reaches you: one card that names the problem, and nothing is merged.
 - A deep conflict it reconciles too (owner, 29 Oct): for each deep file it writes a result
   that keeps what both sides meant, and the focused tests of every file it rewrote must pass;
   the same checks apply, and the integration branch's review after the merge checks the

@@ -9,6 +9,21 @@
   facts (`[merge_activity]` in `data/loop_prompts.toml`). Guard:
   `test_the_chief_in_the_chat_sees_what_its_running_merge_is_doing`.
 
+## FIXED (2026-10-29): a merge that needed one more file went to the owner as ten contradictions
+
+- 14:52: Elkabeer resolved issue-group-23-OPTIMIZER's 10 conflicts and added
+  `0276_merge_optimizer_period.py`, the migration that joins the two branches' migration heads.
+  The prompt said "change no other file" and `_check` refused any unlisted file, so software
+  rejected the merge, and `attend` posted the rejection as a "contradiction" on every conflicted
+  file: the owner saw a list of conflict files instead of a question.
+- Fixed (owner: Elkabeer does the merge himself, as if the owner had asked it): the Chief may
+  change a file the merge needs when it names it in `also_changed` with why; a check problem
+  goes back to the Chief for `merge_repair_rounds` repairs; a problem left after them posts the
+  `unfinished` card, which names the problem. Guards:
+  `test_a_file_the_merge_needs_is_added_when_the_chief_names_it`,
+  `test_the_chief_repairs_what_the_check_found_and_the_merge_completes`,
+  `test_an_unfinished_merge_names_its_problem_not_contradicting_files`.
+
 ## FIXED (2026-10-29): a reconciled merge was refused for the files it was asked to reconcile
 
 - 12:59: Elkabeer reconciled group-32-issue-intervension (8 conflicts, 29 files checked,

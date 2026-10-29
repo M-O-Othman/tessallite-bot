@@ -57,7 +57,8 @@ def ask_files(coordinator: "Coordinator", task: dict[str, Any], evidence: dict[s
     if len(files) > shown:
         lines.append(texts["deep_more"].strip().format(count=len(files) - shown))
     run_id = task["run_id"]
-    _say(coordinator, task["project"], "decision", texts["deep_files"].strip().format(
+    card = texts["unfinished"] if evidence.get("unfinished") else texts["deep_files"]
+    _say(coordinator, task["project"], "decision", card.strip().format(
         count=len(files), files="\n".join(lines), reason=evidence.get("reason") or "", **names),
         decision={"options": [
             {"id": "reconcile", "label": texts["reconcile"].format(**names)[:200],

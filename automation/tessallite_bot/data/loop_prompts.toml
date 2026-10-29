@@ -118,6 +118,11 @@ max_integration_cycles = 3
 # owner only when both cannot hold together (owner, 29 Oct 2026); false: every deep file goes
 # to the owner
 chief_reconciles_deep = true
+# the Chief of Staff completes a merge itself, as an engineer asked to do the merge would (owner,
+# 29 Oct 2026): when software's check of its work finds a problem (an unlisted file changed, a
+# marker or an unstaged change left, failing tests), the Chief gets the problem back in the same
+# worktree and fixes it, up to this many times, before the owner is asked
+merge_repair_rounds = 2
 
 # The project's issue tracker (repository issue_hub_project): every finding of a loop review is
 # registered when the review is read (issue_hub.py).  The record is written from this template;
@@ -460,9 +465,13 @@ decide its kind:
   changes, migration order, or anything you are not sure of.
 
 If every such file is straightforward: resolve each conflicted file in place, keeping both
-sides, and stage it with "git add <file>".  Change no other file.  Run the focused tests of the
-resolved files (read {governing_files} for how this project runs its tests).  Do not commit,
-merge, rebase or push: software does that after checking your work.
+sides, and stage it with "git add <file>".  Do the merge as an engineer asked to do it would:
+when the merged result needs another file added or changed to be correct (for example a
+migration that joins two migration heads, a regenerated generated file, a test the combination
+of both sides breaks), make that change, stage it, and list it in "also_changed" with why.
+Change nothing else.  Run the focused tests of every file you changed (read {governing_files}
+for how this project runs its tests); they must pass.  Do not commit, merge, rebase or push:
+software does that after checking your work.
 
 {deep_rule}
 
@@ -474,9 +483,21 @@ Answer with one JSON object and nothing else:
   "files": [{{"file": "<path>", "kind": "straightforward" or "deep", "why": "<one sentence>",
              "branch_side": "<what {branch} does there, one sentence>",
              "integration_side": "<what {target} does there, one sentence>"}}],
+  "also_changed": [{{"file": "<path>", "why": "<one sentence: why the merge needs it>"}}],
   "tests": {{"run": "<the command you ran, or empty>", "passed": true or false, "summary": "<one sentence>"}},
   "reason": "<one or two plain sentences>"}}
 List every conflicted file in "files".
+"""
+
+# A repair round of chief_merge: software's check of the Chief's work found a problem.  The
+# worktree still holds the Chief's work.  Placeholders: {problem} {branch} {target}
+chief_merge_repair = """
+Software checked your work on this merge of {branch} into {target} before committing it and
+found: {problem}
+The worktree still holds your work.  Fix the problem and finish the merge: an extra file the
+merge needs is listed in "also_changed" with why; a change the merge does not need is undone;
+nothing is left unstaged or unmerged; the focused tests of every file you changed pass.
+Answer again with the whole JSON object, as before.
 """
 
 # chief_merge's rule for deep files.  chief_merge_deep_owner applies when
@@ -514,6 +535,13 @@ Merging **{branch}** into **{target}** met {count} file(s) where the two sides c
 {reason}
 
 How should the merge go on?
+"""
+# the Chief could not finish the merge cleanly after its repair rounds: no file contradicts, so
+# the card names the problem, not a list of files: {branch} {target} {chief} {count} {reason}
+unfinished = """
+{chief} could not finish merging **{branch}** into **{target}**: {reason}
+
+Nothing is merged.  How should the merge go on?
 """
 # one line per deep file on that card: {file} {why} {branch_side} {integration_side} {branch} {target}
 deep_line = "- `{file}`: {why} ({branch}: {branch_side} {target}: {integration_side})"

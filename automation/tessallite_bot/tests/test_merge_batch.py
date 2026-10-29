@@ -118,6 +118,17 @@ class DeepWork(BatchWork):
         return super().start_fix(coordinator, task, bot)
 
 
+class UnfinishedWork(DeepWork):
+    """The Chief's merge still fails software's check after its repair rounds."""
+
+    def merge(self, coordinator, task):
+        self.asked.add(task["branch"])
+        return {"owner_decision": True, "unfinished": True, "target": "loop-integration", "source_sha": SHA,
+                "start_sha": self.tip, "reason": "the focused tests of the resolved files did not pass: 1 failed",
+                "files": [{"file": "app/models.py", "kind": "deep", "why": "the focused tests did not pass",
+                           "branch_side": "see the branch", "integration_side": "see the integration branch"}]}
+
+
 class TestDeepConflicts(LoopCase):
     run_driver = test_loop.TestDriverFlow.run_driver
     states = test_loop.TestDriverFlow.states
@@ -155,6 +166,15 @@ class TestDeepConflicts(LoopCase):
         self.assertEqual(fake.seen[-1], {"app/models.py": "integration"})
         self.assertEqual(self.states()["task-a"], ("DONE", "merge"))
         self.assertEqual([b for b, _ in fake.reviewed if b == "task-a"], [], "a converged branch is not reviewed")
+
+    def test_an_unfinished_merge_names_its_problem_not_contradicting_files(self):
+        self.run_driver(UnfinishedWork({"loop-integration": ["waived"]}), passes=4)
+        self.assertEqual(self.states()["task-a"], ("PAUSED", "merge"))
+        text = self.cards()[-1]["text"]
+        self.assertIn("could not finish merging", text)
+        self.assertIn("1 failed", text)
+        self.assertNotIn("contradict", text)
+        self.assertNotIn("app/models.py", text)
 
     def test_the_owner_lets_the_chief_reconcile_the_deep_files_in_the_merge(self):
         from tessallite_bot.web import chief_actions
