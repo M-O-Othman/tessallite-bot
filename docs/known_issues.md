@@ -25,7 +25,8 @@ converged. Causes and outcome:
   run and the next review does not count them; small ones are fixed; CI and test-fixture
   problems are always fixed on the spot. Guard:
   `test_a_fix_round_hands_on_its_out_of_scope_findings_and_its_handout`.
-- Fixers rotated without context: the next fixer now gets the previous fixer's handout.
+- Fixers rotated without context: the next fixer now gets the previous fixer's whole session
+  handout and is told to trust it, not to verify or explore again.
 - Open, not changed: 23 of 148 review jobs and 52 of 177 fix jobs stopped without a result
   (provider usage limits, an unsupported model name on 26 Oct, timeouts, machine alex
   unreachable); 5 commits were reviewed to completion twice. The integration gate (merges wait

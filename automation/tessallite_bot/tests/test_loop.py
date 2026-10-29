@@ -626,6 +626,7 @@ class TestGitFacts(LoopCase):
         self.assertIn("- F7: Bug-12810", sent[0])
         self.assertIn("Handout from the previous fixer", sent[1])
         self.assertIn("F7 left in the tracker.", sent[1])
+        self.assertIn("trust it: do not verify", sent[1], "the next fixer starts from the handout")
         self.assertIn("OUT_OF_SCOPE:", sent[1], "the fixer is told how to report a finding it leaves")
 
     def test_after_a_fix_a_branch_review_covers_the_fix_and_its_first_review_the_whole_branch(self):

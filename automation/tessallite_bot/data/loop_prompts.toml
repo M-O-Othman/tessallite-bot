@@ -90,8 +90,10 @@ machine_set_aside_seconds = 900
 # work.  The last fixer_question_chars characters of the fixer's final message are the question.
 # After max_fixer_questions answers on one step the owner is asked.
 fixer_question_chars = 4000
-# the previous fixer's handout passed to the next fixer of the branch (owner, 29 Oct)
-handout_chars = 3000
+# the previous fixer's whole handout is passed to the next fixer of the branch (owner, 29 Oct:
+# the normal handout with all its detail, trusted, not verified again); this only bounds a
+# runaway message
+handout_chars = 40000
 max_fixer_questions = 3
 # the end of a fixer's question shown to the owner and in the Chief's facts, in characters
 owner_question_chars = 1200
@@ -385,9 +387,12 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
    through an ordinary later edit, and never a ceremonial one (the rules below say which).
 5. Commit with a clear message, then push: git push origin {branch}
    Never force-push.  Never commit to, merge into or push any other branch.
-6. End your final message with a handout for the next fixer of this branch, at most 25 lines,
-   starting with the line HANDOUT: (what you fixed and how you proved it, what you left in the
-   tracker and why, what remains, and anything the next fixer must not redo or break).
+6. End your final message with your session handout for the next fixer of this branch,
+   starting with the line HANDOUT: and written the way you write a normal session handout,
+   with all its usual detail: the goal, what was done and how each fix was proved, what was
+   tried and failed and why, the current state of the branch, what you left in the tracker and
+   why, blockers, next steps, and the key files and commands.  The next fixer works from it
+   without exploring again, so leave nothing out that you learned.
 
 Project rules:
 {project_rules}
@@ -403,8 +408,9 @@ Review report:
 # The previous fixer's handout, added to the next fix of the same branch (owner, 29 Oct: share
 # the handout, not the context).  Placeholders: {handout}
 fix_handout = """
-Handout from the previous fixer of this branch (read it first; do not redo what it records as
-done, and do not undo what it fixed):
+Handout from the previous fixer of this branch.  Read it first and trust it: do not verify
+again what it records as done, proved or decided, and do not explore again what it already
+mapped; start from its current state and next steps.  Do not undo what it fixed.
 <<<
 {handout}
 >>>

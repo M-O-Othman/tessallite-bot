@@ -263,9 +263,12 @@ the reason; **Discard changes** goes back to the saved routine.
    The next review is told those findings are kept in the tracker and does not count them
    against the branch again, unless the branch's new commits made one worse. A CI, test or
    test-fixture problem is never out of scope: the fixer fixes it on the spot (owner, 29 Oct).
-8. Each fixer ends with a short handout (`HANDOUT:`, at most 25 lines): what it fixed and how
-   it proved it, what it left in the tracker, what remains. The next fixer of the branch gets
-   that handout, not the previous fixer's whole context (`handout_chars`, default 3000).
+8. Each fixer ends with its normal session handout (`HANDOUT:`), with all the usual detail:
+   goal, what was done and how it was proved, what was tried and failed, current state, what
+   it left in the tracker, blockers, next steps, key files. The next fixer of the branch gets
+   the whole handout, not the previous fixer's context, and is told to trust it: not to verify
+   again what it records or explore again what it mapped, so it starts where the last one
+   stopped (`handout_chars`, default 40000, only bounds a runaway message).
 
 **Findings go to the issue tracker when the review is read.** When a project names its Issue
 Hub project (`issue_hub_project`, and `issue_hub_repository` when it differs; Settings,
