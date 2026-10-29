@@ -836,5 +836,34 @@ class TestKeepAwake(ConversationCase):
             self.assertEqual(self.coordinator.awake.awake(), [])
 
 
+
+class TestChiefReadsTheProject(unittest.TestCase):
+    """Owner 29 Oct: the Chief investigates and answers; it reads the project read-only."""
+
+    def test_the_chief_works_in_the_projects_checkout_and_its_prompt_says_to_answer(self):
+        import tempfile
+        from types import SimpleNamespace
+        from tessallite_bot import harness_limits, loop_git
+        from tessallite_bot.agents import AgentRun
+        from tessallite_bot.web import chief_chat
+        seen = {}
+        with tempfile.TemporaryDirectory() as checkout, tempfile.TemporaryDirectory() as work:
+            config = SimpleNamespace(paths=SimpleNamespace(local_work_dir=Path(work)))
+            coordinator = SimpleNamespace(config=config)
+
+            def run_chief(cfg, context_for, cwd):
+                agent = SimpleNamespace(sandbox_by_mode={"read": "read-only"})
+                context = context_for(agent)
+                seen.update(cwd=cwd, repo=context.repo, mode=context.mode)
+                return agent, AgentRun([], 0, "", "", '{"reply": "ok", "actions": []}', False)
+            with mock.patch.object(harness_limits, "run_chief", run_chief), \
+                    mock.patch.object(loop_git, "local_checkout", lambda cfg, project: checkout):
+                self.assertTrue(chief_chat.ask_model(coordinator, "question", "tessallite"))
+            self.assertEqual((seen["cwd"], seen["repo"], seen["mode"]), (checkout, checkout, "read"))
+        rules = chief_front._prompts()["respond"]["system"]
+        self.assertIn("investigate it and answer it in this reply", rules)
+        self.assertIn("Never ask a Bot, plan or tool", rules)
+
+
 if __name__ == "__main__":
     unittest.main()

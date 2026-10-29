@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .. import harness_limits
 from ..loop_adapters import ProviderError, _provider_line, severity_counts
-from ..models import AgentContext
+from ..models import AgentContext, ConfigError
 from ..operations import job_project, summary as operations_summary
 from ..team_names import bot_name, performer, retired, roster
 
@@ -129,8 +129,23 @@ def _saved_findings(coordinator: "Coordinator", job, result: dict) -> dict:
     return {"findings_file": str(saved), "findings": counts}
 
 
-def ask_model(coordinator: "Coordinator", prompt: str) -> str | None:
-    """Run the Chief of Staff model once, read-only, in a private folder; None on any failure.
+def _checkout(config: Any, project: str | None) -> str | None:
+    """The project's local checkout, which the Chief reads; None when there is none."""
+    if not project:
+        return None
+    from ..loop_git import local_checkout
+    try:
+        return local_checkout(config, project)
+    except ConfigError:
+        return None
+
+
+def ask_model(coordinator: "Coordinator", prompt: str, project: str | None = None) -> str | None:
+    """Run the Chief of Staff model once, read-only; None on any failure.
+
+    It works in the project's checkout (owner, 29 Oct: the Chief reads what it needs and answers
+    itself, instead of asking Bots to find it out), read-only; its question and answer files stay
+    in a private folder.  Without a project or a local checkout it works in that folder.
 
     A refusal for a provider reason (a usage or rate limit) raises ProviderError with the
     provider's own line, so the owner is told why and until when, not "try again"."""
@@ -143,12 +158,13 @@ def ask_model(coordinator: "Coordinator", prompt: str) -> str | None:
             folder.chmod(0o700)
             prompt_file = folder / "question.txt"
             prompt_file.write_text(prompt, encoding="utf-8")
+            workdir = _checkout(config, project) or str(folder)
             _, response = harness_limits.run_chief(config, lambda agent: AgentContext(
-                repo=str(folder), mode="read", plan_id="question", job_id="chief",
+                repo=workdir, mode="read", plan_id="question", job_id="chief",
                 prompt_file=str(prompt_file), message_file=str(folder / "answer.txt"),
                 log_file=str(folder / "agent.log"), plan_file=str(prompt_file),
                 sandbox=agent.sandbox_by_mode.get("read", ""),
-            ), cwd=str(folder))
+            ), cwd=workdir)
             if response.exit_code or response.timed_out or not response.message.strip():
                 log = folder / "agent.log"
                 line = _provider_line(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "")

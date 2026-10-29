@@ -208,7 +208,7 @@ def respond(coordinator: "Coordinator", project: str | None, message: str, sourc
         with coordinator._lock:
             prompt = _prompt(coordinator, project, message, source)
         try:
-            parsed, provider = _parse(ask_model(coordinator, prompt)), ""
+            parsed, provider = _parse(ask_model(coordinator, prompt, project)), ""
         except ProviderError as exc:
             parsed, provider = None, exc.line
         if parsed is None:

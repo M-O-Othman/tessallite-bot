@@ -495,7 +495,11 @@ jump to the box). There is one conversation per project with the Chief of Staff;
 progress appears in it as short event lines.
 
 * **Questions** ("how are we doing?", "who is working on what?", "what did the review find on
-  demo-1?") are answered from the recorded facts. Nothing starts. The facts include the latest
+  demo-1?", "does the constitution settle this conflict?") are investigated and answered in the
+  reply. Nothing starts. The Chief of Staff works read-only in the project's checkout: it reads
+  the constitution, rules, decision records, documents, code and git history, and the reports
+  and logs the facts name, instead of asking a Bot to find out (owner, 29 Oct). A plan is
+  proposed only for work that changes code or documents or runs tests. The facts include the latest
   finished jobs (`[facts] finished_jobs` in `data/chief_prompts.toml`, 8): each job's own final
   report, for example what it fixed and whether its tests passed, and the branches it pushed.
   The Chief of Staff gives a report as the Bot's claim ("Faza3 reports ..."). A finished review

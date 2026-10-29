@@ -9,6 +9,17 @@
   facts (`[merge_activity]` in `data/loop_prompts.toml`). Guard:
   `test_the_chief_in_the_chat_sees_what_its_running_merge_is_doing`.
 
+## FIXED (2026-10-29): the Chief answered questions with plans instead of answers
+
+- Recurring (owner): asked whether the constitution breaks a merge tie, the Chief replied that
+  the facts did not include the constitution and offered a read-only investigation plan that
+  waited for Start; no answer came. The chat Chief ran in an empty private folder with "use
+  ONLY the RECORDED FACTS", so anything needing a read became a Bot's plan.
+- Fixed: the chat Chief runs read-only in the project's checkout; its rules say to investigate
+  and answer a question in the reply, to read documents, code, git history and the named
+  reports itself, and to propose a plan only for work that changes code or runs tests. Guard:
+  `test_the_chief_works_in_the_projects_checkout_and_its_prompt_says_to_answer`.
+
 ## FIXED (2026-10-29): finished jobs' worktrees filled the disk
 
 - /media/oz/work reached 100% (562 MB free): atlas's seven finished job worktrees and its
