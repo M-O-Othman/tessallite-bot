@@ -21,7 +21,7 @@ from . import conversation, events, loop_adapters, scenario_runs
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["ask_files", "choose", "choose_all", "reconcile", "request_change", "change_pending", "waiting", "ask_not_converged",
+__all__ = ["accept", "ask_files", "choose", "choose_all", "reconcile", "request_change", "change_pending", "waiting", "ask_not_converged",
            "another_round", "trust_as_is"]
 
 CHANGE_OUTCOME = "change_requested"
@@ -49,16 +49,21 @@ def ask_files(coordinator: "Coordinator", task: dict[str, Any], evidence: dict[s
     chars = int(texts["note_chars"])
     scenario_runs.attach(coordinator, task["run_id"], task["claim_token"], {"merge_question": {
         "files": [f["file"] for f in files], "reason": evidence.get("reason", ""),
-        "notes": {f["file"]: _note(f, chars) for f in files},
+        "notes": {f["file"]: _note(f, chars) for f in files}, "confirm": bool(evidence.get("confirm")),
         "source_sha": evidence.get("source_sha"), "target_sha": evidence.get("start_sha")}, "merge_reconcile": None,
         # what the Chief resolved stays resolved while the owner decides the rest
-        "merge_saved": evidence.get("saved")})
+        "merge_saved": evidence.get("saved"),
+        "merge_flag": {"problem": evidence.get("reason", ""), "also_changed": evidence.get("also_changed") or [],
+                       "source_sha": evidence.get("source_sha")} if evidence.get("confirm") else None})
     names = {"branch": branch, "target": target, "chief": coordinator.config.chief.display_name}
     shown = int(texts["files_shown"])
     lines = [texts["deep_line"].strip().format(file=f["file"], **_note(f, chars), **names) for f in files[:shown]]
     if len(files) > shown:
         lines.append(texts["deep_more"].strip().format(count=len(files) - shown))
     run_id = task["run_id"]
+    if evidence.get("confirm"):
+        _ask_confirmation(coordinator, task, evidence, names, texts)
+        return
     card = texts["unfinished"] if evidence.get("unfinished") else texts["deep_files"]
     _say(coordinator, task["project"], "decision", card.strip().format(
         count=len(files), files="\n".join(lines), reason=evidence.get("reason") or "", **names),
@@ -78,6 +83,38 @@ def ask_files(coordinator: "Coordinator", task: dict[str, Any], evidence: dict[s
         events.record(coordinator.db, "merge_owner_asked", repository=task["project"], branch=branch,
                       scenario=task["scenario"], run_id=task["run_id"], files=[f["file"] for f in files])
         coordinator.db.commit()
+
+
+def _ask_confirmation(coordinator: "Coordinator", task: dict[str, Any], evidence: dict[str, Any],
+                      names: dict[str, str], texts: dict[str, str]) -> None:
+    """A judgement call on a finished merge: the owner confirms it as it is, has the Chief change
+    it, or sends the branch back.  Nothing is merged until they choose."""
+    run_id = task["run_id"]
+    _say(coordinator, task["project"], "decision", texts["confirm"].strip().format(
+        flag=evidence.get("reason") or "", view=evidence.get("chief_view") or "", **names),
+        decision={"options": [
+            {"id": "accept", "label": texts["confirm_accept"].format(**names)[:200],
+             "action": {"type": "merge_accept", "run_id": run_id}},
+            {"id": "reconcile", "label": texts["confirm_fix"].format(**names)[:200],
+             "action": {"type": "merge_reconcile", "run_id": run_id}},
+            {"id": "change", "label": texts["send_back"].format(**names)[:200],
+             "action": {"type": "merge_change", "run_id": run_id}},
+        ]}, details={"branch": task["branch"], "run_id": run_id})
+    scenario_runs.pause(coordinator, run_id, task["claim_token"], "waiting for the owner to confirm the merge")
+    with coordinator._lock:
+        events.record(coordinator.db, "merge_owner_asked", repository=task["project"], branch=task["branch"],
+                      scenario=task["scenario"], run_id=run_id, files=[], confirm=True)
+        coordinator.db.commit()
+
+
+def accept(coordinator: "Coordinator", run_id: int) -> str:
+    """The owner confirmed the flagged merge as the Chief left it: it is committed as it is."""
+    run = _waiting_run(coordinator, run_id)
+    flag = run["context"].get("merge_flag")
+    if not flag:
+        raise ValueError(f"{run['subject']} has no merge waiting for a confirmation")
+    scenario_runs.requeue(coordinator, run_id, {"merge_accepted": flag, "merge_question": None, "merge_flag": None})
+    return _texts()["confirmed"].format(branch=run["subject"], chief=coordinator.config.chief.display_name)
 
 
 def _waiting_run(coordinator: "Coordinator", run_id: int) -> dict[str, Any]:
@@ -124,7 +161,11 @@ def reconcile(coordinator: "Coordinator", run_id: int) -> str:
     run = _waiting_run(coordinator, run_id)
     question = run["context"]["merge_question"]
     open_files = [f for f in question["files"] if f not in (run["context"].get("merge_resolutions") or {})]
-    scenario_runs.requeue(coordinator, run_id, {"merge_reconcile": open_files, "merge_question": None})
+    flag = run["context"].get("merge_flag") or {}
+    # after a confirmation card, "fix it" hands Elkabeer the flagged problem with its saved work
+    scenario_runs.requeue(coordinator, run_id, {"merge_reconcile": open_files, "merge_question": None,
+                                                "merge_flag": None, "merge_accepted": None,
+                                                "merge_fix": flag.get("problem") or None})
     return _texts()["reconciling"].format(branch=run["subject"], chief=coordinator.config.chief.display_name)
 
 
@@ -145,7 +186,8 @@ def request_change(coordinator: "Coordinator", run_id: int, change: str) -> str:
     if not target or target.startswith("$"):
         raise ValueError(f"the merge step of this routine has no {CHANGE_OUTCOME} outcome leading to a fixer")
     scenario_runs.requeue(coordinator, run_id, {
-        "owner_change": change[:4000], "merge_question": None, "merge_resolutions": None, "merge_saved": None},
+        "owner_change": change[:4000], "merge_question": None, "merge_resolutions": None, "merge_saved": None,
+        "merge_flag": None, "merge_accepted": None, "merge_fix": None},
         event=target, outcome=CHANGE_OUTCOME)
     return _texts()["change_sent"].format(branch=run["subject"])
 

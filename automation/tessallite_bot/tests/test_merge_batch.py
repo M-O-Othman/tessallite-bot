@@ -129,6 +129,17 @@ class UnfinishedWork(DeepWork):
                            "branch_side": "see the branch", "integration_side": "see the integration branch"}]}
 
 
+class FlaggedWork(DeepWork):
+    """Elkabeer finished the merge, but its tests did not all pass: a judgement call."""
+
+    def merge(self, coordinator, task):
+        self.asked.add(task["branch"])
+        return {"owner_decision": True, "confirm": True, "target": "loop-integration", "source_sha": SHA,
+                "start_sha": self.tip, "reason": "the focused tests of the resolved files did not pass: 2 failed",
+                "chief_view": "Both failures also fail on the integration branch before the merge.",
+                "files": [], "saved": {"source_sha": SHA, "start_sha": self.tip, "files": {}}, "also_changed": []}
+
+
 class TestDeepConflicts(LoopCase):
     run_driver = test_loop.TestDriverFlow.run_driver
     states = test_loop.TestDriverFlow.states
@@ -175,6 +186,19 @@ class TestDeepConflicts(LoopCase):
         self.assertIn("1 failed", text)
         self.assertNotIn("contradict", text)
         self.assertNotIn("app/models.py", text)
+
+    def test_a_judgement_call_asks_the_owner_to_confirm_and_confirming_commits_it(self):
+        self.run_driver(FlaggedWork({"loop-integration": ["waived"]}), passes=4)
+        self.assertEqual(self.states()["task-a"], ("PAUSED", "merge"))
+        card = self.cards()[-1]
+        self.assertIn("needs your judgement", card["text"])
+        self.assertIn("also fail on the integration branch", card["text"])
+        self.assertEqual([o["action"]["type"] for o in card["decision"]["options"]],
+                         ["merge_accept", "merge_reconcile", "merge_change"])
+        self.assertIn("committed as", merge_owner.accept(self.coordinator, self.run["id"]))
+        run = scenario_runs.get(self.coordinator, self.run["id"])
+        self.assertEqual((run["state"], run["context"]["merge_accepted"]["problem"]),
+                         ("QUEUED", "the focused tests of the resolved files did not pass: 2 failed"))
 
     def test_the_owner_lets_the_chief_reconcile_the_deep_files_in_the_merge(self):
         from tessallite_bot.web import chief_actions

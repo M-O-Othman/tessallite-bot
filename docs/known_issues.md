@@ -9,6 +9,19 @@
   facts (`[merge_activity]` in `data/loop_prompts.toml`). Guard:
   `test_the_chief_in_the_chat_sees_what_its_running_merge_is_doing`.
 
+## FIXED (2026-10-29): the software check blocked merges that needed a judgement call
+
+- Owner: for two days the tool's checks fought the Chief's merges. Every check problem was a
+  block: a file the merge needed, or tests that failed for reasons the Chief had traced to the
+  parent branches, stopped the merge or turned it into a list of files.
+- Fixed: after the repair rounds, a judgement problem (unnamed file changed, focused tests not
+  all passing, a file differing from the owner's chosen side) posts a confirmation card with
+  the Chief's view; "commit as it is" restores the Chief's saved work and commits it without
+  asking it again; "change it first" hands the Chief the problem with its saved work. Only
+  mechanical faults (unmerged path, conflict marker, unstaged change) stay errors. Guards:
+  `test_a_resolution_that_changes_other_files_or_fails_its_tests_goes_to_the_owner`,
+  `test_a_judgement_call_asks_the_owner_to_confirm_and_confirming_commits_it`.
+
 ## FIXED (2026-10-29): the Chief answered questions with plans instead of answers
 
 - Recurring (owner): asked whether the constitution breaks a merge tie, the Chief replied that

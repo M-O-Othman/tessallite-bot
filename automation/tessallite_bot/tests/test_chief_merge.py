@@ -148,12 +148,16 @@ class TestConflicts(AttendedMerge):
         # the first answer and both repair rounds leave a.txt changed without naming it
         self.answers = [self.merged(files=[{"file": "b.txt", "kind": "straightforward"}])] * 3
         result = self.attend()
+        # a judgement call after the repairs: the owner is asked to confirm, nothing is merged
         self.assertTrue(result["owner_decision"])
-        self.assertTrue(result["unfinished"])
+        self.assertTrue(result["confirm"])
         self.assertIn("outside the conflicts", result["reason"])
         self.assertEqual(len(result["repaired"]), 2)
         self.assertIn("Software checked your work", self.prompts[-1])
         self.assertEqual(self.remote("loop-integration"), self.start)
+        self.assertIn("a.txt", result["saved"]["files"], "every change Elkabeer made is kept for the owner")
+        first = result
+
 
         def resolve(cwd):
             (Path(cwd) / "b.txt").write_text("integration\ntask\n")
@@ -161,9 +165,18 @@ class TestConflicts(AttendedMerge):
         self.edits = resolve
         self.answers = [self.merged(files=[{"file": "b.txt", "kind": "straightforward"}],
                                     tests={"run": "pytest", "passed": False, "summary": "1 failed"})] * 3
-        result = self.attend()
-        self.assertTrue(result["owner_decision"])
-        self.assertIn("tests", result["reason"])
+        failing = self.attend()
+        self.assertTrue(failing["owner_decision"])
+        self.assertIn("tests", failing["reason"])
+        self.assertTrue(failing["confirm"], "failing tests are a judgement call, not a block")
+
+        # the owner confirms: the merge is committed exactly as Elkabeer left it, without asking it again
+        flag = {"problem": first["reason"], "also_changed": [], "source_sha": first["source_sha"]}
+        self.edits, self.answers = None, []
+        confirmed = self.attend(context={"merge_saved": first["saved"], "merge_accepted": flag})
+        self.assertEqual(confirmed["confirmed_by_owner"], first["reason"])
+        self.assertEqual(_git("show", f"{confirmed['merged_sha']}:a.txt", cwd=self.repo), "rewritten")
+        self.assertEqual(_git("show", f"{confirmed['merged_sha']}:b.txt", cwd=self.repo), "integration\ntask")
 
     def test_a_file_the_merge_needs_is_added_when_the_chief_names_it(self):
         # both sides add a migration: the merge needs a third that joins the two heads

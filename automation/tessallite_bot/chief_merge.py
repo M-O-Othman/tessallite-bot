@@ -41,6 +41,13 @@ if TYPE_CHECKING:
 __all__ = ["attend", "in_progress"]
 
 MARKER = re.compile(r"^(<{7}|>{7})( |$)", re.MULTILINE)
+# problems that need judgement, not a mechanical fix: the owner confirms or refuses them
+# (owner, 29 Oct: "request confirmation instead of block where an intelligent decision is needed")
+JUDGEMENT = ("files outside the conflicts changed", "the focused tests", "is not the")
+
+
+def _needs_judgement(problem: str) -> bool:
+    return problem.startswith(JUDGEMENT) or " is not the " in problem
 SIDES = ("branch", "integration")
 
 
@@ -60,6 +67,7 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
     decided = {f: side for f, side in (task["context"].get("merge_resolutions") or {}).items() if side in SIDES}
     asked = task["context"].get("merge_reconcile") or []
     saved = task["context"].get("merge_saved") or {}
+    accepted = task["context"].get("merge_accepted") or {}
     repo = loop_git.local_checkout(config, task["project"])
     work = config.paths.local_work_dir / "merges" / f"{task['run_id']}-{uuid.uuid4().hex[:8]}"
     merge = None
@@ -73,7 +81,10 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
         for path, side in decided.items():
             loop_git.take_side(merge, path, side)
         # what an earlier attempt of this same merge resolved before the owner was asked
-        kept = _restore(merge, saved) if saved.get("source_sha") == sha and saved.get("start_sha") == merge.start else []
+        same_merge = saved.get("source_sha") == sha and saved.get("start_sha") == merge.start
+        kept = _restore(merge, saved) if same_merge else []
+        # the owner confirmed this merge's flagged state as it was: commit it without asking Elkabeer again
+        confirmed = bool(accepted) and same_merge and accepted.get("source_sha") == sha
         facts["kept_from_earlier"] = kept
         every = merge.conflicted + merge.overlap if loop_adapters.settings()["chief_reconciles_deep"] else []
         reconcile = [f for f in dict.fromkeys(list(asked) + every) if f not in decided and f not in kept]
@@ -81,7 +92,17 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
         before = loop_git.index_entries(merge)
         guarded = {p: e for p, e in before.items()
                    if p not in merge.conflicted and p not in decided and p not in reconcile and p not in kept}
-        verdict = _ask_chief(coordinator, task, merge, decided, reconcile, kept=kept)
+        if confirmed:
+            problem = _check(merge, guarded, decided, _confirmed_verdict(accepted), False, reconcile + kept)
+            if problem and not _needs_judgement(problem):
+                return {**facts, "owner_decision": True, "unfinished": True, "reason": problem,
+                        "files": [_unclassified(p, problem) for p in merge.conflicted if p not in decided]
+                        or [_unclassified(p, problem) for p in merge.overlap]}
+            message = f"Merge {task['branch']} ({sha[:12]}) into {merge.target} [{scenario.name}]"
+            return {**facts, "confirmed_by_owner": accepted.get("problem", ""),
+                    "merged_sha": loop_git.commit_and_push(merge, message), "resolved_by": "chief"}
+        verdict = _ask_chief(coordinator, task, merge, decided, reconcile, kept=kept,
+                             problem=task["context"].get("merge_fix") or "")
         rounds = int(loop_adapters.settings()["merge_repair_rounds"])
         while True:
             facts.update(record=verdict["record"], tests=verdict["tests"], reason=verdict["reason"],
@@ -107,6 +128,13 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
             rounds -= 1
             facts.setdefault("repaired", []).append(problem)
             verdict = _ask_chief(coordinator, task, merge, decided, reconcile, problem=problem, kept=kept)
+        if problem and _needs_judgement(problem):
+            # still flagged after the repairs, and a judgement call: the owner confirms the merge
+            # as Elkabeer left it, or refuses it; never a silent block
+            return {**facts, "owner_decision": True, "confirm": True, "reason": problem,
+                    "chief_view": verdict["reason"], "files": [],
+                    "saved": _save(config, task, merge, set(), kept, since=before),
+                    "also_changed": verdict["also_changed"]}
         if problem:
             # the Chief could not settle it cleanly even after its repair rounds: the owner decides,
             # nothing is merged
@@ -121,14 +149,24 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
         loop_git.close_merge(repo, merge, work)
 
 
+def _confirmed_verdict(accepted: dict[str, Any]) -> dict[str, Any]:
+    """The verdict the owner confirmed: its named files and tests as Elkabeer reported them."""
+    return {"also_changed": accepted.get("also_changed") or [],
+            "tests": {"passed": True, "run": "", "summary": "confirmed by the owner"}}
+
+
 def _save(config: Any, task: dict[str, Any], merge: "loop_git.OpenMerge", open_files: set[str],
-          kept: list[str]) -> dict[str, Any]:
+          kept: list[str], *, since: dict[str, Any] | None = None) -> dict[str, Any]:
     """Before the owner is asked, keep what the Chief resolved: every staged conflicted or
     both-sides file except the ones waiting for the owner, so the next attempt starts from it."""
     folder = config.paths.local_work_dir / "merge-saved" / f"{task['run_id']}-{uuid.uuid4().hex[:8]}"
     entries = loop_git.index_entries(merge)
     files: dict[str, str] = {}
-    for path in dict.fromkeys(merge.conflicted + merge.overlap + kept):
+    # with ``since`` (the index right after git's own merge) every change the Chief made is kept,
+    # for a merge the owner may confirm as it is
+    changed = sorted(p for p in set(entries) | set(since or {}) if since is not None
+                     and entries.get(p) != since.get(p))
+    for path in dict.fromkeys(merge.conflicted + merge.overlap + kept + changed):
         if path in open_files or (entries.get(path) or ("", "", "0"))[2] != "0":
             continue
         source = merge.work / path

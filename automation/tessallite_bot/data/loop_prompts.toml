@@ -596,6 +596,20 @@ unfinished = """
 
 Nothing is merged.  How should the merge go on?
 """
+# a finished merge that software flagged for a judgement call (owner, 29 Oct: ask, do not block):
+# {branch} {target} {chief} {flag} {view}
+confirm = """
+{chief} finished merging **{branch}** into **{target}**, and one point needs your judgement
+before it is committed: {flag}
+
+{chief}'s view: {view}
+
+Nothing is merged until you choose.
+"""
+confirm_accept = "Commit the merge as {chief} left it"
+confirm_fix = "Ask {chief} to change it first"
+# after "commit as it is": {branch} {chief}
+confirmed = "**{branch}** is committed as {chief} left it; the review of the integration branch after the merge checks the result."
 # one line per deep file on that card: {file} {why} {branch_side} {integration_side} {branch} {target}
 deep_line = "- `{file}`: {why} ({branch}: {branch_side} {target}: {integration_side})"
 # the files past files_shown: {count}

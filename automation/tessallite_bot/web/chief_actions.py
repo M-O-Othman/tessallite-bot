@@ -515,6 +515,8 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
     elif kind == "merge_side_all":
         say(coordinator, project, "chief",
             merge_owner.choose_all(coordinator, int(action["run_id"]), str(action["side"])))
+    elif kind == "merge_accept":
+        say(coordinator, project, "chief", merge_owner.accept(coordinator, int(action["run_id"])))
     elif kind == "merge_reconcile":
         say(coordinator, project, "chief", merge_owner.reconcile(coordinator, int(action["run_id"])))
     elif kind == "merge_change":

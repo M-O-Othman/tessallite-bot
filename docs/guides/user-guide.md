@@ -330,8 +330,13 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
 - Before committing, software checks the work: no unmerged file and no conflict marker is
   left, no file outside the conflicted ones changed unless the Chief named it, nothing was
   left unstaged, and the focused tests passed. When a check fails, the Chief gets the problem
-  back in the same worktree and fixes it (up to `merge_repair_rounds`, default 2). Only a
-  problem left after that reaches you: one card that names the problem, and nothing is merged.
+  back in the same worktree and fixes it (up to `merge_repair_rounds`, default 2). What is left
+  after that reaches you without blocking the work (owner, 29 Oct): a judgement call (a file
+  changed beyond the conflicts, tests that did not all pass, a file that differs from the side
+  you chose) comes as a confirmation card with Elkabeer's view: commit the merge as it left it,
+  ask it to change it first, or send the branch back. Its work is saved, so "commit" commits
+  exactly that. A mechanical fault (a file still unmerged, a conflict marker) comes as a card
+  naming the problem. Nothing is merged until you choose.
 - A deep conflict it reconciles too (owner, 29 Oct): for each deep file it writes a result
   that keeps what both sides meant, and the focused tests of every file it rewrote must pass;
   the same checks apply, and the integration branch's review after the merge checks the
