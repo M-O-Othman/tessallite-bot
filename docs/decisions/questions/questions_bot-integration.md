@@ -1,6 +1,6 @@
 # bot-integration: what to keep (28 Oct 2026)
 
-Status: answered 29 Oct 2026 (Q1); Q2 under assessment.
+Status: answered 29 Oct 2026.
 
 `origin/bot-integration` is 11 commits (27-28 Oct) made by the VM 1 review loop on the bot's own
 code: 1,730 lines of product code, 4,140 lines of tests and 190 lines of review notes, against
@@ -55,4 +55,10 @@ bot integration start at stable stage , then validate the jobs to see if it is w
   supervision, upgrade compatibility for the branch's own rounds, the start-up rewrite (defect),
   the per-attempt archive, the symlink scans, `authorized_placements`. `bot-integration` is
   overwritten with main.
-- Q2: assessed from the jobs that ended without a result (see below).
+- Q2: not worth building now. Assessed from the tessallite loop's fix jobs of 26-29 Oct that
+  ended without a result (52): 43 stopped before doing any work (provider limits 17, machine
+  unreachable 11, unsupported model name 7, agent exits and timeouts), so a retry had nothing
+  to preserve; 9 had unpushed work (782 files), and main's existing carry (`resume.json`,
+  `wip_carry.py`) saved it and a later attempt picked up all 9. 4 ended with no result file
+  ("worker gone"), so their work cannot be counted. The real cost is the 43 early stops:
+  provider limits, the unreachable machine and a wrong model name, not lost work.
