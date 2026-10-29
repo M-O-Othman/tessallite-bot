@@ -187,6 +187,14 @@ class TestLoopBoard(ConversationCase):
         counts = {e["branch"]: e["reviews"] for e in self.board()}
         self.assertEqual(counts, {"demo-1": 2, "demo-2": 1})
 
+    def test_a_withdrawn_branch_is_not_on_the_board(self):
+        first = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-1", sha="f" * 40)
+        self.db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (first["id"],))
+        later = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-1", sha="e" * 40)
+        self.db.execute("UPDATE scenario_runs SET state = 'SUPERSEDED' WHERE id = ?", (later["id"],))
+        self.db.commit()
+        self.assertEqual(self.board(), [])   # not the newer withdrawn run, nor the older finished one
+
     def test_clearing_completed_branches_hides_them_but_the_day_keeps_them(self):
         from tessallite_bot import operations
         merged = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-1", sha="f" * 40)

@@ -445,6 +445,13 @@ product, the architecture or the ways of work, a decision card in the conversati
 the branch waits for your choice (`fixer_question_chars`, `max_fixer_questions` in
 `data/loop_prompts.toml`).
 
+Some documents are yours alone (owner, 29 Oct): the project's constitution and governing rules,
+recorded decisions and answered questions, and plans or specifications for work not yet built.
+A reviewer judges a plan as a plan (does it agree with the constitution, the decisions and the
+code it will change), never as if its work were already delivered. A fixer never changes these
+documents: when a finding could only be resolved by changing one, the fixer pushes nothing and
+asks, and the Chief of Staff always passes that question to you.
+
 Branches that have already spent fix cycles in the loop are served before new ones. The priority
 is the number of fixes pushed after a review, and it starts again every
 `priority_reset_after_cycles` cycles (5), so no branch holds the lead for ever. The integration

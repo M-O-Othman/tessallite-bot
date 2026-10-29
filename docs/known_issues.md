@@ -1,3 +1,19 @@
+## FIXED (2026-10-29): fixer bots rewrote the owner's constitution rules on a plan-only branch
+
+- docs/pocket-demand-rules held only the owner's pocket rules (constitution 4.19-4.21) and the
+  group 34 plan. The review judged the plan as delivered code ("whole-model pockets cannot be
+  served today", 4 HIGH), and two fixers "fixed" it in three commits: rule 4.19 became
+  "Reserved", 4.20 and the help page were rewritten, and the plan grew by 220 lines. No owner
+  decided any of it. The branch was withdrawn from the loop (a stub of group 34).
+- Fixed (`data/loop_prompts.toml`): the review prompts review a plan as a plan and mark a finding
+  that needs an owner document changed ("owner decision:"); the fix prompt forbids changing the
+  constitution, governing rules, recorded decisions, answered questions or plans for unbuilt work,
+  and has the fixer push nothing and ask instead; the Chief's fixer-question prompt classes every
+  such answer as a product change, so `loop_questions.ask_chief` sends it to the owner.
+- Also fixed: a branch whose newest run is withdrawn (SUPERSEDED) showed on the board and the
+  live network as "Waiting for its review"; `narrator.loop_board` now leaves it out. Guard:
+  `test_a_withdrawn_branch_is_not_on_the_board`. Tier: T1.
+
 ## FIXED (2026-10-29): the Chief in the chat could not tell a working merge from a stalled one
 
 - 13:25 the owner asked what happened to the merge of issue-group-13-EVIDENCE; the Chief

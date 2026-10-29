@@ -214,6 +214,8 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
             continue
         seen.add(key)
         state, adapter = run["state"], run.get("adapter") or ""
+        if state == "SUPERSEDED":
+            continue   # withdrawn or replaced: the branch is not in the loop
         if run["project"] not in cleared:
             cleared[run["project"]] = conversation.state_get(coordinator.db, cleared_key(run["project"])) or ""
         if state == "DONE" and run["updated_utc"] <= cleared[run["project"]]:
