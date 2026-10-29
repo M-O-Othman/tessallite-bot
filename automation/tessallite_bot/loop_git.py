@@ -174,6 +174,14 @@ def take_side(merge: OpenMerge, path: str, side: str) -> None:
         _must(work, "rm", "-f", "--ignore-unmatch", "--", path)   # that side deleted the file
 
 
+def stage(merge: OpenMerge, path: str, *, removed: bool = False) -> None:
+    """Stage one file of the merge as it is in the worktree, or as deleted."""
+    if removed:
+        _must(str(merge.work), "rm", "-f", "--ignore-unmatch", "--", path)
+    else:
+        _must(str(merge.work), "add", "--", path)
+
+
 def index_entries(merge: OpenMerge) -> dict[str, tuple[str, str, str]]:
     """{path: (mode, blob, stage)} of the merge's index; an unmerged path keeps its highest stage."""
     entries: dict[str, tuple[str, str, str]] = {}

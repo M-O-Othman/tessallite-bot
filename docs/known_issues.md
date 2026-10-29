@@ -9,6 +9,30 @@
   facts (`[merge_activity]` in `data/loop_prompts.toml`). Guard:
   `test_the_chief_in_the_chat_sees_what_its_running_merge_is_doing`.
 
+## FIXED (2026-10-29): finished jobs' worktrees filled the disk
+
+- /media/oz/work reached 100% (562 MB free): atlas's seven finished job worktrees and its
+  scratch folder held about 11 GB. Test containers write root-owned files (PostgreSQL data,
+  pytest output), so git could not delete the worktrees; the fallback deletes them through a
+  container, but the service's PATH lacked /snap/bin, where Docker lives on linuxOX, so every
+  fallback and every retention sweep failed with "No such file or directory: 'docker'".
+- Fixed: /snap/bin added to the service PATH (installed unit and deploy/systemd template).
+  Cleared by hand: the leftovers removed through a container, git's worktree records pruned;
+  the one leftover whose unsaved work was over the patch limit (P-20261027-065, 27 Oct) was
+  archived to its job folder first. Disk back to 80%.
+
+## FIXED (2026-10-29): one contradiction put every merge file on the owner's card
+
+- OPTIMIZER (16 files) and FRONTEND-PANELS (29 files) reached the owner although only one or
+  two files truly contradicted: the reconcile rule said "change nothing" on any contradiction,
+  so the Chief undid its work and every file was listed. Fixed: the Chief settles a
+  contradiction from the constitution, governing documents and answered decisions first;
+  only an unsettled file is a "contradiction" for the owner; every other resolution is saved
+  and restored on the next attempt when neither branch moved. Guard:
+  `test_only_a_contradiction_reaches_the_owner_and_the_resolved_files_are_kept`.
+- The Chief's messages to the owner stand on their own: plain language, no earlier context,
+  file or function names; decisions asked are product or session decisions (owner, 29 Oct).
+
 ## FIXED (2026-10-29): a merge died an hour in on a prompt written for newer code
 
 - 16:15: the issue-group-13-EVIDENCE merge (started 15:17 on aa44252) failed with

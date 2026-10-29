@@ -6,7 +6,7 @@ After=network-online.target
 
 [Service]
 WorkingDirectory=%h/tessallite-bot/automation
-Environment=PATH=%h/.npm-global/bin:%h/.local/bin:%h/.bun/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=%h/.npm-global/bin:%h/.local/bin:%h/.bun/bin:/usr/local/bin:/usr/bin:/bin:/snap/bin
 Environment=TMPDIR=%h/tessallite-bot-tmp
 Environment=PYTHON=%h/.venv/tessallite-bot/bin/python3
 ExecStart=%h/tessallite-bot/automation/tessallite_bot/bin/tessallite-bot web --host 0.0.0.0 --port 8123

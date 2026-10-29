@@ -732,7 +732,8 @@ class LoopDriver:
                 # recorded done, so a crash in between can never leave it trusted
                 self._after_outcome(task, ADAPTER_OUTCOMES["chief_merge"][0], evidence, {})
                 self._finish(task, "ok", evidence, {"merged_sha": evidence["merged_sha"],
-                                                    "merge_resolutions": None, "merge_question": None},
+                                                    "merge_resolutions": None, "merge_question": None,
+                                                    "merge_saved": None},
                              handled=True)
         except loop_adapters.ProviderError as exc:
             if adapter == "chief_of_staff" and self._decide_by_policy(task, exc.line):

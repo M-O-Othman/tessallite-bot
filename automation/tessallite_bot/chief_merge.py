@@ -59,6 +59,7 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
         raise ConfigError("the run has not recorded which state of the branch to merge")
     decided = {f: side for f, side in (task["context"].get("merge_resolutions") or {}).items() if side in SIDES}
     asked = task["context"].get("merge_reconcile") or []
+    saved = task["context"].get("merge_saved") or {}
     repo = loop_git.local_checkout(config, task["project"])
     work = config.paths.local_work_dir / "merges" / f"{task['run_id']}-{uuid.uuid4().hex[:8]}"
     merge = None
@@ -69,32 +70,43 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
                  "conflicts": merge.conflicted, "overlap": merge.overlap, "decided": decided}
         if merge.already_merged:
             return {**facts, "merged_sha": merge.start, "note": "the integration branch already has this commit"}
-        every = merge.conflicted + merge.overlap if loop_adapters.settings()["chief_reconciles_deep"] else []
-        reconcile = [f for f in dict.fromkeys(list(asked) + every) if f not in decided]
-        facts["reconciled"] = reconcile
         for path, side in decided.items():
             loop_git.take_side(merge, path, side)
+        # what an earlier attempt of this same merge resolved before the owner was asked
+        kept = _restore(merge, saved) if saved.get("source_sha") == sha and saved.get("start_sha") == merge.start else []
+        facts["kept_from_earlier"] = kept
+        every = merge.conflicted + merge.overlap if loop_adapters.settings()["chief_reconciles_deep"] else []
+        reconcile = [f for f in dict.fromkeys(list(asked) + every) if f not in decided and f not in kept]
+        facts["reconciled"] = reconcile
         before = loop_git.index_entries(merge)
         guarded = {p: e for p, e in before.items()
-                   if p not in merge.conflicted and p not in decided and p not in reconcile}
-        verdict = _ask_chief(coordinator, task, merge, decided, reconcile)
+                   if p not in merge.conflicted and p not in decided and p not in reconcile and p not in kept}
+        verdict = _ask_chief(coordinator, task, merge, decided, reconcile, kept=kept)
         rounds = int(loop_adapters.settings()["merge_repair_rounds"])
         while True:
             facts.update(record=verdict["record"], tests=verdict["tests"], reason=verdict["reason"],
                          also_changed=verdict["also_changed"])
-            deep = [] if reconcile and verdict["outcome"] == "merged" else _deep_files(verdict, merge.conflicted, decided)
+            if reconcile:
+                # only what the project's rules do not settle goes to the owner; the rest stays resolved
+                deep = [f for f in verdict["files"] if f["kind"] == "contradiction" and f["file"] not in decided]
+                if not deep and verdict["outcome"] != "merged":
+                    deep = _deep_files(verdict, [p for p in merge.conflicted if p not in kept], decided)
+            else:
+                # a file restored from an earlier attempt is settled, like an owner-decided one
+                deep = _deep_files(verdict, [p for p in merge.conflicted if p not in kept], decided)
             if deep:
-                return {**facts, "owner_decision": True, "files": deep}
+                return {**facts, "owner_decision": True, "files": deep,
+                        "saved": _save(config, task, merge, {f["file"] for f in deep}, kept)}
             # a file git merged that the Chief rewrote needs its tests as much as a conflicted one
             rewritten = any(loop_git.index_entries(merge).get(p) != before.get(p)
                             for p in reconcile if p not in merge.conflicted)
-            problem = _check(merge, guarded, decided, verdict, rewritten, reconcile)
+            problem = _check(merge, guarded, decided, verdict, rewritten, reconcile + kept)
             if not problem or rounds <= 0:
                 break
             # as an engineer would: the Chief fixes what the check found, in the same worktree
             rounds -= 1
             facts.setdefault("repaired", []).append(problem)
-            verdict = _ask_chief(coordinator, task, merge, decided, reconcile, problem=problem)
+            verdict = _ask_chief(coordinator, task, merge, decided, reconcile, problem=problem, kept=kept)
         if problem:
             # the Chief could not settle it cleanly even after its repair rounds: the owner decides,
             # nothing is merged
@@ -109,8 +121,47 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
         loop_git.close_merge(repo, merge, work)
 
 
+def _save(config: Any, task: dict[str, Any], merge: "loop_git.OpenMerge", open_files: set[str],
+          kept: list[str]) -> dict[str, Any]:
+    """Before the owner is asked, keep what the Chief resolved: every staged conflicted or
+    both-sides file except the ones waiting for the owner, so the next attempt starts from it."""
+    folder = config.paths.local_work_dir / "merge-saved" / f"{task['run_id']}-{uuid.uuid4().hex[:8]}"
+    entries = loop_git.index_entries(merge)
+    files: dict[str, str] = {}
+    for path in dict.fromkeys(merge.conflicted + merge.overlap + kept):
+        if path in open_files or (entries.get(path) or ("", "", "0"))[2] != "0":
+            continue
+        source = merge.work / path
+        if path in entries and source.is_file():
+            target = folder / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(source.read_bytes())
+            files[path] = str(target)
+        elif path not in entries:
+            files[path] = ""   # resolved as deleted
+    return {"source_sha": merge.source_sha, "start_sha": merge.start, "files": files}
+
+
+def _restore(merge: "loop_git.OpenMerge", saved: dict[str, Any]) -> list[str]:
+    """Put an earlier attempt's resolutions back and stage them; the paths restored."""
+    restored = []
+    for path, copy in (saved.get("files") or {}).items():
+        target = merge.work / path
+        if copy:
+            if not Path(copy).is_file():
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(Path(copy).read_bytes())
+            loop_git.stage(merge, path)
+        else:
+            loop_git.stage(merge, path, removed=True)
+        restored.append(path)
+    return restored
+
+
 def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_git.OpenMerge",
-               decided: dict[str, str], reconcile: list[str], problem: str = "") -> dict[str, Any]:
+               decided: dict[str, str], reconcile: list[str], problem: str = "",
+               kept: list[str] = ()) -> dict[str, Any]:
     config = coordinator.config
 
     def listed(paths) -> str:
@@ -123,11 +174,14 @@ def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_gi
     prompt = loop_adapters._render(
         "chief_merge", progress_file=str(progress), branch=task["branch"], source_sha=merge.source_sha, target=merge.target,
         target_sha=merge.start, conflicted=listed(merge.conflicted), overlap=listed(merge.overlap),
-        decided=listed(f"{p} ({side})" for p, side in sorted(decided.items())),
+        decided=listed([f"{p} ({side})" for p, side in sorted(decided.items())]
+                       + [f"{p} (resolved in an earlier attempt)" for p in kept]),
         project_rules=config.repository(task["project"]).instructions.strip() or "None.",
         governing_files=", ".join(config.worker.governing_files) or "the repository's governing files",
         deep_rule=loop_adapters._render("chief_merge_reconcile" if reconcile else "chief_merge_deep_owner",
-                                        files=", ".join(reconcile), branch=task["branch"], target=merge.target))
+                                        files=", ".join(reconcile), branch=task["branch"], target=merge.target,
+                                        governing_files=", ".join(config.worker.governing_files)
+                                        or "the repository's governing files"))
     if problem:
         prompt += loop_adapters._render("chief_merge_repair", problem=problem, branch=task["branch"],
                                         target=merge.target)

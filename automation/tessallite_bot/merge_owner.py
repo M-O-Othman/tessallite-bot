@@ -50,7 +50,9 @@ def ask_files(coordinator: "Coordinator", task: dict[str, Any], evidence: dict[s
     scenario_runs.attach(coordinator, task["run_id"], task["claim_token"], {"merge_question": {
         "files": [f["file"] for f in files], "reason": evidence.get("reason", ""),
         "notes": {f["file"]: _note(f, chars) for f in files},
-        "source_sha": evidence.get("source_sha"), "target_sha": evidence.get("start_sha")}, "merge_reconcile": None})
+        "source_sha": evidence.get("source_sha"), "target_sha": evidence.get("start_sha")}, "merge_reconcile": None,
+        # what the Chief resolved stays resolved while the owner decides the rest
+        "merge_saved": evidence.get("saved")})
     names = {"branch": branch, "target": target, "chief": coordinator.config.chief.display_name}
     shown = int(texts["files_shown"])
     lines = [texts["deep_line"].strip().format(file=f["file"], **_note(f, chars), **names) for f in files[:shown]]
@@ -143,7 +145,7 @@ def request_change(coordinator: "Coordinator", run_id: int, change: str) -> str:
     if not target or target.startswith("$"):
         raise ValueError(f"the merge step of this routine has no {CHANGE_OUTCOME} outcome leading to a fixer")
     scenario_runs.requeue(coordinator, run_id, {
-        "owner_change": change[:4000], "merge_question": None, "merge_resolutions": None},
+        "owner_change": change[:4000], "merge_question": None, "merge_resolutions": None, "merge_saved": None},
         event=target, outcome=CHANGE_OUTCOME)
     return _texts()["change_sent"].format(branch=run["subject"])
 

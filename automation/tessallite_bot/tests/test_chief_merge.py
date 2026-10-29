@@ -287,6 +287,44 @@ class TestConflicts(AttendedMerge):
             self.attend()
         self.assertIsNone(self.remote("loop-integration"))
 
+    def test_only_a_contradiction_reaches_the_owner_and_the_resolved_files_are_kept(self):
+        # owner 29 Oct: one contradiction no longer throws away every file the Chief reconciled
+        _git("checkout", "main", cwd=self.repo)
+        _git("checkout", "-B", "task-three", "main", cwd=self.repo)
+        for name in ("b.txt", "c.txt"):
+            (self.repo / name).write_text(f"task {name}\n")
+        _git("add", ".", cwd=self.repo); _git("commit", "-m", "task three", cwd=self.repo)
+        _git("push", "-f", "origin", "task-three", cwd=self.repo)
+        sha = _git("rev-parse", "HEAD", cwd=self.repo)
+        _git("checkout", "loop-integration", cwd=self.repo)
+        (self.repo / "c.txt").write_text("integration c.txt\n")
+        _git("add", ".", cwd=self.repo); _git("commit", "-m", "integration c", cwd=self.repo)
+        _git("push", "origin", "loop-integration", cwd=self.repo)
+
+        def resolve_c_only(cwd):
+            (Path(cwd) / "c.txt").write_text("integration c.txt\ntask c.txt\n")
+            _git("add", "c.txt", cwd=Path(cwd))
+        self.edits = resolve_c_only
+        files = [{"file": "c.txt", "kind": "deep", "why": "both add an entry"},
+                 {"file": "b.txt", "kind": "contradiction", "why": "the two sides promise different numbers",
+                  "branch_side": "shows rounded values", "integration_side": "shows exact values"}]
+        self.answers = [{"outcome": "owner_decision", "files": files,
+                         "tests": {"run": "pytest", "passed": True, "summary": "ok"}, "reason": "one contradiction"}]
+        first = self.attend("task-three", sha)
+        self.assertEqual([f["file"] for f in first["files"]], ["b.txt"])
+        self.assertIn("c.txt", first["saved"]["files"])
+
+        self.edits = None
+        self.answers = [self.merged(tests={"run": "pytest", "passed": True, "summary": "ok"})]
+        second = self.attend("task-three", sha, context={"merge_resolutions": {"b.txt": "integration"},
+                                                        "merge_saved": first["saved"]})
+        self.assertEqual(second["kept_from_earlier"], ["c.txt"])
+        self.assertNotIn("owner_decision", second, second.get("reason"))
+        self.assertIn("c.txt (resolved in an earlier attempt)", self.prompts[-1])
+        self.assertEqual(_git("show", f"{second['merged_sha']}:c.txt", cwd=self.repo),
+                         "integration c.txt\ntask c.txt")
+        self.assertEqual(_git("show", f"{second['merged_sha']}:b.txt", cwd=self.repo), "integration")
+
     def test_the_owners_side_is_taken_exactly(self):
         self.answers = [self.merged()]
         result = self.attend(context={"merge_resolutions": {"b.txt": "integration"}})

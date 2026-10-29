@@ -337,6 +337,11 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
   the same checks apply, and the integration branch's review after the merge checks the
   result. `chief_reconciles_deep = false` in `data/loop_prompts.toml` sends every deep file to
   you instead.
+- When two sides seem to contradict, it decides from the project's own rules first (its
+  constitution, governing documents and answered decisions), follows them, and names the rule
+  it used. Only a file those rules do not settle reaches you; every other file it resolved stays
+  resolved while you decide, and the next attempt starts from them (unless either branch moved
+  meanwhile). Notes on the card describe each side in plain product language.
 - Only when both sides cannot hold together does it ask you: one decision card per branch,
   listing every such file with what each side does. Choose one of:
   - **Ask the Chief of Staff to try reconciling both sides again**.

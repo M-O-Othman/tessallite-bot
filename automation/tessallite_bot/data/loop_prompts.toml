@@ -490,7 +490,8 @@ Files git could not merge (conflicted):
 Files both sides changed that git merged without a conflict (check that the result keeps both
 intents):
 {overlap}
-Files the owner already decided (leave them exactly as they are):
+Files the owner already decided, or resolved in an earlier attempt of this merge (leave them
+exactly as they are):
 {decided}
 
 For every conflicted file, and every both-sides file whose merged result contradicts one side,
@@ -524,7 +525,7 @@ Project rules:
 
 Answer with one JSON object and nothing else:
 {{"outcome": "merged" or "owner_decision",
-  "files": [{{"file": "<path>", "kind": "straightforward" or "deep", "why": "<one sentence>",
+  "files": [{{"file": "<path>", "kind": "straightforward", "deep" or "contradiction", "why": "<one sentence>",
              "branch_side": "<what {branch} does there, one sentence>",
              "integration_side": "<what {target} does there, one sentence>"}}],
   "also_changed": [{{"file": "<path>", "why": "<one sentence: why the merge needs it>"}}],
@@ -556,8 +557,14 @@ For each deep file, write the result that keeps what {branch} meant and what {ta
 (read both sides' history and the documents that govern that code when they differ), stage
 it, and say "deep" for it in your answer.  You may change these files even where git merged
 them without a conflict.  Run the focused tests of every file you changed; they must pass.
-Answer owner_decision only when, for some file, both intents cannot hold together; then change
-nothing and say why in that file's "why".
+When the two intents seem to contradict, decide it from the project's own rules first: its
+constitution, its governing documents ({governing_files}) and its answered decision records.
+When they settle it, follow them, stage the result, call the file "deep" and name the rule in
+its "why".  Only when nothing settles it and both intents cannot hold together, call the file
+"contradiction" and leave it unresolved; keep every other file resolved, staged and tested,
+do not undo them, and answer owner_decision.  The owner reads "why", "branch_side" and
+"integration_side" of a contradiction on a card: write them in plain product language (what
+each side does for the user), without file, function or code names.
 """
 
 # What the Chief in the chat is told about a merge it is attending (chief_merge.in_progress):
