@@ -100,7 +100,8 @@ class TestStop(CoordinatorCase):
         )
         self.addCleanup(worker.kill)
         deadline = time.time() + 10
-        while not pid_file.is_file() and time.time() < deadline:
+        # the file exists before the child's pid is written into it
+        while not (pid_file.is_file() and pid_file.read_text().strip()) and time.time() < deadline:
             time.sleep(0.05)
         agent_pid = int(pid_file.read_text())
         plan, _ = self.coordinator.create_plan("On alpha read.")

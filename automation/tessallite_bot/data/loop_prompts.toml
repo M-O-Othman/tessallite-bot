@@ -114,6 +114,10 @@ policy_decides_when_chief_unavailable = true
 # gives it another round.  A tracker that cannot be reached counts as not converged.
 converging_outcome = "converging"
 max_integration_cycles = 3
+# the Chief of Staff reconciles a deep merge conflict itself, keeping both intents, and asks the
+# owner only when both cannot hold together (owner, 29 Oct 2026); false: every deep file goes
+# to the owner
+chief_reconciles_deep = true
 
 # The project's issue tracker (repository issue_hub_project): every finding of a loop review is
 # registered when the review is read (issue_hub.py).  The record is written from this template;
@@ -460,7 +464,7 @@ sides, and stage it with "git add <file>".  Change no other file.  Run the focus
 resolved files (read {governing_files} for how this project runs its tests).  Do not commit,
 merge, rebase or push: software does that after checking your work.
 
-If any file is deep: change nothing and answer owner_decision.  The owner decides each deep file.
+{deep_rule}
 
 Project rules:
 {project_rules}
@@ -475,17 +479,20 @@ Answer with one JSON object and nothing else:
 List every conflicted file in "files".
 """
 
-# Added to chief_merge when the owner let the Chief of Staff reconcile the deep files of the
-# branch (merge_owner.reconcile).  Placeholders: {files} {branch} {target}
+# chief_merge's rule for deep files.  chief_merge_deep_owner applies when
+# chief_reconciles_deep is false; chief_merge_reconcile when it is true or when the owner
+# pressed "reconcile" on a card.  Placeholders: {files} {branch} {target}
+chief_merge_deep_owner = """
+If any file is deep: change nothing and answer owner_decision.  The owner decides each deep file.
+"""
 chief_merge_reconcile = """
-The owner asked you to reconcile these files, which an earlier attempt called deep:
-{files}
-For each of them, write the result that keeps what {branch} meant and what {target} meant
+Reconcile deep files too (owner, 29 Oct 2026): {files}
+For each deep file, write the result that keeps what {branch} meant and what {target} meant
 (read both sides' history and the documents that govern that code when they differ), stage
-it, and treat it as straightforward in your answer.  You may change these files even where git
-merged them without a conflict.  Run the focused tests of every file you changed; they must
-pass.  Answer owner_decision only for a file where both intents cannot hold together, and
-say why in that file's "why".
+it, and say "deep" for it in your answer.  You may change these files even where git merged
+them without a conflict.  Run the focused tests of every file you changed; they must pass.
+Answer owner_decision only when, for some file, both intents cannot hold together; then change
+nothing and say why in that file's "why".
 """
 
 # The owner's decision cards around merging (merge_owner.py).  Placeholders as named.
@@ -507,7 +514,7 @@ deep_more = "- and {count} more file(s)"
 files_shown = 12
 # each note (why, either side) is cut to this many characters on the card and in the Chief's facts
 note_chars = 220
-reconcile = "Let {chief} reconcile both sides in the merge"
+reconcile = "Ask {chief} to try reconciling both sides again"
 keep_branch_all = "Keep {branch}'s version of every file"
 keep_integration_all = "Keep {target}'s version of every file"
 # after "reconcile": {branch} {chief}

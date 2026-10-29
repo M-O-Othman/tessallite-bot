@@ -1,3 +1,17 @@
+## FIXED (2026-10-29): the stop test could read the agent's pid file before it was written
+
+- `TestStop.test_stop_ends_the_worker_and_the_agent_it_started` failed once in a full parallel
+  run and passed alone: it waited only for `agent.pid` to exist, and the child creates the file
+  before writing the pid. Fixed: the test waits until the file holds the pid.
+
+## CHANGED (2026-10-29): the Chief of Staff reconciles deep merge conflicts itself
+
+- Owner, 29 Oct: Elkabeer reconciles a deep conflict, keeping both sides' intents, and asks
+  the owner only when both cannot hold together (`chief_reconciles_deep` in
+  `data/loop_prompts.toml`; prompts `chief_merge_reconcile` and `chief_merge_deep_owner`).
+  Tests are required for every file it rewrote, including ones git merged without a conflict.
+  The five branches waiting since 05:10 on linuxOX were sent back to it.
+
 ## OPEN (2026-10-29): decision cards stay open after their subject is settled
 
 - linuxOX has 24 open cards from 26-28 Oct whose subject no longer waits: "Switch on the

@@ -151,7 +151,7 @@ class TestConflicts(AttendedMerge):
         self.assertTrue(result["owner_decision"])
         self.assertIn("conflict markers", result["reason"])
 
-    def test_a_deep_file_the_owner_lets_the_chief_reconcile_is_merged_once_its_tests_pass(self):
+    def test_the_chief_reconciles_a_deep_conflict_and_it_merges_once_its_tests_pass(self):
         def reconcile(cwd):
             (Path(cwd) / "b.txt").write_text("integration and task\n")
             _git("add", "b.txt", cwd=Path(cwd))
@@ -159,9 +159,9 @@ class TestConflicts(AttendedMerge):
         deep = [{"file": "b.txt", "kind": "deep", "why": "both rewrite the rule"}]
         self.answers = [self.merged(files=deep, tests={"run": "pytest", "passed": False, "summary": "1 failed"}),
                         self.merged(files=deep, tests={"run": "pytest", "passed": True, "summary": "ok"})]
-        self.assertIn("tests", self.attend(context={"merge_reconcile": ["b.txt"]})["reason"])
-        result = self.attend(context={"merge_reconcile": ["b.txt"]})
-        self.assertIn("reconcile these files", self.prompts[-1])
+        self.assertIn("tests", self.attend()["reason"])
+        result = self.attend()
+        self.assertIn("Reconcile deep files too", self.prompts[-1])
         self.assertEqual(_git("show", f"{result['merged_sha']}:b.txt", cwd=self.repo), "integration and task")
 
     def test_the_owners_side_is_taken_exactly(self):

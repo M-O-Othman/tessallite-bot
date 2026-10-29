@@ -67,7 +67,7 @@ actions = """
     confirms with a button; a fixer makes only that change, only the change is reviewed, then
     you merge it.
     Each entry carries notes per file (why it is deep, what each side does): use them when the
-    owner asks about the conflict.  The owner's card offers to let you reconcile both sides.
+    owner asks about the conflict.  You reconcile deep conflicts in the merge; a card reaches the owner only when both sides cannot hold together.
     fixer_questions are Bots' questions waiting for the owner's choice on a card: quote the
     question and the options when the owner asks what is waiting; do not say it is missing.
 {"type": "prepare_branch", "branch": "<new branch name>", "from": "<existing branch>", "routine": "<routine id, optional>"}

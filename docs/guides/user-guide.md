@@ -309,12 +309,14 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
 - Before committing, software checks the work: no unmerged file and no conflict marker is
   left, no file outside the conflicted ones changed, nothing was left unstaged, and the
   focused tests passed. When a check fails, nothing is merged and the owner decides.
-- A deep conflict goes to you: one decision card per branch, listing every deep file with what
-  each side does. Choose one of:
-  - **Let the Chief of Staff reconcile both sides in the merge**: it merges again and writes, for
-    each of those files, a result that keeps both intents; its focused tests must pass, and the
-    same checks apply. The integration branch's review after the merge checks the result. A
-    file it finds cannot hold both intents comes back to you on a new card.
+- A deep conflict it reconciles too (owner, 29 Oct): for each deep file it writes a result
+  that keeps what both sides meant, and the focused tests of every file it rewrote must pass;
+  the same checks apply, and the integration branch's review after the merge checks the
+  result. `chief_reconciles_deep = false` in `data/loop_prompts.toml` sends every deep file to
+  you instead.
+- Only when both sides cannot hold together does it ask you: one decision card per branch,
+  listing every such file with what each side does. Choose one of:
+  - **Ask the Chief of Staff to try reconciling both sides again**.
   - **Keep the branch's version of every file**, or **the integration branch's**: the Chief of
     Staff completes the merge with those versions.
   - **Send the branch back for a change**: describe the change in the chat; the Chief of Staff
