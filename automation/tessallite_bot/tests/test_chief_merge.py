@@ -69,9 +69,16 @@ class TestMergeInProgress(LoopCase):
         log = self.tmp / "agent.log"
         log.write_text("[stderr] hook: PostToolUse\n[stderr] 6 failed, 8710 deselected in 30.87s\n"
                        "[stderr] checking the failures on the base commit\n")
-        scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], {"merge_log": str(log)})
+        steps = self.tmp / "steps.txt"
+        steps.write_text("STEP read the conflicts: done - 4 conflicted files\n"
+                         "STEP run focused tests: failed - 6 of 30 failed\n")
+        scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
+                             {"merge_log": str(log), "merge_progress": str(steps)})
         merging = chief_front._facts(self.coordinator, "default")["merges_in_progress"]
         self.assertEqual(merging[0]["branch"], "task-a")
+        # followed as a task: the reported steps, the last one is where the merge is
+        self.assertEqual([(s["step"], s["state"]) for s in merging[0]["steps"]],
+                         [("read the conflicts", "done"), ("run focused tests", "failed")])
         self.assertEqual(merging[0]["latest_activity"],
                          ["6 failed, 8710 deselected in 30.87s", "checking the failures on the base commit"])
 
@@ -239,6 +246,32 @@ class TestConflicts(AttendedMerge):
         self.assertIn("tests", result["repaired"][0])
         self.assertEqual(result["overlap"], ["c.txt"])
         self.assertEqual(_git("show", f"{result['merged_sha']}:c.txt", cwd=self.repo), "ONE\ntwo\nTHREE, both")
+
+    def test_the_merge_reports_its_steps_on_the_merge_task(self):
+        import re
+        from tessallite_bot import task_ledger
+        work = task_ledger.create(self.coordinator.db, title="merge", project="default",
+                                  owner="Chief of Staff", source_type="scenario")
+        self.coordinator.db.commit()
+
+        def resolve(cwd):
+            progress = re.search(r"append one line to the file (\S+):", self.prompts[-1]).group(1)
+            Path(progress).write_text("STEP resolve b.txt: done - kept both entries\n"
+                                      "STEP run focused tests: done - 3 passed\n")
+            (Path(cwd) / "b.txt").write_text("integration\ntask\n")
+            _git("add", "b.txt", cwd=Path(cwd))
+        self.edits = resolve
+        self.answers = [self.merged(files=[{"file": "b.txt", "kind": "straightforward"}],
+                                    tests={"run": "pytest", "passed": True, "summary": "ok"})]
+        repository = SimpleNamespace(protected_branches=("main",), base_branch="main", instructions="")
+        task = {"run_id": 1, "scenario": "loop", "project": "default", "branch": "task-one",
+                "work_task": work["id"], "context": {"head_sha": self.sha}}
+        with mock.patch.object(type(self.config), "repository", lambda _self, name: repository), \
+                mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)), \
+                mock.patch.object(harness_limits, "run_chief", self.chief):
+            self.assertTrue(chief_merge.attend(self.coordinator, task)["merged_sha"])
+        steps = task_ledger.get(self.coordinator.db, work["id"])["steps"]
+        self.assertEqual([s["step"] for s in steps], ["resolve b.txt", "run focused tests"])
 
     def test_the_owners_side_is_taken_exactly(self):
         self.answers = [self.merged()]

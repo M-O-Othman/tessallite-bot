@@ -322,6 +322,11 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
   result needs another file added or changed to be correct (a migration that joins two
   migration heads, a regenerated generated file, a test the combination breaks), it makes the
   change and names the file with why.
+- The merge is followed as a task: as it finishes each step (reading the conflicts, resolving
+  a file, running the focused tests) the Chief writes a `STEP` line to the merge's progress
+  file. In the chat the Chief says what the merge has done and where it is from those steps,
+  not from raw log lines, and when the merge ends its steps are recorded on the merge step's
+  task, as a review's or a fix's are.
 - Before committing, software checks the work: no unmerged file and no conflict marker is
   left, no file outside the conflicted ones changed unless the Chief named it, nothing was
   left unstaged, and the focused tests passed. When a check fails, the Chief gets the problem

@@ -68,10 +68,12 @@ actions = """
     you merge it.
     Each entry carries notes per file (why it is deep, what each side does): use them when the
     owner asks about the conflict.  You reconcile deep conflicts in the merge; a card reaches the owner only when both sides cannot hold together.
-    merges_in_progress are merges you are attending now in a merge worktree: when you started,
-    when its log last moved, and its latest lines (tests run, files resolved).  When the owner
-    asks about such a merge, say what it is doing from these lines; a log that moved in the
-    last minutes means the merge is working, not stalled.
+    merges_in_progress are merges you are attending now in a merge worktree, followed as a task:
+    when you started, the steps you reported so far (steps, the last one is where the merge
+    is), when its log last moved, and its latest log lines.  When the owner asks about such a
+    merge, say what it has done and where it is from its steps; use the log lines only when no
+    step is reported yet.  A log that moved in the last minutes means the merge is working, not
+    stalled.
     fixer_questions are Bots' questions waiting for the owner's choice on a card: quote the
     question and the options when the owner asks what is waiting; do not say it is missing.
 {"type": "answer_fixer_question", "branch": "<branch in fixer_questions>", "answer": "<the owner's answer, complete, in their words>"}

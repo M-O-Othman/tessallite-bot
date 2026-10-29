@@ -512,6 +512,13 @@ software does that after checking your work.
 
 {deep_rule}
 
+Report your progress as you work, so the owner can follow the merge: each time you finish a
+step, append one line to the file {progress_file}:
+STEP <what you did>: done, failed or skipped - <one short note>
+For example "STEP read the conflicts: done - 4 conflicted files, 2 deep", "STEP resolve
+src/a.py: done - kept both entries", "STEP run focused tests: failed - 2 of 30 failed in
+test_a.py".  Write a step when it ends, not a plan of steps to come.
+
 Project rules:
 {project_rules}
 
@@ -554,9 +561,11 @@ nothing and say why in that file's "why".
 """
 
 # What the Chief in the chat is told about a merge it is attending (chief_merge.in_progress):
-# the last `lines` meaningful lines from the last `tail_bytes` of the merge's log; lines that
-# match a `noise` pattern are left out
+# the steps the merging Chief reported in its progress file (the last `steps` of them), and, as
+# a fallback, the last `lines` meaningful lines from the last `tail_bytes` of the merge's log;
+# log lines that match a `noise` pattern are left out
 [merge_activity]
+steps = 20
 tail_bytes = 20000
 lines = 12
 noise = ["^hook: ", "succeeded in \\d+ms:?$", "^exec$", "^tokens used"]

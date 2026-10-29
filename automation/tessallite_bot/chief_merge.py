@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import harness_limits, loop_adapters, loop_git, scenario_runs
+from . import harness_limits, loop_adapters, loop_git, scenario_runs, task_ledger
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
 
@@ -116,8 +116,12 @@ def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_gi
     def listed(paths) -> str:
         return "\n".join(f"- {p}" for p in paths) or "- none"
 
+    folder = config.paths.local_work_dir / "merge-decisions" / uuid.uuid4().hex
+    folder.mkdir(parents=True, mode=0o700)
+    # the merge is followed as a task: the Chief writes its steps here as it finishes them
+    progress = folder / "steps.txt"
     prompt = loop_adapters._render(
-        "chief_merge", branch=task["branch"], source_sha=merge.source_sha, target=merge.target,
+        "chief_merge", progress_file=str(progress), branch=task["branch"], source_sha=merge.source_sha, target=merge.target,
         target_sha=merge.start, conflicted=listed(merge.conflicted), overlap=listed(merge.overlap),
         decided=listed(f"{p} ({side})" for p, side in sorted(decided.items())),
         project_rules=config.repository(task["project"]).instructions.strip() or "None.",
@@ -127,13 +131,11 @@ def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_gi
     if problem:
         prompt += loop_adapters._render("chief_merge_repair", problem=problem, branch=task["branch"],
                                         target=merge.target)
-    folder = config.paths.local_work_dir / "merge-decisions" / uuid.uuid4().hex
-    folder.mkdir(parents=True, mode=0o700)
     (folder / "prompt.txt").write_text(prompt, encoding="utf-8")
     if task.get("claim_token"):
         # where the merge's own log is, so the Chief in the chat can say what it is doing
         scenario_runs.attach(coordinator, task["run_id"], task["claim_token"],
-                             {"merge_log": str(folder / "agent.log")})
+                             {"merge_log": str(folder / "agent.log"), "merge_progress": str(progress)})
     work = str(merge.work)
     _, run = harness_limits.run_chief(config, lambda agent: AgentContext(
         repo=work, mode="code", plan_id="merge", job_id=task["branch"],
@@ -141,6 +143,7 @@ def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_gi
         log_file=str(folder / "agent.log"), plan_file=str(folder / "prompt.txt"),
         sandbox=agent.sandbox_by_mode.get("code", ""),
     ), cwd=work)
+    _record_steps(coordinator, task, progress)
     if run.exit_code != 0 or run.timed_out:
         log = folder / "agent.log"
         line = loop_adapters._provider_line(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "")
@@ -219,6 +222,27 @@ def _check(merge: "loop_git.OpenMerge", guarded: dict[str, tuple[str, str, str]]
     return ""
 
 
+def _steps(progress: Path) -> list[dict[str, str]]:
+    """The steps the merging Chief reported in its progress file (STEP <step>: <state> - <note>)."""
+    if not progress.is_file():
+        return []
+    text = progress.read_text(encoding="utf-8", errors="replace")
+    return [{"step": m.group(1).strip()[:120], "state": m.group(2).lower(), "note": m.group(3).strip()[:300]}
+            for m in loop_adapters.STEP_LINE.finditer(text)]
+
+
+def _record_steps(coordinator: "Coordinator", task: dict[str, Any], progress: Path) -> None:
+    """The merge is followed as a task: its reported steps go on the merge step's task, as a
+    review's or a fix's do."""
+    steps = _steps(progress)
+    work = task.get("work_task")
+    if not steps or not work:
+        return
+    with coordinator._lock:
+        task_ledger.record_steps(coordinator.db, work, steps)
+        coordinator.db.commit()
+
+
 def in_progress(coordinator: "Coordinator", project: str | None) -> list[dict[str, Any]]:
     """Merges the Chief is attending now: since when, and the last lines of its log (facts for
     the Chief in the chat, which otherwise sees only "running")."""
@@ -242,7 +266,10 @@ def in_progress(coordinator: "Coordinator", project: str | None) -> list[dict[st
                 line = re.sub(r"^\[std(?:out|err)\]\s*", "", line).strip()
                 if line and not any(n.search(line) for n in noise):
                     lines.append(line[:300])
+        progress = run["context"].get("merge_progress")
+        steps = _steps(Path(progress))[-int(limits["steps"]):] if progress else []
         found.append({"branch": run["subject"], "run_id": run["id"], "since_utc": run["claimed_utc"],
+                      "steps": steps,
                       "log_updated_utc": datetime.fromtimestamp(log.stat().st_mtime, timezone.utc).isoformat()
                       if log.is_file() else None,
                       "latest_activity": lines[-int(limits["lines"]):]})

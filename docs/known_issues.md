@@ -9,6 +9,18 @@
   facts (`[merge_activity]` in `data/loop_prompts.toml`). Guard:
   `test_the_chief_in_the_chat_sees_what_its_running_merge_is_doing`.
 
+## FIXED (2026-10-29): the Chief in the chat could not follow a running merge
+
+- The owner asked about the merge of issue-group-13-EVIDENCE; the Chief answered from the
+  merge log's last lines, which were Issue Hub command help, and could not say what the merge
+  had done. Reviews and fixes report STEP lines that go on their task; the merge ran as a
+  direct agent call with no job, so its task never got steps and the chat saw only the log.
+- Fixed (owner: follow the merge as a task): the chief_merge prompt has the Chief append a
+  STEP line to a progress file as it finishes each step; `in_progress` gives the chat those
+  steps, and the merge records them on the merge step's task when it answers. Guards:
+  `test_the_chief_in_the_chat_sees_what_its_running_merge_is_doing`,
+  `test_the_merge_reports_its_steps_on_the_merge_task`.
+
 ## FIXED (2026-10-29): the tessallite loop merged 9 branches in 3.5 days
 
 Measured from the loop's records, 26-29 Oct: 98 branch reviews, 73 fix rounds, 9 merges;
