@@ -14,12 +14,12 @@ from tessallite_bot.tests.test_loop import SHA, LoopCase
 USAGE_LIMIT = "ERROR: You've hit your usage limit. Upgrade to Pro, or try again at Nov 2nd, 2026 6:04 AM."
 
 
-def _context(folder: Path):
+def _context(folder: Path, mode: str = "read"):
     def build(agent):
-        return AgentContext(repo=str(folder), mode="read", plan_id="t", job_id="t",
+        return AgentContext(repo=str(folder), mode=mode, plan_id="t", job_id="t",
                             prompt_file=str(folder / "p.txt"), message_file=str(folder / "m.txt"),
                             log_file=str(folder / "a.log"), plan_file=str(folder / "p.txt"),
-                            sandbox=agent.sandbox_by_mode.get("read", ""))
+                            sandbox=agent.sandbox_by_mode.get(mode, ""))
     return build
 
 
@@ -69,19 +69,21 @@ class TestChiefOfStaff(HarnessCase):
         self.assertEqual(run.call_count, 1, "the failure goes back to the caller as it is")
         self.assertIsNone(harness_limits.limited(self.coordinator.config, harness_limits.CONTROLLER, "fakeplanner"))
 
-    def test_every_chief_call_is_told_to_work_alone_once_even_on_the_next_harness(self):
+    def test_a_working_chief_call_is_told_to_work_alone_once_and_a_read_only_one_is_not(self):
         from tessallite_bot import roles
-        prompts: list[str] = []
+        for mode, times in (("code", 1), ("read", 0)):
+            prompts: list[str] = []
+            (self.tmp / "p.txt").write_text("question")
 
-        def run(agent, context, cwd, env=None):
-            prompts.append(Path(context.prompt_file).read_text())
-            return self._runner({"fakeplanner"}, [])(agent, context, cwd)
-        with mock.patch.object(harness_limits, "run_agent", side_effect=run):
-            harness_limits.run_chief(self.coordinator.config, _context(self.tmp), str(self.tmp))
-        self.assertEqual(len(prompts), 2)
-        for prompt in prompts:
-            self.assertTrue(prompt.startswith("question"))
-            self.assertEqual(prompt.count(roles.agent_rules()), 1)
+            def run(agent, context, cwd, env=None):
+                prompts.append(Path(context.prompt_file).read_text())
+                return self._runner({"fakeplanner"}, [])(agent, context, cwd)
+            with mock.patch.object(harness_limits, "run_agent", side_effect=run):
+                harness_limits.run_chief(self.coordinator.config, _context(self.tmp, mode), str(self.tmp))
+            self.assertTrue(prompts)
+            for prompt in prompts:   # the next harness too, never twice
+                self.assertTrue(prompt.startswith("question"))
+                self.assertEqual(prompt.count(roles.agent_rules()), times, mode)
 
 
 class TestFixers(HarnessCase):

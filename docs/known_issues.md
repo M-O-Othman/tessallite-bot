@@ -1,3 +1,17 @@
+## FIXED (2026-10-30): the chat Chief was given the coders' working rules and refused to act
+
+- After the reconcile_merge action shipped, the owner sent the group-34 decision again (12:06);
+  the Chief again said the session was read-only and it had "started no other sessions".
+  Reproduced offline: `harness_limits.run_chief` appended the Bots' working rules ("Work alone
+  ... do all of this task yourself, in this working directory, in this one session") to every
+  Chief call, the read-only chat included, so the Chief took the owner's instruction as work to do
+  itself in its read-only checkout.
+- Fixed: the working rules go only to Chief calls that change files (not mode "read"); the chat
+  prompt says to act through an action when the owner asks for work, never to explain that it
+  cannot, and that its own earlier refusals are not a precedent. Verified offline: the same
+  message now gives a reconcile_merge action. Guard:
+  `test_a_working_chief_call_is_told_to_work_alone_once_and_a_read_only_one_is_not`. Tier: T1.
+
 ## FIXED (2026-10-30): a merge decision written in the chat could not reach the merge
 
 - group-34-pocket-revamp's merge paused at 08:21 (4 contradicting files; the combined optimizer

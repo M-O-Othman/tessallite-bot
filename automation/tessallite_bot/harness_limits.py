@@ -130,7 +130,10 @@ def run_chief(config: "Config", context_for: Callable[["AgentConfig"], "AgentCon
     for index, name in enumerate(names):
         agent = config.agent(name)
         context = context_for(agent)
-        with_rules(context.prompt_file)
+        if context.mode != "read":
+            # the working rules (work alone, here, in one session) are for calls that change
+            # files; given to the read-only chat they made it refuse to act (owner, 30 Oct)
+            with_rules(context.prompt_file)
         run = run_agent(agent, context, cwd=cwd, env=env)
         if run.exit_code == 0 and not run.timed_out:
             return agent, run
