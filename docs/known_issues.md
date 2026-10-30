@@ -1,3 +1,14 @@
+## FIXED (2026-10-30): merges filled the work disk with test copies nothing removed
+
+- /media/oz/work reached 99% (1.4 GB free): /media/oz/work/tmp/tessallite-bot held 29 GB, one
+  1-3.5 GB folder per attended merge and repair round since 28 Oct. A merge runs in the service,
+  so its agent inherited the service's TMPDIR and wrote its test copies, databases and logs there;
+  the job scratch cleanup covers Bot jobs only.
+- Fixed: `chief_merge.attend` gives the merge agent its own TMPDIR (`merge-scratch-<id>`, through
+  the new `env` of `harness_limits.run_chief`) and removes it with `job_sweep.remove_scratch` when
+  the call ends, whatever the outcome. The existing leftovers were removed by hand. Guard:
+  `test_the_merge_works_in_its_own_temporary_folder_and_it_is_removed`. Tier: T1.
+
 ## FIXED (2026-10-30): merges were repeated to repair failures already proved older
 
 - The merge of issue-group-29-DOCS finished at 23:28 with no failure caused by the merge (every

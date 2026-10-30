@@ -118,7 +118,7 @@ def with_rules(prompt_file: str) -> None:
 
 
 def run_chief(config: "Config", context_for: Callable[["AgentConfig"], "AgentContext"],
-              cwd: str) -> tuple["AgentConfig", "AgentRun"]:
+              cwd: str, env: dict[str, str] | None = None) -> tuple["AgentConfig", "AgentRun"]:
     """Run one Chief of Staff call; a provider refusal moves it to the next harness.
 
     ``context_for`` builds the call's context for a harness (its sandbox differs).  Returns the
@@ -131,7 +131,7 @@ def run_chief(config: "Config", context_for: Callable[["AgentConfig"], "AgentCon
         agent = config.agent(name)
         context = context_for(agent)
         with_rules(context.prompt_file)
-        run = run_agent(agent, context, cwd=cwd)
+        run = run_agent(agent, context, cwd=cwd, env=env)
         if run.exit_code == 0 and not run.timed_out:
             return agent, run
         log = Path(context.log_file)

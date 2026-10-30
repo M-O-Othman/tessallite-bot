@@ -23,9 +23,12 @@ class AttendedMerge(LoopCase):
         self.edits = None          # what the Chief does in the merge worktree before it answers
         self.prompts: list[str] = []
 
-    def chief(self, config, context_for, cwd):
+    def chief(self, config, context_for, cwd, env=None):
         agent = SimpleNamespace(sandbox_by_mode={"code": "danger-full-access"})
         context = context_for(agent)
+        self.env = env
+        if env:   # what a merge's test runs leave in its temporary folder
+            Path(env["TMPDIR"], "copy").mkdir()
         with open(context.prompt_file, encoding="utf-8") as handle:
             self.prompts.append(handle.read())
         if self.edits:
@@ -94,6 +97,12 @@ class TestCleanMerge(AttendedMerge):
         self.assertEqual(len(self.prompts), 1, "the Chief of Staff attended the merge")
         self.assertEqual(result["resolved_by"], "none")
 
+    def test_the_merge_works_in_its_own_temporary_folder_and_it_is_removed(self):
+        self.answers = [self.merged()]
+        self.attend()
+        scratch = Path(self.env["TESSALLITE_BOT_SCRATCH"])
+        self.assertEqual(Path(self.env["TMPDIR"]).parent, scratch)
+        self.assertFalse(scratch.exists(), "what the merge left in its temporary folder is gone")
 
     def test_a_routine_without_a_review_merges_the_branch_as_enrolled(self):
         self.answers = [self.merged()]

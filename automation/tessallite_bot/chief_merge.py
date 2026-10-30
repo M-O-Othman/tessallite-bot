@@ -26,12 +26,13 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import harness_limits, loop_adapters, loop_git, scenario_runs, task_ledger
+from . import harness_limits, job_sweep, loop_adapters, loop_git, scenario_runs, task_ledger
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
 
@@ -229,12 +230,22 @@ def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_gi
         scenario_runs.attach(coordinator, task["run_id"], task["claim_token"],
                              {"merge_log": str(folder / "agent.log"), "merge_progress": str(progress)})
     work = str(merge.work)
-    _, run = harness_limits.run_chief(config, lambda agent: AgentContext(
-        repo=work, mode="code", plan_id="merge", job_id=task["branch"],
-        prompt_file=str(folder / "prompt.txt"), message_file=str(folder / "message.txt"),
-        log_file=str(folder / "agent.log"), plan_file=str(folder / "prompt.txt"),
-        sandbox=agent.sandbox_by_mode.get("code", ""),
-    ), cwd=work)
+    # the merge's own temporary folder, removed when the call ends, as a job's scratch is
+    # (owner, 30 Oct: merge test copies, databases and logs left in the service's temporary
+    # folder filled the disk; nothing removed them)
+    scratch = Path(tempfile.gettempdir()) / f"merge-scratch-{folder.name}"
+    temp = scratch / "tmp"
+    temp.mkdir(parents=True, exist_ok=True)
+    try:
+        _, run = harness_limits.run_chief(config, lambda agent: AgentContext(
+            repo=work, mode="code", plan_id="merge", job_id=task["branch"],
+            prompt_file=str(folder / "prompt.txt"), message_file=str(folder / "message.txt"),
+            log_file=str(folder / "agent.log"), plan_file=str(folder / "prompt.txt"),
+            sandbox=agent.sandbox_by_mode.get("code", ""),
+        ), cwd=work, env={"TMPDIR": str(temp), "TMP": str(temp), "TEMP": str(temp),
+                          "TESSALLITE_BOT_SCRATCH": str(scratch)})
+    finally:
+        job_sweep.remove_scratch(str(scratch), config.worker.leftover_cleanup_image)
     _record_steps(coordinator, task, progress)
     if run.exit_code != 0 or run.timed_out:
         log = folder / "agent.log"

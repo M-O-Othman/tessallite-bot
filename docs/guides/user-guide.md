@@ -489,6 +489,11 @@ Anything in `scratch` older than `kept_worktree_hours` is swept at the next job.
 Bot shared one `../scratch` folder that nothing emptied (42 GB on cleo by 28 Oct). The text the
 agent gets is `[workspace] scratch_note` in `data/roles.toml`.
 
+A merge the Chief of Staff attends works the same way: its temporary files (test copies, test
+databases, logs) go to a folder of its own, `merge-scratch-<id>` in the service's temporary
+folder, removed when the merge call ends, files a test container wrote as root included (owner,
+30 Oct: merges had left 29 GB there).
+
 The harnesses keep no session files of their own for the jobs: Codex runs with `--ephemeral`
 and Claude Code with `--no-session-persistence` (the `args` of `[agents.codex]` and
 `[agents.claude]`); both grew by gigabytes in `~/.codex` and `~/.claude/projects` before.

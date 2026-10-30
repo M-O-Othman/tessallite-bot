@@ -321,7 +321,7 @@ class TestProviderLimitWithAResetTime(LoopCase):
                               context={"report_path": str(report)})
         task = scenario_runs.claim(self.coordinator, "chief")
 
-        def refused(agent, context, cwd):
+        def refused(agent, context, cwd, env=None):
             Path(context.log_file).write_text("[stderr] hook: SessionStart\n[stderr] " + USAGE_LIMIT + "\n")
             return SimpleNamespace(exit_code=1, timed_out=False, message="")
 
@@ -335,7 +335,7 @@ class TestProviderLimitWithAResetTime(LoopCase):
         from types import SimpleNamespace
         prompts = []
 
-        def chief(agent, context, cwd):
+        def chief(agent, context, cwd, env=None):
             prompts.append(Path(context.prompt_file).read_text())
             return SimpleNamespace(exit_code=0, timed_out=False, message='{"outcome": "ready", "reason": "fine"}')
 
