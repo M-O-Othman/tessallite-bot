@@ -332,7 +332,12 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
   left unstaged, and the focused tests passed. A failure that also happens on the integration
   branch without the merge does not count: the Chief proves it on the commit it merges into,
   keeps it in the issue tracker and does not fix it in the merge (owner, 30 Oct). The merge
-  commits and pushes itself; the Chief never takes it over from the conversation. When a check fails, the Chief gets the problem
+  commits and pushes itself; the Chief never takes it over from the conversation. A merge call
+  that fails (a provider refusal such as "model at capacity", a timeout, an unreadable answer)
+  keeps every file the Chief had resolved and staged; the next attempt restores them (owner,
+  30 Oct). The Chief and the Bots run on Codex only (`[planner] fallback_agents = []`, each Bot's
+  `allowed_harnesses = ["codex"]`): a refusal waits `transient_retry_after_seconds` and retries
+  Codex. When a check fails, the Chief gets the problem
   back in the same worktree and fixes it (up to `merge_repair_rounds`, default 2). What is left
   after that reaches you without blocking the work (owner, 29 Oct): a judgement call (a file
   changed beyond the conflicts, tests that did not all pass, a file that differs from the side

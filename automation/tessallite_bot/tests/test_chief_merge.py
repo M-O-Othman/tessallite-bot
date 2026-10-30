@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tessallite_bot import chief_merge, harness_limits, loop_git
+from tessallite_bot import chief_merge, harness_limits, loop_adapters, loop_git, scenario_runs
 from tessallite_bot.agents import AgentRun
 from tessallite_bot.models import ConfigError
 from tessallite_bot.tests.test_loop import LoopCase, _git, git_origin
@@ -35,10 +35,13 @@ class AttendedMerge(LoopCase):
             self.edits(cwd)
         return agent, AgentRun([], 0, "", "", json.dumps(self.answers.pop(0)), False)
 
-    def attend(self, branch: str = "task-one", sha: str | None = None, context: dict | None = None):
+    def attend(self, branch: str = "task-one", sha: str | None = None, context: dict | None = None,
+               claim: str | None = None):
         repository = SimpleNamespace(protected_branches=("main",), base_branch="main", instructions="")
         task = {"run_id": 1, "scenario": "loop", "project": "default", "branch": branch,
                 "context": {"head_sha": sha or self.sha, **(context or {})}}
+        if claim:
+            task["claim_token"] = claim
         with mock.patch.object(type(self.config), "repository", lambda _self, name: repository), \
                 mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)), \
                 mock.patch.object(harness_limits, "run_chief", self.chief):
@@ -346,6 +349,38 @@ class TestConflicts(AttendedMerge):
         self.assertEqual(_git("show", f"{second['merged_sha']}:c.txt", cwd=self.repo),
                          "integration c.txt\ntask c.txt")
         self.assertEqual(_git("show", f"{second['merged_sha']}:b.txt", cwd=self.repo), "integration")
+
+    def test_a_failed_merge_call_keeps_what_was_resolved_for_the_next_attempt(self):
+        # owner 30 Oct: a capacity refusal 45 minutes into a merge lost every resolution
+        _git("checkout", "main", cwd=self.repo)
+        _git("checkout", "-B", "task-four", "main", cwd=self.repo)
+        (self.repo / "c.txt").write_text("task c.txt\n")
+        _git("add", ".", cwd=self.repo); _git("commit", "-m", "task four", cwd=self.repo)
+        _git("push", "-f", "origin", "task-four", cwd=self.repo)
+        sha = _git("rev-parse", "HEAD", cwd=self.repo)
+        _git("checkout", "loop-integration", cwd=self.repo)
+        (self.repo / "c.txt").write_text("integration c.txt\n")
+        _git("add", ".", cwd=self.repo); _git("commit", "-m", "integration c", cwd=self.repo)
+        _git("push", "origin", "loop-integration", cwd=self.repo)
+
+        def resolve_then_refused(cwd):
+            (Path(cwd) / "c.txt").write_text("integration c.txt\ntask c.txt\n")
+            _git("add", "c.txt", cwd=Path(cwd))
+            raise loop_adapters.ProviderError("Selected model is at capacity")
+        self.edits = resolve_then_refused
+        attached: list[dict] = []
+        with mock.patch.object(scenario_runs, "attach", lambda c, run, token, facts: attached.append(facts)):
+            with self.assertRaises(loop_adapters.ProviderError):
+                self.attend("task-four", sha, claim="t")
+        saved = next(f["merge_saved"] for f in attached if "merge_saved" in f)
+        self.assertEqual(list(saved["files"]), ["c.txt"])
+
+        self.edits = None
+        self.answers = [self.merged(tests={"run": "pytest", "passed": True, "summary": "ok"})]
+        second = self.attend("task-four", sha, context={"merge_saved": saved})
+        self.assertEqual(second["kept_from_earlier"], ["c.txt"])
+        self.assertEqual(_git("show", f"{second['merged_sha']}:c.txt", cwd=self.repo),
+                         "integration c.txt\ntask c.txt")
 
     def test_the_owners_side_is_taken_exactly(self):
         self.answers = [self.merged()]

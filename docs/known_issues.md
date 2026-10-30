@@ -1,3 +1,16 @@
+## FIXED (2026-10-30): a provider refusal mid-merge lost all its resolutions
+
+- The issue-group-31-HYGIENE merge (24 conflicts, 13 split router files, 47 both-sides files)
+  started 00:38. About 01:22 Codex refused ("Selected model is at capacity"); the Chief's backup,
+  Claude, ran with a one-hour limit and a tool list without Python or Docker, produced nothing and
+  timed out at 02:22. The failed call kept nothing, so the next attempt started from scratch:
+  about 1 h 45 min lost.
+- Fixed: `chief_merge._keep_on_failure` saves every resolved, staged file onto the run
+  (`merge_saved`) when a merge call raises, and the next attempt restores it as it does after an
+  owner decision. Owner 30 Oct: Codex only; `[planner] fallback_agents = []` and every Bot's
+  `allowed_harnesses = ["codex"]` on linuxOX and VM 1, so a refusal waits and retries Codex.
+  Guard: `test_a_failed_merge_call_keeps_what_was_resolved_for_the_next_attempt`. Tier: T1.
+
 ## FIXED (2026-10-30): merges filled the work disk with test copies nothing removed
 
 - /media/oz/work reached 99% (1.4 GB free): /media/oz/work/tmp/tessallite-bot held 29 GB, one

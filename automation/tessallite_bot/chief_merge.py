@@ -102,8 +102,12 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
             message = f"Merge {task['branch']} ({sha[:12]}) into {merge.target} [{scenario.name}]"
             return {**facts, "confirmed_by_owner": accepted.get("problem", ""),
                     "merged_sha": loop_git.commit_and_push(merge, message), "resolved_by": "chief"}
-        verdict = _ask_chief(coordinator, task, merge, decided, reconcile, kept=kept,
-                             problem=task["context"].get("merge_fix") or "")
+        try:
+            verdict = _ask_chief(coordinator, task, merge, decided, reconcile, kept=kept,
+                                 problem=task["context"].get("merge_fix") or "")
+        except ConfigError:   # ProviderError included
+            _keep_on_failure(coordinator, task, merge, kept, before)
+            raise
         rounds = int(loop_adapters.settings()["merge_repair_rounds"])
         while True:
             facts.update(record=verdict["record"], tests=verdict["tests"], reason=verdict["reason"],
@@ -128,7 +132,11 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
             # as an engineer would: the Chief fixes what the check found, in the same worktree
             rounds -= 1
             facts.setdefault("repaired", []).append(problem)
-            verdict = _ask_chief(coordinator, task, merge, decided, reconcile, problem=problem, kept=kept)
+            try:
+                verdict = _ask_chief(coordinator, task, merge, decided, reconcile, problem=problem, kept=kept)
+            except ConfigError:
+                _keep_on_failure(coordinator, task, merge, kept, before)
+                raise
         if problem and _needs_judgement(problem):
             # still flagged after the repairs, and a judgement call: the owner confirms the merge
             # as Elkabeer left it, or refuses it; never a silent block
@@ -179,6 +187,22 @@ def _save(config: Any, task: dict[str, Any], merge: "loop_git.OpenMerge", open_f
         elif path not in entries:
             files[path] = ""   # resolved as deleted
     return {"source_sha": merge.source_sha, "start_sha": merge.start, "files": files}
+
+
+def _keep_on_failure(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_git.OpenMerge",
+                     kept: list[str], before: dict[str, Any]) -> None:
+    """A merge call that failed (a provider refusal, a timeout, an unreadable answer) keeps what
+    the Chief had resolved and staged, so the next attempt starts from it (owner, 30 Oct: a
+    capacity refusal 45 minutes into a merge lost all its resolutions)."""
+    if not task.get("claim_token"):
+        return
+    saved = _save(coordinator.config, task, merge, set(), kept, since=before)
+    if not saved["files"]:
+        return
+    try:
+        scenario_runs.attach(coordinator, task["run_id"], task["claim_token"], {"merge_saved": saved})
+    except ConfigError:
+        pass   # the run is no longer ours: nothing to keep it for
 
 
 def _restore(merge: "loop_git.OpenMerge", saved: dict[str, Any]) -> list[str]:
