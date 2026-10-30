@@ -329,7 +329,10 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
   task, as a review's or a fix's are.
 - Before committing, software checks the work: no unmerged file and no conflict marker is
   left, no file outside the conflicted ones changed unless the Chief named it, nothing was
-  left unstaged, and the focused tests passed. When a check fails, the Chief gets the problem
+  left unstaged, and the focused tests passed. A failure that also happens on the integration
+  branch without the merge does not count: the Chief proves it on the commit it merges into,
+  keeps it in the issue tracker and does not fix it in the merge (owner, 30 Oct). The merge
+  commits and pushes itself; the Chief never takes it over from the conversation. When a check fails, the Chief gets the problem
   back in the same worktree and fixes it (up to `merge_repair_rounds`, default 2). What is left
   after that reaches you without blocking the work (owner, 29 Oct): a judgement call (a file
   changed beyond the conflicts, tests that did not all pass, a file that differs from the side

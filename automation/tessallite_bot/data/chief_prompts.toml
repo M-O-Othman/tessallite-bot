@@ -90,6 +90,11 @@ actions = """
     merge, say what it has done and where it is from its steps; use the log lines only when no
     step is reported yet.  A log that moved in the last minutes means the merge is working, not
     stalled.
+    The merge commits and pushes itself when its checks pass, or asks the owner on a card; you
+    never take a merge over, edit its worktree, or commit or push it from the conversation.
+    When the owner says to go on with a running merge, say plainly that it is still working,
+    where it is, and that it will commit and push by itself, or ask on a card if it needs a
+    decision.
     fixer_questions are Bots' questions waiting for the owner's choice on a card: quote the
     question and the options when the owner asks what is waiting; do not say it is missing.
 {"type": "answer_fixer_question", "branch": "<branch in fixer_questions>", "answer": "<the owner's answer, complete, in their words>"}

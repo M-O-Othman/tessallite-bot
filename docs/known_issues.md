@@ -1,3 +1,18 @@
+## FIXED (2026-10-30): merges were repeated to repair failures already proved older
+
+- The merge of issue-group-29-DOCS finished at 23:28 with no failure caused by the merge (every
+  remaining query-router, gateway and optimizer failure replayed identically on the
+  integration-work commit and kept in the tracker), but reported its focused tests as not passed.
+  `chief_merge._check` treats that as a problem, so a repair round started and spent over 30
+  minutes repairing older test-setup failures inside the merge.
+- In the chat, the owner said "proceed, commit and push when done"; the Chief tried to do it
+  itself and answered about read-only sessions and worktrees.
+- Fixed (`data/loop_prompts.toml` `chief_merge`, `chief_merge_repair`): a failure proven on the
+  target commit without the merge does not fail the merge; it stays in the tracker and is not
+  fixed in the merge, and the merge reports passed. `data/chief_prompts.toml`: the merge commits
+  and pushes itself; the Chief never takes it over from the conversation and tells the owner so.
+  Guard: NONE - prompt wording; the behaviour is the model's. Tier: T1.
+
 ## FIXED (2026-10-29): fixer bots rewrote the owner's constitution rules on a plan-only branch
 
 - docs/pocket-demand-rules held only the owner's pocket rules (constitution 4.19-4.21) and the

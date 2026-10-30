@@ -529,8 +529,13 @@ when the merged result needs another file added or changed to be correct (for ex
 migration that joins two migration heads, a regenerated generated file, a test the combination
 of both sides breaks), make that change, stage it, and list it in "also_changed" with why.
 Change nothing else.  Run the focused tests of every file you changed (read {governing_files}
-for how this project runs its tests); they must pass.  Do not commit, merge, rebase or push:
-software does that after checking your work.
+for how this project runs its tests); they must pass, except a failure that also happens on
+{target} without the merge.  Prove each such failure by running the same test on the {target}
+commit you merge into and comparing the failing test and its error; keep it in the issue
+tracker; do not fix it in the merge.  Report "passed": true when no failure is caused by the
+merge, and name the proven older failures in the summary (owner, 30 Oct: merges were repeated
+to repair failures the merge had already proved were older).  Do not commit, merge, rebase or
+push: software does that after checking your work.
 
 {deep_rule}
 
@@ -562,7 +567,9 @@ Software checked your work on this merge of {branch} into {target} before commit
 found: {problem}
 The worktree still holds your work.  Fix the problem and finish the merge: an extra file the
 merge needs is listed in "also_changed" with why; a change the merge does not need is undone;
-nothing is left unstaged or unmerged; the focused tests of every file you changed pass.
+nothing is left unstaged or unmerged; the focused tests of every file you changed pass, apart
+from failures you prove also happen on {target} without the merge (those stay in the tracker
+and are not fixed here).
 Answer again with the whole JSON object, as before.
 """
 
