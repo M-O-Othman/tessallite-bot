@@ -1,3 +1,19 @@
+## FIXED (2026-10-30): a merge decision written in the chat could not reach the merge
+
+- group-34-pocket-revamp's merge paused at 08:21 (4 contradicting files; the combined optimizer
+  failed to load). At 11:00 the owner wrote the decision in the chat (use integration-work's
+  statistics source, keep the rest, validate, continue the merge). The Chief answered that it
+  could not apply it, being read-only on main: the merge card had buttons for a side, "reconcile
+  again" and "send back", but no action carried the owner's own words to the merge, and the Chief
+  read the project's session rules (CLAUDE.md/AGENTS.md) as its own.
+- Fixed: chat action `reconcile_merge` (branch, guidance) shows a "Resume the merge" card;
+  `merge_owner.reconcile(..., guidance)` requeues the merge with `merge_guidance`, which
+  `chief_merge._ask_chief` adds to the merge brief (`chief_merge_owner_guidance`); cleared when
+  the merge completes or the branch is sent back. The chat prompt says the project's session rules
+  are for Bots and coding sessions. Guards:
+  `test_the_owners_decision_written_in_the_chat_resumes_the_merge_and_reaches_it`,
+  `test_the_owners_decision_for_the_merge_is_in_the_chiefs_brief`. Tier: T1.
+
 ## FIXED (2026-10-30): a provider refusal mid-merge lost all its resolutions
 
 - The issue-group-31-HYGIENE merge (24 conflicts, 13 split router files, 47 both-sides files)

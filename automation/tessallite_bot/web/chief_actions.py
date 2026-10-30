@@ -361,6 +361,8 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
             _resume(coordinator, project)
         elif kind == "request_branch_change":
             _change_card(coordinator, project, action)
+        elif kind == "reconcile_merge":
+            _reconcile_card(coordinator, project, action)
         elif kind == "retry_held":
             _held_card(coordinator, project, action)
         elif kind == "answer_fixer_question":
@@ -381,6 +383,26 @@ def _change_card(coordinator: "Coordinator", project: str | None, action: dict[s
          decision={"options": [
              {"id": "yes", "label": "Send it", "action": {"type": "branch_change", "run_id": waiting[branch]["run_id"],
                                                          "change": change[:4000]}},
+             {"id": "no", "label": "Not now", "action": {"type": "none"}},
+         ]}, details={"branch": branch})
+
+
+def _reconcile_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """The owner decided how a paused merge goes on, in their own words: confirm, then the merge
+    resumes and follows the decision (owner, 30 Oct)."""
+    branch, guidance = str(action.get("branch") or "").strip(), str(action.get("guidance") or "").strip()
+    waiting = {w["branch"]: w for w in merge_owner.waiting(coordinator, project)}
+    if branch not in waiting or not guidance:
+        names = ", ".join(waiting) or "none"
+        say(coordinator, project, "chief", f"No merge I know of waits for a decision with that name (waiting: {names}). "
+             "Tell me the branch and what the merge should do.")
+        return
+    say(coordinator, project, "decision",
+         f"Resume the merge of **{branch}** with your decision?\n\n> {guidance[:1500]}",
+         decision={"options": [
+             {"id": "yes", "label": "Resume the merge", "action": {"type": "merge_reconcile",
+                                                                  "run_id": waiting[branch]["run_id"],
+                                                                  "guidance": guidance[:4000]}},
              {"id": "no", "label": "Not now", "action": {"type": "none"}},
          ]}, details={"branch": branch})
 
@@ -518,7 +540,8 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
     elif kind == "merge_accept":
         say(coordinator, project, "chief", merge_owner.accept(coordinator, int(action["run_id"])))
     elif kind == "merge_reconcile":
-        say(coordinator, project, "chief", merge_owner.reconcile(coordinator, int(action["run_id"])))
+        say(coordinator, project, "chief", merge_owner.reconcile(coordinator, int(action["run_id"]),
+                                                                  str(action.get("guidance") or "")))
     elif kind == "merge_change":
         say(coordinator, project, "chief", merge_owner.change_pending(coordinator, int(action["run_id"])))
     elif kind == "branch_change":

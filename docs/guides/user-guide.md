@@ -337,7 +337,10 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
   keeps every file the Chief had resolved and staged; the next attempt restores them (owner,
   30 Oct). The Chief and the Bots run on Codex only (`[planner] fallback_agents = []`, each Bot's
   `allowed_harnesses = ["codex"]`): a refusal waits `transient_retry_after_seconds` and retries
-  Codex. When a check fails, the Chief gets the problem
+  Codex.
+- A merge waiting for you can also be decided in the chat in your own words ("for group 34, use
+  integration-work's statistics source and keep the rest"). The Chief offers a card, "Resume the
+  merge"; the merge resumes and follows your decision in its own worktree (owner, 30 Oct). When a check fails, the Chief gets the problem
   back in the same worktree and fixes it (up to `merge_repair_rounds`, default 2). What is left
   after that reaches you without blocking the work (owner, 29 Oct): a judgement call (a file
   changed beyond the conflicts, tests that did not all pass, a file that differs from the side

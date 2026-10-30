@@ -248,6 +248,10 @@ def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_gi
     if problem:
         prompt += loop_adapters._render("chief_merge_repair", problem=problem, branch=task["branch"],
                                         target=merge.target)
+    guidance = str(task["context"].get("merge_guidance") or "").strip()
+    if guidance:   # the owner's decision for this merge, given in the conversation (owner, 30 Oct)
+        prompt += loop_adapters._render("chief_merge_owner_guidance", guidance=guidance,
+                                        branch=task["branch"], target=merge.target)
     (folder / "prompt.txt").write_text(prompt, encoding="utf-8")
     if task.get("claim_token"):
         # where the merge's own log is, so the Chief in the chat can say what it is doing

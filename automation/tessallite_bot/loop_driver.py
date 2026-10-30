@@ -734,7 +734,8 @@ class LoopDriver:
                 self._finish(task, "ok", evidence, {"merged_sha": evidence["merged_sha"],
                                                     "merge_resolutions": None, "merge_question": None,
                                                     "merge_saved": None, "merge_accepted": None,
-                                                    "merge_flag": None, "merge_fix": None},
+                                                    "merge_flag": None, "merge_fix": None,
+                                                    "merge_guidance": None},
                              handled=True)
         except loop_adapters.ProviderError as exc:
             if adapter == "chief_of_staff" and self._decide_by_policy(task, exc.line):

@@ -100,6 +100,12 @@ class TestCleanMerge(AttendedMerge):
         self.assertEqual(len(self.prompts), 1, "the Chief of Staff attended the merge")
         self.assertEqual(result["resolved_by"], "none")
 
+    def test_the_owners_decision_for_the_merge_is_in_the_chiefs_brief(self):
+        self.answers = [self.merged()]
+        self.attend(context={"merge_guidance": "Use integration-work's statistics source."})
+        self.assertIn("Use integration-work's statistics source.", self.prompts[-1])
+        self.assertIn("it is the owner's decision", self.prompts[-1])
+
     def test_the_merge_works_in_its_own_temporary_folder_and_it_is_removed(self):
         self.answers = [self.merged()]
         self.attend()

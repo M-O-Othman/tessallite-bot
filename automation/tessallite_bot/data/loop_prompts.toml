@@ -562,6 +562,17 @@ List every conflicted file in "files".
 
 # A repair round of chief_merge: software's check of the Chief's work found a problem.  The
 # worktree still holds the Chief's work.  Placeholders: {problem} {branch} {target}
+# The owner's decision for a paused merge, given in the conversation (owner, 30 Oct).
+# Placeholders: {guidance} {branch} {target}
+chief_merge_owner_guidance = """
+The owner decided how this merge of {branch} into {target} goes on:
+<<<
+{guidance}
+>>>
+Follow it in the merge itself, in this worktree: it is the owner's decision and settles the
+question it answers.  Everything else is as above.
+"""
+
 chief_merge_repair = """
 Software checked your work on this merge of {branch} into {target} before committing it and
 found: {problem}

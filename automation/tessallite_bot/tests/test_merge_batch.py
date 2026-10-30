@@ -243,6 +243,27 @@ class TestDeepConflicts(LoopCase):
         run = scenario_runs.get(self.coordinator, self.run["id"])
         self.assertEqual((run["state"], run["event"], run["context"]["owner_change"]), ("QUEUED", "fix", "Round half up."))
 
+    def test_the_owners_decision_written_in_the_chat_resumes_the_merge_and_reaches_it(self):
+        # owner 30 Oct: a decision written in the chat for a paused merge had no way to reach it
+        from tessallite_bot.web import chief_actions
+        fake = DeepWork({"task-a": ["ready"], "loop-integration": ["waived"]})
+        self.run_driver(fake, passes=4)
+        chief_actions.apply(self.coordinator, "default", [{
+            "type": "reconcile_merge", "branch": "task-a",
+            "guidance": "Use integration-work's statistics source; keep the rounding rule."}], "use integration's stats")
+        confirm = self.cards()[-1]["decision"]["options"][0]["action"]
+        self.assertEqual(confirm["type"], "merge_reconcile")
+        chief_actions.carry_out(self.coordinator, "default", confirm)
+        contexts = []
+        merge = fake.merge
+        fake.merge = lambda coordinator, task: contexts.append(dict(task["context"])) or merge(coordinator, task)
+        self.run_driver(fake)
+        self.assertEqual(contexts[0]["merge_guidance"],
+                         "Use integration-work's statistics source; keep the rounding rule.")
+        self.assertEqual(contexts[0]["merge_reconcile"], ["app/models.py"])
+        self.assertEqual(self.states()["task-a"], ("DONE", "merge"))
+        self.assertIsNone(scenario_runs.get(self.coordinator, self.run["id"])["context"].get("merge_guidance"))
+
     def test_new_commits_after_convergence_are_reviewed_alone_never_the_whole_branch(self):
         from tessallite_bot.loop_git import BranchMoved
         fake = BatchWork({})

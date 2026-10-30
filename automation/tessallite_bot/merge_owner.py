@@ -155,9 +155,10 @@ def choose_all(coordinator: "Coordinator", run_id: int, side: str) -> str:
     return _texts()["left_none"].format(branch=run["subject"])
 
 
-def reconcile(coordinator: "Coordinator", run_id: int) -> str:
+def reconcile(coordinator: "Coordinator", run_id: int, guidance: str = "") -> str:
     """The owner let the Chief of Staff reconcile the deep files in the merge, keeping both intents;
-    the integration branch's review after the merge checks the result."""
+    the integration branch's review after the merge checks the result.  ``guidance`` is the owner's
+    decision for the merge in their words, which the merge follows (owner, 30 Oct)."""
     run = _waiting_run(coordinator, run_id)
     question = run["context"]["merge_question"]
     open_files = [f for f in question["files"] if f not in (run["context"].get("merge_resolutions") or {})]
@@ -165,7 +166,8 @@ def reconcile(coordinator: "Coordinator", run_id: int) -> str:
     # after a confirmation card, "fix it" hands Elkabeer the flagged problem with its saved work
     scenario_runs.requeue(coordinator, run_id, {"merge_reconcile": open_files, "merge_question": None,
                                                 "merge_flag": None, "merge_accepted": None,
-                                                "merge_fix": flag.get("problem") or None})
+                                                "merge_fix": flag.get("problem") or None,
+                                                "merge_guidance": guidance.strip()[:4000] or None})
     return _texts()["reconciling"].format(branch=run["subject"], chief=coordinator.config.chief.display_name)
 
 
@@ -187,7 +189,8 @@ def request_change(coordinator: "Coordinator", run_id: int, change: str) -> str:
         raise ValueError(f"the merge step of this routine has no {CHANGE_OUTCOME} outcome leading to a fixer")
     scenario_runs.requeue(coordinator, run_id, {
         "owner_change": change[:4000], "merge_question": None, "merge_resolutions": None, "merge_saved": None,
-        "merge_flag": None, "merge_accepted": None, "merge_fix": None},
+        "merge_flag": None, "merge_accepted": None, "merge_fix": None,
+        "merge_guidance": None},
         event=target, outcome=CHANGE_OUTCOME)
     return _texts()["change_sent"].format(branch=run["subject"])
 

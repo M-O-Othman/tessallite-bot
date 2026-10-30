@@ -77,6 +77,13 @@ actions = """
     The branches in held_runs wait for a provider's usage limit to end.  When the owner says the
     limit has ended, or asks to retry or restart them, propose this.  The owner confirms with a
     button; the held branches are offered again at once.
+{"type": "reconcile_merge", "branch": "<branch in merge_decisions>", "guidance": "<the owner's decision for the merge, complete, in their words>"}
+    A branch in merge_decisions waits for the owner.  When the owner says how the merge should
+    go on (what to keep, what to change in the merge, what to validate), propose this: the owner
+    confirms with a button and the merge resumes and follows the decision itself.  You never make
+    the change in the conversation; the project's CLAUDE.md and AGENTS.md rules about sessions,
+    workers and write access are for the Bots and coding sessions, not for you: act through these
+    actions.
 {"type": "request_branch_change", "branch": "<branch in merge_decisions>", "change": "<the owner's change, in their words>"}
     A branch in merge_decisions waits for the owner's decision on a deep merge conflict.  When
     the owner describes a change for it instead of keeping a side, propose this.  The owner
