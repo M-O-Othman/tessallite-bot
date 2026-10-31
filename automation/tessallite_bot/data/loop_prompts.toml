@@ -212,7 +212,23 @@ Answer with one JSON object and nothing else:
   "confidence": "high" or "low",
   "change": "none" or "product" or "architecture" or "process",
   "options": ["<answer the owner could choose>", "<another>"],
-  "reason": "<one or two plain sentences naming the documents you relied on>"}}
+  "reason": "<one or two plain sentences naming the documents you relied on>",
+  "card": {{"question": "<the decision, one plain sentence ending in a question mark>",
+            "what": "<what is happening, two or three plain sentences>",
+            "so_what": "<why it matters: what goes wrong or is blocked if nothing is decided>",
+            "users": "<what customers and users of the product see or can do, now and after>",
+            "options": [{{"label": "<button text, a few plain words>",
+                          "impact": "<what this choice changes for users, and its cost or risk>",
+                          "answer": "<the instruction the fixer follows if the owner chooses it>"}}],
+            "recommended": "<the label you recommend, and why in one sentence>"}}}}
+
+The card is what the owner reads when the owner decides (owner, 30 Oct: "plain stand alone
+question with so what and user impact").  The owner has not seen the fixer's message, its
+reasoning, the review or any file: the card must stand on its own.  Write it for a product
+owner, in plain words: no file names, function or test names, finding or bug ids, commit ids,
+paths, links, section numbers of rules, protocol or library jargon (say "Windows sign-in", not
+"NTLM handshake"), and nothing about the fixer's own session, tools or reasoning.  Two to four
+options, the recommended one first.
 
 - confidence is high only when the documents settle the question.
 - change is not none when the answer would change what the product does, its architecture, or
@@ -234,6 +250,38 @@ The fixer's final message:
 <<<
 {question}
 >>>
+"""
+
+# The Chief rewrites a card the software built (a merge's check, a non-converged branch) as
+# a plain stand-alone question for the owner (owner, 30 Oct).  Placeholders: {branch}
+# {repository} {situation} {choices}
+owner_card_writer = """
+You are the Chief of Staff of a review-and-fix loop on {repository}.  The software has to ask
+the owner a decision about branch {branch}.  Below is the situation as the software and the
+team recorded it, in their technical words, and the owner's choices, which are fixed buttons.
+
+Write the card the owner reads.  The owner is a product owner who has not seen any of this:
+the card must stand on its own and say, in plain words, what is happening, why it matters
+(what goes wrong or stays blocked) and what it means for the product's users.  No file names,
+function or test names, finding or bug ids, commit ids, paths, links, rule section numbers,
+protocol or library jargon, and nothing about an agent's session, tools or reasoning.  You may
+read the repository (read-only) to understand the user impact; change nothing.
+
+Situation:
+<<<
+{situation}
+>>>
+
+Choices (keep each id; give each a plain label of a few words and its impact):
+{choices}
+
+Answer with one JSON object and nothing else:
+{{"question": "<the decision, one plain sentence ending in a question mark>",
+  "what": "<what is happening, two or three plain sentences>",
+  "so_what": "<why it matters>",
+  "users": "<what users of the product see or can do, now and after>",
+  "options": [{{"id": "<choice id>", "label": "<button text>", "impact": "<what it changes for users, and its cost or risk>"}}],
+  "recommended": "<the label you recommend, and why in one sentence>"}}
 """
 
 # Added to the next fix prompt after a question was answered.  Placeholders: {question} {answer} {by}
@@ -675,3 +723,24 @@ are still open, so nothing more merges into it.  Trust it as it is, or give it a
 """
 trust_as_is = "Trust it as it is"
 another_round = "Another fix round"
+
+# The owner's decision card for a question (a fixer's, a merge's): {branch} {question} {what}
+# {so_what} {users} {options} {recommended}.  Owner, 30 Oct: a plain stand-alone question with
+# the so-what and the user impact; the Bot's own words stay in the branch's history.
+[owner_card]
+text = """
+**{branch}: {question}**
+
+{what}
+
+**Why it matters:** {so_what}
+
+**For users:** {users}
+
+**Options**
+{options}
+
+**Recommended:** {recommended}
+"""
+option = "- **{label}**: {impact}"
+history = "The full notes are in the branch's history."

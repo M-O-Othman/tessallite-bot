@@ -1,3 +1,20 @@
+## FIXED (2026-10-30): the owner's questions were not understandable
+
+- Owner 30 Oct: questions from the loop were "always not comprehensible (like asking about the
+  agent chain of thoughts that I cannot see)". The XMLA sign-in question (integration-work F3)
+  quoted the end of the fixer's message: test results, protocol terms, a rule section number and
+  links into a work folder that had already been removed. Merge confirmation cards listed file
+  paths ("changed without being listed in also_changed").
+- Fixed: the Chief's fixer-question answer includes a `card` (question, what, so-what, users,
+  options with impact and the fixer's instruction, recommendation), rendered by
+  `loop_questions.render_card` from `[owner_card]`; software-built cards (merge files, merge
+  confirmation, not converged) go through `loop_questions.plain_card`, a read-only Chief call
+  (`owner_card_writer`) that keeps the same choices and refuses to drop or invent one; either
+  falls back to the earlier card. The chat's `ask_owner` action has the same rule. Guards:
+  `test_the_owner_reads_a_plain_stand_alone_card_not_the_bots_notes`,
+  `test_an_incomplete_card_falls_back_to_the_old_one`,
+  `test_a_software_card_is_rewritten_plainly_with_the_same_choices`. Tier: T1.
+
 ## FIXED (2026-10-30): the chat Chief was given the coders' working rules and refused to act
 
 - After the reconcile_merge action shipped, the owner sent the group-34 decision again (12:06);

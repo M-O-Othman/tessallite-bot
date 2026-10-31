@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, events, loop_adapters, scenario_runs
+from . import conversation, events, loop_adapters, loop_questions, scenario_runs
 
 if TYPE_CHECKING:
     from .coordinator import Coordinator
@@ -35,6 +35,16 @@ def _say(coordinator: "Coordinator", project: str, kind: str, text: str, **extra
     with coordinator._lock:
         conversation.append(coordinator.db, project, kind, text, **extra)
         coordinator.db.commit()
+
+
+def _decide(coordinator: "Coordinator", project: str, branch: str, text: str,
+            options: list[dict[str, Any]], details: dict[str, Any]) -> None:
+    """Post a decision card as a plain stand-alone question the Chief writes from the software's
+    text, with the same choices; the software's own card when the Chief cannot (owner, 30 Oct)."""
+    plain = loop_questions.plain_card(coordinator, project, branch, text, options)
+    if plain:
+        text, options = plain
+    _say(coordinator, project, "decision", text, decision={"options": options}, details=details)
 
 
 def _note(item: dict[str, Any], chars: int) -> dict[str, str]:
@@ -65,9 +75,9 @@ def ask_files(coordinator: "Coordinator", task: dict[str, Any], evidence: dict[s
         _ask_confirmation(coordinator, task, evidence, names, texts)
         return
     card = texts["unfinished"] if evidence.get("unfinished") else texts["deep_files"]
-    _say(coordinator, task["project"], "decision", card.strip().format(
+    _decide(coordinator, task["project"], branch, card.strip().format(
         count=len(files), files="\n".join(lines), reason=evidence.get("reason") or "", **names),
-        decision={"options": [
+        [
             {"id": "reconcile", "label": texts["reconcile"].format(**names)[:200],
              "action": {"type": "merge_reconcile", "run_id": run_id}},
             {"id": "branch", "label": texts["keep_branch_all"].format(**names)[:200],
@@ -76,7 +86,7 @@ def ask_files(coordinator: "Coordinator", task: dict[str, Any], evidence: dict[s
              "action": {"type": "merge_side_all", "run_id": run_id, "side": "integration"}},
             {"id": "change", "label": texts["send_back"].format(**names)[:200],
              "action": {"type": "merge_change", "run_id": run_id}},
-        ]}, details={"branch": branch, "files": [f["file"] for f in files], "run_id": run_id})
+        ], {"branch": branch, "files": [f["file"] for f in files], "run_id": run_id})
     scenario_runs.pause(coordinator, task["run_id"], task["claim_token"],
                         "waiting for the owner to decide the merge conflict")
     with coordinator._lock:
@@ -90,16 +100,16 @@ def _ask_confirmation(coordinator: "Coordinator", task: dict[str, Any], evidence
     """A judgement call on a finished merge: the owner confirms it as it is, has the Chief change
     it, or sends the branch back.  Nothing is merged until they choose."""
     run_id = task["run_id"]
-    _say(coordinator, task["project"], "decision", texts["confirm"].strip().format(
+    _decide(coordinator, task["project"], task["branch"], texts["confirm"].strip().format(
         flag=evidence.get("reason") or "", view=evidence.get("chief_view") or "", **names),
-        decision={"options": [
+        [
             {"id": "accept", "label": texts["confirm_accept"].format(**names)[:200],
              "action": {"type": "merge_accept", "run_id": run_id}},
             {"id": "reconcile", "label": texts["confirm_fix"].format(**names)[:200],
              "action": {"type": "merge_reconcile", "run_id": run_id}},
             {"id": "change", "label": texts["send_back"].format(**names)[:200],
              "action": {"type": "merge_change", "run_id": run_id}},
-        ]}, details={"branch": task["branch"], "run_id": run_id})
+        ], {"branch": task["branch"], "run_id": run_id})
     scenario_runs.pause(coordinator, run_id, task["claim_token"], "waiting for the owner to confirm the merge")
     with coordinator._lock:
         events.record(coordinator.db, "merge_owner_asked", repository=task["project"], branch=task["branch"],
@@ -218,14 +228,14 @@ def waiting(coordinator: "Coordinator", project: str | None) -> list[dict[str, A
 def ask_not_converged(coordinator: "Coordinator", task: dict[str, Any], rounds: int, still_open: int) -> None:
     """The integration branch did not converge: the owner trusts it as it is or gives another round."""
     texts = _texts()
-    _say(coordinator, task["project"], "decision", texts["not_converged"].strip().format(
+    _decide(coordinator, task["project"], task["branch"], texts["not_converged"].strip().format(
         branch=task["branch"], rounds=rounds, open=still_open),
-        decision={"options": [
+        [
             {"id": "round", "label": texts["another_round"], "action": {"type": "integration_round",
                                                                         "run_id": task["run_id"]}},
             {"id": "trust", "label": texts["trust_as_is"], "action": {"type": "integration_trust_as_is",
                                                                       "run_id": task["run_id"]}},
-        ]}, details={"branch": task["branch"], "run_id": task["run_id"]})
+        ], {"branch": task["branch"], "run_id": task["run_id"]})
 
 
 def another_round(coordinator: "Coordinator", run_id: int) -> dict[str, Any]:

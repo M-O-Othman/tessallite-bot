@@ -20,7 +20,7 @@ from .planner import _extract_json
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["ask_chief", "ask_owner", "owner_answer", "asked", "waiting"]
+__all__ = ["ask_chief", "ask_owner", "owner_answer", "asked", "waiting", "plain_card", "render_card"]
 
 CONFIDENT = "high"
 NO_CHANGE = "none"
@@ -60,7 +60,10 @@ def ask_chief(coordinator: "Coordinator", task: dict[str, Any], bot_name: str, q
         "options": [str(o).strip()[:400] for o in (raw.get("options") or []) if str(o).strip()][:4],
         "reason": str(raw.get("reason") or "").strip()[:1500],
         "record": str(folder / "verdict.json"),
+        "card": owner_card_from(raw.get("card")),
     }
+    if verdict["card"]:   # the card's choices are the owner's options, each with its instruction
+        verdict["options"] = [o["answer"] for o in verdict["card"]["options"]]
     # the rule, enforced here and not left to the model: anything less than a confident answer
     # that changes nothing goes to the owner
     verdict["needs_owner"] = not (verdict["answer"] and verdict["confidence"] == CONFIDENT
@@ -95,9 +98,82 @@ def waiting(coordinator: "Coordinator", project: str | None) -> list[dict[str, A
     return found
 
 
+CARD_FIELDS = ("question", "what", "so_what", "users", "recommended")
+
+
+def owner_card_from(raw: Any) -> dict[str, Any] | None:
+    """The Chief's plain card for the owner, or None when it is incomplete (then the old card)."""
+    if not isinstance(raw, dict):
+        return None
+    card = {k: str(raw.get(k) or "").strip()[:1200] for k in CARD_FIELDS}
+    options = [{"label": str(o.get("label") or "").strip()[:120],
+                "impact": str(o.get("impact") or "").strip()[:600],
+                "answer": str(o.get("answer") or "").strip()[:3000]}
+               for o in (raw.get("options") or []) if isinstance(o, dict)][:4]
+    options = [o for o in options if o["label"] and o["answer"]]
+    if not all(card.values()) or len(options) < 2:
+        return None
+    return {**card, "options": options}
+
+
+def render_card(branch: str, card: dict[str, Any]) -> str:
+    """The owner's decision card in plain words (data/loop_prompts.toml [owner_card])."""
+    texts = loop_adapters.settings()["owner_card"]
+    options = "\n".join(texts["option"].format(label=o["label"], impact=o["impact"]) for o in card["options"])
+    return texts["text"].strip().format(branch=branch, options=options,
+                                        **{k: card[k] for k in CARD_FIELDS}) + "\n\n" + texts["history"]
+
+
+def plain_card(coordinator: "Coordinator", project: str, branch: str, situation: str,
+               options: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]] | None:
+    """A card the software built, rewritten by the Chief as a plain stand-alone question: the
+    card's text and its options with plain labels (the same ids and actions).  None when the
+    Chief cannot write it; the caller then posts its own card (owner, 30 Oct)."""
+    config = coordinator.config
+    choices = "\n".join(f"- {o['id']}: {o['label']}" for o in options)
+    prompt = loop_adapters._render("owner_card_writer", branch=branch, repository=project,
+                                   situation=situation[:6000], choices=choices)
+    try:
+        repo = loop_git.local_checkout(config, project)
+        folder = config.paths.local_work_dir / "owner-cards" / uuid.uuid4().hex
+        folder.mkdir(parents=True, mode=0o700)
+        (folder / "prompt.txt").write_text(prompt, encoding="utf-8")
+        _, run = harness_limits.run_chief(config, lambda agent: AgentContext(
+            repo=repo, mode="read", plan_id="owner-card", job_id=branch,
+            prompt_file=str(folder / "prompt.txt"), message_file=str(folder / "message.txt"),
+            log_file=str(folder / "agent.log"), plan_file=str(folder / "prompt.txt"),
+            sandbox=agent.sandbox_by_mode.get("read", ""),
+        ), cwd=repo)
+        if run.exit_code != 0 or run.timed_out:
+            return None
+        raw = _extract_json(run.message)
+    except (ConfigError, OSError, ValueError, json.JSONDecodeError):
+        return None
+    by_id = {o["id"]: o for o in options}
+    written = [o for o in (raw.get("options") or []) if isinstance(o, dict) and o.get("id") in by_id]
+    card = owner_card_from({**raw, "options": [{**o, "answer": o["id"]} for o in written]})
+    if not card or {o["answer"] for o in card["options"]} != set(by_id):
+        return None   # every fixed choice must be on the card, none invented
+    relabelled = [{**by_id[o["answer"]], "label": o["label"]} for o in card["options"]]
+    return render_card(branch, card), relabelled
+
+
 def ask_owner(coordinator: "Coordinator", task: dict[str, Any], bot_name: str,
               question: str, verdict: dict[str, Any]) -> None:
-    """A decision card: the Chief's options as buttons; the run waits for the choice."""
+    """A decision card: the Chief's options as buttons; the run waits for the choice.
+
+    With the Chief's plain card (owner, 30 Oct) the owner reads a stand-alone question with the
+    so-what and the user impact; the Bot's own message stays in the branch's history."""
+    card = verdict.get("card")
+    if card:
+        with coordinator._lock:
+            conversation.append(coordinator.db, task["project"], "decision", render_card(task["branch"], card),
+                                decision={"options": [
+                {"id": f"a{i}", "label": o["label"],
+                 "action": {"type": "answer_fixer", "run_id": task["run_id"], "answer": o["answer"]}}
+                for i, o in enumerate(card["options"], 1)]})
+            coordinator.db.commit()
+        return
     options = verdict.get("options") or ([verdict["answer"]] if verdict.get("answer") else [])
     if not options:
         options = ["Fix only the reported findings; do not widen the scope",

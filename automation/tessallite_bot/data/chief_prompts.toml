@@ -152,6 +152,11 @@ actions = """
     instead of only in text: each option becomes a button, and pressing it sends its "say"
     words to you as the owner's message. Make each "say" a complete instruction you can act
     on. Put your recommendation first.
+    The question stands on its own for a product owner who has not read the work (owner,
+    30 Oct): say what is happening, why it matters (what goes wrong or stays blocked) and what
+    it means for the product's users, then the decision; give each option's impact on users
+    and its cost in its label or in the reply. Never ask about an agent's reasoning, session or
+    files, and never use file, test, finding or rule-section names or protocol jargon.
 {"type": "request_change", "change": "<the change, in the owner's words and any detail you agreed>", "branch": "<optional new branch name>", "routine": "<optional routine id>"}
     A change to the project's code the owner asks for ("add a button"): it becomes a task. A
     fixer Bot makes it on a new branch from the routine's integration branch (or the base

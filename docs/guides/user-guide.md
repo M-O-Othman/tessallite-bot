@@ -338,6 +338,14 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
   30 Oct). The Chief and the Bots run on Codex only (`[planner] fallback_agents = []`, each Bot's
   `allowed_harnesses = ["codex"]`): a refusal waits `transient_retry_after_seconds` and retries
   Codex.
+- Every question the loop asks you comes as a plain, stand-alone card (owner, 30 Oct): the
+  decision as one sentence, what is happening, why it matters, what it means for users, each
+  choice with its impact and cost, and the Chief's recommendation. A Bot's question is written
+  by the Chief from the Bot's message; a card the software builds (a merge to confirm, files that
+  contradict, a branch that did not converge) is rewritten by the Chief with the same buttons.
+  No file names, ids, links or the Bot's own reasoning; the full notes stay in the branch's
+  history. When the Chief cannot write it, the earlier card is shown (`[owner_card]` and
+  `owner_card_writer` in `data/loop_prompts.toml`).
 - A merge waiting for you can also be decided in the chat in your own words ("for group 34, use
   integration-work's statistics source and keep the rest"). The Chief offers a card, "Resume the
   merge"; the merge resumes and follows your decision in its own worktree (owner, 30 Oct). When a check fails, the Chief gets the problem

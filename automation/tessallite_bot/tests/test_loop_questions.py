@@ -63,6 +63,53 @@ class TestFixerQuestions(QuestionCase):
         self.assertEqual(run["context"]["fixer_answer"], {"question": QUESTION, "answer": "Keep the scope",
                                                           "by": "the owner"})
 
+    def test_the_owner_reads_a_plain_stand_alone_card_not_the_bots_notes(self):
+        # owner 30 Oct: "plain stand alone question with so what and user impact"
+        card = loop_questions.owner_card_from({
+            "question": "How should Excel users sign in with Windows?",
+            "what": "Windows sign-in fails through the web address.", "so_what": "Excel users cannot sign in.",
+            "users": "Excel users must type a password today.", "recommended": "Gateway address: no new software.",
+            "options": [{"label": "Use the gateway address", "impact": "Excel uses a second address.",
+                         "answer": "Publish the gateway endpoint for Excel."},
+                        {"label": "Keep the web address", "impact": "Needs a new proxy.",
+                         "answer": "Add a sign-in aware proxy."}]})
+        run = self.answer({"answer": "", "confidence": "low", "change": "product", "card": card,
+                           "options": [o["answer"] for o in card["options"]], "reason": "", "needs_owner": True})
+        self.assertEqual(run["state"], "PAUSED")
+        entry = [e for e in conversation.entries(self.coordinator.db, "default") if e["kind"] == "decision"][-1]
+        for part in ("How should Excel users sign in with Windows?", "Excel users cannot sign in.",
+                     "Excel users must type a password today.", "Excel uses a second address."):
+            self.assertIn(part, entry["text"])
+        self.assertNotIn("Fixed F1-F4", entry["text"])   # the Bot's own message is not the card
+        options = entry["decision"]["options"]
+        self.assertEqual([o["label"] for o in options], ["Use the gateway address", "Keep the web address"])
+        self.assertEqual(options[0]["action"]["answer"], "Publish the gateway endpoint for Excel.")
+
+    def test_an_incomplete_card_falls_back_to_the_old_one(self):
+        self.assertIsNone(loop_questions.owner_card_from({"question": "Which?", "options": []}))
+
+    def test_a_software_card_is_rewritten_plainly_with_the_same_choices(self):
+        options = [{"id": "accept", "label": "Commit the merge as it is", "action": {"type": "merge_accept", "run_id": 7}},
+                   {"id": "change", "label": "Send the branch back", "action": {"type": "merge_change", "run_id": 7}}]
+        written = {"question": "Should the merge go in as it is?", "what": "Nine test files changed too.",
+                   "so_what": "Merges wait.", "users": "Nothing changes for users.", "recommended": "Commit it.",
+                   "options": [{"id": "accept", "label": "Commit it", "impact": "Merges continue."},
+                               {"id": "change", "label": "Send it back", "impact": "A fixer explains the files."}]}
+
+        def chief(config, context_for, cwd, env=None):
+            context_for(mock.Mock(sandbox_by_mode={}))
+            return None, AgentRun([], 0, "", "", json.dumps(written), False)
+        with mock.patch.object(harness_limits, "run_chief", chief), \
+                mock.patch.object(loop_questions.loop_git, "local_checkout", lambda config, project: str(self.tmp)):
+            text, relabelled = loop_questions.plain_card(self.coordinator, "default", "demo",
+                                                         "files outside the conflicts changed: a.py", options)
+            self.assertIn("Should the merge go in as it is?", text)
+            self.assertNotIn("a.py", text)
+            self.assertEqual([(o["label"], o["action"]) for o in relabelled],
+                             [("Commit it", options[0]["action"]), ("Send it back", options[1]["action"])])
+            written["options"] = written["options"][:1]   # a choice left off: the software's own card
+            self.assertIsNone(loop_questions.plain_card(self.coordinator, "default", "demo", "x", options))
+
     def test_the_owners_own_words_reach_the_fixer_after_they_confirm_them(self):
         self.answer({"answer": "", "options": ["A", "B"], "reason": "No rule covers it.", "needs_owner": True})
         chief_actions.apply(self.coordinator, "default", [{"type": "answer_fixer_question", "branch": "demo",
