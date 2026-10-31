@@ -156,7 +156,7 @@ class TestPolicyAndFindings(unittest.TestCase):
             loop_adapters.hosted_name("https://git.example.invalid/o/n.git")
         prompt = loop_adapters._render("review_repository", hosted="o/n", branch="b", base_branch="main",
                                        head_sha="h" * 40, base_sha="a" * 40, task="t", severities="HIGH",
-                                       earlier="")
+                                       earlier="", compared="compared with x")
         self.assertIn("REVIEW_SHA: " + "h" * 40, prompt)
 
     def test_a_report_counts_only_with_its_stated_totals_and_the_reviewed_commit(self):
@@ -556,6 +556,19 @@ class TestGitFacts(LoopCase):
         by_repository = review("")                   # unset: the global value (repository) applies
         self.assertIn("GitHub repository o/sample", by_repository)
         self.assertNotIn("+task", by_repository)
+        # a first review is measured from the fork point on the branch it came from
+        self.assertIn(f"compared with its fork point {_git('rev-parse', 'main', cwd=self.repo)} on main", by_repository)
+
+    def test_a_re_review_is_said_to_cover_what_came_after_its_previous_review(self):
+        # owner 30 Oct: a re-review called the previous reviewed commit "its fork point on main"
+        previous = self.sha
+        _git("checkout", "task-one", cwd=self.repo)
+        head = self._commit(self.repo, "later.txt")
+        _git("push", "origin", "task-one", cwd=self.repo)
+        base_args = {"also": None, "since": previous}
+        base = loop_git.review_base(str(self.repo), "main", head, **base_args)
+        self.assertEqual(loop_adapters._compared(str(self.repo), base, head, base_args, "main"),
+                         f"compared with {previous}, the commit its previous review covered")
 
     def test_after_a_fix_the_integration_review_covers_the_fix_with_the_report_it_answers(self):
         # the integration branch was reviewed at `reviewed`; a fixer then pushed `fixed` on top

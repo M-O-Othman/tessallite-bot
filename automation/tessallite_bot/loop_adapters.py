@@ -189,6 +189,7 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
         hosted = repository.review_repository or hosted_name(repository.remote_url)
         text = _render("review_repository", hosted=hosted, branch=task["branch"],
                        base_branch=repository.base_branch, head_sha=head, base_sha=base,
+                       compared=_compared(repo, base, head, base_args, repository.base_branch),
                        task=task["task"], severities=severities, earlier=earlier)
     else:
         base, diff = loop_git.review_diff(repo, repository.base_branch, head, int(cfg["max_diff_chars"]),
@@ -340,6 +341,17 @@ def _report_text(context: dict[str, Any]) -> str:
     if not path or not Path(path).is_file():
         raise ConfigError("this step needs a saved review report, and the run has none")
     return Path(path).read_text(encoding="utf-8", errors="replace")
+
+
+def _compared(repo: str, base: str, head: str, base_args: dict[str, Any], base_branch: str) -> str:
+    """Say truly what the review is measured from (owner, 30 Oct: a re-review of integration-work
+    called its previous reviewed commit "its fork point on main")."""
+    if base == base_args.get("since"):
+        return _render("compared_previous", base_sha=base)
+    also = base_args.get("also")
+    ref = loop_git.remote_sha(repo, also) if also else None
+    fork_branch = also if ref and loop_git._must(repo, "merge-base", ref, head) == base else base_branch
+    return _render("compared_fork", base_sha=base, branch=fork_branch)
 
 
 def collect_review(coordinator: "Coordinator", plan_id: str, head_sha: str | None = None,

@@ -534,7 +534,10 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             prompt_text += "\n\n" + _resume_note(resume, result["resume"])
         if result.get("scratch") and payload.get("scratch_note"):
             prompt_text += "\n\n" + str(payload["scratch_note"]).strip().replace("{scratch}", result["scratch"])
-        if str(payload.get("agent_rules") or "").strip():
+        if str(payload.get("agent_rules") or "").strip() and prompt_content != "task":
+            # the working rules (work alone, here; prove each fix) are for agents that work in
+            # the worktree; an agent given only the task, the GPT review page, has none to
+            # follow (owner, 30 Oct: they read as a request to fix)
             prompt_text += "\n\n" + str(payload["agent_rules"]).strip()
         prompt_file.write_text(prompt_text, encoding="utf-8")
 

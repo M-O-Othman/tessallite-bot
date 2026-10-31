@@ -427,6 +427,20 @@ class TestJobScratch(ConfigDrivenTestCase):
         execute_job(payload, self.tmp / "job-8")
         self.assertIn(roles.agent_rules(), (self.tmp / "job-8" / "prompt.txt").read_text())
 
+    def test_an_agent_given_only_the_task_gets_no_working_rules(self):
+        # the GPT review page fixes nothing in a worktree; the rules read as a request to fix
+        from tessallite_bot import roles
+        repo = self._make_repo("repo-review", "https://example.invalid/mirror.git")
+        agent = write_executable(self.tmp / "review-agent", "#!/bin/sh\nexit 0\n")
+        payload = self._payload(repo, "T-9", str(agent))
+        payload["agent_rules"] = roles.agent_rules()
+        payload["agent"]["prompt_content"] = "task"
+        payload["instructions"] = "Review the commit."
+        execute_job(payload, self.tmp / "job-9")
+        prompt = (self.tmp / "job-9" / "prompt.txt").read_text()
+        self.assertIn("Review the commit.", prompt)
+        self.assertNotIn(roles.agent_rules(), prompt)
+
     def test_ending_a_job_leaves_another_run_of_the_same_job_id_alone(self):
         import os
         import subprocess

@@ -345,9 +345,14 @@ The change:
 {diff}
 """
 
+# What the reviewed change is measured from ({compared} in review_repository): the commit the
+# branch's previous review covered, or its fork point from a branch.  Placeholders: {base_sha} {branch}
+compared_previous = "compared with {base_sha}, the commit its previous review covered"
+compared_fork = "compared with its fork point {base_sha} on {branch}"
+
 review_repository = """
 Use your deep review skill to review branch {branch} of the GitHub repository {hosted},
-at exact commit {head_sha}, compared with its fork point {base_sha} on {base_branch}.
+at exact commit {head_sha}, {compared}.
 Resolve and inspect commit {head_sha} in {hosted} before proceeding. Do not substitute
 another repository, commit or branch. If you cannot open it, say BLOCKED and do not approve.
 

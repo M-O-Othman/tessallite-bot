@@ -1,3 +1,17 @@
+## FIXED (2026-10-31): the GPT review prompt misnamed its base and carried the fixers' rules
+
+- Owner 31 Oct, reading an integration-work review prompt: it said "compared with its fork point
+  c82a5b0 on main" although c82a5b0 was the commit the previous review covered (a later paragraph
+  said so), and it ended with the fixers' working rules ("work alone, in this working directory;
+  prove each fix by running a test"), which mean nothing to the ChatGPT page and read as a request
+  to fix. The step's task text also repeated the template's test rule and a scheduling note.
+- Fixed: `loop_adapters._compared` says what the review is measured from (`compared_previous`, or
+  `compared_fork` naming the branch the fork came from); `worker.py` adds `agent_rules` only for
+  agents given the full prompt, not `prompt_content = "task"` (the GPT bridge); the duplicated
+  rule and the note were removed from the review steps in the linuxOX and VM 1 configurations.
+  Guards: `test_a_re_review_is_said_to_cover_what_came_after_its_previous_review`,
+  `test_an_agent_given_only_the_task_gets_no_working_rules`. Tier: T1.
+
 ## FIXED (2026-10-30): the owner's questions were not understandable
 
 - Owner 30 Oct: questions from the loop were "always not comprehensible (like asking about the
