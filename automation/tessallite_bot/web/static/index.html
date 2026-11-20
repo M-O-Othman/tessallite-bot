@@ -60,6 +60,7 @@
           <div><strong data-chief-name>Chief of Staff</strong><span>One conversation. I coordinate the team and tools.</span>
             <span class="runtime-line" data-chief-runtime></span></div>
         </div>
+        <button id="chatHistory" class="link-button" type="button" aria-haspopup="dialog" title="Archive old messages, show or restore them">Chat history</button>
       </div>
       <div id="chatScroll" class="chat-scroll">
         <main class="chat" aria-label="Conversation">
@@ -90,6 +91,10 @@
         <a href="/automation" class="live-automation-link">Automation</a>
       </div>
       <div id="liveSummary" class="live-overview" aria-live="polite">Connecting to the coordinator…</div>
+      <div class="live-tools">
+        <button id="tasksOpen" class="btn" type="button" aria-haspopup="dialog" title="Every planned, active and finished task with its stages">All tasks</button>
+        <button id="flowOpen" class="btn" type="button" aria-haspopup="dialog" title="The running loop drawn as a flowchart, with the branches at each step">Loop flowchart</button>
+      </div>
       <section class="live-section">
         <div class="live-section-head"><h3>Live network</h3>
           <button id="netEnlarge" class="link-button" type="button" aria-haspopup="dialog">Enlarge</button></div>
@@ -122,6 +127,25 @@
   <script type="module" src="/static/attention.js"></script>
   <script type="module" src="/static/chat.js"></script>
   <script type="module" src="/static/workspace.js"></script>
+  <script type="module" src="/static/chat-archive.js"></script>
+  <dialog id="archiveDialog" class="archive-dialog" aria-label="Chat history">
+    <div class="net-dialog-head"><strong>Chat history</strong>
+      <button class="btn" type="button" data-archive="close">Close</button></div>
+    <p class="archive-explain">Archived messages leave this chat and the Chief of Staff's memory of it. Questions still
+      waiting for your answer stay. Nothing is deleted. You can also tell the Chief of Staff "clear chat".</p>
+    <div class="archive-row">
+      <label for="archiveBefore">Archive messages before</label>
+      <input id="archiveBefore" type="date">
+      <button class="btn" type="button" data-archive="before">Archive</button>
+      <button class="btn" type="button" data-archive="all">Archive all now</button>
+    </div>
+    <div class="archive-row">
+      <button class="btn" type="button" data-archive="show">Show archived</button>
+      <button class="btn" type="button" data-archive="restore">Restore all</button>
+      <span id="archiveNote" class="archive-note" role="status"></span>
+    </div>
+    <div id="archivedList" class="archived-list" hidden></div>
+  </dialog>
   <dialog id="netDialog" class="net-dialog" aria-label="Live network, enlarged">
     <div class="net-dialog-head"><strong>Live network</strong>
       <span class="net-dialog-note">Bright: being worked on now. Dimmed: waiting or done.</span>

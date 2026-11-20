@@ -66,6 +66,9 @@
 
 - Bug-15053: the Chief offered a general plan for a new-branch change; workaround on VM 1 in
   `[chief] instructions`. Bug-15054: the routine graph shows no implement step for a change task.
+  Fixed for the Loop flowchart on the right panel (`web/static/loop-flow.js`: a routine with change
+  tasks starts with "Make the change"). Still open for the routine card in the conversation and
+  the Automation page, which draw the routine definition alone.
 
 ## FIXED (2026-10-31): the GPT review prompt misnamed its base and carried the fixers' rules
 

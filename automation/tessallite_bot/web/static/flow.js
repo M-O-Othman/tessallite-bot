@@ -60,10 +60,11 @@ function label(svg, x, y, text) {
   svg.appendChild(t);
 }
 
-// renderFlow(definition, {tools, selected, onSelect}) -> element.  Without onSelect the
-// drawing is read-only.
+// renderFlow(definition, {tools, selected, onSelect, markers}) -> element.  Without onSelect
+// the drawing is read-only.  markers: {event: [{label, title, tone}]}, the branches now at a
+// step (the loop flowchart); such a step is drawn lit.
 export function renderFlow(definition, options = {}) {
-  const { tools = [], selected = null, onSelect = null } = options;
+  const { tools = [], selected = null, onSelect = null, markers = {} } = options;
   const { place, rows, width } = layout(definition);
   const totalW = PAD * 2 + width * BOX_W + (width - 1) * GAP_X + LOOP_LANE * 3;
   const totalH = PAD * 2 + rows * BOX_H + rows * GAP_Y;   // the last gap carries back arrows
@@ -113,8 +114,9 @@ export function renderFlow(definition, options = {}) {
     const ends = Object.entries(step.outcomes || {}).filter(([, next]) => ENDS[next]);
     const box = document.createElement(onSelect ? 'button' : 'div');
     if (onSelect) { box.type = 'button'; box.addEventListener('click', () => onSelect(step.event)); }
+    const here = markers[step.event] || [];
     box.className = 'flow-box' + (step.event === selected ? ' is-selected' : '')
-      + (step.event === definition.start_event ? ' is-start' : '');
+      + (step.event === definition.start_event ? ' is-start' : '') + (here.length ? ' is-here' : '');
     box.style.left = at.x + 'px'; box.style.top = at.y + 'px';
     box.style.width = BOX_W + 'px'; box.style.height = BOX_H + 'px';
     box.dataset.event = step.event;
@@ -122,6 +124,10 @@ export function renderFlow(definition, options = {}) {
       : step.event === definition.policy?.integration_start_event ? 'Integration start' : '';
     box.innerHTML = `<span class="flow-box-head">${badge ? `<span class="flow-start">${badge}</span>` : ''}`
       + `<strong>${esc(words(step.event))}</strong></span>`
+      + (here.length ? `<span class="flow-here">${here.slice(0, 4).map(m =>
+        `<span class="flow-here-chip is-${esc(m.tone || 'waiting')}" title="${esc(m.title || m.label)}">${esc(m.label)}</span>`).join('')}`
+        + (here.length > 4 ? `<span class="flow-here-chip" title="${esc(here.slice(4).map(m => m.label).join(', '))}">+${here.length - 4}</span>` : '')
+        + '</span>' : '')
       + `<span class="flow-tool">${esc(toolName(tools, step.tool))}</span>`
       + `<span class="flow-task">${esc(step.task || 'No task written yet')}</span>`
       + (ends.length ? `<span class="flow-ends">${ends.slice(0, 2).map(([o, n]) =>

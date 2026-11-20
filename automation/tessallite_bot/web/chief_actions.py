@@ -380,6 +380,8 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
             _pause_card(coordinator, project, action.get("restart") is True)
         elif kind == "resume_work":
             _resume(coordinator, project)
+        elif kind == "archive_chat":
+            _archive_card(coordinator, project, action)
         elif kind == "request_branch_change":
             _change_card(coordinator, project, action)
         elif kind == "reconcile_merge":
@@ -472,6 +474,27 @@ def _pause_card(coordinator: "Coordinator", project: str | None, restart: bool) 
     say(coordinator, project, "decision", texts[f"ask_{mode}"],
         decision={"options": [
             {"id": "yes", "label": texts[f"button_{mode}"], "action": {"type": "drain_service", "mode": mode}},
+            {"id": "no", "label": "Not now", "action": {"type": "none"}},
+        ]})
+
+
+def _archive_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """The owner asked to clear the chat: confirm before it is archived (nothing is deleted)."""
+    from datetime import date
+    from .chief_front import _prompts   # data/chief_prompts.toml [archive]
+
+    texts = _prompts()["archive"]
+    before = str(action.get("before") or "").strip()
+    if before:
+        try:
+            before = date.fromisoformat(before).isoformat()
+        except ValueError:
+            say(coordinator, project, "chief", texts["bad_date"].format(date=before))
+            return
+    say(coordinator, project, "decision",
+        texts["ask_before"].format(date=before) if before else texts["ask_all"],
+        decision={"options": [
+            {"id": "yes", "label": texts["button"], "action": {"type": "archive_chat", "before": before or None}},
             {"id": "no", "label": "Not now", "action": {"type": "none"}},
         ]})
 
@@ -585,6 +608,14 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
         say(coordinator, project, "chief",
             ("Released " + ", ".join(f"**{b}**" for b in released) + "; each starts at its next turn.")
             if released else "No branch was held any more.")
+    elif kind == "archive_chat":
+        from .chief_front import _prompts   # data/chief_prompts.toml [archive]
+
+        before = f"{action['before']}T00:00:00+00:00" if action.get("before") else None
+        with coordinator._lock:
+            count = conversation.archive(coordinator.db, project, before)
+            coordinator.db.commit()
+        say(coordinator, project, "chief", _prompts()["archive"]["done"].format(count=count))
     elif kind == "drain_service":
         from .chief_front import _prompts   # data/chief_prompts.toml [service]
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import socket
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -31,30 +32,72 @@ class RoutineSwitch(BaseModel):
     on: bool
 
 
+class ArchiveRequest(BaseModel):
+    project: str | None = None
+    before: str | None = None   # ISO date or time; everything up to now when empty
+
+
 def _coordinator(request: Request) -> Coordinator:
     return request.app.state.coordinator
 
 
 @router.get("/conversation")
 def get_conversation(request: Request, project: str | None = None, after: int = 0,
-                     open_ids: str = Query(default="", alias="open")) -> dict[str, Any]:
+                     open_ids: str = Query(default="", alias="open"), archived: bool = False) -> dict[str, Any]:
     """Entries newer than ``after``; the page polls this.  Narrates new events first.
 
     ``open`` lists the decision cards the page still shows unanswered; those answered
-    meanwhile (in another browser) come back in ``answered``.
+    meanwhile (in another browser) come back in ``answered``.  ``archived_upto`` tells the
+    page when the view was archived elsewhere; ``archived=true`` returns the archived entries.
     """
     coordinator = _coordinator(request)
     narrator.narrate(coordinator)
     waiting = [int(x) for x in open_ids.split(",")[:50] if x.strip().isdigit()]
     with coordinator._lock:
-        items = conversation.entries(coordinator.db, project or None, after=max(0, after))
+        items = conversation.entries(coordinator.db, project or None, after=max(0, after), archived=archived)
         answered = [e for e in (conversation.get(coordinator.db, i) for i in waiting)
                     if e and e["kind"] == "decision" and (e.get("decision") or {}).get("resolved")]
         gone = team_names.retired(coordinator.db)
         for entry in items + answered:   # team members are stored by id; show their current names
             entry["text"] = team_names.render(coordinator.config, entry["text"], gone)
         return {"entries": items, "answered": answered,
+                "archived_upto": conversation.archived_upto(coordinator.db, project or None),
                 "pending": chief_front.pending(coordinator, project or None)}
+
+
+def _instant(text: str | None) -> str | None:
+    """An ISO date or time as a UTC timestamp to compare with the entries' ``utc``."""
+    if not (text or "").strip():
+        return None
+    try:
+        moment = datetime.fromisoformat(text.strip())
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"{text!r} is not a date (YYYY-MM-DD)") from None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc).isoformat()
+
+
+@router.post("/conversation/archive")
+def archive_conversation(payload: ArchiveRequest, request: Request) -> dict[str, Any]:
+    """Archive the view's chat before a date (all of it when none): hidden from the page and
+    from the Chief of Staff; unanswered questions stay."""
+    coordinator = _coordinator(request)
+    before = _instant(payload.before)
+    with coordinator._lock:
+        count = conversation.archive(coordinator.db, payload.project or None, before)
+        coordinator.db.commit()
+        return {"archived": count, "archived_upto": conversation.archived_upto(coordinator.db, payload.project or None)}
+
+
+@router.post("/conversation/restore")
+def restore_conversation(payload: ArchiveRequest, request: Request) -> dict[str, Any]:
+    """Show the view's archived chat again, to the page and the Chief of Staff."""
+    coordinator = _coordinator(request)
+    with coordinator._lock:
+        count = conversation.restore(coordinator.db, payload.project or None)
+        coordinator.db.commit()
+        return {"restored": count}
 
 
 @router.post("/conversation")

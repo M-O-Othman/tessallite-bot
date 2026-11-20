@@ -75,6 +75,51 @@ class TestEntries(ConversationCase):
             conversation.resolve(self.db, entry, "yes")
 
 
+class TestArchive(ConversationCase):
+    """Owner, 20 Nov 2026: archive old chat ("Hide, Elkabeer forgets"); nothing is deleted."""
+
+    def test_archived_chat_leaves_the_view_and_the_chiefs_memory_but_open_questions_stay(self):
+        old = conversation.append(self.db, "default", "owner", "an old request")
+        conversation.append(self.db, "default", "chief", "an old reply")
+        answered = conversation.append(self.db, "default", "decision", "Switch on?",
+                                       decision={"options": [{"id": "yes", "label": "Yes"}]})
+        conversation.resolve(self.db, answered, "yes")
+        conversation.append(self.db, "default", "decision", "Merge it?",
+                            decision={"options": [{"id": "yes", "label": "Merge"}]})
+        conversation.append(self.db, "other", "owner", "another project")
+        self.db.execute("UPDATE conversation_entries SET utc = '2026-01-01T00:00:00+00:00' WHERE id = ?", (old,))
+        self.db.commit()
+
+        # before a date: only what was written before it
+        self.assertEqual(conversation.archive(self.db, "default", "2026-06-01T00:00:00+00:00"), 1)
+        self.assertEqual([e["text"] for e in self.entries()], ["an old reply", "Switch on?", "Merge it?"])
+
+        # everything now: the question still waiting for an answer stays, other projects are untouched
+        self.assertEqual(conversation.archive(self.db, "default"), 3)
+        self.assertEqual([e["text"] for e in self.entries()], ["Merge it?"])
+        self.assertEqual([h["text"] for h in chief_front._history(self.coordinator, "default")], ["Merge it?"])
+        self.assertEqual([e["text"] for e in self.entries("other")], ["another project"])
+        conversation.append(self.db, "default", "owner", "a new start")
+        self.assertEqual([e["text"] for e in self.entries()], ["Merge it?", "a new start"])
+        self.assertEqual([e["text"] for e in conversation.entries(self.db, "default", archived=True)],
+                         ["an old request", "an old reply", "Switch on?"])
+
+        self.assertEqual(conversation.restore(self.db, "default"), 3)
+        self.assertEqual(len(self.entries()), 5)   # the three archived back, the open question, the new start
+
+    def test_clear_chat_asks_first_and_archives_on_the_button(self):
+        conversation.append(self.db, "default", "owner", "an old request")
+        self.db.commit()
+        with self.model_says("Shall I?", {"type": "archive_chat"}):
+            chief_front.submit(self.coordinator, "default", "clear chat", background=False)
+        card = self.entries()[-1]
+        self.assertEqual(card["kind"], "decision")
+        self.assertEqual(conversation.archived_upto(self.db, "default"), 0, "nothing archived before the button")
+        chief_front.decide(self.coordinator, card["id"], "yes")
+        self.assertEqual([e["kind"] for e in self.entries()], ["chief"])
+        self.assertIn("Archived 4 messages", self.entries()[0]["text"])
+
+
 class TestNarrator(ConversationCase):
     def test_history_is_not_replayed_and_new_events_become_plain_chips(self):
         events.record(self.db, "machine_unreachable", machine="old")
@@ -591,6 +636,19 @@ class TestRoutes(ConversationCase):
         switched = self.client.put("/api/routines/loop", json={"on": True}).json()
         self.assertEqual(next(r for r in switched["routines"] if r["id"] == "loop")["state"], "Active")
         self.assertEqual(self.client.put("/api/routines/nope", json={"on": True}).status_code, 400)
+
+    def test_archive_restore_and_show_archived(self):
+        conversation.append(self.db, "default", "owner", "an old request")
+        self.db.commit()
+        self.assertEqual(self.client.post("/api/conversation/archive", json={"project": "default", "before": "soon"}).status_code, 400)
+        done = self.client.post("/api/conversation/archive", json={"project": "default", "before": "2999-01-01"}).json()
+        self.assertEqual(done["archived"], 1)
+        listed = self.client.get("/api/conversation", params={"project": "default"}).json()
+        self.assertEqual((listed["entries"], listed["archived_upto"]), ([], done["archived_upto"]))
+        shown = self.client.get("/api/conversation", params={"project": "default", "archived": "true"}).json()
+        self.assertEqual([e["text"] for e in shown["entries"]], ["an old request"])
+        self.assertEqual(self.client.post("/api/conversation/restore", json={"project": "default"}).json(), {"restored": 1})
+        self.assertEqual(len(self.client.get("/api/conversation", params={"project": "default"}).json()["entries"]), 1)
 
     def test_a_decision_answered_elsewhere_comes_back_answered(self):
         card = conversation.append(self.db, "default", "decision", "Switch on?", decision={"options": [

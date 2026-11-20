@@ -87,11 +87,19 @@ Three columns, conversation dominant. Visual tokens from the existing design (gr
 - Identifiers (task ids, plan ids, SHAs, paths) never appear in sentences. Each message that
   refers to records carries a *Details* expander listing them.
 - The composer is the only command surface. There is no command syntax to learn.
+- **Chat history** archives messages before a date or up to now (also by telling the Chief of
+  Staff, confirmed on a card). Archived messages leave the chat and the Chief of Staff's context;
+  unanswered questions stay; nothing is deleted, and archived messages can be listed and restored.
 
 ### 3.3 Right: what is happening
 Tabs for the selected subject (Chief of Staff by default):
-- **Now**: *Needs you*, *Working now*, *Up next*, *Branches in the loop* (one line each:
-  branch, state in words, review rounds, open findings by severity).
+- **Now**: *Needs you*, *Working now*, *Up next*, *Branches in the loop* (a compact card each:
+  task id and name, track, stage, Bot, time at the stage, review rounds, latest findings by
+  severity; a change being made from the queue has its card too).
+- **All tasks**: every task (queued, being made, in a routine, done) in one grid, one cell per
+  stage (make, review, fix, merge) with its state, duration and findings by severity.
+- **Loop flowchart**: each running routine as a flowchart, starting with the make step when it
+  takes changes from the queue, with the branches now at each step.
 - **Routines**: every routine with its plain description, an on/off switch, state
   (*Active*, *Paused*, *Holding: reason*) and last/next run.
 - **Library**: reports and artefacts produced for the selected subject (review reports,
@@ -100,7 +108,8 @@ Tabs for the selected subject (Chief of Staff by default):
   task; for the Chief of Staff, the machines and their reachability.
 
 **Live network** (owner workday point 9): a compact animated chart of the routine at work
-(Chief of Staff, review tool, fixer Bots, branches, integration branch) sits at the top of the
+(Chief of Staff, change queue, review tool, fixer Bots, branches being made and in the routine,
+integration branch) sits at the top of the
 *Now* tab. It moves only when a recorded event arrives, so after every completed task by the
 Chief of Staff, a review tool or a fixer the chart and the status records update together. No
 simulated motion.

@@ -50,20 +50,6 @@ function columns(series, { width, height, bar }) {
   return svg;
 }
 
-// The small chart on a branch card: findings per review, newest right.
-export function cardChart(series) {
-  if (!series || !series.length) return null;
-  const box = document.createElement('div');
-  box.className = 'card-chart';
-  box.appendChild(columns(series, { width: Math.min(160, series.length * 14), height: 26, bar: 10 }));
-  const last = series[series.length - 1];
-  const note = document.createElement('span');
-  note.className = 'live-item-meta';
-  note.textContent = `Last review: ${said(last)}`;
-  box.appendChild(note);
-  return box;
-}
-
 function legend() {
   return '<div class="findings-legend">' + SEVERITIES.map((s) =>
     `<span><i class="swatch sev-${s.toLowerCase()}"></i>${s.charAt(0) + s.slice(1).toLowerCase()}</span>`).join('') + '</div>';

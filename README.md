@@ -23,10 +23,13 @@ holding it sees in every turn (Settings, Roles).
 
 - **Left:** your team, each member with a picture, a role and one line about what they are doing.
 - **Centre:** the conversation with the Chief of Staff, with the loop's progress told as short
-  event lines, and questions for you as buttons.
-- **Right:** the live network of the team at work, routines with their switches, what needs
-  you, what is running, the branches in the loop (completed ones marked, with Clear completed)
-  and what comes next.
+  event lines, and questions for you as buttons. Chat history archives old messages (by date,
+  or by telling the Chief "clear chat"), lists them and restores them.
+- **Right:** the live network of the team at work (with the change queue and the changes being
+  made), routines with their switches, what needs you, what is running, the branches in the loop
+  as compact cards (completed ones marked, with Clear completed) and what comes next. **All
+  tasks** opens every task with its make, review, fix and merge stages; **Loop flowchart** draws
+  the running routine with the branches at each step.
 
 The Chief of Staff can change settings and routines from the conversation: it shows each change
 before and after, and nothing is saved until you press Save (`settings_change.py`).

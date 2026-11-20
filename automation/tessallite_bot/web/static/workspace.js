@@ -3,10 +3,12 @@
 import { api, esc } from './common.js';
 import { botAvatarMarkup, hydrateBotAvatars, runtimeLine } from './avatars.js';
 import { openEditor } from './bot-editor.js';
-import { cardChart, openHistory } from './loop-history.js';
+import { openHistory } from './loop-history.js';
+import { duration, findings, nameParts, openTaskBoard, since } from './task-board.js';
 import { currentProject } from './project-selector.js';
 import { renderMarkdown } from './markdown.js';
 import { renderNetwork } from './live-network.js';
+import { openLoopFlow, updateLoopFlow } from './loop-flow.js';
 
 const $ = (id) => document.getElementById(id);
 let latest = null;
@@ -116,25 +118,65 @@ function updateSummary(data) {
 }
 // The right panel speaks in the same plain sentences as the conversation: every
 // branch line comes from the server's loop board (narrator.loop_board).
-function loopRow(entry, urgent) {
-  // the whole card opens the branch's history: steps, reviews, findings, questions
-  const row=el('div','live-item live-item-open'+(urgent?' urgency':''));
+// A compact card: the task's id and name on one line with its track and stage, the
+// narrator's line beneath it (one line, in full on hover), then the Bot, the time at this
+// stage and the latest review's findings.
+const STAGE_OF={gpt_bridge:'Review',fixer_bot:'Fix',chief_merge:'Merge',chief_of_staff:'Chief'};
+function stageOf(entry) {
+  if(entry.tone==='attention') return entry.state==='PAUSED'?'Needs you':'Blocked';
+  if(entry.tone==='done') return entry.merged?'Merged':'Done';
+  if(entry.state==='QUEUED') return 'Queued';
+  return (entry.waiting?'Waiting: ':'')+(STAGE_OF[entry.adapter]||'Running');
+}
+function card({branch, track, stage, tone, line, bot, since:at, counts, reviews, urgent, integration}) {
+  const row=el('div','live-item live-card is-'+tone+(urgent?' urgency':''));
+  const [id,rest]=nameParts(branch);
+  const head=el('div','live-card-head');
+  head.appendChild(el('span','live-card-mark','')).setAttribute('aria-hidden','true');
+  head.appendChild(el('strong','live-card-id',id));
+  const name=el('span','live-card-name',rest||'');
+  name.title=branch;
+  head.appendChild(name);
+  if(integration) head.appendChild(el('span','live-chip','integration'));
+  if(track) head.appendChild(el('span','live-chip','Track '+track));
+  head.appendChild(el('span','live-chip live-chip-stage',stage));
+  row.appendChild(head);
+  if(line){ const said=el('p','live-card-line',line); said.title=line; row.appendChild(said); }
+  const meta=el('div','live-card-meta');
+  const bits=[bot, at?duration(since(at)):'', reviews?reviews+' review'+(reviews===1?'':'s'):''].filter(Boolean);
+  meta.appendChild(el('span','',bits.join(' · ')));
+  if(counts){ const chips=el('span','live-card-findings'); chips.innerHTML=findings(counts); meta.appendChild(chips); }
+  if(bits.length||counts) row.appendChild(meta);
+  return row;
+}
+function opens(row, label, open) {
+  row.classList.add('live-item-open');
   row.tabIndex=0;
   row.setAttribute('role','button');
-  row.setAttribute('aria-label',entry.branch+': show its history in the loop');
-  const head=el('strong','',entry.branch);
-  if(entry.integration) head.appendChild(el('span','role-badge live-tag','integration'));
-  if(entry.tone==='done') head.appendChild(el('span','role-badge live-tag is-done',entry.merged?'completed and merged':'completed'));
-  row.appendChild(head);
-  row.appendChild(el('p','',entry.line));
-  if(entry.reviews) row.appendChild(el('span','live-item-meta','Reviewed '+entry.reviews+' time'+(entry.reviews===1?'':'s')));
-  const chart=cardChart(entry.series);
-  if(chart) row.appendChild(chart);
-  const open=()=>openHistory(entry);
+  row.setAttribute('aria-label',label);
   row.addEventListener('click',open);
   row.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); open(); } });
   return row;
 }
+const boardRow=(data,branch)=>(data.board?.tasks||[]).find(t=>t.branch===branch);
+function loopRow(entry, urgent, data=latest) {
+  // the whole card opens the branch's history: steps, reviews, findings, questions
+  const task=boardRow(data,entry.branch);
+  const names=Object.fromEntries((data.bots||[]).map(b=>[b.id,b.name]));
+  const row=card({branch:entry.branch, track:task?.track, stage:stageOf(entry), tone:entry.tone, line:entry.line,
+    bot:entry.bot?names[entry.bot]||entry.bot:'', since:entry.tone==='done'?'':entry.updated,
+    counts:entry.series?.length?entry.series[entry.series.length-1]:null, reviews:entry.reviews, urgent,
+    integration:entry.integration});
+  return opens(row, entry.branch+': show its history in the loop', ()=>openHistory(entry));
+}
+// a change being made: no routine history yet, so the card opens the task list
+function makingRow(task) {
+  const make=task.stages.make;
+  const row=card({branch:task.branch, track:task.track, stage:make.state==='running'?'Making':'Waiting: Make',
+    tone:'active', line:'', bot:make.bot, since:make.since});
+  return opens(row, task.branch+': open the task list', openTaskBoard);
+}
+const making=data=>(data.board?.tasks||[]).filter(t=>['running','waiting'].includes(t.stages.make.state));
 function renderAttention(data) {
   const box=$('attentionFeed');box.replaceChildren();
   const stuck=(data.loop||[]).filter(e=>e.tone==='attention');
@@ -162,10 +204,13 @@ function renderAttention(data) {
 function renderRunning(data) {
   const box=$('runningFeed');box.replaceChildren();
   const active=(data.loop||[]).filter(e=>e.tone==='active');
+  const made=making(data);
   // configured Bots only: a tool's machine (the reviewer) is not a team member
-  const busy=(data.bots||data.operators||[]).filter(b=>b.configured&&b.status==='Working'&&!active.some(e=>e.bot===b.id));
-  if(!active.length&&!busy.length){box.appendChild(empty('Nobody is working on anything right now.'));return;}
-  for(const entry of active.slice(0,5)) box.appendChild(loopRow(entry,false));
+  const busy=(data.bots||data.operators||[]).filter(b=>b.configured&&b.status==='Working'
+    &&!active.some(e=>e.bot===b.id)&&!made.some(t=>t.stages.make.bot_id===b.id));
+  if(!active.length&&!made.length&&!busy.length){box.appendChild(empty('Nobody is working on anything right now.'));return;}
+  for(const task of made.slice(0,4)) box.appendChild(makingRow(task));
+  for(const entry of active.slice(0,5)) box.appendChild(loopRow(entry,false,data));
   for(const bot of busy.slice(0,4)){
     const row=el('div','live-item');
     row.appendChild(el('strong','',bot.name));
@@ -178,6 +223,15 @@ function renderQueue(data) {
   const box=$('queueFeed');box.replaceChildren();
   const rest=(data.loop||[]).filter(e=>e.tone==='waiting'||e.tone==='done');
   $('loopClear').hidden=!rest.some(e=>e.tone==='done');
+  // the change queue: how many wait to be made, and the next one in each track
+  const planned=(data.board?.tasks||[]).filter(t=>t.state==='planned');
+  if(planned.length){
+    const next={};
+    for(const t of planned) if(t.track&&!next[t.track]) next[t.track]=nameParts(t.branch)[0];
+    const line=el('p','live-queue-line',planned.length+' change'+(planned.length===1?'':'s')+' queued'
+      +(Object.keys(next).length?' · next: '+Object.entries(next).sort().map(([k,v])=>k+' '+v).join(', '):''));
+    box.appendChild(opens(line,'Open the task list',openTaskBoard));
+  }
   if(!rest.length){box.appendChild(empty((data.loop||[]).length?'Every branch in the loop is shown above.':'No branches in a routine yet. Ask the Chief of Staff to add one.'));return;}
   for(const entry of rest.slice(0,8)) box.appendChild(loopRow(entry,false));
 }
@@ -239,12 +293,13 @@ async function refresh() {
     const bots=latest.bots||latest.operators||[];
     if(changed('team',bots)) renderTeam(bots);
     if(changed('summary',[latest.task_brief?.counts,latest.task_brief?.today,latest.today,latest.counts])) updateSummary(latest);
-    if(changed('attention',[latest.loop,latest.counts?.waiting,latest.attention])) renderAttention(latest);
-    if(changed('running',[latest.loop,bots])) renderRunning(latest);
-    if(changed('queue',latest.loop)) renderQueue(latest);
+    if(changed('attention',[latest.loop,latest.counts?.waiting,latest.attention,latest.board?.tasks?.map(t=>[t.branch,t.state,t.track])])) renderAttention(latest);
+    if(changed('running',[latest.loop,bots,making(latest)])) renderRunning(latest);
+    if(changed('queue',[latest.loop,latest.board?.tasks?.map(t=>[t.branch,t.state,t.track])])) renderQueue(latest);
     if(changed('next',latest.task_brief?.next)) renderNext(latest);
     renderNetwork($('liveNetwork'),latest,chiefProfile);
     if($('netDialog').open) renderNetwork($('liveNetworkLarge'),latest,chiefProfile,{size:'large'});
+    updateLoopFlow(latest);
     const routines=await api('/api/routines'+suffix);
     if(changed('routines',routines.routines)) renderRoutines(routines.routines||[]);
   } catch(e){
@@ -265,6 +320,8 @@ $('loopClear').addEventListener('click',async()=>{
   shown.clear();refresh();
 });
 $('chiefEdit').addEventListener('click',()=>openEditor({chief:true,onSaved:edited}));
+$('tasksOpen').addEventListener('click',openTaskBoard);
+$('flowOpen').addEventListener('click',()=>openLoopFlow(latest||{}));
 $('botAdd').addEventListener('click',()=>openEditor({onSaved:edited}));
 // the live network, enlarged in a dialog; it follows the same refreshes while open
 $('netEnlarge').addEventListener('click',()=>{

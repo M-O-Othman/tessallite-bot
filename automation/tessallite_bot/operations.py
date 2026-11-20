@@ -20,7 +20,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, events, harness_defaults, narrator, scenario_runs, task_ledger
+from . import conversation, events, harness_defaults, narrator, scenario_runs, task_board, task_ledger
 from .agents import harness_model
 from .config import ConfigError
 
@@ -377,6 +377,8 @@ def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) 
         "projects": projects(coordinator),
         "scenario_runs": runs,
         "loop": narrator.loop_board(coordinator, runs),
+        # every task with its stages: the cards, the live network and the task list read it
+        "board": task_board.rows(coordinator, project),
         "tasks": work_items,
         "task_brief": task_brief,
         "counts": {

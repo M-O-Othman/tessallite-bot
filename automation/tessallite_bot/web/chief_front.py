@@ -23,6 +23,7 @@ conversation, a facts snapshot and the action catalogue, and returns
 * ``pause_work``     becomes a decision card; the owner's button drains the service (nothing new
                      starts, running work finishes), then it restarts or stays paused
 * ``resume_work``    runs at once: new work starts again
+* ``archive_chat``   becomes a decision card; the owner's button archives the view's chat
 * ``reload_settings`` runs at once: the settings file is read again
 
 If the model is unavailable or its answer cannot be read, a read-only status answer from

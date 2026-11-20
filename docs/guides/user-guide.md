@@ -148,13 +148,34 @@ configuration. It adds and updates; it never deletes anything, and running work 
   deleted from its editor; the Chief of Staff cannot. Bots and the Chief of Staff are no longer
   edited on the Settings pages.
 * **Live work** (right): tasks, queue, attention items and events reported from the coordinator.
-  Each branch card in a routine shows a small chart of its findings per review (one column per
-  review, newest right, stacked by severity: light LOW to dark CRITICAL; hover a column for its
-  counts). Click the card (or press Enter on it) for its history: where it is now, its fix
-  cycles, reviews, findings raised, fixes pushed, retries and questions; a larger chart with a
+  Each task is a compact card: its id and name on one line (for example **L05** query log
+  access) with its track and its stage (Making, Review, Fix, Merge, Queued, Blocked, Merged), the
+  narrator's line beneath it (in full on hover), then the Bot, the time at this stage, the number
+  of reviews and the latest review's findings by severity (C, H, M, L; "clean" for none). A change
+  a Bot is making from the queue has a card under Working now; it opens the task list. Click a
+  branch card (or press Enter on it) for its history: where it is now, its fix cycles, reviews,
+  findings raised, fixes pushed, retries and questions; a chart of the findings per review with a
   legend; and every step in order, with each review's findings and each question with its answer
-  and who gave it.
-  The live network draws the branches still in a routine; a merged branch leaves it. Under
+  and who gave it. Branches in the loop starts with the change queue: how many changes wait to be
+  made and the next one in each track.
+  **All tasks** opens the task list: one row per task (every change in the queue, being made or
+  done, and every branch in a routine), with its track, a one-line status, and one cell per stage
+  (make, review, fix, merge). A cell's mark shows the stage's state (filled done, half running,
+  dashed waiting, hollow planned, crossed did not finish) with the time it took or has taken so
+  far; the review cell adds the number of reviews and the latest review's findings by severity,
+  and its tooltip lists each review with its time and findings. Filter by state (Planned, Active,
+  Done, Needs you) or by track. Rows needing you come first, then work under way, then the queue in
+  its order, then finished work. Click a row of a branch in a routine for its history. The list
+  updates every 10 seconds while open.
+  **Loop flowchart** draws each routine that is switched on (or still has branches in it) as a
+  flowchart, the same picture as the Automation page. A routine that takes changes from the queue
+  starts with a "Make the change" step. Each step carries the branches now at it; a step with work
+  is outlined. The chart follows the panel's refreshes while open.
+  The live network draws the Chief of Staff, the change queue (with its count; in the enlarged
+  view also the next change per track), GPT review, Merge, the Bots and the branches. A change
+  being made is drawn as Queue to the Bot to its branch, dashed until its job starts. Work moves
+  along a running connection; a still connection is waiting. Motion stops when the system asks
+  for reduced motion. A merged branch leaves the network. Under
   Branches in the loop a finished branch is marked completed and merged (or completed, for an
   integration branch that passed its review). Clear completed removes the finished branches
   from the panel; nothing is deleted: their histories stay, and the summary still counts the
@@ -575,6 +596,14 @@ progress appears in it as short event lines.
   When it asks for something the fixer cannot do (a role, a model, a routine switch), the
   Chief offers that change as a card. You can also answer in your own words instead of
   pressing an option: the Chief puts your whole answer on a card, and "Send it" passes it on.
+
+**Chat history.** **Chat history** (top right of the conversation) archives old messages:
+everything before a date, or everything up to now. Telling the Chief of Staff "clear chat" (or
+"clear the chat before 1 November") shows a card; only its **Archive** button archives. Archived
+messages leave the chat and the Chief of Staff's memory of the conversation, so it starts afresh.
+A question still waiting for your answer stays. Nothing is deleted: **Show archived** lists the
+archived messages in the dialog, and **Restore all** brings them back. Every open page of the same
+project reloads its chat when the archive changes.
 
 Plan cards have **Stop**, **Resume** and **Show details**; the details list every job by
 dependency, its report, **Approve** for a job that waits, **Stop job**, **Amend** and

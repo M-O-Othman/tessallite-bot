@@ -10,6 +10,11 @@ Entries are what the owner said, what the Chief of Staff said, and what happened
 
 Identifiers never go into ``text``; they go into ``details`` and are shown behind a
 Details expander.  Entries are append-only except a decision's resolution.
+
+Archiving (owner, 20 Nov 2026: "Hide, Elkabeer forgets") hides a view's entries up to a point:
+``entries`` no longer returns them, so neither the page nor the Chief of Staff's recent
+conversation sees them, except decisions still waiting for an answer.  Nothing is deleted;
+``restore`` shows them again.
 """
 
 from __future__ import annotations
@@ -19,8 +24,8 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
-__all__ = ["CONVERSATION_SCHEMA", "KINDS", "append", "entries", "get", "resolve",
-           "state_get", "state_set"]
+__all__ = ["CONVERSATION_SCHEMA", "KINDS", "append", "archive", "archived_upto", "entries", "get", "resolve",
+           "restore", "state_get", "state_set"]
 
 CONVERSATION_SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversation_entries (
@@ -77,25 +82,79 @@ def _row(row: sqlite3.Row) -> dict[str, Any]:
     return item
 
 
+def _view_where(project: str | None) -> tuple[str, list[Any]]:
+    """The entries one view shows: a project's own plus those of no project; all for None."""
+    return ("(project = ? OR project IS NULL)", [project]) if project else ("1 = 1", [])
+
+
+def _archive_key(project: str | None) -> str:
+    return f"chat_archived:{project or '*'}"
+
+
+# a question still waiting for the owner's answer is never archived
+_OPEN_DECISION = ("(kind = 'decision' AND decision_json IS NOT NULL"
+                  " AND json_extract(decision_json, '$.resolved') IS NULL)")
+
+
+def archived_upto(db: sqlite3.Connection, project: str | None) -> int:
+    """The highest entry id archived in this view (0: nothing archived)."""
+    return int(state_get(db, _archive_key(project)) or 0)
+
+
 def entries(db: sqlite3.Connection, project: str | None, after: int = 0,
-            limit: int = 200) -> list[dict[str, Any]]:
+            limit: int = 200, *, archived: bool = False) -> list[dict[str, Any]]:
     """Entries newer than ``after``, oldest first.
 
     A project view shows that project's entries plus entries that belong to no
     project (machine events, global briefings).  ``project=None`` shows everything.
-    The first load (``after == 0``) returns the newest ``limit`` entries.
+    The first load (``after == 0``) returns the newest ``limit`` entries.  Archived entries
+    are left out, except decisions still waiting for an answer; ``archived=True`` returns
+    only the archived ones.
     """
     limit = max(1, min(int(limit), 500))
-    where, params = ("WHERE id > ?", [after])
-    if project:
-        where += " AND (project = ? OR project IS NULL)"
-        params.append(project)
+    view, params = _view_where(project)
+    where = f"WHERE id > ? AND {view}"
+    params = [after, *params]
+    upto = archived_upto(db, project)
+    if archived:
+        where += f" AND id <= ? AND NOT {_OPEN_DECISION}"
+        params.append(upto)
+    elif upto:
+        where += f" AND (id > ? OR {_OPEN_DECISION})"
+        params.append(upto)
     order = "ASC" if after else "DESC"
     rows = db.execute(
         f"SELECT * FROM conversation_entries {where} ORDER BY id {order} LIMIT ?", (*params, limit)
     ).fetchall()
     items = [_row(r) for r in rows]
     return items if after else list(reversed(items))
+
+
+def archive(db: sqlite3.Connection, project: str | None, before_utc: str | None = None) -> int:
+    """Archive this view's entries written before ``before_utc`` (all entries when None);
+    returns how many are archived now.  The caller commits."""
+    view, params = _view_where(project)
+    sql = f"SELECT MAX(id) FROM conversation_entries WHERE {view}"
+    if before_utc:
+        sql += " AND utc < ?"
+        params = [*params, before_utc]
+    upto = max(int(db.execute(sql, params).fetchone()[0] or 0), archived_upto(db, project))
+    if upto:
+        state_set(db, _archive_key(project), str(upto))
+    return _hidden(db, project, upto)
+
+
+def _hidden(db: sqlite3.Connection, project: str | None, upto: int) -> int:
+    view, params = _view_where(project)
+    return int(db.execute(f"SELECT COUNT(*) FROM conversation_entries WHERE id <= ? AND {view} "
+                          f"AND NOT {_OPEN_DECISION}", (upto, *params)).fetchone()[0])
+
+
+def restore(db: sqlite3.Connection, project: str | None) -> int:
+    """Show this view's archived entries again; returns how many were hidden."""
+    count = _hidden(db, project, archived_upto(db, project))
+    state_set(db, _archive_key(project), None)
+    return count
 
 
 def get(db: sqlite3.Connection, entry_id: int) -> dict[str, Any] | None:

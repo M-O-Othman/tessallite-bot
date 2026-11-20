@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from .. import task_ledger
+from .. import task_board, task_ledger
 from ..models import ConfigError
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
@@ -89,6 +89,18 @@ def work_brief(request: Request, project: str | None = None) -> dict[str, Any]:
             return briefing
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+@router.get("/board")
+def tasks_board(request: Request, project: str | None = None) -> dict[str, Any]:
+    """Every change task and routine branch with its stages (make, review, fix, merge): the
+    task list dialog on the right panel."""
+    coordinator = request.app.state.coordinator
+    try:
+        _validate_project(coordinator, project)
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return task_board.rows(coordinator, project or None)
 
 
 @router.post("")

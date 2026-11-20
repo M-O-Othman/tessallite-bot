@@ -247,7 +247,7 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
         reviews = reviewed.get(key, 0)
         board.append({
             "branch": run["subject"], "routine": run["scenario"], "project": run["project"],
-            "state": state, "adapter": adapter,
+            "state": state, "adapter": adapter, "step": run["event"], "updated": run["updated_utc"],
             "bot": context.get("loop_bot") if state == "RUNNING" and adapter == "fixer_bot" else None,
             "integration": bool(scenario and scenario.integration_branch == run["subject"]),
             "line": template.format_map(values), "reviews": reviews,

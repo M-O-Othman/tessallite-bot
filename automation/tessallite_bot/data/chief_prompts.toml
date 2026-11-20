@@ -136,6 +136,11 @@ actions = """
     button. Never needed for a settings change: those apply without a restart.
 {"type": "resume_work"}
     Let new work start again after a pause.
+{"type": "archive_chat", "before": "<optional YYYY-MM-DD>"}
+    When the owner says to clear or archive the chat (or the chat before a date): the
+    conversation of this view up to now (or before that date) is hidden from the page and from
+    your recent conversation; questions still waiting for an answer stay. Nothing is deleted:
+    the owner can show or restore it from the chat menu. The owner confirms with a button.
 {"type": "reload_settings"}
     Read the settings file again now, when the owner says it was changed outside the console
     (a restored backup, an edit by hand). Changes are also picked up on their own before each
@@ -248,6 +253,14 @@ edit = ["Add branch  to the loop", "Build a routine that "]
 [reload]
 done = "I read the settings file again; what it says now is in use."
 invalid = "The settings file has an error, so I kept the settings in use: {reason}"
+
+# Archiving the chat (archive_chat).
+[archive]
+ask_all = "Archive this chat? It is hidden from the page and from my memory of the conversation; questions still waiting for your answer stay. Nothing is deleted: Show archived or Restore in the chat menu brings it back."
+ask_before = "Archive this chat before {date}? It is hidden from the page and from my memory of the conversation; questions still waiting for your answer stay. Nothing is deleted: Show archived or Restore in the chat menu brings it back."
+button = "Archive"
+done = "Archived {count} messages. I start from here; Show archived in the chat menu lists them."
+bad_date = "I could not read {date} as a date; say it as YYYY-MM-DD."
 
 # A clean stop (pause_work) and resume_work.
 [service]

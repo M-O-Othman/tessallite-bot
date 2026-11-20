@@ -20,6 +20,7 @@ let recall = -1;
 const timers = new Set();
 const POLL_MS = 2500;
 let lastId = 0;
+let archivedUpto = null;   // the view's archive point; a change made elsewhere reloads the chat
 let polling = null;
 let thinking = null;
 
@@ -131,6 +132,8 @@ async function poll() {
     const data = await api(`/api/conversation?project=${encodeURIComponent(project)}&after=${lastId}`
       + `&open=${[...new Set(open)].join(',')}`);
     if ((currentProject() || '') !== project) return;   // the project changed meanwhile
+    if (archivedUpto !== null && data.archived_upto !== archivedUpto) { showConversation(); return; }
+    archivedUpto = data.archived_upto ?? 0;
     for (const entry of data.answered || []) {
       const shownEntry = log.querySelector(`[data-entry="${entry.id}"]`);
       if (shownEntry) shownEntry.replaceWith(renderEntry(entry));
@@ -162,6 +165,7 @@ function showConversation() {
   log.innerHTML = '';
   thinking = null;
   lastId = 0;
+  archivedUpto = null;
   welcome.hidden = false;
   pane.classList.add('empty');
   if (polling) clearInterval(polling);
@@ -576,6 +580,7 @@ async function refreshStatus() {
 // the theme and token are set in Settings; here the stored theme is only applied
 initTheme(null);
 window.addEventListener('projectchange', showConversation);
+window.addEventListener('chat:reload', showConversation);   // archived or restored (chat-archive.js)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 initProjectSelector(document.getElementById('projectSelect'));
 loadPromptChips();
