@@ -1,3 +1,36 @@
+## FIXED (2026-11-20): GPT reviews failed for an hour and the owner was not told
+
+- From 17:58 every web GPT review on VM 1 failed within a minute: ChatGPT had signed the
+  review browser out ("Not logged in", then "Could not select model 'latest'"). The owner saw
+  only "A task on elkabeer is blocked: the agent produced no output", and the Chief said nothing.
+- Cause 1: `watch._repeated_failures()` named a failure by Bot and error text only. The same
+  "no output" failure had been reported on 26 Oct, so today's ten counted as reported.
+  Fixed: the key carries the day of the latest failure; a failure that comes back, or still
+  fails the next day, is reported again. Guard: `test_the_same_failure_twice_is_found_once_is_not`.
+- Cause 2: `worker.execute_job()` replaced the tool's own error with "the agent produced no
+  output". Fixed: the tool's last message is kept ("... (its last message: Error: Not logged
+  in ...)"). Guard: `test_empty_review_output_is_blocked`.
+- "not logged in" is a provider error (`transient_agent_errors`), like "could not select
+  model": the review waits for the sign-in instead of using its attempts; `data/watch.toml`
+  tells the Chief to tell the owner at once. Tier: T1.
+
+## FIXED (2026-11-20): queued changes started together all went to one fixer Bot
+
+- At 18:59 the queue started L05, L122 and L24 in one pass; all three went to Faza3, so two
+  waited behind the first while four fixers stood idle.
+- Cause: a fixer counted as busy only once its job was RUNNING; a job just given to it stays
+  QUEUED until the dispatcher starts it. The loop's own choice (`LoopDriver.busy_bots`) had the
+  same gap. Fixed: `fleet.operators_with_work()` (QUEUED or RUNNING) is the one rule both use;
+  the dispatcher's gate (`operator_busy`) still counts running jobs only, so a Bot's own waiting
+  jobs never block each other. Guard: `test_queued_changes_start_in_turn_one_per_track_within_the_cap_from_the_current_integration`
+  (the test now records the jobs as the coordinator does). Tier: T1.
+
+## OPEN (2026-11-20): lint errors on main
+
+- `ruff check tessallite_bot/` reports 13 errors on 5ab068a: `loop_adapters.py` (1),
+  `tests/test_chief_merge.py` (7), `tests/test_conversation.py` (4), `tests/test_merge_batch.py` (1).
+  None is in the files of the two fixes above.
+
 ## FIXED (2026-11-20): a list of changes had to be started one card at a time
 
 - Owner 20 Nov, on VM 1 with 45 review lanes: "is there a way to add the entire lane list to

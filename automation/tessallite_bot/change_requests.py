@@ -58,7 +58,8 @@ def _fixers(coordinator: "Coordinator", project: str) -> list[str]:
 
 def _free_fixers(coordinator: "Coordinator", fixers: list[str]) -> list[str]:
     with coordinator._lock:
-        return [name for name in fixers if not fleet.operator_busy(coordinator.db, name, "")]
+        taken = fleet.operators_with_work(coordinator.db)
+    return [name for name in fixers if name not in taken]
 
 
 def _bot(coordinator: "Coordinator", project: str) -> str:

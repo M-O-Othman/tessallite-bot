@@ -329,7 +329,8 @@ class TestWorkerRepositoryGuards(ConfigDrivenTestCase):
             self.tmp / "empty-review",
             "#!/usr/bin/env python3\n"
             "import sys\n"
-            "open(sys.argv[sys.argv.index('--out') + 1], 'w').write('')\n",
+            "open(sys.argv[sys.argv.index('--out') + 1], 'w').write('')\n"
+            "print('Error: Not logged in. Please log into ChatGPT in Chrome first.', file=sys.stderr)\n",
         )
         payload = self._payload(repo)
         payload["agent"].update(
@@ -345,6 +346,7 @@ class TestWorkerRepositoryGuards(ConfigDrivenTestCase):
         result = execute_job(payload, self.tmp / "job-review")
         self.assertEqual(result["state"], "BLOCKED")
         self.assertIn("not an approval", result["error"])
+        self.assertIn("its last message: Error: Not logged in.", result["error"])   # why, for the owner
 
     def test_task_only_prompt_uses_the_exact_assigned_wording(self):
         repo = self._make_repo("repo-task", "https://example.invalid/mirror.git")

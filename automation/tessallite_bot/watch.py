@@ -133,8 +133,9 @@ def _repeated_failures(coordinator: "Coordinator", now: datetime, limits: dict[s
     since = (now - timedelta(hours=int(limits["repeated_window_hours"]))).isoformat()
     groups: dict[tuple[str, str], list[Any]] = {}
     for row in coordinator.db.execute(
-            "SELECT e.job_id, e.repository, e.operator, e.detail_json, j.agent FROM events e "
-            "LEFT JOIN jobs j ON j.id = e.job_id WHERE e.kind IN ('job_finished', 'job_blocked') AND e.utc >= ?", (since,)):
+            "SELECT e.job_id, e.utc, e.repository, e.operator, e.detail_json, j.agent FROM events e "
+            "LEFT JOIN jobs j ON j.id = e.job_id WHERE e.kind IN ('job_finished', 'job_blocked') AND e.utc >= ? "
+            "ORDER BY e.id", (since,)):
         error = str(json.loads(row["detail_json"] or "{}").get("error") or "").strip()
         if error:
             groups.setdefault((row["operator"] or row["agent"] or "?", error[:160]), []).append(row)
@@ -143,8 +144,10 @@ def _repeated_failures(coordinator: "Coordinator", now: datetime, limits: dict[s
         if len(rows) < int(limits["repeated_failures"]):
             continue
         digest = hashlib.sha1(f"{who}|{error}".encode()).hexdigest()[:12]
+        # the day of the latest failure is part of the key: the same failure coming back weeks
+        # later, or still failing the next day, is reported again rather than counted as known
         out.append(_finding(
-            f"failure:{digest}", rows[-1]["repository"], "repeated_failure",
+            f"failure:{digest}:{rows[-1]['utc'][:10]}", rows[-1]["repository"], "repeated_failure",
             f"{who} failed {len(rows)} times in the last {limits['repeated_window_hours']} hours with: {error} "
             f"(jobs {', '.join(r['job_id'] for r in rows[-4:])})"))
     return out

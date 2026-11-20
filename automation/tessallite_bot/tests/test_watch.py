@@ -88,6 +88,15 @@ class TestFindings(WatchCase):
         self.assertEqual([f["kind"] for f in found], ["repeated_failure"])
         self.assertIn("2 times", found[0]["text"])
 
+        # the same failure weeks later is a new finding, not one reported before
+        later = NOW + timedelta(days=25)
+        for n in (3, 4):
+            self.job_row(f"P-{n}:J1", "FAILED")
+            self.event("job_finished", later - timedelta(hours=5 - n), job_id=f"P-{n}:J1", error="model is not supported")
+        again = watch.findings(self.coordinator, later)
+        self.assertEqual([f["kind"] for f in again], ["repeated_failure"])
+        self.assertNotEqual(again[0]["key"], found[0]["key"])
+
     def test_a_blocked_run_whose_branch_moved_is_reported_again_as_ready_to_go_back_in(self):
         run_id = self.run_row("BLOCKED", NOW - timedelta(minutes=5), subject="enhancement")
         self.db.execute("UPDATE scenario_runs SET context_json = ? WHERE id = ?",

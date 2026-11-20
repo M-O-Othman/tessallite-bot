@@ -48,8 +48,17 @@ def running_on(db: sqlite3.Connection, machine_name: str) -> int:
     return int(row["n"])
 
 
+def operators_with_work(db: sqlite3.Connection) -> set[str]:
+    """Bots that hold a job not yet finished, running or still waiting for them (QUEUED).
+    Choosing a Bot for new work uses this: a job is QUEUED until the dispatcher starts it, so
+    counting only running jobs gives every change started in one pass to the same Bot."""
+    return {row[0] for row in db.execute(
+        "SELECT DISTINCT operator FROM jobs WHERE operator IS NOT NULL AND state IN ('QUEUED', 'RUNNING')")}
+
+
 def operator_busy(db: sqlite3.Connection, operator: str | None, job_id: str) -> bool:
-    """The Bot already works another job: one Bot, one task at a time."""
+    """The Bot already works another job: one Bot, one task at a time (the dispatcher's gate;
+    a Bot's own waiting jobs must not block each other, so only running jobs count here)."""
     return bool(operator) and db.execute(
         "SELECT 1 FROM jobs WHERE operator = ? AND state = 'RUNNING' AND id != ? LIMIT 1",
         (operator, job_id)).fetchone() is not None

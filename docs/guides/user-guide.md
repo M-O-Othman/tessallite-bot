@@ -205,7 +205,8 @@ starts them by itself (`change_requests.queue` and `advance`):
 - in the order given, one per track at a time: the next change of a track starts only after the
   previous one is merged (its run in the routine is Done). Changes without a track have one each;
 - never more at once than the routine's `max_fixers` (every fixer Bot when it is not set), and
-  only when a fixer Bot is free, so the machines are not overloaded;
+  only when a fixer Bot is free (one with no job running or waiting for it), so lanes started
+  together go to different Bots and the machines are not overloaded;
 - each branch is made from the integration branch as it is when its change starts, so it
   includes everything merged before it;
 - only while the routine is switched on: switch it off to stop new starts.
@@ -584,7 +585,10 @@ plan's card updates itself.
 Staff reads the records for problems in running work: a routine run that is blocked, or has
 waited for you for over an hour; a job past its harness's time limit; the same failure repeated;
 a machine that did not answer. Each problem is posted once, with what the Chief proposes (a
-choice comes as a question card); the
+choice comes as a question card); a repeated failure is posted again when it comes back on a
+later day. A failed job's error ends with the tool's own last message, so a review tool that is
+signed out says so ("Not logged in"); the Chief then asks you to sign in again, and the reviews
+wait for it (see the VM 1 README, "Sign in"). The
 watch posts nothing when nothing is wrong. A blocked run whose branch has received new commits
 since it was blocked is posted again, with a card to add the branch to the routine again.
 Anything the Chief proposes in reply to the watch waits for your button, even when the report

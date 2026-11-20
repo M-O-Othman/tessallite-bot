@@ -597,6 +597,10 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
                     "the agent produced no output; an empty result is not an approval "
                     "or a completed review"
                 )
+                # the tool's own last line says why ("Not logged in ..."): the owner needs it
+                said = [line.strip() for line in (run.stderr or run.stdout or "").splitlines() if line.strip()]
+                if said:
+                    result["error"] += f" (its last message: {said[-1][:300]})"
                 result["finished_utc"] = _now()
                 return result
 

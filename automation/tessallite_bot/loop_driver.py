@@ -37,7 +37,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from . import (change_requests, chief_merge, conversation, events, harness_limits, loop_adapters, loop_git, loop_questions,
+from . import (change_requests, chief_merge, conversation, events, fleet, harness_limits, loop_adapters, loop_git, loop_questions,
                merge_batch, merge_owner, roles, scenario_runs, service_state, task_ledger, team_names)
 from .models import ConfigError
 from .tool_registry import ADAPTER_OUTCOMES
@@ -89,13 +89,12 @@ class LoopDriver:
         return changed
 
     def busy_bots(self) -> set[str]:
-        """Bots with a task now: one in this loop, or any job running for them (from the
+        """Bots with a task now: one in this loop, or any job running or waiting for them (from the
         conversation, a saved plan, another routine).  One Bot works one task at a time."""
         with self._mutex:
             busy = {t["bot"] for t in self._inflight.values() if t.get("bot")}
         with self.coordinator._lock:
-            busy |= {row[0] for row in self.coordinator.db.execute(
-                "SELECT DISTINCT operator FROM jobs WHERE operator IS NOT NULL AND state = 'RUNNING'")}
+            busy |= fleet.operators_with_work(self.coordinator.db)
         return busy
 
     def reassign(self, leaving: str, plans: dict[str, str]) -> None:

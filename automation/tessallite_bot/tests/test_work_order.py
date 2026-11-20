@@ -127,10 +127,20 @@ class TestChangeRequest(LoopCase):
             _git("fetch", "origin", cwd=repo)
             return loop_git.remote_sha(str(repo), branch)
 
+        def start_plan(coordinator, project, text, job):
+            """Records the plan's job as the coordinator does: QUEUED until the dispatcher runs it."""
+            sent.append(job)
+            plan = f"P-{len(sent)}"
+            db.execute("INSERT INTO plans (id, revision, raw_plan_path, state, created_utc) "
+                       "VALUES (?, 1, 'x', 'RUNNING', 'now')", (plan,))
+            db.execute("INSERT INTO jobs (id, plan_id, machine, agent, branch, mode, depends_on_json, state, operator) "
+                       "VALUES (?, ?, 'localtest', 'fakeagent', ?, 'code', '[]', 'QUEUED', ?)",
+                       (f"{plan}:J1", plan, job["branch"], job["operator"]))
+            return plan
+
         with mock.patch.object(type(self.coordinator.config), "repository", lambda _self, name: repository), \
                 mock.patch.object(loop_git, "local_checkout", lambda config, project: str(repo)), \
-                mock.patch.object(loop_adapters, "_start_plan",
-                                  lambda coordinator, project, text, job: sent.append(job) or f"P-{len(sent)}"):
+                mock.patch.object(loop_adapters, "_start_plan", start_plan):
             # a lane started by hand before the queue: listed with its track, it holds that track
             change_requests.start(self.coordinator, "default", "Lane one", branch="lane/a1", routine="loop")
             queued = change_requests.queue(self.coordinator, "default", [
@@ -152,6 +162,7 @@ class TestChangeRequest(LoopCase):
             first = task_of("lane/a1")
             task_ledger.change(db, first["id"], state="COMPLETED", outcome="pushed", completion="Pushed",
                                evidence={"plan": "P-1"})
+            db.execute("UPDATE jobs SET state = 'DONE' WHERE id = 'P-1:J1'")
             run = scenario_runs.enqueue(self.coordinator, "loop", "default", "lane/a1", sha="a" * 40)
             db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (run["id"],))
             db.commit()
@@ -172,3 +183,7 @@ class TestChangeRequest(LoopCase):
             self.assertEqual(tip("lane/a2"), tip("loop-integration"))
             self.assertNotEqual(tip("lane/b1"), tip("loop-integration"))
         self.assertEqual([job["branch"] for job in sent], ["lane/a1", "lane/b1", "lane/a2"])
+        # a fixer whose job still waits to start is taken: lanes started together go to different Bots
+        first, second, third = (job["operator"] for job in sent)
+        self.assertNotEqual(first, second)
+        self.assertEqual(third, first)       # lane/a1's Bot finished; lane/b1's is still on its job

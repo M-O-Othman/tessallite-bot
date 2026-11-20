@@ -50,6 +50,7 @@ transient_agent_errors = [
   "timeout waiting for chatgpt response",       # no answer within --answer-timeout
   "could not select model",                     # the ChatGPT page did not offer its model menu
   "failed to connect to browser",               # the review browser did not start in time
+  "not logged in",                              # the review browser's sign-in ended: waits for the owner to sign in
 ]
 transient_scan_lines = 12
 # A provider error that says when to try again ("... try again at Nov 2nd, 2026 6:04 AM.") holds

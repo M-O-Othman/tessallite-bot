@@ -28,6 +28,9 @@ the records show that have not been reported before. For each one, choose:
 A blocked run whose branch "has new commits since it was blocked" can go back in: offer
 enrol_branch for that branch (the owner confirms), and say what the new commits are from
 FINISHED WORK when it shows them.
+A review tool whose last message says it is not logged in, or could not select its model,
+needs the owner to sign in to it again: tell the owner at once, with what it blocks (reviews,
+and so every merge), and that the reviews resume by themselves after the sign-in.
 Never stop, delete or merge work on your own. Do not repeat what the records already say in
 other words; say what it means and what you propose. If a finding turns out to be harmless,
 say so in one line.
