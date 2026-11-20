@@ -160,7 +160,7 @@ function card({branch, track, stage, tone, line, bot, since:at, counts, reviews,
   row.appendChild(head);
   if(line){ const said=el('p','live-card-line',line); said.title=line; row.appendChild(said); }
   const meta=el('div','live-card-meta');
-  const bits=[bot, at?duration(since(at)):'', reviews?reviews+' review'+(reviews===1?'':'s'):''].filter(Boolean);
+  const bits=[bot, at?'elapsed: '+duration(since(at)):'', reviews?reviews+' review'+(reviews===1?'':'s'):''].filter(Boolean);
   meta.appendChild(el('span','',bits.join(' · ')));
   if(counts){ const chips=el('span','live-card-findings'); chips.innerHTML=findings(counts); meta.appendChild(chips); }
   if(bits.length||counts) row.appendChild(meta);
@@ -220,7 +220,7 @@ function renderAttention(data) {
   for(const p of paused){
     const row=el('div','live-item urgency');
     row.appendChild(el('strong','',p.text));
-    if(p.since) row.appendChild(el('span','live-item-meta','since '+duration(since(p.since))+' ago'));
+    if(p.since) row.appendChild(el('span','live-item-meta','elapsed: '+duration(since(p.since))));
     box.appendChild(row);
   }
   for(const entry of stuck.slice(0,5)) box.appendChild(loopRow(entry,true));
@@ -235,7 +235,7 @@ function renderAttention(data) {
     const why=el('p','',sentence(a.reason||'',220));
     why.title=a.reason||'';
     row.appendChild(why);
-    if(a.job?.last_event?.utc) row.appendChild(el('span','live-item-meta',duration(since(a.job.last_event.utc))+' ago'));
+    if(a.job?.last_event?.utc) row.appendChild(el('span','live-item-meta','last activity, elapsed: '+duration(since(a.job.last_event.utc))));
     box.appendChild(row);
   }
   for(const item of machines.slice(0,3)){

@@ -200,7 +200,8 @@ adds and updates; it never deletes anything, and running work is unaffected.
   Making, In review, Fixing, Merging, Merged), each with its lane count; a station with work
   under way has a moving halo. Under the line the Chief of Staff and every member at work have a
   card: a coloured ring (green making, blue reviewing, gold fixing or coordinating), the lane id
-  and the time in the step. Idle members share one row. **Open the fleet board** shows the whole
+  and the time in the step as one chip, elapsed: HH:MM (every elapsed time in the pages uses
+  this format). Idle members share one row. **Open the fleet board** shows the whole
   map: a status strip with the counts, each lane as a token at its station (the next four queued
   lanes, the four latest merges, the latest review findings on each token, dashed while a lane
   waits for its turn) and the whole crew under the line, each member at work joined to its lane

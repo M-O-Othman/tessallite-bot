@@ -12,6 +12,7 @@
 
 import { pictureUrl, runtimeLine } from './avatars.js';
 import { esc } from './common.js';
+import { duration, findings, nameParts, since } from './task-board.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const STAGES = [
@@ -25,18 +26,9 @@ const TONE = { implement: 'making', fix: 'fixing', review: 'review', merge: 'mer
 const SHOWN = { queued: 4, merged: 4 };   // the next lanes and the latest merges; the rest is counted
 const drawn = new WeakMap();
 
-// "lane/L07-privileged-role-resolution" -> {id: "L07", title: "privileged role resolution"}
-export function laneName(branch) {
-  const tail = String(branch || '').split('/').pop();
-  const m = tail.match(/^([A-Za-z]+-?\d+)-(.+)$/);
-  return m ? { id: m[1].toUpperCase(), title: m[2].replace(/-/g, ' ') } : { id: tail, title: '' };
-}
-
-function since(utc) {
-  if (!utc) return '';
-  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(utc)) / 60000));
-  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
-}
+// one chip per elapsed time: "elapsed: HH:MM", ticking in place (see the interval at the end)
+const elapsed = (utc) => `elapsed: ${duration(since(utc))}`;
+const timer = (utc) => `<span class="fleet-timer" data-since="${esc(utc)}">${elapsed(utc)}</span>`;
 
 // every lane once, in its stage: the change queue first, then the routine's branches
 export function lanes(data) {
@@ -89,34 +81,27 @@ function portrait(member) {
 }
 
 function crewMember(member, now, linked) {
-  const lane = now.branch ? laneName(now.branch) : null;
+  const lane = now.branch ? nameParts(now.branch)[0] : null;
   const runtime = member.reviewer ? 'web GPT · Extra High' : runtimeLine(member);
   const cls = now.working ? `is-working tone-${now.tone}` : member.machine_reachable === false ? 'is-down' : 'is-idle';
   return `<div class="fleet-crew-member ${cls}${member.chief ? ' is-chief' : ''}" data-member="${esc(member.id)}"
       ${linked && now.working && now.branch ? `data-target="${esc(now.branch)}"` : ''} title="${esc((member.label || member.name) + ' · ' + runtime)}">
     ${portrait(member)}
     <strong>${esc(member.label || member.name)}</strong>
-    <span class="fleet-doing">${esc(now.verb)}${lane ? ` <b>${esc(lane.id)}</b>` : ''}</span>
-    ${now.since ? `<span class="fleet-timer" data-since="${esc(now.since)}">${since(now.since)}</span>` : ''}
+    <span class="fleet-doing">${esc(now.verb)}${lane ? ` <b>${esc(lane)}</b>` : ''}</span>
+    ${now.since ? timer(now.since) : ''}
   </div>`;
 }
 
-function findings(counts) {
-  if (!counts) return '';
-  const parts = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].filter(k => counts[k]).map(k =>
-    `<span class="fleet-sev is-${k.toLowerCase()}" title="${counts[k]} ${k}">${counts[k]}${k[0]}</span>`);
-  return parts.length ? `<span class="fleet-findings">${parts.join('')}</span>` : '<span class="fleet-findings is-clean">clean</span>';
-}
-
 function token(lane) {
-  const name = laneName(lane.branch);
+  const [id, title] = nameParts(lane.branch);
   const live = LIVE.has(lane.stage) && !lane.waiting;
   return `<div class="fleet-token${live ? ' is-live' : ''}${lane.waiting ? ' is-waiting' : ''}${lane.integration ? ' is-integration' : ''}"
       data-lane="${esc(lane.branch)}" title="${esc(lane.branch + (lane.line ? ': ' + lane.line : lane.waiting ? ': waiting for its turn' : ''))}">
-    <div class="fleet-token-head"><b>${esc(lane.integration ? 'INT' : name.id)}</b>
-      ${lane.since && lane.stage !== 'queued' ? `<span class="fleet-timer" data-since="${esc(lane.since)}">${since(lane.since)}</span>` : ''}</div>
-    <div class="fleet-token-title">${esc(lane.integration ? lane.branch : name.title || lane.branch)}</div>
-    ${lane.findings ? findings(lane.findings) : lane.waiting ? '<span class="fleet-token-note">waiting</span>' : ''}
+    <div class="fleet-token-head"><b>${esc(lane.integration ? 'INT' : id)}</b></div>
+    <div class="fleet-token-title">${esc(lane.integration ? lane.branch : title || lane.branch)}</div>
+    <div class="fleet-token-foot">${lane.since && lane.stage !== 'queued' ? timer(lane.since) : ''}
+      ${lane.findings ? `<span class="fleet-findings">${findings(lane.findings)}</span>` : lane.waiting ? '<span class="fleet-token-note">waiting</span>' : ''}</div>
   </div>`;
 }
 
@@ -225,5 +210,5 @@ export function renderFleet(container, data, chief, options = {}) {
 
 // elapsed times move every half minute without redrawing anything
 setInterval(() => {
-  for (const node of document.querySelectorAll('.fleet [data-since]')) node.textContent = since(node.dataset.since);
+  for (const node of document.querySelectorAll('.fleet [data-since]')) node.textContent = elapsed(node.dataset.since);
 }, 30000);

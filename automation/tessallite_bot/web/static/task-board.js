@@ -15,11 +15,11 @@ const WORDS = { done: 'done', running: 'running now', waiting: 'waiting to start
   failed: 'did not finish', none: 'not part of this task' };
 const REFRESH_MS = 10000;
 
+// one format for every elapsed time in the pages: HH:MM (owner, 20 Nov 2026)
 export function duration(minutes) {
   if (minutes === undefined || minutes === null) return '';
-  if (minutes < 1) return '<1m';
-  const m = Math.round(minutes);
-  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`;
+  const m = Math.max(0, Math.round(minutes));
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 }
 export const since = (utc) => (utc ? (Date.now() - new Date(utc).getTime()) / 60000 : null);
 const clock = (utc) => (utc ? new Date(utc).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
