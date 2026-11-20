@@ -6,7 +6,7 @@
 |---|---|---|
 | `~/.config/tessallite-bot/config.toml` | the live configuration: machines, harnesses, projects, Bots, Chief of Staff, tools, routines | no |
 | `~/.config/tessallite-bot/.env` | the web token (`TESSALLITE_BOT_WEB_TOKEN`) | no |
-| `~/.config/tessallite-bot/bot-avatars/` | uploaded pictures, `<id>.png` or `<id>.jpg` | no |
+| `~/.config/tessallite-bot/bot-avatars/` | uploaded pictures, `<id>.png` or `<id>.jpg`; harness pictures in `harnesses/` | no |
 | `~/.local/share/tessallite-bot/state.sqlite3` | all records (below) | no |
 | `~/.local/share/tessallite-bot/plans/<plan>/` | workplan text, amendments, job instructions, logs, results, review reports | no |
 | `~/.local/share/tessallite-bot/backups/` | the configuration before each save | no |

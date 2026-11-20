@@ -8,7 +8,8 @@
 import { api, badge, el, esc, getToken, initTheme, setToken, shortTime } from './common.js';
 import { renderHelper } from './helper.js';
 import { showRoles } from './roles-page.js';
-import { collect, formHtml as fieldsHtml, notice } from './settings-form.js';
+import { avatarControls, collect, formHtml as fieldsHtml, notice } from './settings-form.js';
+import { botAvatarMarkup, hydrateBotAvatars } from './avatars.js';
 import { renderContent, renderLimits, renderLimitsShown, renderRoutines, renderService, renderTracks } from './setup-pages.js';
 
 const nav = document.getElementById('settingsNav');
@@ -153,6 +154,12 @@ function renderCollection(section, container, openName) {
       </div>${section.preview === 'command' ? commandPreview(section, values) : ''}<div data-form></div><div class="notice" data-msg hidden></div></div>`);
     const formBox = entry.querySelector('[data-form]');
     const msg = entry.querySelector('[data-msg]');
+    if (section.table === 'agents') {   // a harness's picture: shown for it where no Bot stands, as the GPT reviewer
+      const head = entry.querySelector('.entry-head > div');
+      head.insertAdjacentHTML('afterbegin', `<span class="entry-picture">${botAvatarMarkup(name, null, name, 'harnesses')}</span>`);
+      avatarControls(entry.querySelector('.entry-head > .actions'), entry, name, 'harnesses');
+      hydrateBotAvatars(entry);
+    }
     const openForm = () => {
       if (formBox.innerHTML) { formBox.innerHTML = ''; return; }
       if (section.helper) {

@@ -3,7 +3,7 @@
 // from data/settings_pages.toml through /api/settings; the server validates every save.
 
 import { esc, headers } from './common.js';
-import { hydrateBotAvatars, invalidateBotAvatar } from './avatars.js';
+import { hydrateBotAvatars, invalidatePicture } from './avatars.js';
 
 function optionsFor(spec, options) {
   if (spec.options) return spec.options;
@@ -87,8 +87,9 @@ export function notice(box, ok, message) {
   box.textContent = message;
 }
 
-// Upload and remove a PNG or JPG picture through the authenticated API (Bots and the Chief of Staff).
-export function avatarControls(actions, scope, id) {
+// Upload and remove a PNG or JPG picture through the authenticated API: kind 'bots' (Bots and the
+// Chief of Staff) or 'harnesses'.
+export function avatarControls(actions, scope, id, kind = 'bots') {
   const label=document.createElement('label');
   label.className='bot-avatar-upload';
   label.textContent='Upload picture';
@@ -102,7 +103,7 @@ export function avatarControls(actions, scope, id) {
   actions.insertBefore(remove,label.nextSibling);
   const msg=scope.querySelector('[data-msg]');
   const refresh=()=>{
-    invalidateBotAvatar(id);
+    invalidatePicture(kind, id);
     scope.querySelector('.bot-avatar-image')?.remove();
     hydrateBotAvatars(scope);
   };
@@ -112,7 +113,7 @@ export function avatarControls(actions, scope, id) {
     if(!['image/png','image/jpeg'].includes(file.type)||file.size>2*1024*1024){notice(msg,false,'Choose a PNG or JPG file no larger than 2 MB.');input.value='';return;}
     label.style.opacity='.6';
     try{
-      const response=await fetch('/api/bots/'+encodeURIComponent(id)+'/avatar',{
+      const response=await fetch('/api/'+kind+'/'+encodeURIComponent(id)+'/avatar',{
         method:'PUT',headers:headers({'Content-Type':file.type}),body:file
       });
       if(!response.ok){const payload=await response.json().catch(()=>({}));throw Error(payload.detail||'Upload failed');}
@@ -122,7 +123,7 @@ export function avatarControls(actions, scope, id) {
   });
   remove.addEventListener('click',async()=>{
     try {
-      const response=await fetch('/api/bots/'+encodeURIComponent(id)+'/avatar',{method:'DELETE',headers:headers()});
+      const response=await fetch('/api/'+kind+'/'+encodeURIComponent(id)+'/avatar',{method:'DELETE',headers:headers()});
       if(!response.ok)throw Error('Could not remove avatar');
       refresh();notice(msg,true,'Picture removed. Fallback symbol restored.');
     }catch(err){notice(msg,false,err.message);}

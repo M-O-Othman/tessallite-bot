@@ -121,6 +121,31 @@ instructions = "Review carefully"
             headers={**self.auth,"Content-Type":"image/png"}, content=valid_sample_png()).status_code, 404)
         self.assertEqual(self.client.get("/api/bots/..%2F..%2Fsecret/avatar", headers=self.auth).status_code, 404)
 
+    def test_harness_picture_has_its_own_store_and_goes_with_the_harness(self):
+        # the GPT reviewer has no Bot: the fleet board shows its harness's picture
+        source = self.coordinator.config.source
+        source.write_text(source.read_text(encoding="utf-8") + """
+[agents.gpt]
+command = "true"
+args = []
+prompt_via = "stdin"
+message_file = false
+""", encoding="utf-8")
+        self.coordinator.config = load_config(source)
+        url = "/api/harnesses/gpt/avatar"
+        image = valid_sample_png()
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.assertEqual(self.client.put("/api/harnesses/nonexistent/avatar", content=image,
+                                         headers={**self.auth, "Content-Type": "image/png"}).status_code, 404)
+        self.assertEqual(self.client.put(url, content=image, headers={**self.auth, "Content-Type": "image/png"}).status_code, 200)
+        self.assertEqual(self.client.get(url, headers=self.auth).content, image)
+        stored = source.parent / "bot-avatars" / "harnesses" / "gpt.png"
+        self.assertEqual(stored.read_bytes(), image)
+        self.assertEqual(self.client.get("/api/bots/gpt/avatar", headers=self.auth).status_code, 404)  # not a Bot's picture
+        deletion = self.client.delete("/api/settings/agents/gpt", headers=self.auth)
+        self.assertEqual(deletion.status_code, 200, deletion.text)
+        self.assertFalse(stored.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

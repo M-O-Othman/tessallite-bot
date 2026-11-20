@@ -143,6 +143,10 @@ adds and updates; it never deletes anything, and running work is unaffected.
   (PNG or JPEG, at most 2 MB and 2048 pixels per side). Pictures are stored privately outside
   the static web tree and served only through authenticated requests. Removing it restores
   the fallback symbol. A Bot keeps its avatar when tasks or harnesses change.
+* **Harness picture**: a harness that works without a Bot, such as the GPT review harness, is
+  shown on the fleet board with its harness's picture. Upload it under Setup, on the harness's
+  entry (Review browser, Review harnesses; or Team and machines, Coding harnesses), with
+  **Upload picture**. The same limits apply; deleting the harness deletes its picture.
 * **One Chief-of-Staff conversation** (centre): tell the Chief of Staff what needs doing,
   review its proposed workplan, and receive real task results. There are no separate Bot chats.
   The workspace shows human task titles and progress sentences by default, never database ids.

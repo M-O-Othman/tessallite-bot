@@ -10,7 +10,7 @@
 // The side panel shows the line's counts and who is at work, coloured by what each does;
 // the enlarged view shows the whole map with its lines.
 
-import { botAvatarUrl, runtimeLine } from './avatars.js';
+import { pictureUrl, runtimeLine } from './avatars.js';
 import { esc } from './common.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -79,9 +79,13 @@ function activity(member, all) {
   return { working: true, tone: TONE[job.purpose] || 'making', verb: VERB[job.purpose] || 'Working', branch, since: job.started_utc };
 }
 
-function portrait(id, name) {
+// a Bot or the Chief of Staff shows its own picture; a harness without a Bot (the GPT reviewer)
+// shows the harness's picture (Setup, its harness entry)
+function portrait(member) {
+  const name = member.reviewer ? 'G P T' : member.name;
   const initials = String(name || '?').split(/[\s·]+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase();
-  return `<span class="fleet-portrait" data-portrait="${esc(id)}"><span class="fleet-initials">${esc(initials)}</span></span>`;
+  const [kind, id] = member.configured || member.chief ? ['bots', member.id] : ['harnesses', member.preferred_harness || ''];
+  return `<span class="fleet-portrait" data-portrait="${esc(id)}" data-kind="${kind}"><span class="fleet-initials">${esc(initials)}</span></span>`;
 }
 
 function crewMember(member, now, linked) {
@@ -90,7 +94,7 @@ function crewMember(member, now, linked) {
   const cls = now.working ? `is-working tone-${now.tone}` : member.machine_reachable === false ? 'is-down' : 'is-idle';
   return `<div class="fleet-crew-member ${cls}${member.chief ? ' is-chief' : ''}" data-member="${esc(member.id)}"
       ${linked && now.working && now.branch ? `data-target="${esc(now.branch)}"` : ''} title="${esc((member.label || member.name) + ' · ' + runtime)}">
-    ${portrait(member.reviewer ? '' : member.id, member.reviewer ? 'G P T' : member.name)}
+    ${portrait(member)}
     <strong>${esc(member.label || member.name)}</strong>
     <span class="fleet-doing">${esc(now.verb)}${lane ? ` <b>${esc(lane.id)}</b>` : ''}</span>
     ${now.since ? `<span class="fleet-timer" data-since="${esc(now.since)}">${since(now.since)}</span>` : ''}
@@ -196,11 +200,11 @@ export function renderFleet(container, data, chief, options = {}) {
     <div class="fleet-map">${stations(all)}
       <div class="fleet-crew">${shown.map(m => crewMember(m, m.now, size === 'large')).join('')}</div>
       ${size === 'small' && resting.length ? `<div class="fleet-bench"><span>Idle</span>${resting.map(m =>
-        `<span title="${esc(m.label || m.name)}">${portrait(m.reviewer ? '' : m.id, m.reviewer ? 'G P T' : m.name)}${esc(m.label || m.name)}</span>`).join('')}</div>` : ''}
+        `<span title="${esc(m.label || m.name)}">${portrait(m)}${esc(m.label || m.name)}</span>`).join('')}</div>` : ''}
     </div></div>`;
   for (const node of container.querySelectorAll('[data-portrait]')) {
     if (!node.dataset.portrait) continue;
-    botAvatarUrl(node.dataset.portrait).then(url => {
+    pictureUrl(node.dataset.kind, node.dataset.portrait).then(url => {
       if (!url || !node.isConnected) return;
       const img = document.createElement('img');
       img.src = url;

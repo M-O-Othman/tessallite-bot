@@ -37,22 +37,26 @@ export function glyph(id, name) {
 import { headers, esc } from './common.js';
 const botImages = new Map();
 
-export async function botAvatarUrl(id) {
-  if (!id) return null;
-  if (!botImages.has(id)) {
-    botImages.set(id, fetch('/api/bots/' + encodeURIComponent(id) + '/avatar', {headers: headers()})
+// kind 'bots' (a Bot or the Chief of Staff) or 'harnesses' (for example the GPT review harness)
+export function pictureUrl(kind, id) {
+  if (!id) return Promise.resolve(null);
+  const key = kind + '/' + id;
+  if (!botImages.has(key)) {
+    botImages.set(key, fetch('/api/' + kind + '/' + encodeURIComponent(id) + '/avatar', {headers: headers()})
       .then(async (response) => response.ok && /^image\/(png|jpeg)\b/.test(response.headers.get('content-type') || '')
         ? URL.createObjectURL(await response.blob()) : null)
       .catch(() => null));
   }
-  return botImages.get(id);
+  return botImages.get(key);
 }
 
-export function invalidateBotAvatar(id) {
-  const previous = botImages.get(id);
-  botImages.delete(id);
+export function invalidatePicture(kind, id) {
+  const key = kind + '/' + id;
+  const previous = botImages.get(key);
+  botImages.delete(key);
   if (previous) previous.then((url) => { if (url) URL.revokeObjectURL(url); });
 }
+
 
 // Where a Chief of Staff or Bot runs, with which tool and model: "build-host · codex · model-x (high)".
 export function runtimeLine(who) {
@@ -61,14 +65,14 @@ export function runtimeLine(who) {
   return [who.machine || 'No machine', harness || 'No harness', model].filter(Boolean).join(' · ');
 }
 
-export function botAvatarMarkup(id, symbol, name) {
-  return '<span class="bot-avatar" data-bot-avatar-id="' + esc(id) + '">' + avatar(symbol, name) + '</span>';
+export function botAvatarMarkup(id, symbol, name, kind = 'bots') {
+  return '<span class="bot-avatar" data-bot-avatar-id="' + esc(id) + '" data-picture-kind="' + esc(kind) + '">' + avatar(symbol, name) + '</span>';
 }
 
 export function hydrateBotAvatars(container) {
   for (const node of container.querySelectorAll('[data-bot-avatar-id]')) {
     const id = node.getAttribute('data-bot-avatar-id');
-    botAvatarUrl(id).then((url) => {
+    pictureUrl(node.getAttribute('data-picture-kind') || 'bots', id).then((url) => {
       if (!url || !node.isConnected || node.querySelector('img')) return;
       const img = document.createElement('img');
       img.src = url;
