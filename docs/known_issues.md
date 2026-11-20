@@ -1,3 +1,12 @@
+## OPEN (2026-11-20): "merges into it are paused" is wrong for a routine that merges in batches
+
+- `data/narration.toml` `integration_trust:untrusted` says merges into the integration branch are
+  paused. With `merge_in_batches = true` (the VM 1 tessallite loop) ready branches still join the
+  batch until its integration review starts (`merge_batch.py`), so on 20 Nov L122, L24 and L05
+  merged after that line was posted for L04. The merges were correct; the sentence is not. The text
+  should say that the review covers every branch merged before it starts and later merges wait
+  for it, which holds with and without batches.
+
 ## FIXED (2026-11-20): the chat reloaded itself every 2.5 seconds after the portal update
 
 - Owner: "the chat middle panel keeps refreshing (scrolling up and down)". `web/static/chat.js`
