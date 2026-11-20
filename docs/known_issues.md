@@ -80,6 +80,12 @@
   hour). For that time the new page talks to the old API. Pages must tolerate a missing field
   (as above); a deploy that pulls only after the drain, or serves static files from the running
   commit, would close the gap.
+- The same gap reaches the data files the server reads on every use (`data/*.toml`). 20 Nov,
+  21:44-21:54: the old server (f541039) read the new `data/watch.toml`, whose limits had been
+  renamed, and the watch failed twice with `KeyError: 'repeated_window_hours'`
+  (`/root/.local/state/elkabeer/tessallite-bot.log`). No report was lost: the watch reported at
+  21:57 on the new code. Until the gap is closed, a change that renames a data key ships in two
+  deploys, or the deploy pulls after the drain.
 
 ## FIXED (2026-11-20): a restart waited for a job its own drain held back
 
