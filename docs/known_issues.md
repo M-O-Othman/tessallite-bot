@@ -1,3 +1,14 @@
+## FIXED (2026-11-20): a restart waited for a job its own drain held back
+
+- At 19:16 a drain for a restart onto 436de3a never finished: L05's review step had been
+  claimed at 19:11 and its GPT job was still QUEUED. The drain stops new jobs, and
+  `service_state.work_in_progress()` counted every step under way, so the restart waited for a
+  job that could not start.
+- Fixed: `LoopDriver.steps_to_finish()` counts only steps doing work in the service (a result
+  being read, a decision, a merge). A step that only waits for its plan's job is left to the
+  restart; `LoopDriver._recover()` takes it up again. Guard:
+  `test_a_restart_waits_for_running_work_then_is_recorded_once`. Tier: T1.
+
 ## FIXED (2026-11-20): GPT reviews failed for an hour and the owner was not told
 
 - From 17:58 every web GPT review on VM 1 failed within a minute: ChatGPT had signed the

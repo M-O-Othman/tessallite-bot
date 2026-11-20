@@ -125,7 +125,7 @@ def work_in_progress(coordinator: "Coordinator", loop: Any) -> dict[str, int]:
     """Jobs running on the machines, and routine steps under way in this service."""
     with coordinator._lock:
         jobs = coordinator.db.execute("SELECT COUNT(*) FROM jobs WHERE state = 'RUNNING'").fetchone()[0]
-    steps = len(getattr(loop, "_inflight", {}) or {})
+    steps = loop.steps_to_finish() if loop is not None else 0
     return {"jobs": int(jobs), "steps": steps}
 
 

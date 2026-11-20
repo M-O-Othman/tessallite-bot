@@ -46,7 +46,11 @@ class TestDrain(ServiceCase):
         service_state.apply(self.coordinator, "drain", "restart", by="test")
         loop._inflight[1] = {"scenario": "loop"}          # a routine step still under way
         self.assertFalse(service_state.ready_to_restart(self.coordinator, loop))
-        loop._inflight.clear()
+        loop._inflight[1] = {"scenario": "loop", "plan_id": "P-9", "future": object()}   # reading its result
+        self.assertFalse(service_state.ready_to_restart(self.coordinator, loop))
+        # a step whose job has not started: the drain holds the job, so waiting for it would never
+        # end; the step is taken up again after the restart (LoopDriver._recover)
+        loop._inflight[1] = {"scenario": "loop", "plan_id": "P-9"}
         self.assertTrue(service_state.ready_to_restart(self.coordinator, loop))
         self.assertIsNone(service_state.drain_mode(self.config), "the request is fulfilled")
         self.assertFalse(service_state.ready_to_restart(self.coordinator, loop))

@@ -88,6 +88,14 @@ class LoopDriver:
         changed += self._start_new()
         return changed
 
+    def steps_to_finish(self) -> int:
+        """Steps under way in this service that a restart would cut short (a drain waits for them).
+        A step that only waits for its plan's job is not one: a running job is counted by itself,
+        a job not started yet is held by the drain, and after the restart ``_recover`` takes the
+        step up again.  Counting it made a drain wait for a job the drain itself held back."""
+        with self._mutex:
+            return sum(1 for t in self._inflight.values() if "future" in t or not t.get("plan_id"))
+
     def busy_bots(self) -> set[str]:
         """Bots with a task now: one in this loop, or any job running or waiting for them (from the
         conversation, a saved plan, another routine).  One Bot works one task at a time."""
