@@ -107,3 +107,68 @@ class TestChangeRequest(LoopCase):
         task = task_ledger.get(self.coordinator.db, started["task"])
         self.assertEqual((task["state"], enrolled), ("COMPLETED", [("loop", started["branch"])]))
         self.assertEqual(task["steps"][0]["step"], "apply changes")
+
+    def test_queued_changes_start_in_turn_one_per_track_within_the_cap_from_the_current_integration(self):
+        """Owner, 20 Nov 2026: the whole lane list at once; lanes of one track never overlap."""
+        from tessallite_bot import routines
+
+        repo, _ = git_origin(self.tmp)
+        _git("checkout", "-B", "loop-integration", "main", cwd=repo)
+        _git("push", "origin", "loop-integration", cwd=repo)
+        real = self.coordinator.config.repository("default")
+        repository = SimpleNamespace(name=real.name, protected_branches=("main",), base_branch="main", instructions="")
+        sent = []
+        db = self.coordinator.db
+
+        def task_of(branch):
+            return next(t for t in change_requests._change_tasks(self.coordinator, "default") if t["branch"] == branch)
+
+        def tip(branch):
+            _git("fetch", "origin", cwd=repo)
+            return loop_git.remote_sha(str(repo), branch)
+
+        with mock.patch.object(type(self.coordinator.config), "repository", lambda _self, name: repository), \
+                mock.patch.object(loop_git, "local_checkout", lambda config, project: str(repo)), \
+                mock.patch.object(loop_adapters, "_start_plan",
+                                  lambda coordinator, project, text, job: sent.append(job) or f"P-{len(sent)}"):
+            # a lane started by hand before the queue: listed with its track, it holds that track
+            change_requests.start(self.coordinator, "default", "Lane one", branch="lane/a1", routine="loop")
+            queued = change_requests.queue(self.coordinator, "default", [
+                {"branch": "lane/a1", "change": "Lane one", "track": "A"},
+                {"branch": "lane/a2", "change": "Lane two", "track": "A"},
+                {"branch": "lane/b1", "change": "Lane three", "track": "B"},
+                {"branch": "lane/c1", "change": "Lane four", "track": "C"},
+            ], routine="loop")
+            self.assertEqual((queued["queued"], queued["attached"], queued["cap"]),
+                             (["lane/a2", "lane/b1", "lane/c1"], ["lane/a1"], 2))   # two fixer Bots
+
+            # cap 2 with lane/a1 being made: one more starts; track A is held, so track B
+            self.assertEqual(change_requests.advance(self.coordinator), 1)
+            self.assertEqual([task_of(b)["state"] for b in ("lane/a2", "lane/b1", "lane/c1")],
+                             ["QUEUED", "RUNNING", "QUEUED"])
+            self.assertEqual(change_requests.advance(self.coordinator), 0)      # the cap is reached
+
+            # lane/a1 is pushed and merged; integration moved on since the queue was recorded
+            first = task_of("lane/a1")
+            task_ledger.change(db, first["id"], state="COMPLETED", outcome="pushed", completion="Pushed",
+                               evidence={"plan": "P-1"})
+            run = scenario_runs.enqueue(self.coordinator, "loop", "default", "lane/a1", sha="a" * 40)
+            db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (run["id"],))
+            db.commit()
+            (repo / "merged.txt").write_text("lane one\n")
+            _git("add", ".", cwd=repo)
+            _git("commit", "-m", "merge lane one", cwd=repo)
+            _git("push", "origin", "HEAD:loop-integration", cwd=repo)
+
+            routines.switch(self.coordinator, "loop", False)
+            db.commit()
+            self.assertEqual(change_requests.advance(self.coordinator), 0)      # switched off: nothing starts
+            routines.switch(self.coordinator, "loop", True)
+            db.commit()
+
+            # track A is free again: its next lane starts before lane/c1, from integration as it is now
+            self.assertEqual(change_requests.advance(self.coordinator), 1)
+            self.assertEqual([task_of(b)["state"] for b in ("lane/a2", "lane/c1")], ["RUNNING", "QUEUED"])
+            self.assertEqual(tip("lane/a2"), tip("loop-integration"))
+            self.assertNotEqual(tip("lane/b1"), tip("loop-integration"))
+        self.assertEqual([job["branch"] for job in sent], ["lane/a1", "lane/b1", "lane/a2"])

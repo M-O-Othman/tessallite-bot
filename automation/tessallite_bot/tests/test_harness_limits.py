@@ -11,7 +11,7 @@ from tessallite_bot import harness_limits, loop_adapters, loop_driver, scenario_
 from tessallite_bot.models import AgentContext
 from tessallite_bot.tests.test_loop import SHA, LoopCase
 
-USAGE_LIMIT = "ERROR: You've hit your usage limit. Upgrade to Pro, or try again at Nov 2nd, 2026 6:04 AM."
+USAGE_LIMIT = "ERROR: You've hit your usage limit. Upgrade to Pro, or try again at Nov 2nd, 2099 6:04 AM."
 
 
 def _context(folder: Path, mode: str = "read"):
@@ -48,7 +48,7 @@ class TestChiefOfStaff(HarnessCase):
             agent, run = harness_limits.run_chief(self.coordinator.config, _context(self.tmp), str(self.tmp))
             self.assertEqual((agent.name, run.message), ("fakeagent", "answer"))
             limit = harness_limits.limited(self.coordinator.config, harness_limits.CONTROLLER, "fakeplanner")
-            self.assertEqual(datetime.fromisoformat(limit["until"]).year, 2026, "held until the provider's time")
+            self.assertEqual(datetime.fromisoformat(limit["until"]).year, 2099, "held until the provider's time")
             calls.clear()
             harness_limits.run_chief(self.coordinator.config, _context(self.tmp), str(self.tmp))
         self.assertEqual(calls, ["fakeagent"], "the limited harness is not asked again")

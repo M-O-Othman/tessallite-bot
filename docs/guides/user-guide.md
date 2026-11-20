@@ -197,6 +197,24 @@ like any other. Commands to the Chief of Staff (stop the loop, retry, assign a B
 routine) are not tasks. The new branch is named by `change_branch` in
 `data/loop_prompts.toml`.
 
+**Many changes at once: the queue.** Give the Chief of Staff the whole list ("queue lanes L05 to
+L43 of the plan, by track"): it shows them as one card (**Queue**, **Discard**), each with its
+branch and track. After **Queue**, each change waits in the Tasks list as QUEUED and the loop
+starts them by itself (`change_requests.queue` and `advance`):
+
+- in the order given, one per track at a time: the next change of a track starts only after the
+  previous one is merged (its run in the routine is Done). Changes without a track have one each;
+- never more at once than the routine's `max_fixers` (every fixer Bot when it is not set), and
+  only when a fixer Bot is free, so the machines are not overloaded;
+- each branch is made from the integration branch as it is when its change starts, so it
+  includes everything merged before it;
+- only while the routine is switched on: switch it off to stop new starts.
+
+A branch already started by hand can be listed with its track; it keeps its task and holds the
+track. A change that fails, or whose run is blocked, keeps holding its track, so the later
+changes of that track wait until it is dealt with. A change that could not start (for example
+its branch already exists) is marked blocked with the reason; queue it again to retry it.
+
 ## 1c. The automation loop (scenarios)
 
 A routine (scenario) is a flow you configure: each step gives one task to a tool or the

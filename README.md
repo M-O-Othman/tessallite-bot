@@ -34,7 +34,8 @@ before and after, and nothing is saved until you press Save (`settings_change.py
 Work is done in tasks: an instruction given to one agent, with optional context (repository,
 branch, commits, review findings). The loop assigns them; one Bot works one task at a time. A
 change you ask for ("add a button") is a task on a new branch that then enters its routine
-(`change_requests.py`).
+(`change_requests.py`). A list of changes can be queued at once: the loop starts them in turn,
+one per track and within the routine's fixer limit.
 
 ## Quick start
 

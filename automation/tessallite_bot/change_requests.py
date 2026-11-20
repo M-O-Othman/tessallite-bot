@@ -6,20 +6,27 @@ test it by the project rules, commit and push to the new branch) and records the
 ledger.  ``follow`` runs on every loop pass: once the Bot's job has ended, a pushed branch is
 enrolled in the routine as its next task, and the task is closed either way.  Commands to the
 Chief of Staff (stop, retry, assign) are not tasks; they never come here.
+
+``queue`` records a list of changes the owner gives at once (owner, 20 Nov 2026: "add the
+entire lane list ... so that we do not need to add it lane by lane"); ``advance`` starts them
+on the loop's passes, in order, one per track at a time and at most the routine's fixer cap at
+once, each from the integration branch as it is when the change starts.
 """
 from __future__ import annotations
 
 import re
+import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, fleet, harness_limits, loop_adapters, loop_enrol, loop_git, roles, task_ledger
+from . import (conversation, fleet, harness_limits, loop_adapters, loop_enrol, loop_git, roles, routines,
+               scenario_runs, task_ledger)
 from .models import ConfigError
 
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["start", "follow"]
+__all__ = ["start", "follow", "queue", "advance"]
 
 SOURCE = "change"
 FINISHED = {"DONE", "FAILED", "BLOCKED", "STOPPED"}
@@ -42,21 +49,29 @@ def _branch_name(change: str) -> str:
                                        date=datetime.now(timezone.utc).strftime("%Y%m%d"))
 
 
+def _fixers(coordinator: "Coordinator", project: str) -> list[str]:
+    config = coordinator.config
+    return [name for name, op in sorted(config.operators.items())
+            if roles.can_fix(config, op) and op.machine in config.machines
+            and config.machines[op.machine].enabled and config.checkout(config.machines[op.machine], project)]
+
+
+def _free_fixers(coordinator: "Coordinator", fixers: list[str]) -> list[str]:
+    with coordinator._lock:
+        return [name for name in fixers if not fleet.operator_busy(coordinator.db, name, "")]
+
+
 def _bot(coordinator: "Coordinator", project: str) -> str:
     """A fixer Bot for the change: one without a task now first, then any that may fix."""
-    config = coordinator.config
-    fixers = [name for name, op in sorted(config.operators.items())
-              if roles.can_fix(config, op) and op.machine in config.machines
-              and config.machines[op.machine].enabled and config.checkout(config.machines[op.machine], project)]
+    fixers = _fixers(coordinator, project)
     if not fixers:
         raise ConfigError(f"no fixer Bot can work on {project}")
-    with coordinator._lock:
-        free = [name for name in fixers if not fleet.operator_busy(coordinator.db, name, "")]
-    return (free or fixers)[0]   # a busy Bot's job waits until its current task ends
+    return (_free_fixers(coordinator, fixers) or fixers)[0]   # a busy Bot's job waits for its current task
 
 
 def start(coordinator: "Coordinator", project: str, change: str, *, branch: str | None = None,
-          routine: str | None = None) -> dict[str, Any]:
+          routine: str | None = None, task_id: str | None = None) -> dict[str, Any]:
+    """Start a change now; ``task_id`` is a queued change task (``queue``) that starts with it."""
     change = change.strip()
     if not change:
         raise ConfigError("say what should change")
@@ -80,13 +95,20 @@ def start(coordinator: "Coordinator", project: str, change: str, *, branch: str 
                "commits": {"start_sha": created["sha"]}, "change": {"change_request": change},
                "routine": scenario.name if scenario else None}
     with coordinator._lock:
-        task = task_ledger.create(
-            coordinator.db, title=change[:200], project=project, owner=coordinator.config.chief.display_name,
-            source_type="bot", source_key=f"{SOURCE}:{plan_id}", trigger_type="manual", branch=name,
-            executor=operator.display_name, instruction=change, assignee=bot, context=context,
-            next_action="Waiting for the change to be pushed")
-        task_ledger.change(coordinator.db, task["id"], state="RUNNING", progress=f"{operator.display_name} is on it",
-                           actor="Chief of Staff")
+        if task_id:
+            task = task_ledger.get(coordinator.db, task_id)
+            task_ledger.set_context(coordinator.db, task_id, {**context, "queue": task["context"].get("queue")})
+            task_ledger.change(coordinator.db, task_id, state="RUNNING", executor=operator.display_name,
+                               progress=f"{operator.display_name} is on it",
+                               next_action="Waiting for the change to be pushed", actor="Chief of Staff")
+        else:
+            task = task_ledger.create(
+                coordinator.db, title=change[:200], project=project, owner=coordinator.config.chief.display_name,
+                source_type="bot", source_key=f"{SOURCE}:{plan_id}", trigger_type="manual", branch=name,
+                executor=operator.display_name, instruction=change, assignee=bot, context=context,
+                next_action="Waiting for the change to be pushed")
+            task_ledger.change(coordinator.db, task["id"], state="RUNNING",
+                               progress=f"{operator.display_name} is on it", actor="Chief of Staff")
         coordinator.db.commit()
     return {"task": task["id"], "branch": name, "source": source, "bot": operator.display_name,
             "plan": plan_id, "routine": context["routine"]}
@@ -134,3 +156,142 @@ def follow(coordinator: "Coordinator") -> int:
             coordinator.db.commit()
         closed += 1
     return closed
+
+
+# -- the queue: many changes given at once, started in turn ------------------------------------
+
+QUEUE = f"{SOURCE}:queue"
+HOLDING_RUN = {"QUEUED", "RUNNING", "PAUSED", "BLOCKED", "FAILED", "STOPPED"}   # not merged yet
+
+
+def _change_tasks(coordinator: "Coordinator", project: str | None = None) -> list[dict[str, Any]]:
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT id FROM work_tasks WHERE source_key LIKE ? AND state != 'CANCELLED'"
+            + (" AND project = ?" if project else "") + " ORDER BY created_utc",
+            (f"{SOURCE}:%", project) if project else (f"{SOURCE}:%",)).fetchall()
+        return [task_ledger.get(coordinator.db, task_id) for (task_id,) in rows]
+
+
+def queue(coordinator: "Coordinator", project: str, items: list[dict[str, Any]],
+          routine: str | None = None) -> dict[str, Any]:
+    """Record changes to start in turn: each item is {"branch", "change", "track"}.
+
+    Items start in the order given, one per track at a time; an item without a track has a
+    track of its own.  A branch that already has a change task keeps it and takes the queue
+    facts, so a lane started by hand holds its track.  A queued or blocked-before-start item is
+    queued again with the new facts."""
+    from .branches import sanitize_ref
+
+    scenario = _routine(coordinator, project, routine)
+    if scenario is None:
+        raise ConfigError("a queue needs the routine its branches enter; name the routine")
+    seen, entries = set(), []
+    for order, item in enumerate(items):
+        branch = str(item.get("branch") or "").strip()
+        change = str(item.get("change") or "").strip()
+        if not branch or not change:
+            raise ConfigError(f"item {order + 1} needs a branch and the change")
+        if sanitize_ref(branch) != branch:
+            raise ConfigError(f"{branch!r} is not a valid branch name")
+        if branch in seen:
+            raise ConfigError(f"branch {branch!r} is listed twice")
+        seen.add(branch)
+        entries.append((order, branch, change, str(item.get("track") or "").strip() or branch))
+    existing = {t["branch"]: t for t in _change_tasks(coordinator, project)}   # newest per branch
+    queued, attached = [], []
+    with coordinator._lock:
+        for order, branch, change, track in entries:
+            facts = {"track": track, "order": order, "routine": scenario.name}
+            task = existing.get(branch)
+            if task and not (task["state"] == "BLOCKED" and not task["context"].get("plan")):
+                task_ledger.set_context(coordinator.db, task["id"], {**task["context"], "queue": facts})
+                (queued if task["state"] == "QUEUED" else attached).append(branch)
+                continue
+            context = {"repository": project, "branch": branch, "routine": scenario.name,
+                       "change": {"change_request": change}, "queue": facts}
+            if task:   # its start failed before any work: queued again
+                task_ledger.set_context(coordinator.db, task["id"], {**task["context"], **context})
+                task_ledger.change(coordinator.db, task["id"], state="QUEUED", blocker=None,
+                                   progress="Queued again", next_action="Waiting for its turn")
+            else:
+                task_ledger.create(
+                    coordinator.db, title=change[:200], project=project, owner=coordinator.config.chief.display_name,
+                    source_type="bot", source_key=f"{QUEUE}:{uuid.uuid4().hex}", trigger_type="manual",
+                    branch=branch, instruction=change, context=context, next_action="Waiting for its turn")
+            queued.append(branch)
+        coordinator.db.commit()
+    return {"routine": scenario.name, "queued": queued, "attached": attached, "cap": _cap(coordinator, scenario, project)}
+
+
+def _cap(coordinator: "Coordinator", scenario: Any, project: str) -> int:
+    """Lanes in flight at once: the routine's fixer cap, or every fixer Bot when it has none."""
+    return scenario.max_fixers or max(len(_fixers(coordinator, project)), 1)
+
+
+def _run_state(coordinator: "Coordinator", scenario: str, project: str, branch: str) -> str | None:
+    with coordinator._lock:
+        row = coordinator.db.execute(
+            "SELECT state FROM scenario_runs WHERE scenario = ? AND project = ? AND subject = ? "
+            "ORDER BY id DESC LIMIT 1", (scenario, project, branch)).fetchone()
+    return row["state"] if row else None
+
+
+def _holds_track(coordinator: "Coordinator", task: dict[str, Any], scenario: str) -> bool:
+    """A lane holds its track from its start until its run in the routine is DONE (merged);
+    a lane that failed or is blocked keeps holding it, so later lanes wait for the owner."""
+    if task["state"] == "QUEUED":
+        return False
+    if task["state"] != "COMPLETED":
+        return True
+    state = _run_state(coordinator, scenario, task["project"], task["branch"])
+    return state is None or state in HOLDING_RUN
+
+
+def advance(coordinator: "Coordinator") -> int:
+    """Start queued changes whose turn has come; returns how many started."""
+    started = 0
+    tasks = _change_tasks(coordinator)
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for task in tasks:
+        facts = task["context"].get("queue")
+        if facts and task["project"]:
+            groups.setdefault((task["project"], facts["routine"]), []).append(task)
+    for (project, name), lanes in groups.items():
+        scenario = coordinator.config.scenarios.get(name)
+        with coordinator._lock:
+            on = bool(scenario and scenario.enabled and routines.is_on(coordinator.db, name))
+        waiting = sorted((t for t in lanes if t["state"] == "QUEUED"), key=lambda t: t["context"]["queue"]["order"])
+        if not on or not waiting:
+            continue
+        held = {t["context"]["queue"]["track"] for t in lanes if _holds_track(coordinator, t, name)}
+        open_runs = scenario_runs.active_subjects(coordinator, name, project) - {scenario.integration_branch}
+        making = {t["branch"] for t in tasks if t["project"] == project and t["state"] in {"RUNNING", "ASSIGNED"}}
+        room = _cap(coordinator, scenario, project) - len(open_runs | making)
+        for task in waiting:
+            track = task["context"]["queue"]["track"]
+            if room <= 0 or not _free_fixers(coordinator, _fixers(coordinator, project)):
+                break
+            if track in held:
+                continue
+            held.add(track)
+            change = task["context"]["change"]["change_request"]
+            try:
+                began = start(coordinator, project, change, branch=task["branch"], routine=name, task_id=task["id"])
+            except ConfigError as exc:
+                with coordinator._lock:
+                    task_ledger.change(coordinator.db, task["id"], state="BLOCKED",
+                                       blocker=f"could not start: {exc}"[:400], actor="Chief of Staff")
+                    conversation.append(coordinator.db, project, "chief",
+                                        f"The queued change on **{task['branch']}** could not start: {exc}. "
+                                        "Later changes of its track wait.")
+                    coordinator.db.commit()
+                continue
+            room -= 1
+            started += 1
+            with coordinator._lock:
+                conversation.append(coordinator.db, project, "chief",
+                                    f"Next in the queue: {began['bot']} is making the change on "
+                                    f"**{began['branch']}** (from {began['source']}).")
+                coordinator.db.commit()
+    return started

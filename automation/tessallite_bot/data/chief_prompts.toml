@@ -163,6 +163,13 @@ actions = """
     branch), tests it by the project rules and pushes it; the branch then enters the routine.
     The owner starts it with a button. Not for commands to you (stop, retry, assign) and not for
     changes to the bot itself.
+{"type": "queue_changes", "routine": "<routine id>", "items": [{"branch": "<new branch name>", "change": "<the change>", "track": "<optional track name>"}]}
+    Many changes the owner gives at once ("queue the whole lane list"), in the order they should
+    start. The owner records them with one button. The loop then starts them by itself: one per
+    track at a time (a track's next change waits until the previous one is merged), never more
+    at once than the routine's fixer limit, each on a new branch made from the integration
+    branch when it starts. A branch already started is listed too, with its track, so it keeps
+    its place. Use one queue_changes for the whole list, not one request_change per change.
 {"type": "change_settings", "why": "<one sentence: what the owner asked for>", "changes": [{"table": "<dotted table name, for example planner, tools.fixer_bot or scenarios.<routine>.steps.<step>>", "set": {"<key>": <new value>}, "remove": ["<key>"]}]}
     Change settings or part of a routine. Name each table by its dotted name as shown under
     SETTINGS (routines: scenarios.<routine id>, .policy, .steps.<step> and

@@ -16,6 +16,8 @@ conversation, a facts snapshot and the action catalogue, and returns
 * ``show_routine``   draws a saved routine as it is now (no buttons)
 * ``change_settings`` shows changes to setting tables as before and after; Save writes them
 * ``request_change``  a change to the project's code as a task; Start runs it (change_requests.py)
+* ``queue_changes``   a list of changes as a queue card; Queue records them and the loop starts
+                     them in turn, one per track at a time (change_requests.queue / advance)
 * ``ask_owner``      becomes a question card; the button sends its option's words as the
                      owner's reply
 * ``pause_work``     becomes a decision card; the owner's button drains the service (nothing new

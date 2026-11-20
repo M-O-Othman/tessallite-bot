@@ -72,6 +72,7 @@ class LoopDriver:
         followed = change_requests.follow(self.coordinator)   # a pushed change enters its routine
         if not any(s.enabled for s in self.coordinator.config.scenarios.values()):
             return followed
+        followed += change_requests.advance(self.coordinator)   # queued changes whose turn has come
         if not self._recovered:
             self._recover()
             self._recovered = True

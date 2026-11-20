@@ -1,3 +1,28 @@
+## FIXED (2026-11-20): a list of changes had to be started one card at a time
+
+- Owner 20 Nov, on VM 1 with 45 review lanes: "is there a way to add the entire lane list to
+  elkabeer as task list ... so that we do not need to add it lane by lane". Each change was one
+  card and one Start; changes started while every fixer was busy went to the first fixer by
+  name, and each branch was copied from the integration branch at Start, not when work began.
+- Fixed: `change_requests.queue` records the list as QUEUED change tasks (track, order,
+  routine); `change_requests.advance`, on every loop pass, starts the next change of each free
+  track within the routine's `max_fixers` while a fixer is free and the routine is on, making
+  the branch at that moment. Chief action `queue_changes` (card **Queue**). Guard:
+  `test_queued_changes_start_in_turn_one_per_track_within_the_cap_from_the_current_integration`.
+  Tier: T1.
+
+## FIXED (2026-11-20): two tests broke when a fixed date in their data passed
+
+- `test_a_held_run_is_offered_again_soon_not_at_the_end_of_the_limit` failed on main from
+  2 Nov: `USAGE_LIMIT` in `tests/test_harness_limits.py` says "try again at Nov 2nd, 2026", now
+  past, so the run is correctly not held. Fixed: the sample date is 2099 (the same change was
+  already in an uncommitted local tree). Tier: T0.
+
+## OPEN (2026-11-20): Hub Bug-15053 and Bug-15054
+
+- Bug-15053: the Chief offered a general plan for a new-branch change; workaround on VM 1 in
+  `[chief] instructions`. Bug-15054: the routine graph shows no implement step for a change task.
+
 ## FIXED (2026-10-31): the GPT review prompt misnamed its base and carried the fixers' rules
 
 - Owner 31 Oct, reading an integration-work review prompt: it said "compared with its fork point

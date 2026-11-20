@@ -301,6 +301,25 @@ def _change_request_card(coordinator: "Coordinator", project: str | None, action
         ]})
 
 
+def _queue_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """The owner's list of changes as a queue, ready to record: they start in turn on the loop."""
+    items = [i for i in (action.get("items") or []) if isinstance(i, dict)]
+    if not project or not items:
+        say(coordinator, project, "chief", "Which project, and which changes should be queued?")
+        return
+    lines = "\n".join(f"- {str(i.get('track') or '-')}: **{i.get('branch')}** - {str(i.get('change') or '')[:90]}"
+                      for i in items)
+    say(coordinator, project, "decision",
+        f"Queue these {len(items)} changes? They start in this order, one per track at a time and "
+        f"never more at once than the routine's fixer limit; each branch is made from the "
+        f"integration branch when its change starts:\n{lines}",
+        decision={"options": [
+            {"id": "start", "label": "Queue", "action": {"type": "start_queue", "items": items,
+                                                        "routine": action.get("routine")}},
+            {"id": "discard", "label": "Discard", "action": {"type": "none"}},
+        ]})
+
+
 def _settings_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
     """Show a settings change as before and after, with Save and Discard; nothing is saved yet."""
     changes = action.get("changes")
@@ -349,6 +368,8 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
             _settings_card(coordinator, project, action)
         elif kind == "request_change":
             _change_request_card(coordinator, project, action)
+        elif kind == "queue_changes":
+            _queue_card(coordinator, project, action)
         elif kind == "ask_owner":
             _question_card(coordinator, project, action)
         elif kind == "set_bot_roles":
@@ -591,6 +612,12 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
         say(coordinator, project, "chief",
             f"{started['bot']} is making the change on **{started['branch']}** (from {started['source']})."
             + (f" Once pushed it goes into the {started['routine'].replace('_', ' ')}." if started["routine"] else ""))
+    elif kind == "start_queue":
+        queued = change_requests.queue(coordinator, project, action["items"], routine=action.get("routine"))
+        say(coordinator, project, "chief",
+            f"Queued {len(queued['queued'])} changes for the {queued['routine'].replace('_', ' ')}"
+            + (f"; {len(queued['attached'])} already started keep their place in their track" if queued["attached"] else "")
+            + f". They start in turn, at most {queued['cap']} at once, while the routine is switched on.")
     elif kind == "save_settings":
         saved = settings_change.save(coordinator, action["changes"])
         say(coordinator, project, "chief",
