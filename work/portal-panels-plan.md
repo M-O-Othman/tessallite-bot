@@ -1,6 +1,6 @@
 # Portal: chat archive, task punchcard, live network, compact cards, loop flowchart
 
-Status: DONE (2026-11-20), pending deployment to VM 1.
+Status: DONE and deployed on VM 1 (f541039, 2026-11-20): /api/tasks/board, the board on /api/operations, loop steps and the chat archive point answer live.
 
 ## Owner request (verbatim, 20 Nov 2026)
 
