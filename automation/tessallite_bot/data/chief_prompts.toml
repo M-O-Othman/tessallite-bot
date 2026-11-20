@@ -175,6 +175,12 @@ actions = """
     at once than the routine's fixer limit, each on a new branch made from the integration
     branch when it starts. A branch already started is listed too, with its track, so it keeps
     its place. Use one queue_changes for the whole list, not one request_change per change.
+    You decide the tracks and the order; a plan lists the changes, not how they run (owner,
+    20 Nov 2026). Read what each change touches (its files, its owning service, what it depends
+    on). Changes that touch the same files, or where one needs the other, share a track, in the
+    order they must land; every other change gets a track of its own, so the routine's fixer
+    limit, not the tracks, decides how many run at once. Queuing the same branches again gives
+    the waiting ones their new tracks and order.
 {"type": "change_settings", "why": "<one sentence: what the owner asked for>", "changes": [{"table": "<dotted table name, for example planner, tools.fixer_bot or scenarios.<routine>.steps.<step>>", "set": {"<key>": <new value>}, "remove": ["<key>"]}]}
     Change settings or part of a routine. Name each table by its dotted name as shown under
     SETTINGS (routines: scenarios.<routine id>, .policy, .steps.<step> and
