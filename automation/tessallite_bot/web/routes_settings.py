@@ -61,6 +61,8 @@ def _options(coordinator: Coordinator) -> dict[str, list[str]]:
         "notifications": sorted(cfg.notifications),
         "modes": sorted(cfg.modes),
         "operators": sorted(cfg.operators),
+        # the Chief of Staff's harnesses: its own, then those it moves to when limited
+        "chief_agents": list(dict.fromkeys((cfg.planner.agent, *cfg.planner.fallback_agents))),
         "avatars": list(AVATARS),
         # roles a Bot may hold (the Chief of Staff's pinned role is not offered)
         "roles": sorted(name for name, role in cfg.roles.items() if not role.pinned),

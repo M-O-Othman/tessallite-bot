@@ -142,7 +142,7 @@ def get_chief(request: Request) -> dict[str, Any]:
     chief = config.chief
     harness = config.planner.agent
     tools = [{"label": t.label, "description": t.description} for t in config.tools.values() if t.enabled]
-    model, effort = running_model(_coordinator(request), harness_defaults.LOCAL, harness)
+    model, effort = running_model(_coordinator(request), harness_defaults.LOCAL, harness, *config.chief_model(harness))
     return {"id": "chief", "name": chief.display_name, "role": chief.role, "avatar": chief.avatar,
             "machine": socket.gethostname(), "harness": harness,
             "model": model, "effort": effort, "tools": tools}

@@ -1,6 +1,7 @@
 // tessallite-bot — the editor dialog for a Bot or the Chief of Staff, opened from the team
-// panel.  Fields come from data/settings_pages.toml (tables "operators" and "chief") through
-// /api/settings; every save is validated by the server, which keeps a backup.
+// panel.  Fields come from data/settings_pages.toml (tables "operators", and "chief" with
+// "planner" for the Chief of Staff: the same fields as its Setup page) through /api/settings;
+// every save is validated by the server, which keeps a backup.
 // The Chief of Staff has no delete: there is always exactly one.  Its role, machine (the one
 // this service is deployed on) and always-on state are fixed, so the dialog states them read-only.
 
@@ -42,6 +43,7 @@ export async function openEditor({ id = null, chief = false, onSaved = () => {} 
   const settings = await api('/api/settings');
   const table = chief ? 'chief' : 'operators';
   const section = sectionFor(settings, table);
+  const planning = chief ? sectionFor(settings, 'planner') : null;   // its harness and planning
   const values = chief ? (settings.values.chief || {}) : (id ? (settings.values.operators || {})[id] || {} : {});
   const title = chief ? 'Chief of Staff' : (id ? values.display_name || id : 'New Bot');
   const pictureId = chief ? 'chief' : id;
@@ -59,6 +61,8 @@ export async function openEditor({ id = null, chief = false, onSaved = () => {} 
     ${fixed ? `<div class="help">Role: ${esc(fixed.role)}. Always on, on ${esc(fixed.machine)}, the machine
       this service is deployed on. These cannot be changed.</div>` : ''}
     ${formHtml(section, values, settings.options)}
+    ${planning ? `<h3 class="bot-editor-sub">${esc(planning.title)}</h3>${planning.help ? `<div class="help">${esc(planning.help)}</div>` : ''}
+      ${formHtml(planning, settings.values.planner || {}, settings.options)}` : ''}
     <div class="notice" data-msg hidden></div>
     <div class="actions bot-editor-actions">
       <button class="btn btn-primary" type="submit" data-save>Save</button>
@@ -82,6 +86,8 @@ export async function openEditor({ id = null, chief = false, onSaved = () => {} 
     const name = chief ? null : (id || form.querySelector('[name="entry-name"]').value.trim());
     const url = chief ? '/api/settings/chief' : '/api/settings/operators/' + encodeURIComponent(name);
     try {
+      // the harness first: the Chief's models are offered for the harnesses it uses
+      if (planning) await api('/api/settings/planner', { method: 'PUT', body: { values: collect(form, planning) } });
       await api(url, { method: 'PUT', body: { values: collect(form, section) } });
       close();
       onSaved();

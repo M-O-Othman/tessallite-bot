@@ -85,6 +85,33 @@ class TestChiefOfStaff(HarnessCase):
                 self.assertTrue(prompt.startswith("question"))
                 self.assertEqual(prompt.count(roles.agent_rules()), times, mode)
 
+    def test_the_chief_asks_each_harness_for_its_own_model_and_effort(self):
+        # set on its Setup page or its editor, as a Bot's: only the harness it is set for
+        config = self.coordinator.config
+        planner = dataclasses.replace(config.agents["fakeplanner"], model_args=("-m", "{model}"),
+                                      effort_args=("--effort", "{effort}"))
+        chief = dataclasses.replace(config.chief, harness_models={"fakeplanner": {"model": "gpt-x", "effort": "high"}})
+        self.coordinator.config = dataclasses.replace(
+            config, chief=chief, agents={**config.agents, "fakeplanner": planner})
+        argv: dict[str, tuple[str, ...]] = {}
+
+        def run(agent, context, cwd, env=None):
+            argv[agent.name] = agent.args_for_mode(context.mode)
+            return self._runner({"fakeplanner"}, [])(agent, context, cwd)
+        with mock.patch.object(harness_limits, "run_agent", side_effect=run):
+            harness_limits.run_chief(self.coordinator.config, _context(self.tmp), str(self.tmp))
+        self.assertEqual(argv["fakeplanner"][:4], ("-m", "gpt-x", "--effort", "high"))
+        self.assertNotIn("gpt-x", argv["fakeagent"], "the next harness keeps its own default")
+
+    def test_a_chief_model_needs_a_harness_that_takes_one(self):
+        from tessallite_bot.config import load_config
+        from tessallite_bot.models import ConfigError
+        source = self.coordinator.config.source
+        source.write_text(source.read_text(encoding="utf-8") +
+                          '\n[chief.harness_models.fakeplanner]\nmodel = "gpt-x"\n', encoding="utf-8")
+        with self.assertRaisesRegex(ConfigError, r"\[chief\]\.harness_models\.fakeplanner: .*no model_args"):
+            load_config(source)
+
 
 class TestFixers(HarnessCase):
     def _two_harnesses(self, name: str) -> None:

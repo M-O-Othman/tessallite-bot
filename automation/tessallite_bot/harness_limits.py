@@ -21,7 +21,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
-from .agents import run_agent
+from dataclasses import replace
+
+from .agents import args_with_model, run_agent
 from .roles import agent_rules
 
 if TYPE_CHECKING:
@@ -134,7 +136,10 @@ def run_chief(config: "Config", context_for: Callable[["AgentConfig"], "AgentCon
             # the working rules (work alone, here, in one session) are for calls that change
             # files; given to the read-only chat they made it refuse to act (owner, 30 Oct)
             with_rules(context.prompt_file)
-        run = run_agent(agent, context, cwd=cwd, env=env)
+        model, effort = config.chief_model(name)
+        asked = agent if not (model or effort) else replace(   # the Chief's own model and effort
+            agent, args=tuple(args_with_model(agent, context.mode, model, effort)), extra_args_by_mode={})
+        run = run_agent(asked, context, cwd=cwd, env=env)
         if run.exit_code == 0 and not run.timed_out:
             return agent, run
         log = Path(context.log_file)

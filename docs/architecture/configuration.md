@@ -250,11 +250,16 @@ A routine's integration branch must not be protected: the routine merges into it
 | `display_name`, `avatar` | Name and picture in the chat |
 | `personality`, `instructions` | How it speaks, and your standing instructions to it |
 | `watch_interval_minutes` | How often it looks over running work unprompted |
+| `harness_models.<harness>` | The model and effort it asks of its harness and of each harness it moves to when limited (`[planner] agent`, `fallback_agents`); empty: the harness default. The harness must have `model_args` / `effort_args`. |
 
 ```toml
 [chief]
 display_name = "Elkabeer"
 personality = "Brief and exact. States what happened, then what it proposes."
+
+[chief.harness_models.codex]
+model = "gpt-6.1-sol"
+effort = "xhigh"
 ```
 
 ### Bots: `[operators.<id>]`

@@ -245,6 +245,13 @@ function renderSingle(section, container) {
       .filter(l => l.includes('=')).map(l => [l.split('=')[0].trim(), l.split('=').slice(1).join('=').trim()])) } : { values: collect(form, section) };
     saveAndReload(`/api/settings/${section.table}`, 'PUT', body, node.querySelector('[data-msg]'), show);
   });
+  if (section.table === 'chief') {   // its picture, as on the team panel's editor
+    const head = el(`<div class="entry-head chief-picture"><div><span class="entry-picture">${botAvatarMarkup('chief', values.avatar, values.display_name || 'Chief of Staff')}</span>
+      <span class="entry-name">Picture</span><div class="entry-facts">PNG or JPG, at most 2 MB</div></div><div class="actions"></div></div>`);
+    node.querySelector('h2').after(head);
+    avatarControls(head.querySelector('.actions'), node, 'chief');
+    hydrateBotAvatars(node);
+  }
   container.appendChild(node);
 }
 

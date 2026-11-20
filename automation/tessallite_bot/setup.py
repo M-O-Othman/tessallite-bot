@@ -122,9 +122,11 @@ def options(text: str) -> dict[str, list[str]]:
     """The choices the steps' forms offer that do not come from the draft itself: harnesses (the
     shipped templates and those already configured), avatar symbols and roles."""
     data = tomllib.loads(text) if text.strip() else {}
+    planner = data.get("planner") or {}
     _, roles = parse_roles(data.get("actions"), data.get("roles"))
     return {
         "agents": sorted(set(harness_templates()) | set(data.get("agents") or {})),
+        "chief_agents": [a for a in dict.fromkeys((planner.get("agent"), *(planner.get("fallback_agents") or []))) if a],
         "avatars": list(AVATARS),
         "roles": sorted(name for name, role in roles.items() if not role.pinned),
     }

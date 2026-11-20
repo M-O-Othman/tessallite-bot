@@ -235,6 +235,7 @@ intro = "The one Chief of Staff you talk to. It plans, assigns work to Bots and 
     { key = "avatar", type = "select", label = "Fallback symbol", options_from = "avatars", help = "Upload a PNG or JPG picture on this page. This symbol is used until a picture is uploaded." },
     { key = "personality", type = "textarea", label = "Personality and attitude", help = "How it talks to you: direct, warm, sceptical, brief. Does not override facts or rules." },
     { key = "instructions", type = "textarea", label = "Standing instructions", help = "Permanent guidance, for example how to report or what to escalate." },
+    { key = "harness_models", type = "harness_models", label = "Model and effort per harness", options_from = "chief_agents", help = "For its harness and the harnesses it moves to when limited (Planning, below). A model belongs to its harness: a GPT model runs on Codex, a Claude model on Claude Code. Empty: the harness's own default." },
   ]
 
   [[pages.sections]]

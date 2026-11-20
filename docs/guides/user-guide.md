@@ -76,7 +76,7 @@ page (section 6), so each setting is entered in one place only:
    remotes and which harnesses exist. **Use the harnesses found** fills in the installed ones.
 3. **Bots**: name, machine, roles, harnesses, model and effort per harness, personality and
    instructions. After saving, upload a picture (PNG or JPEG) with the pencil on each Bot card.
-4. **Chief of Staff**: its profile, its harness and its planning instructions.
+4. **Chief of Staff**: its profile, picture, model and effort per harness, its harness and its planning instructions.
 5. **Web server**: bind address and port. A network address (for example `0.0.0.0`) creates an
    access token in `~/.config/tessallite-bot/.env`; enter it under Setup, System, **Access**.
 6. **Review and save**: every step is sent together and checked by the coordinator's own loader
@@ -160,9 +160,12 @@ adds and updates; it never deletes anything, and running work is unaffected.
   The ring around a Bot's picture is its state: grey available, green working or just
   finished, amber queued or waiting for approval, red needs attention or unreachable.
   The pencil on a card opens its editor (name, picture, machine, harnesses, model, effort,
-  role, personality, instructions); the plus next to "Your team" adds a Bot. A Bot can be
-  deleted from its editor; the Chief of Staff cannot. Bots and the Chief of Staff are no longer
-  edited on the Setup page.
+  role, personality, instructions); the plus next to "Your team" adds a Bot. The Chief of
+  Staff's editor has the same fields as its Setup page: profile, picture, model and effort per
+  harness, and Planning (its harness, the harnesses it moves to when limited, and its planning
+  instructions). A Bot can be
+  deleted from its editor; the Chief of Staff cannot. The same settings are on the Setup
+  page under Team and machines.
 * **Live work** (right): tasks, queue, attention items and events reported from the coordinator.
   Needs you lists what waits for you: a branch blocked or paused for your answer, a job waiting for
   approval, the service paused, a machine not answering, and a job that failed or was blocked (who, what, on which
@@ -739,7 +742,7 @@ appears on one page only.
 | Loop | Pause and resume | **Pause work**, **Restart when idle**, **Resume work**; what runs now and whether newer code waits for a restart |
 | Review browser | Review browser | how a review reaches ChatGPT: signing in, which harness each review tool uses, the review harnesses and the fallback reviewer, how each project's code reaches the reviewer |
 | Team and machines | Machines | hosts, checkouts, installed harnesses, aliases |
-| Team and machines | Chief of Staff | its profile, harness and planning instructions; its planning passes, time limit and watch interval are shown and set under Limits and pacing |
+| Team and machines | Chief of Staff | its profile, picture, model and effort per harness, harness and planning instructions; its planning passes, time limit and watch interval are shown and set under Limits and pacing |
 | Team and machines | Bots | the same form as the pencil on a Bot card in the workspace |
 | Team and machines | Coding harnesses | command lines of the coding harnesses. Each shows its command line as it will run, with a legend for the parts filled in per job. The review harnesses are under Review browser |
 | Team and machines | Roles | each role, what it allows and who holds it |

@@ -362,6 +362,11 @@ class Config:
             return operator.model, operator.effort
         return "", ""
 
+    def chief_model(self, harness: str | None) -> tuple[str, str]:
+        """The model and effort the Chief of Staff asks of this harness; ("", "") keeps its defaults."""
+        chosen = self.chief.harness_models.get(harness or "", {})
+        return chosen.get("model", ""), chosen.get("effort", "")
+
     def find_operator(self, name: str | None) -> OperatorConfig | None:
         """An operator by id, display name or an earlier name (case-insensitive)."""
         if not name:
@@ -785,6 +790,21 @@ def _repositories(raw: dict[str, Any], git: GitConfig, worker: WorkerConfig) -> 
     }
 
 
+def _check_harness_models(config: Config, where: str, chosen_models: dict[str, dict[str, str]],
+                          harnesses: tuple[str, ...]) -> None:
+    """A Bot's or the Chief of Staff's model and effort per harness: only its own harnesses, and
+    only harnesses that can take a model or an effort."""
+    for name, chosen in chosen_models.items():
+        if name not in harnesses:
+            raise ConfigError(f"{where}.harness_models.{name}: not one of its harnesses ({', '.join(harnesses)})")
+        agent = config.agents.get(name)
+        if chosen.get("model") and agent is not None and not agent.model_args:
+            raise ConfigError(f"{where}.harness_models.{name}: harness {name!r} has no model_args, "
+                              "so it cannot be given a model")
+        if chosen.get("effort") and agent is not None and not agent.effort_args:
+            raise ConfigError(f"{where}.harness_models.{name}: harness {name!r} has no effort_args")
+
+
 def _cross_validate(config: Config) -> None:
     """Reject configurations that cannot work, before anything is executed."""
     if not config.machines:
@@ -803,6 +823,9 @@ def _cross_validate(config: Config) -> None:
         raise ConfigError(
             f"[planner].fallback_agents names unconfigured agents: {', '.join(stray)}"
         )
+    # any configured harness: a model kept for a harness the Chief no longer uses must not block
+    # changing its harness; the pages offer only its own harnesses
+    _check_harness_models(config, "[chief]", config.chief.harness_models, tuple(config.agents))
     if not config.validation.allowed_modes:
         raise ConfigError("[validation].allowed_modes must list at least one mode")
     unknown = [m for m in config.validation.allowed_modes if m not in config.modes]
@@ -887,15 +910,7 @@ def _cross_validate_fleet(config: Config) -> None:
                 f"{where}.allowed_harnesses lists {', '.join(missing)}, which machine "
                 f"{machine.name!r} does not have (it has: {', '.join(machine.agents) or 'none'})"
             )
-        for name, chosen in operator.harness_models.items():
-            if name not in harnesses:
-                raise ConfigError(f"{where}.harness_models.{name}: not one of its harnesses ({', '.join(harnesses)})")
-            agent = config.agents.get(name)
-            if chosen.get("model") and agent is not None and not agent.model_args:
-                raise ConfigError(f"{where}.harness_models.{name}: harness {name!r} has no model_args, "
-                                  "so it cannot be given a model")
-            if chosen.get("effort") and agent is not None and not agent.effort_args:
-                raise ConfigError(f"{where}.harness_models.{name}: harness {name!r} has no effort_args")
+        _check_harness_models(config, where, operator.harness_models, harnesses)
         harness = config.agents.get(config.operator_harness(operator))
         if operator.model and harness is not None and not harness.model_args:
             raise ConfigError(f"{where}.model: harness {harness.name!r} has no model_args, "

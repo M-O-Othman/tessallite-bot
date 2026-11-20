@@ -124,6 +124,8 @@ class ChiefConfig:
     instructions: str = ""
     # the hourly watch over running work (watch.py); 0 turns it off
     watch_interval_minutes: int = 60
+    # the model and effort it asks of each of its harnesses, as a Bot's ({harness: {model, effort}})
+    harness_models: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -401,6 +403,7 @@ def parse_chief(raw: dict[str, Any]) -> ChiefConfig:
         personality=str(body.get("personality", "")),
         instructions=str(body.get("instructions", "")),
         watch_interval_minutes=interval,
+        harness_models=_harness_models(body, "chief"),
     )
 
 
