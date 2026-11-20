@@ -97,9 +97,9 @@
         <button id="flowOpen" class="btn" type="button" aria-haspopup="dialog" title="The running loop drawn as a flowchart, with the branches at each step">Loop flowchart</button>
       </div>
       <section class="live-section">
-        <div class="live-section-head"><h3>Live network</h3>
-          <button id="netEnlarge" class="link-button" type="button" aria-haspopup="dialog">Enlarge</button></div>
-        <div id="liveNetwork" class="live-network" aria-label="The team at work, drawn from recorded activity"></div>
+        <div class="live-section-head"><h3>Fleet at work</h3>
+          <button id="netEnlarge" class="link-button" type="button" aria-haspopup="dialog">Open the fleet board</button></div>
+        <div id="liveNetwork" class="live-network" aria-label="Who is doing what now, from recorded activity"></div>
       </section>
       <section class="live-section">
         <h3>Routines</h3>
@@ -147,9 +147,9 @@
     </div>
     <div id="archivedList" class="archived-list" hidden></div>
   </dialog>
-  <dialog id="netDialog" class="net-dialog" aria-label="Live network, enlarged">
-    <div class="net-dialog-head"><strong>Live network</strong>
-      <span class="net-dialog-note">Bright: being worked on now. Dimmed: waiting or done.</span>
+  <dialog id="netDialog" class="net-dialog" aria-label="Fleet board">
+    <div class="net-dialog-head"><strong>Fleet board</strong>
+      <span class="net-dialog-note">Who is doing what, and every lane from the queue to merged. Updates as work is recorded.</span>
       <button id="netClose" class="btn" type="button">Close</button></div>
     <div id="liveNetworkLarge" class="live-network"></div>
   </dialog>

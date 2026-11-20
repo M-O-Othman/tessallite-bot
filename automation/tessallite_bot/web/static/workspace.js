@@ -7,7 +7,7 @@ import { openHistory } from './loop-history.js';
 import { duration, findings, nameParts, openTaskBoard, since } from './task-board.js';
 import { currentProject } from './project-selector.js';
 import { renderMarkdown } from './markdown.js';
-import { renderNetwork } from './live-network.js';
+import { renderFleet } from './fleet-view.js';
 import { openLoopFlow, updateLoopFlow } from './loop-flow.js';
 
 const $ = (id) => document.getElementById(id);
@@ -357,8 +357,8 @@ async function refresh() {
     if(changed('running',[latest.loop,bots,making(latest)])) renderRunning(latest);
     if(changed('queue',[latest.loop,latest.board?.tasks?.map(t=>[t.branch,t.state,t.track])])) renderQueue(latest);
     if(changed('next',[latest.task_brief?.next,queuedChanges(latest).map(t=>t.branch)])) renderNext(latest);
-    renderNetwork($('liveNetwork'),latest,chiefProfile);
-    if($('netDialog').open) renderNetwork($('liveNetworkLarge'),latest,chiefProfile,{size:'large'});
+    renderFleet($('liveNetwork'),latest,chiefProfile);
+    if($('netDialog').open) renderFleet($('liveNetworkLarge'),latest,chiefProfile,{size:'large'});
     updateLoopFlow(latest);
     const routines=await api('/api/routines'+suffix);
     if(changed('routines',[routines.routines,latest.service])) renderRoutines(routines.routines||[],latest.service);
@@ -386,7 +386,7 @@ $('botAdd').addEventListener('click',()=>openEditor({onSaved:edited}));
 // the live network, enlarged in a dialog; it follows the same refreshes while open
 $('netEnlarge').addEventListener('click',()=>{
   $('netDialog').showModal();
-  if(latest) renderNetwork($('liveNetworkLarge'),latest,chiefProfile,{size:'large'});
+  if(latest) renderFleet($('liveNetworkLarge'),latest,chiefProfile,{size:'large'});
 });
 $('netClose').addEventListener('click',()=>$('netDialog').close());
 $('netDialog').addEventListener('click',e=>{ if(e.target===$('netDialog')) $('netDialog').close(); });

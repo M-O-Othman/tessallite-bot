@@ -19,7 +19,7 @@ All code is in `automation/tessallite_bot/`. One module, one responsibility.
 | `web/routes_bots.py` | PNG/JPEG pictures for Bots and the Chief of Staff |
 | `web/routes_settings.py`, `web/routes_system.py` | configuration pages, validated saves with backups, machine probes |
 | `web/routes_plans.py`, `routes_saved.py`, `routes_scenarios.py`, `routes_tools.py`, `routes_tasks.py`, `routes_setup.py` | plans, saved plans and schedules, routine definitions, tools, the task ledger, the setup wizard |
-| `web/static/` | plain ES modules: `chat.js` (conversation), `workspace.js` (team column, side panel), `live-network.js`, `markdown.js` (safe renderer), `avatars.js`, `settings.js` |
+| `web/static/` | plain ES modules: `chat.js` (conversation), `workspace.js` (team column, side panel), `fleet-view.js` (fleet at work), `markdown.js` (safe renderer), `avatars.js`, `settings.js` |
 
 ## Team, conversation and routines
 

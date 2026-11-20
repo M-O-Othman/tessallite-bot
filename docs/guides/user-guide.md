@@ -189,11 +189,16 @@ adds and updates; it never deletes anything, and running work is unaffected.
   flowchart, the same picture as the Automation page. A routine that takes changes from the queue
   starts with a "Make the change" step. Each step carries the branches now at it; a step with work
   is outlined. The chart follows the panel's refreshes while open.
-  The live network draws the Chief of Staff, the change queue (with its count; in the enlarged
-  view also the next change per track), GPT review, Merge, the Bots and the branches. A change
-  being made is drawn as Queue to the Bot to its branch, dashed until its job starts. Work moves
-  along a running connection; a still connection is waiting. Motion stops when the system asks
-  for reduced motion. A merged branch leaves the network. Under
+  **Fleet at work** answers who is doing what. The stages stand as stations on one line (Queue,
+  Making, In review, Fixing, Merging, Merged), each with its lane count; a station with work
+  under way has a moving halo. Under the line the Chief of Staff and every member at work have a
+  card: a coloured ring (green making, blue reviewing, gold fixing or coordinating), the lane id
+  and the time in the step. Idle members share one row. **Open the fleet board** shows the whole
+  map: a status strip with the counts, each lane as a token at its station (the next four queued
+  lanes, the four latest merges, the latest review findings on each token, dashed while a lane
+  waits for its turn) and the whole crew under the line, each member at work joined to its lane
+  by a moving line in the colour of its work. Elapsed times tick in place. Motion stops when the
+  system asks for reduced motion. Under
   Branches in the loop a finished branch is marked completed and merged (or completed, for an
   integration branch that passed its review). Clear completed removes the finished branches
   from the panel; nothing is deleted: their histories stay, and the summary still counts the

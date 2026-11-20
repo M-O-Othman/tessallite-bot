@@ -25,8 +25,8 @@ holding it sees in every turn (Setup, Team and machines, Roles).
 - **Centre:** the conversation with the Chief of Staff, with the loop's progress told as short
   event lines, and questions for you as buttons. Chat history archives old messages (by date,
   or by telling the Chief "clear chat"), lists them and restores them.
-- **Right:** the live network of the team at work (with the change queue and the changes being
-  made), routines with their switches, what needs you, what is running, the branches in the loop
+- **Right:** the fleet at work (the stages with their lane counts and who is doing what; Open the
+  fleet board shows the whole map), routines with their switches, what needs you, what is running, the branches in the loop
   as compact cards (completed ones marked, with Clear completed) and what comes next. **All
   tasks** opens every task with its make, review, fix and merge stages; **Loop flowchart** draws
   the running routine with the branches at each step.

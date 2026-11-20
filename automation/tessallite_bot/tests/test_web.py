@@ -433,7 +433,7 @@ class TestUIConformance(unittest.TestCase):
 
     def test_pages_and_modules_are_revalidated_after_a_deploy(self):
         # stale cached modules mixed with new ones break the page silently
-        for path in ("/", "/static/live-network.js", "/static/common.js"):
+        for path in ("/", "/static/fleet-view.js", "/static/common.js"):
             self.assertEqual(self.client.get(path).headers.get("cache-control"), "no-cache", path)
 
     def test_agents_and_machines_are_answered_in_the_chat(self):
