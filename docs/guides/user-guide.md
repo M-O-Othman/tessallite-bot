@@ -148,6 +148,10 @@ configuration. It adds and updates; it never deletes anything, and running work 
   deleted from its editor; the Chief of Staff cannot. Bots and the Chief of Staff are no longer
   edited on the Settings pages.
 * **Live work** (right): tasks, queue, attention items and events reported from the coordinator.
+  Needs you lists what waits for you: a branch blocked or paused for your answer, a job waiting for
+  approval, a machine not answering, and a job that failed or was blocked (who, what, on which
+  branch, the tool's own reason, how long ago) until a later job of the same kind on that branch
+  finishes. The bell counts the same items.
   Each task is a compact card: its id and name on one line (for example **L05** query log
   access) with its track and its stage (Making, Review, Fix, Merge, Queued, Blocked, Merged), the
   narrator's line beneath it (in full on hover), then the Bot, the time at this stage, the number
@@ -612,12 +616,14 @@ dependency, its report, **Approve** for a job that waits, **Stop job**, **Amend*
 **Show log** (the captured output, live while the plan runs, with search and Copy). A running
 plan's card updates itself.
 
-**The hourly watch.** Every `[chief] watch_interval_minutes` (60; 0 turns it off) the Chief of
-Staff reads the records for problems in running work: a routine run that is blocked, or has
-waited for you for over an hour; a job past its harness's time limit; the same failure repeated;
-a machine that did not answer. Each problem is posted once, with what the Chief proposes (a
-choice comes as a question card); a repeated failure is posted again when it comes back on a
-later day. A failed job's error ends with the tool's own last message, so a review tool that is
+**The watch.** Every `[chief] watch_interval_minutes` (60; 0 turns it off), and at once when a
+job fails or is blocked, the Chief of Staff reads the records for problems in running work: a
+routine run that is blocked, or has waited for you for over an hour; a job past its harness's
+time limit; a failed or blocked job (one problem per error, whichever Bots it struck; provider
+errors the loop retries by itself, such as a usage limit, are left out); a machine that did not
+answer. Each problem is posted once, with what the Chief proposes: a fix you confirm with one
+button (for example a Bot model the harness refuses), or a question card; a failure is posted
+again when it comes back on a later day. A failed job's error ends with the tool's own last message, so a review tool that is
 signed out says so ("Not logged in"); the Chief then asks you to sign in again, and the reviews
 wait for it (see the VM 1 README, "Sign in"). The
 watch posts nothing when nothing is wrong. A blocked run whose branch has received new commits

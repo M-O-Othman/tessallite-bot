@@ -1,8 +1,10 @@
 """The Chief of Staff's watch over running work: what is wrong, from the bot's own records.
 
-Every ``[chief] watch_interval_minutes`` the scheduler starts one watch: the records are read
-for problems (a routine run blocked, or paused for the owner too long; a job running past its
-harness's time limit; the same failure repeating; a machine not answering), each problem not
+Every ``[chief] watch_interval_minutes`` the scheduler starts one watch, and at once when a job
+fails or is blocked (owner, 20 Nov 2026: a failed fix sat unreported for an hour): the records are
+read for problems (a routine run blocked, or paused for the owner too long; a job running past its
+harness's time limit; a failed job, not one the loop retries as a provider error; a machine not
+answering), each problem not
 reported before goes to the Chief of Staff, which fixes, tells or asks through its usual actions
 (chief_front), and the problem is remembered so it is reported once. Nothing is reported when
 nothing is wrong. Limits and the instructions to the Chief: data/watch.toml.
@@ -24,11 +26,12 @@ from .models import ConfigError
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["findings", "run", "maybe_start", "settings"]
+__all__ = ["findings", "run", "maybe_start", "settings", "due_now", "DUE"]
 
 LOG = logging.getLogger(__name__)
 LAST_RUN = "watch:last_run"
 SEEN = "watch:seen"
+DUE = "watch:due"   # a job failed or was blocked: the next scheduler pass starts the watch
 _running = threading.Lock()
 
 
@@ -129,27 +132,37 @@ def _overdue_jobs(coordinator: "Coordinator", now: datetime, limits: dict[str, A
     return out
 
 
-def _repeated_failures(coordinator: "Coordinator", now: datetime, limits: dict[str, Any]) -> list[dict[str, Any]]:
-    since = (now - timedelta(hours=int(limits["repeated_window_hours"]))).isoformat()
-    groups: dict[tuple[str, str], list[Any]] = {}
+def _failures(coordinator: "Coordinator", now: datetime, limits: dict[str, Any]) -> list[dict[str, Any]]:
+    """Failed and blocked jobs, one finding per error, whichever Bots it struck: the loop hands a
+    failed step to the next free Bot, so the same refusal is one problem, not one per Bot.  A
+    provider error the loop retries by itself (rate or usage limit, capacity) is left out."""
+    from .loop_adapters import transient_error
+
+    since = (now - timedelta(hours=int(limits["failure_window_hours"]))).isoformat()
+    groups: dict[str, list[tuple[Any, dict[str, Any]]]] = {}
     for row in coordinator.db.execute(
-            "SELECT e.job_id, e.utc, e.repository, e.operator, e.detail_json, j.agent FROM events e "
-            "LEFT JOIN jobs j ON j.id = e.job_id WHERE e.kind IN ('job_finished', 'job_blocked') AND e.utc >= ? "
-            "ORDER BY e.id", (since,)):
-        error = str(json.loads(row["detail_json"] or "{}").get("error") or "").strip()
-        if error:
-            groups.setdefault((row["operator"] or row["agent"] or "?", error[:160]), []).append(row)
+            "SELECT e.job_id, e.utc, e.repository, e.branch, e.operator, e.detail_json, j.agent FROM events e "
+            "LEFT JOIN jobs j ON j.id = e.job_id WHERE e.kind IN ('job_finished', 'job_failed', 'job_blocked') "
+            "AND e.utc >= ? ORDER BY e.id", (since,)):
+        detail = json.loads(row["detail_json"] or "{}")
+        error = str(detail.get("error") or "").strip()
+        if error and not transient_error({"commands": [{"argv": ["<agent>"], "output": error}]}):
+            groups.setdefault(error[:160], []).append((row, detail))
     out = []
-    for (who, error), rows in groups.items():
-        if len(rows) < int(limits["repeated_failures"]):
+    for error, rows in groups.items():
+        if len(rows) < int(limits["failures_to_report"]):
             continue
-        digest = hashlib.sha1(f"{who}|{error}".encode()).hexdigest()[:12]
+        latest, detail = rows[-1]
+        who = ", ".join(sorted({r["operator"] or r["agent"] or "?" for r, _ in rows}))
+        what = (detail.get("purpose") or "job") + (f" on {latest['branch']}" if latest["branch"] else "")
+        digest = hashlib.sha1(error.encode()).hexdigest()[:12]
         # the day of the latest failure is part of the key: the same failure coming back weeks
         # later, or still failing the next day, is reported again rather than counted as known
         out.append(_finding(
-            f"failure:{digest}:{rows[-1]['utc'][:10]}", rows[-1]["repository"], "repeated_failure",
-            f"{who} failed {len(rows)} times in the last {limits['repeated_window_hours']} hours with: {error} "
-            f"(jobs {', '.join(r['job_id'] for r in rows[-4:])})"))
+            f"failure:{digest}:{latest['utc'][:10]}", latest["repository"], "job_failure",
+            f"{who}: {len(rows)} job(s) failed in the last {limits['failure_window_hours']} hours, the latest a "
+            f"{what} at {latest['utc'][11:16]} UTC, with: {str(detail.get('error'))[:400]} "
+            f"(jobs {', '.join(r['job_id'] for r, _ in rows[-4:])})"))
     return out
 
 
@@ -170,7 +183,7 @@ def findings(coordinator: "Coordinator", now: datetime | None = None) -> list[di
     limits = settings()["limits"]
     with coordinator._lock:
         found = (_runs(coordinator, now, limits) + _overdue_jobs(coordinator, now, limits)
-                 + _repeated_failures(coordinator, now, limits) + _unreachable(coordinator, now))
+                 + _failures(coordinator, now, limits) + _unreachable(coordinator, now))
     _note_new_commits(coordinator, found)
     return found
 
@@ -202,18 +215,27 @@ def run(coordinator: "Coordinator", now: datetime | None = None) -> int:
     return reported
 
 
+def due_now(db) -> None:
+    """A job failed or was blocked: the watch runs at the scheduler's next pass, not at the hour.
+    The caller commits."""
+    conversation.state_set(db, DUE, "1")
+
+
 def maybe_start(coordinator: "Coordinator", now: datetime | None = None) -> bool:
-    """Start a watch in the background when one is due; the scheduler pass never waits for it."""
+    """Start a watch in the background when one is due (the interval passed, or a job failed);
+    the scheduler pass never waits for it."""
     minutes = coordinator.config.chief.watch_interval_minutes
     if minutes <= 0:
         return False
     now = now or datetime.now(timezone.utc)
     with coordinator._lock:
         last = _utc(conversation.state_get(coordinator.db, LAST_RUN))
-        if last and now - last < timedelta(minutes=minutes):
+        failed = bool(conversation.state_get(coordinator.db, DUE))
+        if not failed and last and now - last < timedelta(minutes=minutes):
             return False
         if not _running.acquire(blocking=False):
-            return False
+            return False   # a watch is running; the mark stays for the next pass
+        conversation.state_set(coordinator.db, DUE, None)
         conversation.state_set(coordinator.db, LAST_RUN, now.isoformat())
         coordinator.db.commit()
 

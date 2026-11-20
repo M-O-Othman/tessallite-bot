@@ -1,20 +1,22 @@
 # The Chief of Staff's watch over running work (watch.py).
 # This is content, not code: edit it to change what the watch looks for and what it asks.
-# How often it runs: [chief] watch_interval_minutes in the configuration (0 turns it off).
+# How often it runs: [chief] watch_interval_minutes in the configuration (0 turns it off), and at
+# once when a job fails or is blocked.
 
 [limits]
 # a routine run paused for the owner's decision longer than this is reported
 paused_after_minutes = 60
 # a job still running this long after its harness's own time limit is reported
 overdue_grace_minutes = 15
-# the same failure this many times within the window is reported
-repeated_failures = 2
-repeated_window_hours = 24
+# a failure (the same error, whichever Bots it struck) is reported once it has happened this many
+# times within the window; provider errors the loop retries by itself are not counted
+failures_to_report = 1
+failure_window_hours = 24
 # how many past findings are remembered, so each is reported once
 remember = 500
 
 [prompt]
-header = "HOURLY WATCH (from the bot's own records; the owner did not write this):"
+header = "WATCH (from the bot's own records; the owner did not write this):"
 instructions = """
 You are watching over the team's running work on the owner's behalf. Below are the problems
 the records show that have not been reported before. For each one, choose:

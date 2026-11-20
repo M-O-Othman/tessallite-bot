@@ -350,14 +350,21 @@ def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) 
     active = [c for c in cards if c["state"] in {"RUNNING", "QUEUED"}]
     since = _now() - ATTENTION_WINDOW
     attention = []
+    # a failure is settled once a later job of the same kind on the same branch has finished
+    settled: dict[tuple[Any, Any], str] = {}
+    for c in cards:
+        if c["state"] == "DONE":
+            key = (c["branch"], c["purpose"])
+            settled[key] = max(settled.get(key, ""), (c["last_event"] or {}).get("utc") or "")
     for c in cards:
         ended = _parse((c["last_event"] or {}).get("utc"))
         if c["waiting_approval"]:
             attention.append({"kind": "approval", "job": c, "text": f"{c['id']} waits for approval"})
-        elif c["state"] in {"BLOCKED", "FAILED"} and (ended is None or ended >= since):
+        elif c["state"] in {"BLOCKED", "FAILED"} and (ended is None or ended >= since) \
+                and ((c["last_event"] or {}).get("utc") or "") > settled.get((c["branch"], c["purpose"]), ""):
             result = coordinator.job_result(next(r["view"] for r in rows if r["view"].id == c["id"])) or {}
             reason = result.get("error") or c["error"] or "no reason recorded"
-            attention.append({"kind": c["state"].lower(), "job": c,
+            attention.append({"kind": c["state"].lower(), "job": c, "reason": str(reason)[:300],
                               "text": f"{c['id']} {c['state'].lower()}: {str(reason)[:200]}"})
     for machine in sorted(unreachable):
         attention.append({"kind": "unreachable", "machine": machine, "text": f"machine {machine} does not answer"})

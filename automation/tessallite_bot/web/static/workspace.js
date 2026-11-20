@@ -182,17 +182,35 @@ function renderAttention(data) {
   const stuck=(data.loop||[]).filter(e=>e.tone==='attention');
   const waiting=Number(data.counts?.waiting||0);
   const machines=(data.attention||[]).filter(a=>a.kind==='unreachable');
+  // a job that failed or was blocked and has not been done since: who, what, and the tool's reason
+  const names=Object.fromEntries((data.bots||[]).map(b=>[b.id,b.name]));
+  const failed=(data.attention||[]).filter(a=>a.kind==='failed'||a.kind==='blocked').slice(-4).reverse();
+  const failLine=a=>{
+    const j=a.job||{};
+    const who=names[j.operator]||j.operator||((j.harness||'a tool')+' on '+(j.machine||'?'));
+    return who+': '+(j.purpose||'job')+(j.branch?' on '+j.branch:'')+(a.kind==='failed'?' failed':' is blocked');
+  };
   // the bell in the top bar counts the same things
   window.dispatchEvent(new CustomEvent('attention:items',{detail:{items:[
     ...stuck.map(e=>({text:e.branch+': '+(e.line||'needs attention'),target:'attentionFeed'})),
     ...(waiting?[{text:waiting+' task'+(waiting===1?' is':'s are')+' waiting for your approval',target:'attentionFeed'}]:[]),
     ...machines.map(m=>({text:m.machine+' is not answering; work there waits',target:'attentionFeed'})),
+    ...failed.map(a=>({text:failLine(a),target:'attentionFeed'})),
   ]}}));
-  if(!stuck.length&&!waiting&&!machines.length){box.appendChild(empty('Nothing needs you right now.'));return;}
+  if(!stuck.length&&!waiting&&!machines.length&&!failed.length){box.appendChild(empty('Nothing needs you right now.'));return;}
   for(const entry of stuck.slice(0,5)) box.appendChild(loopRow(entry,true));
   if(waiting){
     const row=el('div','live-item urgency');
     row.appendChild(el('strong','',waiting+' task'+(waiting===1?' is':'s are')+' waiting for your approval'));
+    box.appendChild(row);
+  }
+  for(const a of failed){
+    const row=el('div','live-item urgency');
+    row.appendChild(el('strong','',failLine(a)));
+    const why=el('p','',sentence(a.reason||'',220));
+    why.title=a.reason||'';
+    row.appendChild(why);
+    if(a.job?.last_event?.utc) row.appendChild(el('span','live-item-meta',duration(since(a.job.last_event.utc))+' ago'));
     box.appendChild(row);
   }
   for(const item of machines.slice(0,3)){

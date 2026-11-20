@@ -1,3 +1,25 @@
+## FIXED (2026-11-20): a Bot's failed job reached neither the Chief of Staff nor Needs you
+
+- Owner: "Elkabeer ignored the issue, he did not fix it or ask me to fix it; the Needs you panel
+  stayed empty". 21:31 Faza3's fix of integration-work failed (the Bots' Codex refused
+  gpt-6.2-sol); the loop postponed the step; the 21:37 watch said nothing.
+- Cause 1: `watch._repeated_failures` read `job_finished` and `job_blocked` events only; a failed
+  job is `job_failed`, so it was never seen. Cause 2: it grouped by Bot, and the loop hands a failed
+  step to the next Bot, so one refusal never repeated for the same Bot. Cause 3: the watch ran only
+  hourly. Cause 4: Needs you (`workspace.js renderAttention`) dropped the failed and blocked jobs
+  that `/api/operations` lists under `attention`.
+- Fix: `watch._failures` reads failed, blocked and errored jobs, one finding per error whichever
+  Bots it struck, from the first occurrence (`failures_to_report = 1` in `data/watch.toml`), leaving
+  out provider errors the loop retries (`transient_agent_errors`); recording a failed or blocked
+  job marks the watch due (`watch.due_now`) and the next scheduler pass starts it. `/api/operations`
+  leaves out a failure once a later job of the same kind on the branch finished, and carries the
+  reason; Needs you and the bell show who, what, the reason and how long ago.
+- Test escape: the watch test seeded only `job_finished` events and one Bot; Guard:
+  `test_a_failed_job_is_found_the_first_time_and_once_whichever_bots_it_struck`,
+  `test_a_provider_error_the_loop_retries_is_not_reported`,
+  `test_a_failed_job_starts_the_watch_before_the_interval` (fail on the old code), and
+  `test_attention_lists_failures_and_approvals` (the watch mark; a settled failure leaves). Tier: T1.
+
 ## FIXED (2026-11-20): a Bot's failed job said only "agent exited with code 1"
 
 - 21:31 Faza3's fix of integration-work failed in 22 seconds; the chat said "A task on faza3

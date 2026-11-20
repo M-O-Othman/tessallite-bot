@@ -25,7 +25,7 @@ from typing import Any, Iterable
 
 import fcntl
 
-from . import config_watch, service_state, conversation, events, fleet, issue_hub, notify, roles, routines, saved_plans, schedules, scenario_runs, task_ledger
+from . import config_watch, service_state, conversation, watch, events, fleet, issue_hub, notify, roles, routines, saved_plans, schedules, scenario_runs, task_ledger
 from .agents import args_with_model
 from .branches import protected_set, protected_write_allowed, render_branch_name
 from .config import Config, ConfigError, MachineConfig
@@ -1065,6 +1065,7 @@ class Coordinator:
                 "the worker process is gone and produced no result file",
             )
             self._event("job_failed", job, plan.id, error="the worker process is gone and produced no result file")
+            watch.due_now(self.db)
             self.db.execute(
                 "UPDATE jobs SET state = 'FAILED', result_path = ? WHERE id = ?", (path, job.id)
             )
@@ -1219,6 +1220,8 @@ class Coordinator:
         if kind is None:
             return
         self._event(kind, job, plan.id, error=result.get("error"), purpose=job.purpose)
+        if kind in ("job_failed", "job_blocked"):
+            watch.due_now(self.db)   # the Chief hears of it now, not at the next hourly watch
         start, end = result.get("start_sha"), result.get("end_sha")
         if end and end != start:
             self._event("git_sha_observed", job, plan.id, start_sha=start, end_sha=end)

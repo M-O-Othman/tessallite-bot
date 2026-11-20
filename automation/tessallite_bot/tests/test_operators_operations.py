@@ -10,7 +10,7 @@ from pathlib import Path
 
 from starlette.testclient import TestClient
 
-from tessallite_bot import events
+from tessallite_bot import conversation, events, watch
 from tessallite_bot.config import ConfigError, load_config
 from tessallite_bot.coordinator import Coordinator
 from tessallite_bot.planner import validate_jobs
@@ -167,6 +167,11 @@ class TestCounters(OperationsCase):
         self.assertEqual(kinds["failed"]["job"]["id"], failed)
         self.assertEqual(kinds["approval"]["job"]["id"], waiting)
         self.assertEqual(data["counts"]["waiting"], 1)
+        # the failure starts the watch at the next scheduler pass, not at the hour
+        self.assertEqual(conversation.state_get(self.coordinator.db, watch.DUE), "1")
+        # once the same kind of job on the branch has finished, the failure needs nobody
+        self.seed("test", "DONE")
+        self.assertNotIn("failed", {a["kind"] for a in self.ops()["attention"]})
 
     def test_a_job_without_an_operator_on_a_sole_bots_machine_is_that_bots_work(self):
         # the work runs in that Bot's container: it is shown, and drawn, as that Bot working

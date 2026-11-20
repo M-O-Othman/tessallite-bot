@@ -78,24 +78,33 @@ class TestFindings(WatchCase):
         self.db.execute("DELETE FROM events WHERE utc = ?", ((NOW - timedelta(minutes=50)).isoformat(),))
         self.assertEqual(self.kinds(), ["job_overdue"])
 
-    def test_the_same_failure_twice_is_found_once_is_not(self):
-        for n in (1, 2):
-            self.job_row(f"P-{n}:J1", "FAILED")
-        self.event("job_finished", NOW - timedelta(hours=2), job_id="P-1:J1", error="model is not supported")
-        self.assertEqual(self.kinds(), [])
-        self.event("job_finished", NOW - timedelta(hours=1), job_id="P-2:J1", error="model is not supported")
+    def test_a_failed_job_is_found_the_first_time_and_once_whichever_bots_it_struck(self):
+        refused = "agent exited with code 1 (its last message: ERROR: model is not supported)"
+        self.job_row("P-1:J1", "FAILED")
+        self.event("job_failed", NOW - timedelta(hours=2), job_id="P-1:J1", error=refused, purpose="fix")
         found = watch.findings(self.coordinator, NOW)
-        self.assertEqual([f["kind"] for f in found], ["repeated_failure"])
-        self.assertIn("2 times", found[0]["text"])
+        self.assertEqual([f["kind"] for f in found], ["job_failure"])
+        self.assertIn("model is not supported", found[0]["text"])
+        # the loop hands the step to the next Bot and it fails the same way: still one problem
+        self.job_row("P-2:J1", "FAILED")
+        self.event("job_failed", NOW - timedelta(hours=1), job_id="P-2:J1", error=refused, purpose="fix")
+        again = watch.findings(self.coordinator, NOW)
+        self.assertEqual([f["kind"] for f in again], ["job_failure"])
+        self.assertIn("2 job(s) failed", again[0]["text"])
+        self.assertEqual(again[0]["key"], found[0]["key"], "reported once")
 
         # the same failure weeks later is a new finding, not one reported before
         later = NOW + timedelta(days=25)
-        for n in (3, 4):
-            self.job_row(f"P-{n}:J1", "FAILED")
-            self.event("job_finished", later - timedelta(hours=5 - n), job_id=f"P-{n}:J1", error="model is not supported")
-        again = watch.findings(self.coordinator, later)
-        self.assertEqual([f["kind"] for f in again], ["repeated_failure"])
-        self.assertNotEqual(again[0]["key"], found[0]["key"])
+        self.job_row("P-3:J1", "FAILED")
+        self.event("job_failed", later - timedelta(hours=1), job_id="P-3:J1", error=refused)
+        weeks = watch.findings(self.coordinator, later)
+        self.assertNotEqual(weeks[0]["key"], found[0]["key"])
+
+    def test_a_provider_error_the_loop_retries_is_not_reported(self):
+        self.job_row("P-1:J1", "FAILED")
+        self.event("job_failed", NOW - timedelta(minutes=5), job_id="P-1:J1",
+                   error="agent exited with code 1 (its last message: ERROR: usage limit reached)")
+        self.assertEqual(self.kinds(), [])
 
     def test_a_blocked_run_whose_branch_moved_is_reported_again_as_ready_to_go_back_in(self):
         run_id = self.run_row("BLOCKED", NOW - timedelta(minutes=5), subject="enhancement")
@@ -176,6 +185,18 @@ class TestSchedule(WatchCase):
             watch._running.release()
         self.assertEqual(run.call_count, 2)
         self.assertEqual(conversation.state_get(self.db, watch.LAST_RUN), (NOW + timedelta(minutes=61)).isoformat())
+
+    def test_a_failed_job_starts_the_watch_before_the_interval(self):
+        with mock.patch.object(watch, "run") as run:
+            self.assertTrue(watch.maybe_start(self.coordinator, NOW))
+            watch._running.acquire()
+            watch._running.release()
+            watch.due_now(self.db)
+            self.assertTrue(watch.maybe_start(self.coordinator, NOW + timedelta(minutes=2)))
+            watch._running.acquire()
+            watch._running.release()
+            self.assertFalse(watch.maybe_start(self.coordinator, NOW + timedelta(minutes=3)), "the mark is used once")
+        self.assertEqual(run.call_count, 2)
 
     def test_an_interval_of_zero_turns_the_watch_off(self):
         cfg = self.coordinator.config
