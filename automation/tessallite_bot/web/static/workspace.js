@@ -235,10 +235,24 @@ function renderQueue(data) {
   if(!rest.length){box.appendChild(empty((data.loop||[]).length?'Every branch in the loop is shown above.':'No branches in a routine yet. Ask the Chief of Staff to add one.'));return;}
   for(const entry of rest.slice(0,8)) box.appendChild(loopRow(entry,false));
 }
+// Up next: the next change in each track of the queue (the board lists them in queue order),
+// then other work waiting to be picked up.  A queued change names its branch before it is made,
+// so the tasks below are only those without one.
+function queuedChanges(data) { return (data.board?.tasks||[]).filter(t=>t.state==='planned'); }
 function renderNext(data) {
   const box=$('nextFeed');box.replaceChildren();
+  const planned=queuedChanges(data);
+  const heads=[];   // the first queued change of each track
+  const seen=new Set();
+  for(const t of planned) if(!seen.has(t.track||'')){ seen.add(t.track||''); heads.push(t); }
   const next=(data.task_brief?.next||[]).filter(t=>!t.branch).slice(0,4);
-  if(!next.length){box.appendChild(empty('Nothing else is queued.'));return;}
+  if(!planned.length&&!next.length){box.appendChild(empty('Nothing else is queued.'));return;}
+  for(const task of heads.slice(0,4)) box.appendChild(opens(card({branch:task.branch, track:task.track,
+    stage:'Next', tone:'waiting', line:task.status}), task.branch+': open the task list', openTaskBoard));
+  if(planned.length>heads.length){
+    const more=el('p','live-queue-line','+'+(planned.length-heads.length)+' more queued · open the task list');
+    box.appendChild(opens(more,'Open the task list',openTaskBoard));
+  }
   for(const task of next){
     const row=el('div','live-item');
     row.appendChild(el('strong','',sentence(task.title,125)));
@@ -296,7 +310,7 @@ async function refresh() {
     if(changed('attention',[latest.loop,latest.counts?.waiting,latest.attention,latest.board?.tasks?.map(t=>[t.branch,t.state,t.track])])) renderAttention(latest);
     if(changed('running',[latest.loop,bots,making(latest)])) renderRunning(latest);
     if(changed('queue',[latest.loop,latest.board?.tasks?.map(t=>[t.branch,t.state,t.track])])) renderQueue(latest);
-    if(changed('next',latest.task_brief?.next)) renderNext(latest);
+    if(changed('next',[latest.task_brief?.next,queuedChanges(latest).map(t=>t.branch)])) renderNext(latest);
     renderNetwork($('liveNetwork'),latest,chiefProfile);
     if($('netDialog').open) renderNetwork($('liveNetworkLarge'),latest,chiefProfile,{size:'large'});
     updateLoopFlow(latest);

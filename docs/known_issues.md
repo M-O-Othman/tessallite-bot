@@ -1,3 +1,13 @@
+## FIXED (2026-11-20): Up next said nothing was queued while 35 changes waited
+
+- Owner: "the right panel says nothing is queued". `web/static/workspace.js` `renderNext` listed only
+  waiting tasks without a branch (so they would not repeat a branch card); every queued change names
+  its branch before it is made, so all 35 were left out. Up next now shows the next queued change of
+  each track from the task board, then the count of the rest, then the other waiting tasks.
+- Test escape: the visual check looked at the new sections, not at Up next; Guard: NONE — the page
+  has no JavaScript test harness; checked on the VM 1 snapshot (four track heads and "+31 more
+  queued"). Tier: T1.
+
 ## OPEN (2026-11-20): "merges into it are paused" is wrong for a routine that merges in batches
 
 - `data/narration.toml` `integration_trust:untrusted` says merges into the integration branch are

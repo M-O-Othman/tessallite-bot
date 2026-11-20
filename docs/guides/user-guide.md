@@ -157,7 +157,9 @@ configuration. It adds and updates; it never deletes anything, and running work 
   findings raised, fixes pushed, retries and questions; a chart of the findings per review with a
   legend; and every step in order, with each review's findings and each question with its answer
   and who gave it. Branches in the loop starts with the change queue: how many changes wait to be
-  made and the next one in each track.
+  made and the next one in each track. Up next shows the next queued change of each track as a
+  card with its place in the queue, then how many more are queued (it opens the task list), then
+  other work waiting to be picked up.
   **All tasks** opens the task list: one row per task (every change in the queue, being made or
   done, and every branch in a routine), with its track, a one-line status, and one cell per stage
   (make, review, fix, merge). A cell's mark shows the stage's state (filled done, half running,
