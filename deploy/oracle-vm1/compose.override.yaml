@@ -21,7 +21,7 @@ services:
     hostname: Deploy
     privileged: true
     restart: unless-stopped
-    mem_limit: 4096m
+    mem_limit: 6144m                              # owner, 2026-11-20: larger test machine (was 4096m)
     cpus: 2.0
     entrypoint: ["/opt/elkabeer/deploy-start.sh"]  # test containers are removed (disposable)
     environment:
