@@ -132,8 +132,10 @@ async function poll() {
     const data = await api(`/api/conversation?project=${encodeURIComponent(project)}&after=${lastId}`
       + `&open=${[...new Set(open)].join(',')}`);
     if ((currentProject() || '') !== project) return;   // the project changed meanwhile
-    if (archivedUpto !== null && data.archived_upto !== archivedUpto) { showConversation(); return; }
-    archivedUpto = data.archived_upto ?? 0;
+    // the archive point, a missing one read as 0 (a server without archiving sends none)
+    const upto = data.archived_upto ?? 0;
+    if (archivedUpto !== null && upto !== archivedUpto) { showConversation(); return; }
+    archivedUpto = upto;
     for (const entry of data.answered || []) {
       const shownEntry = log.querySelector(`[data-entry="${entry.id}"]`);
       if (shownEntry) shownEntry.replaceWith(renderEntry(entry));

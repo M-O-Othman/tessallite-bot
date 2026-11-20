@@ -1,3 +1,22 @@
+## FIXED (2026-11-20): the chat reloaded itself every 2.5 seconds after the portal update
+
+- Owner: "the chat middle panel keeps refreshing (scrolling up and down)". `web/static/chat.js`
+  compared the server's `archived_upto` with the value it had stored, reading a missing one as
+  `undefined` on one side and 0 on the other, so a server without archiving (VM 1's running code
+  while its drain waited for jobs) looked changed on every poll and the chat was redrawn. Fixed:
+  a missing archive point is read as 0 on both sides.
+- Test escape: the visual check used a snapshot that carried no archive field and polled only
+  once per page; Guard: NONE — the page has no JavaScript test harness; the comparison is one
+  normalised value. Tier: T1.
+
+## OPEN (2026-11-20): a deploy serves the new page before the new server runs
+
+- `git pull` in `/root/tessallite-bot` changes `web/static/` at once, while `service drain
+  --restart` keeps the old Python code running until the running jobs finish (minutes to an
+  hour). For that time the new page talks to the old API. Pages must tolerate a missing field
+  (as above); a deploy that pulls only after the drain, or serves static files from the running
+  commit, would close the gap.
+
 ## FIXED (2026-11-20): a restart waited for a job its own drain held back
 
 - At 19:16 a drain for a restart onto 436de3a never finished: L05's review step had been
