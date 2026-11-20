@@ -8,6 +8,7 @@ import { duration, findings, nameParts, openTaskBoard, since } from './task-boar
 import { currentProject } from './project-selector.js';
 import { renderMarkdown } from './markdown.js';
 import { renderFleet } from './fleet-view.js';
+import { initPaneResize } from './pane-resize.js';
 import { openLoopFlow, updateLoopFlow } from './loop-flow.js';
 
 const $ = (id) => document.getElementById(id);
@@ -392,4 +393,5 @@ $('netClose').addEventListener('click',()=>$('netDialog').close());
 $('netDialog').addEventListener('click',e=>{ if(e.target===$('netDialog')) $('netDialog').close(); });
 window.addEventListener('ops:refresh',refresh);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+initPaneResize(document.querySelector('.shell.team-workspace'));
 refresh();

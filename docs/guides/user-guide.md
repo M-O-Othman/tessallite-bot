@@ -205,7 +205,15 @@ adds and updates; it never deletes anything, and running work is unaffected.
   lanes, the four latest merges, the latest review findings on each token, dashed while a lane
   waits for its turn) and the whole crew under the line, each member at work joined to its lane
   by a moving line in the colour of its work. Elapsed times tick in place. Motion stops when the
-  system asks for reduced motion. Under
+  system asks for reduced motion.
+  The board fits the room it has: in a wide side panel it shows each stage's lanes too; in a
+  narrow window the stations stack. Drag a corner of the board to resize it.
+* **Panel widths**: drag the divider between the team panel and the conversation, or between
+  the conversation and the activity panel, to make a side panel wider or narrower. The width
+  comes from the conversation, which keeps at least 380 pixels. A focused divider also moves
+  with the arrow keys; Home or a double click gives the panel its natural width back. The
+  widths are remembered in this browser. In narrow windows the panels stack and the dividers
+  are hidden. Under
   Branches in the loop a finished branch is marked completed and merged (or completed, for an
   integration branch that passed its review). Clear completed removes the finished branches
   from the panel; nothing is deleted: their histories stay, and the summary still counts the
