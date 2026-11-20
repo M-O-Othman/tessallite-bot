@@ -37,6 +37,7 @@ from .config_sections import (
     parse_operators,
     ChiefConfig,
     parse_chief,
+    parse_watch,
     parse_repositories,
     parse_saved_plans,
     parse_schedules,
@@ -222,7 +223,7 @@ class WebConfig:
 KNOWN_SECTIONS = frozenset({
     "actions", "agents", "aliases", "chat", "chief", "dispatch", "git", "machines", "modes",
     "notifications", "operators", "paths", "planner", "plans", "repositories", "roles",
-    "scenarios", "schedules", "tools", "validation", "web", "worker",
+    "scenarios", "schedules", "tools", "validation", "watch", "web", "worker",
 })
 
 
@@ -252,6 +253,8 @@ class Config:
     # the action catalogue and the roles (data/roles.toml with the file's [actions] and [roles])
     actions: dict[str, str] = field(default_factory=lambda: parse_roles(None, None)[0])
     roles: dict[str, RoleConfig] = field(default_factory=lambda: parse_roles(None, None)[1])
+    # the watch's limits set in the file; data/watch.toml holds the defaults (watch.settings)
+    watch: dict[str, int] = field(default_factory=dict)
     # top-level sections in the file that the program does not read (shown on the Settings page)
     ignored_sections: tuple[str, ...] = ()
 
@@ -749,6 +752,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         chat=parse_chat(raw.get("chat") or {}),
         operators=parse_operators(raw.get("operators") or {}),
         chief=parse_chief(raw.get("chief") or {}),
+        watch=parse_watch(raw.get("watch") or {}),
         scenarios=parse_scenarios(raw.get("scenarios") or {}),
         tools=parse_tools(raw.get("tools") or {}),
         actions=actions,

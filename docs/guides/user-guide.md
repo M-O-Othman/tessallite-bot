@@ -31,7 +31,7 @@ The server also runs the scheduler (`[web].background_tick = true`): started pla
 scheduled saved plans and switched-on routines advance by themselves.
 
 A network address (such as `0.0.0.0`) needs a token; without one the server does not start.
-If the server has a token, open the gear (Settings) and paste it under **This browser**; it is
+If the server has a token, open the gear (Setup), System, **Access** and paste it there; it is
 kept in your browser only.
 
 ### Stop, pause and restart cleanly
@@ -62,28 +62,33 @@ service with exit status 75, which its supervisor (systemd `Restart=on-failure`,
 entry loop) treats as "start again". The service records the commit it runs, so `service
 status` says when new code is waiting. Settings changes never need a restart (section 6).
 
-## 1a. First run and the Setup Wizard
+## 1a. First run and the guided setup
 
-With no configuration yet, `tessallite-bot web` opens the **Setup Wizard** at
+With no configuration yet, `tessallite-bot web` opens the **guided setup** at
 `http://127.0.0.1:8123/setup` (on this machine only; from another machine use an SSH tunnel,
-for example `ssh -L 8123:127.0.0.1:8123 <host>`). Five steps:
+for example `ssh -L 8123:127.0.0.1:8123 <host>`). Its steps show the same forms as the Setup
+page (section 6), so each setting is entered in one place only:
 
-1. **Projects**: id, name, Git URL, base branch, protected branches, optional CI and
-   deployment commands.
-2. **Machines**: host name (never an IP address), user, checkouts, worktree folder, and
-   **Test connection**, which only checks reachability, Python, the checkouts' remotes and which
-   harnesses exist.
-3. **Your Bots**: name, assigned machine, available harnesses, preferred harness and individual
-   working instructions. After saving, upload a picture (PNG or JPEG) on each Bot profile card.
-4. **Automation**: the Chief of Staff harness, the review agent command, scheduler, and
-   who may open the pages. Choosing the network creates a token in
-   `~/.config/tessallite-bot/.env`; enter it in Settings under **This browser**.
-5. **Review and save**: the configuration is checked by the coordinator's own loader before
-   anything is written. The server then restarts in normal mode.
+1. **Projects**: each repository's name, remote, base and protected branches, commands and
+   rules, and the branches protected in every project.
+2. **Machines**: host name (never an IP address), user, installed harnesses, checkouts, worktree
+   folder, and **Test connection**, which only checks reachability, Python, the checkouts'
+   remotes and which harnesses exist. **Use the harnesses found** fills in the installed ones.
+3. **Bots**: name, machine, roles, harnesses, model and effort per harness, personality and
+   instructions. After saving, upload a picture (PNG or JPEG) with the pencil on each Bot card.
+4. **Chief of Staff**: its profile, its harness and its planning instructions.
+5. **Web server**: bind address and port. A network address (for example `0.0.0.0`) creates an
+   access token in `~/.config/tessallite-bot/.env`; enter it under Setup, System, **Access**.
+6. **Review and save**: every step is sent together and checked by the coordinator's own loader
+   before anything is written, because a first configuration is valid only once it has projects,
+   machines and Bots. The server then restarts in normal mode.
 
-Later, the gear (Settings) > **Setup Wizard** (or **Run the Setup Wizard** on any Settings
-page) opens the same wizard filled in from the current
-configuration. It adds and updates; it never deletes anything, and running work is unaffected.
+Limits (jobs at once, time limits, intervals) are not part of the guided setup; they start at
+their defaults and are set under Setup, Loop, **Limits and pacing**.
+
+Later, Setup, Start, **Guided setup** (or **Open in the guided setup** on the Projects, Machines,
+Bots and Chief of Staff pages) opens the same steps filled in from the current configuration. It
+adds and updates; it never deletes anything, and running work is unaffected.
 
 ## 1b. Projects, Bots and Live Execution
 
@@ -119,7 +124,7 @@ configuration. It adds and updates; it never deletes anything, and running work 
   with none uses its own default. Or ask the Chief of Staff ("put Hazal20m on Claude with
   claude-opus-5-5"): the card names the harness and the model together, and saves the model for
   that harness only. A harness the Bot's machine does not have is refused.
-* **Role documents**: Settings, **Roles** lists each role, what it allows and who holds it.
+* **Role documents**: Setup, Team and machines, **Roles** lists each role, what it allows and who holds it.
   Each role can have an instruction document (an AGENTS.md or CLAUDE.md style Markdown file,
   written there or uploaded, at most 64 KB). It is stored as `roles/<role>.md` next to the
   configuration file and read fresh for every prompt: every job of a member holding the role,
@@ -153,7 +158,7 @@ configuration. It adds and updates; it never deletes anything, and running work 
   The pencil on a card opens its editor (name, picture, machine, harnesses, model, effort,
   role, personality, instructions); the plus next to "Your team" adds a Bot. A Bot can be
   deleted from its editor; the Chief of Staff cannot. Bots and the Chief of Staff are no longer
-  edited on the Settings pages.
+  edited on the Setup page.
 * **Live work** (right): tasks, queue, attention items and events reported from the coordinator.
   Needs you lists what waits for you: a branch blocked or paused for your answer, a job waiting for
   approval, the service paused, a machine not answering, and a job that failed or was blocked (who, what, on which
@@ -193,11 +198,12 @@ configuration. It adds and updates; it never deletes anything, and running work 
   integration branch that passed its review). Clear completed removes the finished branches
   from the panel; nothing is deleted: their histories stay, and the summary still counts the
   branches merged today. A branch that finishes later shows again until the next clearing.
-  The Automation link opens the routines, drawn as flows, and the reusable Tools. The large animated network is not
+  The Routines link opens the routines, drawn as flows, and the reusable Tools. The large animated network is not
   the default screen. Work statuses reflect actual jobs and evidence rather than sample data.
   Precise timestamps, commit ids, host paths and database references are in Details only.
-* **Settings** (the gear, top right): the Setup Wizard, all configuration pages, and under
-  *This browser* the access token and light or dark mode.
+* **Setup** (the gear, top right): every setting, grouped into Start, Solution, Loop, Review
+  browser, Team and machines, and System (section 6). The Routines link in the live panel opens
+  Setup, Loop, Routines.
 * The ready-made prompts under the box are examples; select one to ask it, or to complete it
   first.
 
@@ -324,7 +330,7 @@ the reason; **Discard changes** goes back to the saved routine.
    stopped (`handout_chars`, default 40000, only bounds a runaway message).
 
 **Findings go to the issue tracker when the review is read.** When a project names its Issue
-Hub project (`issue_hub_project`, and `issue_hub_repository` when it differs; Settings,
+Hub project (`issue_hub_project`, and `issue_hub_repository` when it differs; Setup,
 Projects), the loop registers every finding of every review, branch and integration alike, as
 soon as it reads the report, before the Chief of Staff decides. This includes MEDIUM and LOW
 findings on a branch that is approved and merges with them. Each record carries the severity,
@@ -666,16 +672,16 @@ records only; nothing is started, stopped or changed until it can answer properl
 
 A job's worker is started by an SSH command, which does not read the login profile
 (`~/.profile`), so folders it adds to PATH, such as `~/.local/bin`, are missing. List such
-folders, as full paths, in the machine's `path_prepend` (Settings, Machines: "Folders added to
+folders, as full paths, in the machine's `path_prepend` (Setup, Team and machines, Machines: "Folders added to
 PATH for jobs"); the worker puts them before PATH. On cleo this makes the `issue` CLI found.
 
 A Windows machine reached through SSH runs commands in WSL (`remote_shell = "windows-wsl"`).
 WSL stops the processes an SSH session started once the session ends, so such a machine needs
-`worker_launch = "systemd-user"` (Settings, Machines: How jobs are started): each job then runs
+`worker_launch = "systemd-user"` (Setup, Team and machines, Machines: How jobs are started): each job then runs
 as a systemd user unit and outlives the session. WSL must run systemd (`[boot] systemd=true`
 in `/etc/wsl.conf`). WSL also stops the whole distro when it thinks it is idle, and services
 inside it do not count; so while such a machine has jobs, the coordinator holds one SSH
-session open to it (`keep_awake`, Settings, Machines: "Keep it awake while jobs run"; on by
+session open to it (`keep_awake`, Setup, Team and machines, Machines: "Keep it awake while jobs run"; on by
 default for windows-wsl machines) and closes it when the last job ends. A dropped session is
 reopened on the next scheduler pass; the jobs themselves do not depend on it.
 
@@ -685,7 +691,7 @@ A saved plan is a workflow in your own words that can run on a schedule. There i
 built into the code: the text is the authority, and the coordinator only enforces the fields
 around it.
 
-Write one with the helper: open **Settings > Plans > Add**.
+Write one with the helper: open **Setup > Loop > Plans > Add**.
 
 1. Pick a starter template (review, fix and merge loop; nightly test sweep; issue triage) or
    start empty.
@@ -707,27 +713,47 @@ Each saved plan keeps a series: runs, last run, and why it stopped. A schedule n
 run while the previous one is running. When a stop condition holds the series stops (the
 channels hear `stopped` or `converged`); **Let it run again** restarts it.
 
-## 6. Configuration pages
+## 6. The Setup page
 
-The first tabs belong to the Settings page itself: **Access** (this browser's access token and
-the theme), **Setup Wizard** (the five setup steps, inside Settings) and **Roles**.
+The gear opens **Setup**. Its left-hand list groups the pages into six areas, so that what the
+loop does, what the solution is and how reviews reach ChatGPT are kept apart. Each setting
+appears on one page only.
+
+| Area | Page | What you set |
+|---|---|---|
+| Start | Guided setup | the first-run steps (section 1a) over the same forms |
+| Solution | Projects | repositories, remotes, base and protected branches (per project and in every project), commands, rules for fixers, Issue Hub project |
+| Solution | Change queue tracks | read only: each track of queued changes, what runs now, what is next, how many wait and how many are done |
+| Loop | Routines | the routines, drawn as flows, and the reusable Tools. **Allowed to run at all** off: the routine cannot be switched on in the workspace; on: the workspace switch starts and pauses it |
+| Loop | Limits and pacing | every limit, time limit and interval in one table (below) |
+| Loop | Plans, Schedules, Notifications | saved plans (through the helper) and Run now; when they run; file, command or webhook channels |
+| Loop | Pause and resume | **Pause work**, **Restart when idle**, **Resume work**; what runs now and whether newer code waits for a restart |
+| Review browser | Review browser | how a review reaches ChatGPT: signing in, which harness each review tool uses, the review harnesses and the fallback reviewer, how each project's code reaches the reviewer |
+| Team and machines | Machines | hosts, checkouts, installed harnesses, aliases |
+| Team and machines | Chief of Staff | its profile, harness and planning instructions; its planning passes, time limit and watch interval are shown and set under Limits and pacing |
+| Team and machines | Bots | the same form as the pencil on a Bot card in the workspace |
+| Team and machines | Coding harnesses | command lines of the coding harnesses. Each shows its command line as it will run, with a legend for the parts filled in per job. The review harnesses are under Review browser |
+| Team and machines | Roles | each role, what it allows and who holds it |
+| System | Task modes, General | task modes; plan validation, worker safeguards, chat, web server, state folders |
+| System | Access | this browser's access token and light or dark mode |
+| System | Advanced | the whole configuration file; backups and Restore |
+
+**Limits and pacing** lists, in groups: how much work runs at once (jobs per machine, per plan,
+Bots fixing at once per routine), time limits, how often the service checks, and when the watch
+reports. Each value stays in the table of the configuration file the bot reads it from; an empty
+field uses the default shown. The limits built into the bot (one task per Bot, one job per
+checkout, one change at a time per track) are shown as fixed. **Save changes** saves every
+changed row together, with one check and one backup. The watch's thresholds are kept in the
+`[watch]` section of the configuration file; without it, the defaults in `data/watch.toml`
+apply.
+
+When a deployment places its own `review-signin.md` next to the configuration file, the Review
+browser page shows those sign-in steps instead of the general ones.
 
 On the main page, the bell in the top bar counts what needs you (decisions waiting in the
 conversation, blocked branches, approvals, machines not answering, a missing access token)
 and lists them; selecting one goes to it. When the server does not accept this browser's
 access token, a banner says so and links to **Access**.
-
-| Page | What you set |
-|---|---|
-| Machines | machines, aliases; Probe, Probe all |
-| Bots | bot names, machines, harnesses, working instructions and private PNG avatars |
-| Coding harnesses | command lines, the Chief of Staff, the review agent; Verify binaries. Each harness shows its command line as it will run: fixed text as written, the parts filled in for each job (`{repo}`, `{model}` and so on) marked, with a legend saying where each comes from |
-| Repositories and branches | repositories, protected branches, writable protected branches, base branch, dynamic branch pattern; task modes |
-| Plans | saved plans (through the helper); Run now |
-| Schedules | when saved plans run; next run |
-| Notifications | file, command or webhook channels and their events |
-| General | dispatch limits, plan validation, worker safeguards, chat, web server, state folders |
-| Advanced | the whole configuration file; backups and Restore |
 
 Every save is checked by the same loader the coordinator uses. A rejected save changes nothing
 and shows the reason. A save that sends a setting its page does not list is refused (naming
@@ -745,7 +771,7 @@ load is not applied: the settings in use stay, and the reason is recorded once. 
 Staff to reload the settings to do it at once.
 
 A section in the file that the program does not read (left over from an older version, or
-misspelt) has no effect. Every Settings page names such sections in a notice, and the service
+misspelt) has no effect. Every Setup page names such sections in a notice, and the service
 lists them when it starts; remove them under **Advanced**.
 
 ## 7. Secrets

@@ -191,8 +191,10 @@ function settingsPanel() {
     ${field('Starts at', `<select data-start>${starts}</select>`)}
     ${field('Integration branch', `<input type="text" data-integration value="${esc(draft.integration_branch || '')}" placeholder="Only for routines that merge branches">`)}
     <details class="routine-advanced"><summary>Advanced</summary>
-      ${field('Bots fixing at once', `<input data-max-fixers type="number" min="1" value="${esc(draft.max_fixers ?? '')}" placeholder="Every free Bot">`)}
-      <label class="check"><input type="checkbox" data-enabled${draft.enabled ? ' checked' : ''}> Available to switch on</label>
+      <p class="routine-hint">Bots fixing at once: ${esc(draft.max_fixers ?? 'every free Bot')}. Change it under
+        <a href="/settings#limits" target="_top">Setup, Loop, Limits and pacing</a>.</p>
+      <label class="check"><input type="checkbox" data-enabled${draft.enabled ? ' checked' : ''}> Allowed to run at all</label>
+      <p class="routine-hint">Off: the routine cannot be switched on in the workspace. On: the workspace switch starts and pauses it.</p>
       ${field('Rules (JSON)', `<textarea class="input code-small" data-policy rows="8" spellcheck="false">${esc(draft.policy ? JSON.stringify(draft.policy, null, 2) : '')}</textarea>`,
         'Which findings block, which outcomes approve or waive, and the fallback. Leave empty for none.')}
     </details>`;
@@ -207,7 +209,6 @@ function wireSettings(host) {
   }));
   q('[data-start]')?.addEventListener('change', e => { draft.start_event = e.target.value; changedDraft(); });
   q('[data-integration]').addEventListener('change', e => { draft.integration_branch = e.target.value.trim() || null; changedDraft(); });
-  q('[data-max-fixers]').addEventListener('change', e => { draft.max_fixers = e.target.value ? Number(e.target.value) : null; changedDraft(); });
   q('[data-enabled]').addEventListener('change', e => { draft.enabled = e.target.checked; changedDraft(); });
   q('[data-policy]').addEventListener('change', e => {
     try { draft.policy = e.target.value.trim() ? JSON.parse(e.target.value) : null; changedDraft(); notice(''); }
@@ -280,10 +281,13 @@ async function refresh() {
   } catch (err) { notice(err.message, true); }
 }
 
+const params = new URLSearchParams(location.search);
+// inside Setup (Loop, Routines) the page's own header is left out
+if (params.get('embedded')) document.body.classList.add('is-embedded');
 initTheme(null);
 initToolLibrary({ notice, onChange: async () => { await refresh(); if (draft) { drawFlow(); renderInspector(); } } });
 refresh().then(() => {
-  const wanted = new URLSearchParams(location.search).get('routine');
+  const wanted = params.get('routine');
   open(state.definitions.some(d => d.id === wanted) ? wanted : state.definitions[0]?.id ?? null);
 });
 setInterval(async () => {

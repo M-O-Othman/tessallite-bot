@@ -7,14 +7,185 @@
 #   json      a JSON object (for values that are lists inside a table)
 #   select    one of `options`; `options_from` fills them from the configuration
 #             (agents, machines, repositories, saved_plans, notifications, modes)
-# A page with `workspace = true` is not listed on the configuration pages: its tables are
-# edited in the workspace's editor dialog, which uses the same fields.
+#   checks    several of `options_from`      harness_models  a model and effort per harness
+#
+# Every page belongs to one `area` of the Setup page (its left-hand navigation, in the order of
+# [areas]).  A page with `custom` is drawn by the page script itself (the Wizard, Access, Roles,
+# routines, tracks, pause and resume); `raw = true` is the configuration file editor.
+# A table may appear in several sections, each showing some of its fields: a save accepts the
+# fields of every section of that table, so each field is defined once, on one page.
+# A section with `same_fields_as = "<page id>"` takes its fields (and command preview) from that
+# page's section of the same table.
+# A page's `limits_shown` lists table.key limits it shows read-only, with a link to the table.
+# Section options: `entries` limits a collection to a named set (options "review_agents",
+# "coding_agents", "review_tools"); `fixed_entries = true` edits existing entries only (no Add or
+# Delete).  A `limits` section lists rows (table, `entry = "*"` for one row per entry, key, type)
+# saved together by /api/settings/limits; a row with `fixed` is shown as text.  A `content`
+# section shows a Markdown file: the deployment's own copy in the configuration folder, else
+# data/<file>.
 # Keys present in the file but not listed here are kept unchanged when a form is saved.
+
+[areas]
+order = ["start", "solution", "loop", "review", "team", "system"]
+start = "Start"
+solution = "Solution"
+loop = "Loop"
+review = "Review browser"
+team = "Team and machines"
+system = "System"
+
+[[pages]]
+id = "setup"
+area = "start"
+custom = "wizard"
+title = "Guided setup"
+intro = "Step through projects, machines and Bots on first use. It uses the same forms as the pages below."
+# The guided setup's steps: each shows the sections of one page (only `tables`, when given) and
+# saves every step together at the end, because a first configuration is valid only once it has
+# projects, machines and Bots.  `new` holds the values a new entry starts with.
+steps = [
+  { id = "project", page = "repositories", title = "Projects", new = { base_branch = "main" } },
+  { id = "machines", page = "machines", tables = ["machines"], title = "Machines", test = true, new = { enabled = true, local = true, python = "python3", create_worktree = true } },
+  { id = "operators", page = "operators", title = "Bots" },
+  { id = "chief", page = "chief", title = "Chief of Staff" },
+  { id = "web", page = "general", tables = ["web"], title = "Web server" },
+]
+
+[[pages]]
+id = "repositories"
+area = "solution"
+title = "Projects"
+intro = "The repositories the team works on: their remote, base and protected branches, commands, rules for fixers and Issue Hub project. main is always protected. No job writes a protected branch unless the project allows it here and the job's mode allows it."
+
+  [[pages.sections]]
+  table = "repositories"
+  kind = "collection"
+  title = "Projects"
+  fields = [
+    { key = "display_name", type = "text", label = "Project name", help = "How the project selector shows this repository." },
+    { key = "description", type = "text", label = "Description" },
+    { key = "default", type = "bool", label = "Default repository" },
+    { key = "remote_url", type = "text", label = "Remote URL" },
+    { key = "allowed_remotes", type = "list", label = "Allowed origin remotes", help = "A worker refuses a checkout whose origin is not listed." },
+    { key = "protected_branches", type = "list", label = "Protected branches of this project", help = "Names or patterns such as issue-group-*. main is always protected. Branches protected in every project are set below." },
+    { key = "allow_protected_writes", type = "list", label = "Protected branches that may be written", help = "Leave empty to keep every protected branch read-only." },
+    { key = "base_branch", type = "text", label = "Base for new branches" },
+    { key = "ci_command", type = "text", label = "CI command", help = "The project's own test command; plans may ask for it by name." },
+    { key = "deploy_command", type = "text", label = "Local deployment command" },
+    { key = "branch_pattern", type = "text", label = "Dynamic branch pattern", help = "Placeholders: {plan_id} {job_id} {task} {repository} {date}" },
+    { key = "fetch_before_run", type = "bool", label = "Fetch before each job" },
+    { key = "instructions", type = "textarea", label = "Project rules for fixers", help = "Every fixer on this project receives these rules: tests to run, where to push, scratch space." },
+    { key = "issue_hub_project", type = "text", label = "Issue tracker project", help = "Every finding of a loop review is registered in this Issue Hub project as soon as the review is read. Empty: findings are not registered by the loop." },
+    { key = "issue_hub_repository", type = "text", label = "Issue tracker repository", help = "The Issue Hub repository for this project. Empty: the same as the tracker project." },
+    { key = "issue_hub_command", type = "list", label = "Issue tracker command", help = "The Issue Hub command-line client, as a full path when it is not on the service's PATH. Default: issue" },
+  ]
+
+  [[pages.sections]]
+  table = "worker"
+  kind = "single"
+  title = "Protected in every project"
+  help = "Added to each project's own protected branches above."
+  fields = [
+    { key = "protected_branches", type = "list", label = "Branches protected in every project" },
+  ]
+
+[[pages]]
+id = "tracks"
+area = "solution"
+custom = "tracks"
+title = "Change queue tracks"
+intro = "The change queue's tracks and what waits in each. A track makes one change at a time; ask the Chief of Staff to queue or reorder changes."
+
+[[pages]]
+id = "routines"
+area = "loop"
+custom = "routines"
+title = "Routines"
+intro = "The steps each routine runs, the tool for each step and its rules. Switch a routine on or off in the workspace."
+
+[[pages]]
+id = "limits"
+area = "loop"
+title = "Limits and pacing"
+intro = "Every limit, timeout and interval in one place. Each value is kept where the bot reads it; an empty value uses the default. Rows marked fixed are built into the bot."
+
+  [[pages.sections]]
+  kind = "limits"
+  title = "Limits and pacing"
+  rows = [
+    { group = "Work at once", label = "Jobs at once on", table = "machines", entry = "*", key = "max_jobs", type = "int", help = "One job per repository checkout. Empty: the default below." },
+    { group = "Work at once", label = "Default jobs at once on a machine", table = "dispatch", key = "max_jobs_per_machine", type = "int", help = "For a machine without its own limit." },
+    { group = "Work at once", label = "Bots fixing at once in", table = "scenarios", entry = "*", key = "max_fixers", type = "int", help = "Also the number of queue tracks worked at once. Empty: every free Bot." },
+    { group = "Work at once", label = "Jobs in one plan", table = "validation", key = "max_jobs_per_plan", type = "int" },
+    { group = "Work at once", label = "Planning passes of the Chief of Staff", table = "planner", key = "max_passes", type = "int" },
+    { group = "Work at once", label = "Tasks a Bot works on at once", fixed = "1: a Bot takes its next task when the current one ends" },
+    { group = "Work at once", label = "Jobs in one checkout at once", fixed = "1: a second job on the same checkout waits" },
+    { group = "Work at once", label = "Changes made at once in one track", fixed = "1: the next change in a track waits for the current one" },
+    { group = "Timeouts", label = "Job time limit on", table = "agents", entry = "*", key = "timeout_seconds", type = "int", help = "Seconds a harness may run one job, the review browser included." },
+    { group = "Timeouts", label = "Chief of Staff planning time limit (seconds)", table = "planner", key = "timeout_seconds", type = "int" },
+    { group = "Timeouts", label = "SSH connect timeout (seconds)", table = "dispatch", key = "ssh_connect_timeout", type = "int" },
+    { group = "Timeouts", label = "Remote command timeout (seconds)", table = "dispatch", key = "remote_command_timeout", type = "int" },
+    { group = "Timeouts", label = "Checkout lock wait (seconds)", table = "worker", key = "lock_wait_seconds", type = "float" },
+    { group = "Intervals", label = "Dispatch poll interval (seconds)", table = "dispatch", key = "poll_interval_seconds", type = "float" },
+    { group = "Intervals", label = "Result poll interval (seconds)", table = "dispatch", key = "result_poll_seconds", type = "float" },
+    { group = "Intervals", label = "Scheduler interval in the web server (seconds)", table = "web", key = "background_tick_interval_seconds", type = "float" },
+    { group = "Intervals", label = "Chief of Staff watch, every (minutes)", table = "chief", key = "watch_interval_minutes", type = "int", help = "It also runs at once when a job fails. 0 turns the watch off. Default: 60." },
+    { group = "Watch", label = "Report a routine waiting for you after (minutes)", table = "watch", key = "paused_after_minutes", type = "int" },
+    { group = "Watch", label = "Report a job this long past its time limit (minutes)", table = "watch", key = "overdue_grace_minutes", type = "int" },
+    { group = "Watch", label = "Report a failure once it happened (times)", table = "watch", key = "failures_to_report", type = "int" },
+    { group = "Watch", label = "Within (hours)", table = "watch", key = "failure_window_hours", type = "int" },
+    { group = "Watch", label = "Reported problems remembered", table = "watch", key = "remember", type = "int" },
+  ]
+
+[[pages]]
+id = "review"
+area = "review"
+title = "Review browser"
+intro = "How reviews are made: the ChatGPT page a review harness drives, the fallback reviewer, which harness each review tool uses and how a review reaches each project's code."
+
+  [[pages.sections]]
+  kind = "content"
+  title = "Signing in to ChatGPT"
+  file = "review-signin.md"
+
+  [[pages.sections]]
+  table = "tools"
+  kind = "collection"
+  title = "Review tools"
+  help = "The tools the routines use to review. Each runs on one harness: the ChatGPT page, or the fallback reviewer."
+  entries = "review_tools"
+  fixed_entries = true
+  fields = [
+    { key = "agent", type = "select", label = "Reviews with", options_from = "review_agents", help = "Empty: the loop's default review harness." },
+  ]
+
+  [[pages.sections]]
+  table = "agents"
+  kind = "collection"
+  title = "Review harnesses"
+  help = "The commands that make a review. Their time limit is under Loop, Limits and pacing."
+  entries = "review_agents"
+  # harnesses listed here as reviewers even before a tool uses them: the fallback reviewer
+  also_agents = ["codex_review"]
+  # the same harness fields as Team, Coding harnesses (one definition)
+  same_fields_as = "agents"
+
+  [[pages.sections]]
+  table = "repositories"
+  kind = "collection"
+  title = "How reviews reach each project"
+  entries = "repositories"
+  fixed_entries = true
+  fields = [
+    { key = "review_by", type = "select", label = "How reviews reach the code", options = ["repository", "diff"], help = "repository: the reviewer opens the hosted copy at the exact commit. diff: the change is put in the prompt. Empty: the loop default." },
+    { key = "review_repository", type = "text", label = "Hosted copy for reviews", help = "owner/name of the copy a reviewer reads when the remote itself is not reachable. Empty: taken from the remote URL." },
+  ]
 
 [[pages]]
 id = "machines"
+area = "team"
 title = "Machines"
-intro = "Worker hosts. Each machine is reached by its host name over SSH (or runs locally), has the agents installed on it, its own checkout of each repository, capabilities and a job limit."
+intro = "Worker hosts. Each machine is reached by its host name over SSH (or runs locally), has the agents installed on it, its own checkout of each repository, and capabilities. Its job limit is under Loop, Limits and pacing."
 
   [[pages.sections]]
   table = "machines"
@@ -28,7 +199,6 @@ intro = "Worker hosts. Each machine is reached by its host name over SSH (or run
     { key = "ssh_options", type = "list", label = "Extra SSH options" },
     { key = "agents", type = "list", label = "Installed agents", help = "Agent names from the Agents page." },
     { key = "capabilities", type = "list", label = "Capabilities", help = "Free words such as gpu or excel; a job can require them." },
-    { key = "max_jobs", type = "int", label = "Job limit", help = "How many jobs may run on this machine at once (one per repository checkout). Empty uses the dispatch default." },
     { key = "repo", type = "text", label = "Checkout of the default repository" },
     { key = "checkouts", type = "map", label = "Checkouts by repository", help = "repository = path on this machine" },
     { key = "worktree_root", type = "text", label = "Worktree folder", help = "Needed for dynamic branches: each job gets its own worktree here." },
@@ -50,8 +220,10 @@ intro = "Worker hosts. Each machine is reached by its host name over SSH (or run
 
 [[pages]]
 id = "chief"
-workspace = true   # edited in the workspace (the pencil on its card), not on these pages
+area = "team"
 title = "Chief of Staff"
+# limits of the Chief of Staff, shown here read-only (they are set under Limits and pacing)
+limits_shown = ["planner.max_passes", "planner.timeout_seconds", "chief.watch_interval_minutes"]
 intro = "The one Chief of Staff you talk to. It plans, assigns work to Bots and tools, and keeps you informed. Its profile shapes how it looks and speaks; project rules and safety checks still apply."
 
   [[pages.sections]]
@@ -63,12 +235,24 @@ intro = "The one Chief of Staff you talk to. It plans, assigns work to Bots and 
     { key = "avatar", type = "select", label = "Fallback symbol", options_from = "avatars", help = "Upload a PNG or JPG picture on this page. This symbol is used until a picture is uploaded." },
     { key = "personality", type = "textarea", label = "Personality and attitude", help = "How it talks to you: direct, warm, sceptical, brief. Does not override facts or rules." },
     { key = "instructions", type = "textarea", label = "Standing instructions", help = "Permanent guidance, for example how to report or what to escalate." },
-    { key = "watch_interval_minutes", type = "int", label = "Watch over running work, every (minutes)", help = "The Chief of Staff checks the running plans and routines this often: it fixes settings it can, tells you about problems and asks when a choice is yours. 0 turns it off. Default: 60." },
+  ]
+
+  [[pages.sections]]
+  table = "planner"
+  kind = "single"
+  title = "Planning"
+  help = "The harness the Chief of Staff thinks with, and its planning instructions. Its planning passes, time limit and watch interval are under Loop, Limits and pacing."
+  fields = [
+    { key = "agent", type = "select", label = "Chief of Staff harness", options_from = "agents" },
+    { key = "fallback_agents", type = "list", label = "Harnesses when it is limited", help = "Used in this order when the Chief of Staff's harness is refused for a usage or rate limit, until the limit ends." },
+    { key = "follow_up_requires_dependency", type = "bool", label = "Follow-up pass only for plans with dependencies" },
+    { key = "system_prompt", type = "textarea", label = "Planning instructions", help = "How it turns your request into a workplan. Its standing instructions above shape how it talks and reports." },
+    { key = "extra_instructions", type = "textarea", label = "Additional planning instructions" },
   ]
 
 [[pages]]
 id = "operators"
-workspace = true   # edited in the workspace (the pencil on its card), not on these pages
+area = "team"
 title = "Bots"
 intro = "Your independent coding Bots. Give each Bot a permanent identity, machine, harnesses and work instructions."
 
@@ -86,19 +270,21 @@ intro = "Your independent coding Bots. Give each Bot a permanent identity, machi
     { key = "harness_models", type = "harness_models", label = "Model and effort per harness", options_from = "agents", help = "A model belongs to its harness: a GPT model runs on Codex, a Claude model on Claude Code. Empty: the harness's own default. You can also ask the Chief of Staff." },
     { key = "personality", type = "textarea", label = "Personality and attitude", help = "How the Bot thinks, communicates and challenges assumptions. Does not override the task or safety constraints." },
     { key = "instructions", type = "textarea", label = "Bot instructions", help = "Permanent working guidance for this Bot. Task instructions and repository protections take precedence." },
-    { key = "avatar", type = "select", label = "Fallback symbol", options_from = "avatars", help = "Upload a PNG or JPG picture on the Bot card. This symbol is used until a picture is uploaded." },
+    { key = "avatar", type = "select", label = "Fallback symbol", options_from = "avatars", help = "Upload a PNG or JPG picture from the pencil on the Bot's card in the workspace. This symbol is used until a picture is uploaded." },
     { key = "previous_names", type = "list", label = "Earlier names", help = "One per line. Plans, saved plans and schedules may still use them; remove one only when nothing refers to it." },
   ]
 
 [[pages]]
 id = "agents"
+area = "team"
 title = "Coding harnesses"
-intro = "Coding harness commands installed on your machines and assigned to Bots."
+intro = "Coding harness commands installed on your machines and assigned to Bots. The harnesses that review are under Review browser."
 
   [[pages.sections]]
   table = "agents"
   kind = "collection"
-  title = "Agents"
+  title = "Harnesses"
+  entries = "coding_agents"
   # each harness shows its command line as it will run; {placeholders} are filled in per job
   preview = "command"
   placeholders = { repo = "the checkout or worktree the job works in", mode = "the job's task mode (read, code, main-write)", sandbox = "the sandbox for that mode (Sandbox by mode below)", prompt_file = "the file holding the job's prompt", message_file = "the file the harness writes its final message to", log_file = "the file the harness's output is captured in", plan_id = "the plan's id", job_id = "the job's id", plan_file = "the original workplan file", model = "the Bot's model for this harness (from the Bot's settings)", effort = "the Bot's effort for this harness (from the Bot's settings)" }
@@ -116,56 +302,25 @@ intro = "Coding harness commands installed on your machines and assigned to Bots
     { key = "message_file", type = "bool", label = "Writes its final message to {message_file}" },
     { key = "output_file", type = "text", label = "Output artefact name" },
     { key = "require_nonempty_output", type = "bool", label = "Empty output blocks the job" },
-    { key = "timeout_seconds", type = "int", label = "Timeout (seconds)" },
     { key = "workdir", type = "text", label = "Working folder" },
     { key = "sandbox_by_mode", type = "map", label = "Sandbox by mode" },
     { key = "extra_args_by_mode", type = "json", label = "Extra arguments by mode", help = "For example {\"read\": [\"--allowedTools\", \"Read\"]}" },
     { key = "env", type = "map", label = "Environment" },
   ]
 
-  [[pages.sections]]
-  table = "planner"
-  kind = "single"
-  title = "Chief of Staff"
-  fields = [
-    { key = "agent", type = "select", label = "Chief of Staff harness", options_from = "agents" },
-    { key = "fallback_agents", type = "list", label = "Harnesses when it is limited", help = "Used in this order when the Chief of Staff's harness is refused for a usage or rate limit, until the limit ends." },
-    { key = "max_passes", type = "int", label = "Planning passes" },
-    { key = "timeout_seconds", type = "int", label = "Timeout (seconds)" },
-    { key = "follow_up_requires_dependency", type = "bool", label = "Follow-up pass only for plans with dependencies" },
-    { key = "system_prompt", type = "textarea", label = "Chief of Staff instructions" },
-    { key = "extra_instructions", type = "textarea", label = "Additional Chief of Staff instructions" },
-  ]
 
 [[pages]]
-id = "repositories"
-title = "Projects and branches"
-intro = "Repositories the fleet works on, their protected branches and the naming pattern for dynamic branches. main is always protected. No job writes a protected branch unless the repository allows it here and the job's mode allows it."
+id = "roles"
+area = "team"
+custom = "roles"
+title = "Roles"
+intro = "The kinds of work a Bot takes on, and the instruction document each role adds."
 
-  [[pages.sections]]
-  table = "repositories"
-  kind = "collection"
-  title = "Repositories"
-  fields = [
-    { key = "display_name", type = "text", label = "Project name", help = "How the project selector shows this repository." },
-    { key = "description", type = "text", label = "Description" },
-    { key = "default", type = "bool", label = "Default repository" },
-    { key = "remote_url", type = "text", label = "Remote URL" },
-    { key = "allowed_remotes", type = "list", label = "Allowed origin remotes", help = "A worker refuses a checkout whose origin is not listed." },
-    { key = "protected_branches", type = "list", label = "Protected branches", help = "Names or patterns such as issue-group-*. main is always protected." },
-    { key = "allow_protected_writes", type = "list", label = "Protected branches that may be written", help = "Leave empty to keep every protected branch read-only." },
-    { key = "base_branch", type = "text", label = "Base for new branches" },
-    { key = "ci_command", type = "text", label = "CI command", help = "The project's own test command; plans may ask for it by name." },
-    { key = "deploy_command", type = "text", label = "Local deployment command" },
-    { key = "branch_pattern", type = "text", label = "Dynamic branch pattern", help = "Placeholders: {plan_id} {job_id} {task} {repository} {date}" },
-    { key = "fetch_before_run", type = "bool", label = "Fetch before each job" },
-    { key = "instructions", type = "textarea", label = "Project rules for fixers", help = "Every fixer on this project receives these rules: tests to run, where to push, scratch space." },
-    { key = "review_repository", type = "text", label = "Hosted copy for reviews", help = "owner/name of the copy a reviewer reads when the remote itself is not reachable. Empty: taken from the remote URL." },
-    { key = "review_by", type = "text", label = "How reviews reach the code", help = "repository (the reviewer opens the hosted copy) or diff (the change is put in the prompt). Empty: the loop default." },
-    { key = "issue_hub_project", type = "text", label = "Issue tracker project", help = "Every finding of a loop review is registered in this Issue Hub project as soon as the review is read. Empty: findings are not registered by the loop." },
-    { key = "issue_hub_repository", type = "text", label = "Issue tracker repository", help = "The Issue Hub repository for this project. Empty: the same as the tracker project." },
-    { key = "issue_hub_command", type = "list", label = "Issue tracker command", help = "The Issue Hub command-line client, as a full path when it is not on the service's PATH. Default: issue" },
-  ]
+[[pages]]
+id = "modes"
+area = "system"
+title = "Task modes"
+intro = "What each task mode allows a job to do. A plan names a mode for every job."
 
   [[pages.sections]]
   table = "modes"
@@ -178,21 +333,9 @@ intro = "Repositories the fleet works on, their protected branches and the namin
     { key = "requires_named_branch", type = "bool", label = "Needs a named branch" },
   ]
 
-  [[pages.sections]]
-  table = "git"
-  kind = "single"
-  title = "Legacy repository settings"
-  help = "Used only when no repository is configured above."
-  fields = [
-    { key = "repository", type = "text", label = "Repository" },
-    { key = "remote_url", type = "text", label = "Remote URL" },
-    { key = "allowed_remotes", type = "list", label = "Allowed origin remotes" },
-    { key = "fetch_before_run", type = "bool", label = "Fetch before each job" },
-    { key = "allow_dirty_worktree", type = "bool", label = "Allow a dirty worktree" },
-  ]
-
 [[pages]]
 id = "plans"
+area = "loop"
 title = "Plans"
 intro = "Saved plans are workflows in your own words. The fields around the text tell the coordinator which repository, branches and machines the plan may use, when it stops, who is told and which steps wait for your approval."
 
@@ -220,6 +363,7 @@ intro = "Saved plans are workflows in your own words. The fields around the text
 
 [[pages]]
 id = "schedules"
+area = "loop"
 title = "Schedules"
 intro = "When saved plans run. A schedule never starts a run while the plan's previous run is still going, and stops for good once the plan's stop conditions hold."
 
@@ -237,6 +381,7 @@ intro = "When saved plans run. A schedule never starts a run while the plan's pr
 
 [[pages]]
 id = "notifications"
+area = "loop"
 title = "Notifications"
 intro = "Channels that are told when plans start, end, stop, converge or wait for approval. Webhook addresses are secrets: name the environment variable that holds the address."
 
@@ -254,21 +399,17 @@ intro = "Channels that are told when plans start, end, stop, converge or wait fo
   ]
 
 [[pages]]
-id = "general"
-title = "General"
-intro = "Scheduling, validation, worker safeguards, the chat page and the web server."
+id = "service"
+area = "loop"
+custom = "service"
+title = "Pause and resume"
+intro = "Stop the bot cleanly instead of killing it: nothing new starts, the work already running finishes. Then it restarts with the code now checked out, or stays paused until you resume."
 
-  [[pages.sections]]
-  table = "dispatch"
-  kind = "single"
-  title = "Dispatch and concurrency"
-  fields = [
-    { key = "poll_interval_seconds", type = "float", label = "Poll interval (seconds)" },
-    { key = "max_jobs_per_machine", type = "int", label = "Default job limit per machine" },
-    { key = "ssh_connect_timeout", type = "int", label = "SSH connect timeout (seconds)" },
-    { key = "remote_command_timeout", type = "int", label = "Remote command timeout (seconds)" },
-    { key = "result_poll_seconds", type = "float", label = "Result poll interval (seconds)" },
-  ]
+[[pages]]
+id = "general"
+area = "system"
+title = "General"
+intro = "Plan validation, worker safeguards, the chat page, the web server and the state folders. Limits and intervals are under Loop, Limits and pacing."
 
   [[pages.sections]]
   table = "validation"
@@ -278,7 +419,6 @@ intro = "Scheduling, validation, worker safeguards, the chat page and the web se
     { key = "allowed_modes", type = "list", label = "Allowed modes" },
     { key = "require_branch_in_plan", type = "bool", label = "A fixed branch must appear in the plan text" },
     { key = "require_plan_mentions_machine", type = "bool", label = "A named machine must appear in the plan text" },
-    { key = "max_jobs_per_plan", type = "int", label = "Job limit per plan" },
     { key = "plan_id_prefix", type = "text", label = "Plan id prefix" },
   ]
 
@@ -287,7 +427,6 @@ intro = "Scheduling, validation, worker safeguards, the chat page and the web se
   kind = "single"
   title = "Worker safeguards"
   fields = [
-    { key = "protected_branches", type = "list", label = "Protected branches (every repository)" },
     { key = "detect_foreign_agents", type = "bool", label = "Look for agents already running" },
     { key = "block_on_foreign_agent", type = "bool", label = "Block when another agent works in the checkout" },
     { key = "verify_remote_before_run", type = "bool", label = "Check the origin remote" },
@@ -295,7 +434,6 @@ intro = "Scheduling, validation, worker safeguards, the chat page and the web se
     { key = "governing_files", type = "list", label = "Files the agent must read first" },
     { key = "include_full_plan", type = "bool", label = "Give the agent the whole plan" },
     { key = "extra_instructions", type = "textarea", label = "Extra worker instructions" },
-    { key = "lock_wait_seconds", type = "float", label = "Lock wait (seconds)" },
     { key = "result_file", type = "text", label = "Result file name" },
     { key = "lock_file", type = "text", label = "Lock file name" },
   ]
@@ -315,13 +453,12 @@ intro = "Scheduling, validation, worker safeguards, the chat page and the web se
   title = "Web server"
   help = "Binding and token changes take effect when the web server restarts. The token is never shown."
   fields = [
-    { key = "host", type = "text", label = "Bind address" },
+    { key = "host", type = "text", label = "Bind address", help = "127.0.0.1: this machine only. 0.0.0.0: other machines on the network too; the access token is then created in the protected env file." },
     { key = "port", type = "int", label = "Port" },
     { key = "token", type = "secret", label = "Token (stored in the file)" },
     { key = "token_env", type = "text", label = "Environment variable holding the token" },
     { key = "cors_origins", type = "list", label = "Allowed browser origins" },
     { key = "background_tick", type = "bool", label = "Run the scheduler inside the web server" },
-    { key = "background_tick_interval_seconds", type = "float", label = "Scheduler interval (seconds)" },
   ]
 
   [[pages.sections]]
@@ -337,7 +474,15 @@ intro = "Scheduling, validation, worker safeguards, the chat page and the web se
   ]
 
 [[pages]]
+id = "access"
+area = "system"
+custom = "access"
+title = "Access"
+intro = "This browser's access token and theme."
+
+[[pages]]
 id = "advanced"
+area = "system"
 title = "Advanced"
 intro = "The configuration file itself, and the backups taken before every save. Saving the file validates it first; a rejected file changes nothing."
 raw = true

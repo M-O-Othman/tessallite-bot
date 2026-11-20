@@ -15,8 +15,10 @@ from __future__ import annotations
 import ipaddress
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
+from .content import load_toml
 from .models import ConfigError
 from .roles import DEFAULT_BOT_ROLES
 
@@ -32,6 +34,8 @@ def model_value(value: Any, where: str, key: str) -> str:
     return text
 
 __all__ = [
+    "parse_watch",
+    "WATCH_DEFAULTS_FILE",
     "RepositoryConfig",
     "SavedPlanConfig",
     "ScheduleConfig",
@@ -492,3 +496,23 @@ def parse_chat(raw: dict[str, Any]) -> ChatConfig:
         confirm_before_dispatch=_flag(raw, "confirm_before_dispatch", where, True),
         recent_plans=recent if recent and recent > 0 else 10,
     )
+
+
+WATCH_DEFAULTS_FILE = Path(__file__).resolve().parent / "data" / "watch.toml"
+
+
+def parse_watch(raw: dict[str, Any]) -> dict[str, int]:
+    """``[watch]``: the watch's limits set in the file (Setup, Loop, Limits and pacing).  Only the
+    limits ``data/watch.toml`` defines may be set; a missing one keeps that file's default."""
+    body = _table(raw, "watch")
+    defaults = load_toml(WATCH_DEFAULTS_FILE)["limits"]
+    unknown = sorted(set(body) - set(defaults))
+    if unknown:
+        raise ConfigError(f"[watch] does not set {', '.join(unknown)}; it sets {', '.join(sorted(defaults))}")
+    out = {}
+    for key, value in body.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < (1 if key == "failures_to_report" else 0):
+            raise ConfigError(f"[watch].{key} must be a whole number of at least "
+                              f"{1 if key == 'failures_to_report' else 0}")
+        out[key] = value
+    return out

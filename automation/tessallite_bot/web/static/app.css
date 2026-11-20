@@ -1265,3 +1265,17 @@ body.embedded .settings {min-height:0;}
 .drain-tag {display:inline-block;padding:0 6px;border:1px solid var(--accent);border-radius:6px;font-size:10px;
   font-weight:600;color:var(--text-2);vertical-align:1px;}
 .live-secondary.drain-line {color:var(--text);border-left:3px solid var(--accent);padding-left:8px;}
+
+/* Setup page: pages grouped by area; the limits table; content sections (setup-pages.js) */
+.settings nav .nav-area { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; }
+.settings nav .nav-area-title { padding: 4px 10px; font-size: 11px; font-weight: 700; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--text-2); }
+.limits-table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 14px; }
+.limits-table th, .limits-table td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+.limits-table th[scope="row"] { width: 38%; font-weight: 500; }
+.limits-table td input { width: 110px; }
+.limits-table td.help { font-size: 12.5px; color: var(--text-2); }
+.limits-table .limit-value { font-weight: 600; margin-right: 6px; }
+.content-section { font-size: 14px; line-height: 1.55; max-width: 72ch; }
+.automation-frame { min-height: 760px; }
+body.is-embedded > .topbar { display: none; }

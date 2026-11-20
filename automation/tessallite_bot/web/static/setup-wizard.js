@@ -1,139 +1,107 @@
-// tessallite-bot — the Setup Wizard: five steps from nothing (or the current
-// configuration) to a validated configuration file.
-// The draft lives in this browser until it is saved, so the wizard can be left and
-// resumed.  Saving goes through the server's validation; a rejected save changes nothing.
+// tessallite-bot — the guided setup: the Setup page's own forms, one step at a time, from
+// nothing (or the current configuration) to a validated configuration file.
+// The steps and their fields come from data/settings_pages.toml (page "setup") through
+// /api/setup/state, so the guided setup has no fields of its own (owner, 20 Nov 2026,
+// questions_setup-pages.md Q2).  The values stay in this browser until the last step sends them
+// together: a first configuration is valid only once it has projects, machines and Bots.
+// Saving goes through the server's validation; a rejected save changes nothing.
 
 import { api, esc, initTheme } from './common.js';
-import { avatar } from './avatars.js';
+import { collect, formHtml } from './settings-form.js';
 
-const DRAFT_KEY = 'tessallite_bot_setup_draft';
-const STEPS = [
-  ['project', 'Projects'],
-  ['machines', 'Machines'],
-  ['operators', 'Your Bots'],
-  ['tools', 'Automation'],
-  ['review', 'Review and save'],
-];
-// shown on the Settings page's Setup Wizard tab (in a frame): no top bar of its own, and
-// leaving the wizard moves the whole window, not the frame
+const DRAFT_KEY = 'tessallite_bot_setup_draft_v2';
+const REVIEW = { id: 'review', title: 'Review and save' };
+// shown on the Setup page in a frame: no top bar of its own, and leaving the guided setup moves
+// the whole window, not the frame
 const EMBEDDED = new URLSearchParams(window.location.search).has('embedded');
 if (EMBEDDED) document.body.classList.add('embedded');
 const WINDOW = EMBEDDED ? window.top : window;
 const nav = document.getElementById('setupSteps');
 const main = document.getElementById('setupMain');
 let state = null;
-let draft = null;
+// work: { singles: {table: values}, lists: {table: [{name, values, isNew}]} }
+let work = null;
 
-function saveDraft() {
-  try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ mode: state.mode, path: state.config_path, draft })); } catch (e) { /* storage unavailable */ }
+const allSteps = () => [...state.steps, REVIEW];
+const slug = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+
+function fromDraft(draft) {
+  const out = { singles: {}, lists: {} };
+  for (const step of state.steps) {
+    for (const section of step.sections) {
+      const values = draft[section.table] || {};
+      if (section.kind === 'collection') {
+        out.lists[section.table] = Object.entries(values).map(([name, v]) => ({ name, values: v, isNew: false }));
+        if (!out.lists[section.table].length && step.new) {
+          out.lists[section.table].push({ name: '', values: { ...step.new }, isNew: true });
+        }
+      } else {
+        out.singles[section.table] = values;
+      }
+    }
+  }
+  return out;
 }
 
-function loadDraft() {
+// the draft the server reads: values by table, entries by name; a secret's "is set" marker
+// is display only (an empty secret keeps the stored one)
+const values = (v) => Object.fromEntries(Object.entries(v || {}).filter(([k]) => !k.endsWith('__set')));
+function toDraft() {
+  const draft = Object.fromEntries(Object.entries(work.singles).map(([t, v]) => [t, values(v)]));
+  for (const [table, entries] of Object.entries(work.lists)) {
+    draft[table] = Object.fromEntries(entries.filter(e => e.name).map(e => [e.name, values(e.values)]));
+  }
+  return draft;
+}
+
+function saveWork() {
+  try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ mode: state.mode, path: state.config_path, work })); } catch (e) { /* storage unavailable */ }
+}
+
+function loadWork() {
   try {
     const stored = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
-    if (stored && stored.path === state.config_path && stored.mode === state.mode) return stored.draft;
+    if (stored && stored.path === state.config_path && stored.mode === state.mode) return stored.work;
   } catch (e) { /* none */ }
   return null;
 }
 
-function step() {
+// choices that come from the draft itself (a Bot's machine is one of the machines entered here)
+function options() {
+  const names = (table) => (work.lists[table] || []).map(e => e.name).filter(Boolean);
+  return { ...state.options, machines: names('machines'), repositories: names('repositories'), operators: names('operators') };
+}
+
+function current() {
   const id = window.location.hash.replace('#', '');
-  return STEPS.some(([s]) => s === id) ? id : 'project';
+  return allSteps().find(s => s.id === id) || allSteps()[0];
 }
 
-function field(label, control, help = '') {
-  return `<div class="field"><label>${esc(label)}</label>${control}${help ? `<div class="help">${esc(help)}</div>` : ''}</div>`;
+// ---------------------------------------------------------------- one step
+function entryHtml(step, section, entry, i, opts) {
+  const test = step.test ? `<div class="actions"><button class="btn" type="button" data-test="${i}">Test connection</button></div>
+    <div class="notice" data-result="${i}" hidden></div>` : '';
+  return `<div class="entry" data-table="${esc(section.table)}" data-index="${i}">
+    <div class="field"><label>Name</label><input type="text" data-name value="${esc(entry.name)}" ${entry.isNew ? '' : 'disabled'}>
+      <div class="help">Short and stable: letters, digits, hyphens and underscores.${entry.isNew ? ' Empty: made from the name below.' : ''}</div></div>
+    ${formHtml(section, entry.values, opts)}${test}</div>`;
 }
 
-const text = (key, value, attrs = '') => `<input type="text" data-key="${key}" value="${esc(value ?? '')}" ${attrs}>`;
-const listText = (v) => (Array.isArray(v) ? v.join(', ') : (v || ''));
-const splitList = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
-
-// ---------------------------------------------------------------- steps
-function projectsStep() {
-  const rows = draft.projects.map((p, i) => `<div class="entry" data-index="${i}">
-    <div class="grid-2">
-      ${field('Project id', text('id', p.id, p._new ? '' : 'disabled'), 'Short, stable: letters, digits, hyphens.')}
-      ${field('Name', text('display_name', p.display_name), 'As the project selector shows it.')}
-      ${field('Git URL', text('remote_url', p.remote_url), 'The authoritative remote; workers refuse other origins.')}
-      ${field('Base branch', text('base_branch', p.base_branch), 'Where new branches start.')}
-      ${field('Protected branches', text('protected_branches', listText(p.protected_branches)), 'Comma separated; patterns like issue-group-* work. main is always protected.')}
-      ${field('CI command', text('ci_command', p.ci_command), 'Optional: the project\'s own test command.')}
-      ${field('Local deployment command', text('deploy_command', p.deploy_command), 'Optional.')}
-      <div class="field"><label class="check"><input type="radio" name="default-project" data-key="default" ${p.default ? 'checked' : ''}> Default project</label></div>
-    </div></div>`).join('');
-  return `<p class="page-intro">A project is one Git repository the team works on. The source of truth is its remote.</p>
-    ${rows || '<div class="card-sub">No project yet.</div>'}
-    <button class="btn" type="button" data-add="projects">Add a project</button>`;
-}
-
-function machinesStep(harnesses) {
-  const projects = draft.projects.map((p) => p.id).filter(Boolean);
-  const rows = draft.machines.map((m, i) => `<div class="entry" data-index="${i}">
-    <div class="grid-2">
-      ${field('Machine name', text('id', m.id, m._new ? '' : 'disabled'), 'Its host name, for example build-01.')}
-      <div class="field"><label class="check"><input type="checkbox" data-key="local" ${m.local ? 'checked' : ''}> Runs on this host (no SSH)</label></div>
-      ${field('SSH host name', text('ssh', m.ssh), 'A host name, never an IP address. Key-based login must already work.')}
-      ${field('SSH user', text('ssh_user', m.ssh_user))}
-      ${field('Python command', text('python', m.python || 'python3'))}
-      ${field('Job limit', `<input type="number" min="1" data-key="max_jobs" value="${esc(m.max_jobs ?? '')}">`, 'One job per checkout runs at a time regardless.')}
-      ${projects.map((p) => field(`Checkout of ${p}`, `<input type="text" data-checkout="${esc(p)}" value="${esc((m.checkouts || {})[p] || '')}">`, 'Path on that machine.')).join('')}
-      ${field('Worktree folder', text('worktree_root', m.worktree_root), 'Each job can get its own worktree here; needed for new branches.')}
-      <div class="field"><label class="check"><input type="checkbox" data-key="create_worktree" ${m.create_worktree ? 'checked' : ''}> Give each job its own worktree</label></div>
-    </div>
-    <div class="field"><label>Harnesses installed</label><div class="check-list">${Object.keys(harnesses).map((h) =>
-      `<label class="check"><input type="checkbox" data-harness="${esc(h)}" ${(m.agents || []).includes(h) ? 'checked' : ''}> ${esc(h)}</label>`).join('')}</div></div>
-    <div class="actions"><button class="btn" type="button" data-test="${i}">Test connection</button></div>
-    <div class="notice" data-result="${i}" hidden></div></div>`).join('');
-  return `<p class="page-intro">Machines are where jobs really run. Testing only checks reachability, Python, the checkouts' remotes and which harnesses exist; it changes nothing.</p>
-    ${rows || '<div class="card-sub">No machine yet.</div>'}
-    <button class="btn" type="button" data-add="machines">Add a machine</button>`;
-}
-
-function operatorsStep(avatars) {
-  const machines = draft.machines.map((m) => m.id).filter(Boolean);
-  const rows = draft.operators.map((o, i) => {
-    const machine = draft.machines.find((m) => m.id === o.machine);
-    const available = machine ? (machine.agents || []) : [];
-    const allowed = o.allowed_harnesses && o.allowed_harnesses.length ? o.allowed_harnesses : available;
-    return `<div class="entry" data-index="${i}">
-      <div class="grid-2">
-        ${field('Name', text('display_name', o.display_name), 'A recognisable name, for example Atlas or Mira.')}
-        ${field('Machine', `<select data-key="machine"><option value=""></option>${machines.map((m) => `<option ${m === o.machine ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>`)}
-      </div>
-      <div class="field"><label>PNG avatar</label><div class="bot-setup-avatar">${avatar(o.avatar, o.display_name)} <span class="help">Upload a custom PNG on the Bot profile after saving. The symbol is only a fallback.</span></div></div>
-      ${field('Fallback symbol', `<select data-key="avatar">${avatars.map((a) => `<option value="${esc(a)}" ${a === o.avatar ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>`)}
-      <div class="field"><label>Harnesses it may use</label><div class="check-list">${available.map((h) =>
-        `<label class="check"><input type="checkbox" data-allowed="${esc(h)}" ${allowed.includes(h) ? 'checked' : ''}> ${esc(h)}</label>`).join('') || '<span class="card-sub">Choose a machine with harnesses first.</span>'}</div></div>
-      <div class="grid-2">
-        ${field('Preferred harness', `<select data-key="preferred_harness"><option value=""></option>${available.map((h) => `<option ${h === o.preferred_harness ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>`)}
-        ${field('Role', text('description', o.description))}
-      </div>
-      ${field('Personality and attitude', `<textarea class="input" rows="2" data-key="personality" placeholder="Sceptical reviewer, concise, asks for evidence...">${esc(o.personality || '')}</textarea>`, 'Give this Bot a recognisable style. Workplan rules always take precedence.')}
-      ${field('Working instructions', `<textarea class="input" rows="3" data-key="instructions" placeholder="How should this Bot approach its tasks?">${esc(o.instructions || '')}</textarea>`, 'This Bot keeps these guidelines across assignments. Workplan instructions take precedence.')}</div>`;
+function stepHtml(step) {
+  const opts = options();
+  return step.sections.map(section => {
+    if (section.kind !== 'collection') {
+      return `<div class="section"><h2>${esc(section.title)}</h2>${section.help ? `<p class="page-intro">${esc(section.help)}</p>` : ''}
+        <div class="entry" data-table="${esc(section.table)}">${formHtml(section, work.singles[section.table] || {}, opts)}</div></div>`;
+    }
+    const entries = work.lists[section.table] || [];
+    return `<div class="section"><h2>${esc(section.title)}</h2>
+      ${entries.map((e, i) => entryHtml(step, section, e, i, opts)).join('') || '<p class="card-sub">None yet.</p>'}
+      <button class="btn" type="button" data-add="${esc(section.table)}">Add</button></div>`;
   }).join('');
-  return `<p class="page-intro">Each Bot has its own persistent identity, machine, harnesses and working instructions. A Bot keeps its name and avatar when tasks or harnesses change.</p>
-    ${rows || '<div class="card-sub">No Bots configured. Create your first coding Bot below.</div>'}
-    <button class="btn btn-primary" type="button" data-add="operators">Add Bot</button>`;
 }
 
-function toolsStep() {
-  const t = draft.tools;
-  const harnesses = [...new Set(draft.machines.flatMap((m) => m.agents || []))];
-  const network = t.web_host && !['127.0.0.1', 'localhost', '::1'].includes(t.web_host);
-  return `<p class="page-intro">The Chief of Staff coordinates your Bots. Reviews, merges and deployment still follow your instructions, not a fixed workflow.</p>
-    <div class="grid-2">
-      ${field('Chief of Staff harness', `<select data-tool="planner_agent">${harnesses.map((h) => `<option ${h === t.planner_agent ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>`, 'Reads each plan and turns it into jobs.')}
-      ${field('Review agent command', `<input type="text" data-tool="gpt_command" value="${esc(t.gpt_command || '')}">`, 'Optional, for example GPT.')}
-      ${field('Port', `<input type="number" data-tool="web_port" value="${esc(t.web_port || 8123)}">`)}
-      <div class="field"><label class="check"><input type="checkbox" data-tool="background_tick" ${t.background_tick !== false ? 'checked' : ''}> Run the scheduler inside the web server</label></div>
-    </div>
-    <div class="field"><label>Who can open the web pages</label>
-      <label class="check"><input type="radio" name="web" data-web="127.0.0.1" ${network ? '' : 'checked'}> This machine only</label>
-      <label class="check"><input type="radio" name="web" data-web="0.0.0.0" ${network ? 'checked' : ''}> Other machines on the network (a token is required and is created in the protected env file)</label></div>`;
-}
-
-function reviewStep() {
+function reviewHtml() {
   return `<p class="page-intro">The configuration is checked by the same loader the coordinator uses. Saving keeps a backup of the current file; plans, logs, saved plans and running jobs are not touched.</p>
     <div class="notice" id="checkResult">Checking...</div>
     <div class="actions"><button class="btn btn-primary" type="button" id="btnSave" disabled>Save</button>
@@ -141,104 +109,72 @@ function reviewStep() {
     <div class="notice" id="saveResult" hidden></div>`;
 }
 
-// ---------------------------------------------------------------- collect and render
-function collect() {
-  const current = step();
-  main.querySelectorAll('.entry[data-index]').forEach((entry) => {
-    const i = Number(entry.dataset.index);
-    const list = { project: draft.projects, machines: draft.machines, operators: draft.operators }[current];
-    if (!list) return;
-    const item = list[i];
-    entry.querySelectorAll('[data-key]').forEach((n) => {
-      const key = n.dataset.key;
-      if (n.type === 'checkbox') item[key] = n.checked;
-      else if (n.type === 'radio') item[key] = n.checked;
-      else if (key === 'protected_branches') item[key] = splitList(n.value);
-      else if (!n.disabled) item[key] = n.value;
-    });
-    if (current === 'machines') {
-      item.agents = [...entry.querySelectorAll('[data-harness]:checked')].map((n) => n.dataset.harness);
-      item.checkouts = Object.fromEntries([...entry.querySelectorAll('[data-checkout]')].map((n) => [n.dataset.checkout, n.value.trim()]).filter(([, v]) => v));
-    }
-    if (current === 'operators') {
-      item.allowed_harnesses = [...entry.querySelectorAll('[data-allowed]:checked')].map((n) => n.dataset.allowed);
-      if (!item.id) item.id = String(item.display_name || '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
-    }
+function collectStep() {
+  const step = current();
+  if (step === REVIEW) return;
+  main.querySelectorAll('.entry[data-table]').forEach((node) => {
+    const section = step.sections.find(s => s.table === node.dataset.table);
+    const values = collect(node, section);
+    if (node.dataset.index === undefined) { work.singles[section.table] = values; return; }
+    const entry = work.lists[section.table][Number(node.dataset.index)];
+    entry.values = values;
+    if (entry.isNew) entry.name = node.querySelector('[data-name]').value.trim() || slug(values.display_name);
   });
-  if (current === 'tools') {
-    main.querySelectorAll('[data-tool]').forEach((n) => { draft.tools[n.dataset.tool] = n.type === 'checkbox' ? n.checked : n.value; });
-    const web = main.querySelector('[data-web]:checked');
-    if (web) draft.tools.web_host = web.dataset.web;
-  }
-  saveDraft();
+  saveWork();
 }
 
 function render() {
-  const current = step();
-  nav.innerHTML = STEPS.map(([id, label], i) =>
-    `<a href="#${id}" ${id === current ? 'aria-current="step"' : ''}>${i + 1}. ${esc(label)}</a>`).join('');
-  const index = STEPS.findIndex(([id]) => id === current);
-  const body = {
-    project: projectsStep,
-    machines: () => machinesStep(state.harnesses),
-    operators: () => operatorsStep(state.avatars),
-    tools: toolsStep,
-    review: reviewStep,
-  }[current]();
-  main.innerHTML = `<h1 style="font-size:22px;margin:0 0 6px">${esc(STEPS[index][1])}</h1>
+  const step = current();
+  const steps = allSteps();
+  const index = steps.indexOf(step);
+  nav.innerHTML = steps.map((s, i) =>
+    `<a href="#${esc(s.id)}" ${s === step ? 'aria-current="step"' : ''}>${i + 1}. ${esc(s.title)}</a>`).join('');
+  main.innerHTML = `<h1 style="font-size:22px;margin:0 0 6px">${esc(step.title)}</h1>
     ${state.mode === 'bootstrap' ? `<div class="notice">First run: ${esc(state.reason)}. Setup mode is reachable from this machine only and runs no work.</div>` : ''}
-    <p class="card-sub mono">${esc(state.config_path)}</p>${body}
+    <p class="card-sub mono">${esc(state.config_path)}</p>${step === REVIEW ? reviewHtml() : stepHtml(step)}
     <div class="actions" style="margin-top:16px">
-      ${index > 0 ? `<a class="btn" href="#${STEPS[index - 1][0]}">Back</a>` : ''}
-      ${index < STEPS.length - 1 ? `<a class="btn btn-primary" href="#${STEPS[index + 1][0]}">Next</a>` : ''}</div>`;
-  wire(current);
+      ${index > 0 ? `<a class="btn" href="#${esc(steps[index - 1].id)}">Back</a>` : ''}
+      ${index < steps.length - 1 ? `<a class="btn btn-primary" href="#${esc(steps[index + 1].id)}">Next</a>` : ''}</div>`;
+  wire(step);
 }
 
-function wire(current) {
-  main.querySelectorAll('input, select, textarea').forEach((n) => n.addEventListener('change', () => {
-    collect();
-    if (n.dataset.key === 'machine' || n.dataset.harness !== undefined) render();
-  }));
-  main.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
-    collect();
-    const blank = {
-      projects: { id: '', display_name: '', remote_url: '', base_branch: 'main', protected_branches: ['main'], default: draft.projects.length === 0 },
-      machines: { id: '', local: false, ssh: '', ssh_user: '', python: 'python3', agents: [], checkouts: {}, create_worktree: true },
-      operators: { id: '', display_name: '', avatar: state.avatars[draft.operators.length % state.avatars.length], machine: '', allowed_harnesses: [], instructions: '', personality: '' },
-    }[b.dataset.add];
-    blank._new = true;
-    draft[b.dataset.add].push(blank);
-    saveDraft();
+function wire(step) {
+  main.querySelectorAll('input, select, textarea').forEach(n => n.addEventListener('change', collectStep));
+  main.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
+    collectStep();
+    const owner = state.steps.find(s => s.sections.some(x => x.table === b.dataset.add));
+    work.lists[b.dataset.add].push({ name: '', values: { ...(owner.new || {}) }, isNew: true });
+    saveWork();
     render();
   }));
-  main.querySelectorAll('[data-test]').forEach((b) => b.addEventListener('click', async () => {
-    collect();
-    const i = Number(b.dataset.test);
-    const box = main.querySelector(`[data-result="${i}"]`);
+  main.querySelectorAll('[data-test]').forEach(b => b.addEventListener('click', async () => {
+    collectStep();
+    const table = b.closest('.entry').dataset.table;
+    const entry = work.lists[table][Number(b.dataset.test)];
+    const box = main.querySelector(`[data-result="${b.dataset.test}"]`);
     box.hidden = false;
+    box.className = 'notice';
     box.textContent = 'Testing...';
     try {
-      const r = await api('/api/setup/test-machine', { method: 'POST', body: { machine: draft.machines[i] } });
+      const r = await api('/api/setup/test-machine', { method: 'POST', body: { machine: { id: entry.name, ...entry.values } } });
       const found = Object.entries(r.harnesses || {}).filter(([, ok]) => ok).map(([h]) => h);
       box.className = `notice ${r.ok ? 'notice-ok' : 'notice-error'}`;
       box.innerHTML = `${r.ok ? 'Reachable.' : 'Not reachable.'} ${found.length ? 'Harnesses found: ' + esc(found.join(', ')) + '. ' : ''}
         ${found.length ? '<button class="btn" type="button" data-use>Use the harnesses found</button>' : ''}<pre class="block">${esc([r.output, r.error].filter(Boolean).join('\n'))}</pre>`;
-      const use = box.querySelector('[data-use]');
-      if (use) use.addEventListener('click', () => { draft.machines[i].agents = found; saveDraft(); render(); });
+      box.querySelector('[data-use]')?.addEventListener('click', () => { entry.values.agents = found.join('\n'); saveWork(); render(); });
     } catch (e) { box.className = 'notice notice-error'; box.textContent = e.message; }
   }));
-  if (current === 'review') review();
+  if (step === REVIEW) review();
 }
 
 async function review() {
   const box = document.getElementById('checkResult');
   const save = document.getElementById('btnSave');
-  const strip = (d) => JSON.parse(JSON.stringify(d, (k, v) => (k === '_new' ? undefined : v)));
   try {
-    const r = await api('/api/setup/check', { method: 'POST', body: { draft: strip(draft) } });
+    const r = await api('/api/setup/check', { method: 'POST', body: { draft: toDraft() } });
     box.className = `notice ${r.ok ? 'notice-ok' : 'notice-error'}`;
     box.innerHTML = r.ok
-      ? `<strong>${esc(r.summary)}</strong>${r.warnings.length ? '<ul>' + r.warnings.map((w) => `<li>${esc(w)}</li>`).join('') + '</ul>' : ''}`
+      ? `<strong>${esc(r.summary)}</strong>${r.warnings.length ? '<ul>' + r.warnings.map(w => `<li>${esc(w)}</li>`).join('') + '</ul>' : ''}`
       : `Not ready: ${esc(r.error)}`;
     save.disabled = !r.ok;
   } catch (e) { box.className = 'notice notice-error'; box.textContent = e.message; }
@@ -248,17 +184,17 @@ async function review() {
     out.className = 'notice';
     out.textContent = 'Saving...';
     try {
-      const r = await api('/api/setup/save', { method: 'POST', body: { draft: strip(draft) } });
+      const r = await api('/api/setup/save', { method: 'POST', body: { draft: toDraft() } });
       try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ }
       out.className = 'notice notice-ok';
-      out.innerHTML = `Saved: ${esc(r.summary)}.${r.token_created ? ' A web token was created in ~/.config/tessallite-bot/.env; enter it in Settings under This browser.' : ''}
+      out.innerHTML = `Saved: ${esc(r.summary)}.${r.token_created ? ' An access token was created in ~/.config/tessallite-bot/.env; enter it under Setup, System, Access.' : ''}
         ${r.restarting ? ' The server is restarting in normal mode...' : ' <a href="/" target="_top">Open the workspace</a> (upload Bot pictures with the pencil on each Bot).'}`;
       if (r.restarting) waitForRestart();
     } catch (e) { out.className = 'notice notice-error'; out.textContent = e.message; }
   });
   document.getElementById('btnReset').addEventListener('click', () => {
     try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ }
-    draft = JSON.parse(JSON.stringify(state.draft));
+    work = fromDraft(state.draft);
     render();
   });
 }
@@ -279,19 +215,17 @@ async function start() {
   try {
     state = await api('/api/setup/state');
   } catch (e) {
-    main.innerHTML = `<div class="notice notice-error">${esc(e.status === 401 ? 'The server needs the access token: open Settings (the gear) and enter it under This browser.' : e.message)}</div>`;
+    main.innerHTML = `<div class="notice notice-error">${esc(e.status === 401 ? 'The server needs the access token: open Setup (the gear), System, Access and enter it.' : e.message)}</div>`;
     return;
   }
-  if (state.mode === 'bootstrap') document.querySelectorAll('[data-configured-only]').forEach((n) => n.remove());
-  draft = loadDraft() || JSON.parse(JSON.stringify(state.draft));
-  if (!draft.projects.length) draft.projects.push({ id: '', display_name: '', remote_url: '', base_branch: 'main', protected_branches: ['main'], default: true, _new: true });
-  if (!draft.machines.length) draft.machines.push({ id: '', local: true, agents: [], checkouts: {}, python: 'python3', create_worktree: true, _new: true });
+  if (state.mode === 'bootstrap') document.querySelectorAll('[data-configured-only]').forEach(n => n.remove());
+  work = loadWork() || fromDraft(state.draft);
   render();
 }
 
-window.addEventListener('hashchange', () => { if (draft) render(); });
-window.addEventListener('beforeunload', () => { if (draft) collect(); });
-nav.addEventListener('click', () => { if (draft) collect(); });
-main.addEventListener('click', (e) => { if (e.target.matches('a[href^="#"]') && draft) collect(); });
+window.addEventListener('hashchange', () => { if (work) render(); });
+window.addEventListener('beforeunload', () => { if (work) collectStep(); });
+nav.addEventListener('click', () => { if (work) collectStep(); });
+main.addEventListener('click', (e) => { if (e.target.matches('a[href^="#"]') && work) collectStep(); });
 initTheme(null);
 start();

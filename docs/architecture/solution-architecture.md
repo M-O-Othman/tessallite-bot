@@ -21,7 +21,7 @@ This document explains how the solution is built, in two parts:
 |---|---|---|---|
 | **Fixed code** | The program itself | The same way every time. It follows rules, keeps records, starts and stops work, enforces limits | The maintainers, by changing the program |
 | **AI** | Language models called by the program | Uses judgment. It reads, writes, reviews and proposes; its answers vary | No one directly. You shape it with instructions (prompts, role notes) |
-| **Your settings** | One settings file plus a few small files on your controller machine | As you set them | You, through the Settings pages, the Setup Wizard, or the Chief of Staff in chat |
+| **Your settings** | One settings file plus a few small files on your controller machine | As you set them | You, through the Setup page (including its guided setup), or the Chief of Staff in chat |
 
 One rule connects them: **the AI proposes; the code decides and acts.** Anything the AI suggests
 is checked by fixed code against your settings before it takes effect. Actions that change work
@@ -66,7 +66,7 @@ through it. Every connection is shown in both directions where it goes both ways
 | **A** | You → controller | Your messages and your button presses |
 | | Controller → you | The Chief of Staff's replies, buttons to press, activity lines ("review started", "merged") |
 | **B** | Settings → controller | Machines, projects, team, tools, routines and their rules, read before every action |
-| | Controller → settings | Changes you approve (in the Settings pages or with a button in chat), checked, then saved |
+| | Controller → settings | Changes you approve (on the Setup page or with a button in chat), checked, then saved |
 | **C** | Controller → Chief of Staff | Your message with the current facts; a review to decide; a Bot's question |
 | | Chief of Staff → controller | A reply and proposed actions; a decision; an answer. The controller checks each one |
 | **D** | Controller → Bots | A job: the branch, the task, the findings to fix, the rules to follow |
@@ -92,7 +92,7 @@ through it. Every connection is shown in both directions where it goes both ways
 
 Everything else is fixed code: the queue of branches, the order they are served, retries and
 pauses, merging, keeping the integration branch trustworthy, recording findings in the issue
-tracker, the activity lines in the chat, and the Settings pages.
+tracker, the activity lines in the chat, and the Setup page.
 
 ### One branch's journey through the review routine
 
@@ -143,14 +143,14 @@ program never overwrites it.
 | **Secrets** | `.env` next to the settings file | The web page token and other keys. Never in the settings file or the repository |
 | **Routine switches** | The Routines panel or the chat | Which routines run now |
 
-The settings file is `~/.config/tessallite-bot/config.toml`. You can edit it through the Settings
-pages, the Setup Wizard or the Chief of Staff. Every change is checked before it is saved, and a
+The settings file is `~/.config/tessallite-bot/config.toml`. You can edit it through the Setup
+page (including its guided setup) or the Chief of Staff. Every change is checked before it is saved, and a
 broken change is refused with the reason. The [configuration guide](configuration.md) describes
 every section, with an example of each.
 
 ### Getting started, in order
 
-1. Copy `config.example.toml` to `~/.config/tessallite-bot/config.toml`, or run the Setup Wizard.
+1. Copy `config.example.toml` to `~/.config/tessallite-bot/config.toml`, or run the guided setup.
 2. Add your machines and the coding assistants installed on them.
 3. Add your project, with its test command and its rules for fixers.
 4. Add your Bots, and the reviewer and merge tools.
@@ -172,7 +172,7 @@ every section, with an example of each.
 | Running routines (code) | `loop_driver.py`, `scenario_runs.py`, `merge_batch.py`, `loop_git.py` |
 | Jobs and machines (code) | `coordinator.py`, `machine_awake.py`, `job_sweep.py` |
 | Issue tracker (code) | `issue_hub.py` |
-| Settings (code) | `config.py`, `config_sections.py`, `scenario_defs.py`, `roles.py`, `web/routes_settings.py` |
+| Settings (code) | `config.py`, `config_sections.py`, `scenario_defs.py`, `roles.py`, `settings_schema.py`, `web/routes_settings.py`, `web/routes_limits.py`, `setup.py` |
 
 More detail: [overview.md](overview.md), [loop-and-routines.md](loop-and-routines.md),
 [guardrails.md](guardrails.md), [state-and-data.md](state-and-data.md).

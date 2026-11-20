@@ -1,4 +1,4 @@
-"""Setup Wizard routes, shared by setup-only (bootstrap) mode and normal mode.
+"""Guided setup routes, shared by setup-only (bootstrap) mode and normal mode.
 
 In bootstrap mode ``app.state.setup`` holds the target configuration path and
 there is no coordinator.  In normal mode the wizard edits the running
@@ -15,9 +15,8 @@ from typing import Any, Callable
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import config_store, setup
+from .. import config_store, settings_schema, setup
 from ..config import ConfigError, _default_env_path
-from ..config_sections import AVATARS
 
 router = APIRouter(prefix="/api/setup", tags=["setup"])
 
@@ -49,13 +48,17 @@ def get_state(request: Request) -> dict[str, Any]:
     except Exception:  # an unreadable file starts the wizard empty; it is backed up on save
         draft = setup.draft_from_config("")
     state = getattr(request.app.state, "setup", None) or {}
+    try:
+        options = setup.options(text if not bootstrap else "")
+    except Exception:  # as above: an unreadable file offers the shipped choices
+        options = setup.options("")
     return {
         "mode": "bootstrap" if bootstrap else "configured",
         "reason": state.get("reason", ""),
         "config_path": str(path),
+        "steps": setup.steps(),
+        "options": options,
         "draft": draft,
-        "harnesses": {name: body.get("command", name) for name, body in setup.harness_templates().items()},
-        "avatars": list(AVATARS),
     }
 
 
@@ -71,9 +74,16 @@ def post_check(payload: Draft, request: Request) -> dict[str, Any]:
 
 @router.post("/test-machine")
 def post_test_machine(payload: MachineTest, request: Request) -> dict[str, Any]:
+    """``machine`` is the Machines form's values and its ``id``, read as a save would read them."""
     _context(request)
+    values = dict(payload.machine)
+    name = str(values.pop("id", "") or "")
+    try:
+        machine = settings_schema.merge(settings_schema.sections()["machines"], {}, values)
+    except ConfigError as exc:
+        return {"ok": False, "output": "", "error": str(exc)}
     commands = {name: body.get("command", name) for name, body in setup.harness_templates().items()}
-    return setup.test_machine(payload.machine, commands)
+    return setup.test_machine({"id": name, **machine}, commands)
 
 
 def _restart_later(request: Request) -> None:

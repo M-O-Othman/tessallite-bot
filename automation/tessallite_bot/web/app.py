@@ -29,6 +29,7 @@ from .routes_plans import router as plans_router
 from .routes_roles import router as roles_router
 from .routes_saved import router as saved_router
 from .routes_scenarios import router as scenarios_router
+from .routes_limits import router as limits_router
 from .routes_settings import router as settings_router
 from .routes_setup import router as setup_router
 from .routes_system import router as system_router
@@ -141,6 +142,7 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
     app.include_router(system_router)
     app.include_router(conversation_router)
     app.include_router(plans_router)
+    app.include_router(limits_router)   # before settings: its PUT /{table} would take /limits
     app.include_router(settings_router)
     app.include_router(saved_router)
     app.include_router(chat_router)

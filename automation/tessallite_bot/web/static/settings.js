@@ -1,22 +1,22 @@
-// tessallite-bot — the configuration pages.
-// Each page edits tables of the configuration file; the server validates every save
-// with the real loader, keeps a backup and changes nothing when a save is rejected.
+// tessallite-bot — the Setup page.
+// Its pages are grouped into areas (Start, Solution, Loop, Review browser, Team and machines,
+// System; data/settings_pages.toml).  Each page edits tables of the configuration file; the
+// server validates every save with the real loader, keeps a backup and changes nothing when a
+// save is rejected.  The Setup page's own pages (limits, pause and resume, tracks, routines,
+// content) are in setup-pages.js.
 
 import { api, badge, el, esc, getToken, initTheme, setToken, shortTime } from './common.js';
 import { renderHelper } from './helper.js';
 import { showRoles } from './roles-page.js';
 import { collect, formHtml as fieldsHtml, notice } from './settings-form.js';
+import { renderContent, renderLimits, renderLimitsShown, renderRoutines, renderService, renderTracks } from './setup-pages.js';
 
 const nav = document.getElementById('settingsNav');
 const main = document.getElementById('settingsMain');
 let state = null;
-// the wizard step that edits what a page shows
-const SETUP_STEP = { repositories: 'project', machines: 'machines', agents: 'operators', general: 'tools' };
-// Bots and the Chief of Staff are edited in the workspace (the pencil on their cards)
-const shownPages = () => (state ? state.pages.filter(p => !p.workspace) : []);
-// tabs of this page itself, before the configuration pages: this browser's access token and
-// theme, and the Setup Wizard (shown here in a frame)
-const OWN_TABS = [['access', 'Access'], ['setup', 'Setup Wizard'], ['roles', 'Roles']];
+// the guided setup's step that edits what a page shows
+const SETUP_STEP = { repositories: 'project', machines: 'machines', operators: 'operators', chief: 'chief' };
+const shownPages = () => (state ? state.pages : []);
 
 async function load() {
   try {
@@ -37,9 +37,18 @@ function route() {
   return { page: page || '', name: name || null };
 }
 
+// the pages under their area headings, in the order of [areas]
 function renderNav(current) {
-  nav.innerHTML = [...OWN_TABS, ...shownPages().map(p => [p.id, p.title])].map(([id, title]) =>
-    `<a href="#${esc(id)}" ${id === current ? 'aria-current="page"' : ''}>${esc(title)}</a>`).join('');
+  if (!state) {
+    nav.innerHTML = `<a href="#access" aria-current="page">Access</a>`;
+    return;
+  }
+  const areas = state.areas || { order: [] };
+  nav.innerHTML = areas.order.map(area => {
+    const links = shownPages().filter(p => p.area === area).map(p =>
+      `<a href="#${esc(p.id)}" ${p.id === current ? 'aria-current="page"' : ''}>${esc(p.title)}</a>`).join('');
+    return links ? `<div class="nav-area"><div class="nav-area-title">${esc(areas[area] || area)}</div>${links}</div>` : '';
+  }).join('');
 }
 
 function showAccess() {
@@ -127,16 +136,20 @@ function commandPreview(section, values) {
 }
 
 function renderCollection(section, container, openName) {
-  const entries = state.values[section.table] || {};
+  // a section limited to a named set of entries (`entries`): for example the review harnesses
+  const only = section.entries ? new Set(state.options[section.entries] || []) : null;
+  const entries = Object.fromEntries(Object.entries(state.values[section.table] || {})
+    .filter(([name]) => !only || only.has(name)));
+  const fixed = Boolean(section.fixed_entries);
   const node = el(`<div class="section"><div class="entry-head"><h2>${esc(section.title)}</h2>
-    <button class="btn" data-add>Add</button></div>${section.help ? `<p class="page-intro">${esc(section.help)}</p>` : ''}
+    ${fixed ? '' : '<button class="btn" data-add>Add</button>'}</div>${section.help ? `<p class="page-intro">${esc(section.help)}</p>` : ''}
     <div data-new></div><div data-list></div></div>`);
   const list = node.querySelector('[data-list]');
   if (!Object.keys(entries).length) list.innerHTML = '<div class="card-sub">None configured.</div>';
   for (const [name, values] of Object.entries(entries)) {
     const entry = el(`<div class="entry" id="entry-${esc(section.table)}-${esc(name)}"><div class="entry-head">
       <div><span class="entry-name">${esc(name)}</span><div class="entry-facts">${esc(facts(section, values))}</div></div>
-      <div class="actions">${extras(section.table, name)}<button class="btn" data-edit>Edit</button><button class="btn btn-danger" data-delete>Delete</button></div>
+      <div class="actions">${extras(section.table, name)}<button class="btn" data-edit>Edit</button>${fixed ? '' : '<button class="btn btn-danger" data-delete>Delete</button>'}</div>
       </div>${section.preview === 'command' ? commandPreview(section, values) : ''}<div data-form></div><div class="notice" data-msg hidden></div></div>`);
     const formBox = entry.querySelector('[data-form]');
     const msg = entry.querySelector('[data-msg]');
@@ -156,7 +169,7 @@ function renderCollection(section, container, openName) {
       form.querySelector('[data-cancel]').addEventListener('click', () => { formBox.innerHTML = ''; });
     };
     entry.querySelector('[data-edit]').addEventListener('click', openForm);
-    entry.querySelector('[data-delete]').addEventListener('click', (e) => {
+    entry.querySelector('[data-delete]')?.addEventListener('click', (e) => {
       const bar = e.target.parentElement;
       bar.innerHTML = `<span class="card-sub">Delete ${esc(name)}?</span><button class="btn btn-danger" data-yes>Delete</button><button class="btn" data-no>Keep</button>`;
       bar.querySelector('[data-yes]').addEventListener('click', () =>
@@ -189,7 +202,7 @@ function renderCollection(section, container, openName) {
     list.appendChild(entry);
     if (openName === name) { openForm(); entry.scrollIntoView(); }
   }
-  node.querySelector('[data-add]').addEventListener('click', () => {
+  node.querySelector('[data-add]')?.addEventListener('click', () => {
     const box = node.querySelector('[data-new]');
     if (box.innerHTML) { box.innerHTML = ''; return; }
     if (section.helper) {
@@ -281,28 +294,34 @@ function ignoredNotice() {
     under Advanced, or move the values to the section that now holds them.</div>`;
 }
 
+// pages of the Setup page itself (`custom` in data/settings_pages.toml)
+const CUSTOM = {
+  tracks: (box) => renderTracks(box),
+  routines: (box, name) => renderRoutines(box, name),
+  service: (box) => renderService(box),
+  roles: (box) => showRoles(box),
+};
 async function show() {
   const { page: pageId, name } = route();
   if (pageId === 'access' || !state) { showAccess(); return; }
   if (pageId === 'setup') { showSetup(name); return; }
-  if (pageId === 'roles') { renderNav('roles'); await showRoles(main); return; }
-  if (state.pages.some(p => p.id === pageId && p.workspace)) {
-    // an old link to the Bots or Chief of Staff page
-    main.innerHTML = `<div class="notice">Bots and the Chief of Staff are edited in the <a href="/">workspace</a>:
-      use the pencil on a card in the team panel, or the plus to add a Bot.</div>`;
-    renderNav(pageId);
-    return;
-  }
-  const page = shownPages().find(p => p.id === pageId) || shownPages()[0];
+  const page = shownPages().find(p => p.id === pageId) || shownPages().find(p => !p.custom) || shownPages()[0];
+  if (page.custom === 'wizard') { showSetup(name); return; }
+  if (page.custom === 'access') { showAccess(); return; }
   renderNav(page.id);
+  const step = SETUP_STEP[page.id];
   main.innerHTML = `<div class="entry-head"><h1 style="font-size:22px;margin:0 0 6px">${esc(page.title)}</h1>
-    <a class="btn btn-primary" href="#setup${SETUP_STEP[page.id] ? '/' + SETUP_STEP[page.id] : ''}">Run the Setup Wizard</a></div>
+    ${step ? `<a class="btn" href="#setup/${step}">Open in the guided setup</a>` : ''}</div>
     <p class="page-intro">${esc(page.intro)}</p>
-    <p class="card-sub mono">${esc(state.source)}</p>${ignoredNotice()}`;
+    ${page.custom ? '' : `<p class="card-sub mono">${esc(state.source)}</p>${ignoredNotice()}`}`;
+  if (page.custom) { await CUSTOM[page.custom](main, name); return; }
   pageActions(page, main);
   if (page.raw) { await renderAdvanced(main); return; }
+  if (page.limits_shown) await renderLimitsShown(page.limits_shown, main);
   for (const section of page.sections || []) {
     if (section.kind === 'collection') renderCollection(section, main, name);
+    else if (section.kind === 'limits') await renderLimits(main);
+    else if (section.kind === 'content') renderContent(section, main);
     else renderSingle(section, main);
   }
 }

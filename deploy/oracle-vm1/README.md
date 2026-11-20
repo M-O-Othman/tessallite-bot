@@ -296,5 +296,5 @@ answers `"ok": true`. After the Hub token is rotated, copy the file again.
    configuration).
 3. Sign the harnesses in on the new container (above).
 4. In Elkabeer's configuration add `[machines.<name>]` and `[operators.<name>]` like the
-   others (Settings pages, or ask Elkabeer), then probe the machine (Settings > Machines >
+   others (the Setup page, or ask Elkabeer), then probe the machine (Setup > Team and machines > Machines >
    Probe, or `POST /api/machines/test-all`).

@@ -111,6 +111,13 @@ class TestFindings(WatchCase):
         self.event("job_finished", NOW - timedelta(minutes=10), job_id="P-3:J1")
         self.assertEqual(self.kinds(), [], "the retry on the branch did the work")
 
+    def test_the_configurations_watch_limits_override_the_defaults(self):
+        self.job_row("P-1:J1", "FAILED")
+        self.event("job_failed", NOW - timedelta(minutes=5), job_id="P-1:J1", error="agent exited with code 1")
+        self.assertEqual(self.kinds(), ["job_failure"], "the default reports the first failure")
+        self.coordinator.config = dataclasses.replace(self.coordinator.config, watch={"failures_to_report": 2})
+        self.assertEqual(self.kinds(), [], "Limits and pacing asked for two")
+
     def test_a_provider_error_the_loop_retries_is_not_reported(self):
         self.job_row("P-1:J1", "FAILED")
         self.event("job_failed", NOW - timedelta(minutes=5), job_id="P-1:J1",

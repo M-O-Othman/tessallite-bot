@@ -33,9 +33,9 @@ automation/tessallite_bot/         in the repository, shipped with the program
 
 | File | Holds | Changed by | Survives a program update |
 |---|---|---|---|
-| `config.toml` | Machines, harnesses, projects, team, tools, routines, plans | You: Settings pages, Setup Wizard, the Chief of Staff, or a text editor | Yes |
+| `config.toml` | Machines, harnesses, projects, team, tools, routines, plans | You: the Setup page and its guided setup, the Chief of Staff, or a text editor | Yes |
 | `.env` | The web page token and any other secret | You, in a text editor | Yes |
-| `roles/<role>.md` | Your own rules for one role | You: Settings > Roles | Yes |
+| `roles/<role>.md` | Your own rules for one role | You: Setup > Team and machines > Roles | Yes |
 | `data/*.toml` | Default wording, roles, loop timings | The maintainers | No: updated with the program |
 
 **What wins.** A role you declare in `config.toml` with the same name as a shipped role
@@ -293,7 +293,7 @@ reviewer, DevOps, front-end designer, business analyst. A role lists the actions
 carries instructions every holder receives. You can:
 
 - add a role, or change a shipped role's fields, with a `[roles.<id>]` section;
-- give every holder of a role your own rules in `roles/<role>.md` (Settings > Roles).
+- give every holder of a role your own rules in `roles/<role>.md` (Setup > Team and machines > Roles).
 
 ```toml
 [roles.security_reviewer]
@@ -468,7 +468,7 @@ outcomes = { pushed = "integration_review", failed = "$blocked" }
 ```
 
 The easiest way to build or change a routine is to describe it to the Chief of Staff, or draw
-it on the Automation page. The sample routine (`seed_sample_workday.py`) writes a complete one
+it under Setup > Loop > Routines. The sample routine (`seed_sample_workday.py`) writes a complete one
 to start from, switched off.
 
 ---
@@ -483,6 +483,7 @@ to start from, switched off.
 | `[planner]`, `[validation]` | The assistant that turns a request into jobs, and the limits on its output | `agent = "codex"`, `max_jobs_per_plan = 32` |
 | `[web]` | The address of the web page, and the name of the variable holding its token | `host = "127.0.0.1"`, `port = 8123`, `token_env = "TESSALLITE_BOT_WEB_TOKEN"` |
 | `[chat]` | Whether a workplan is shown for approval before it runs | `confirm_before_dispatch = true` |
+| `[watch]` | When the Chief of Staff's watch reports a problem; each key overrides `data/watch.toml` (keys: `paused_after_minutes`, `overdue_grace_minutes`, `failures_to_report`, `failure_window_hours`, `remember`; whole numbers) | `failures_to_report = 2` |
 
 ---
 
@@ -490,17 +491,16 @@ to start from, switched off.
 
 | Way | Use it for |
 |---|---|
-| Settings pages | Machines, Chief of Staff, Bots, harnesses, projects, plans, schedules, notifications, general limits |
-| Automation page | Tools and routines, drawn as steps |
+| Setup page | Every setting, by area: Solution (projects), Loop (routines and tools drawn as steps, limits and pacing, plans, schedules, notifications, pause and resume), Review browser, Team and machines, System. Each setting is on one page; every limit, time limit and interval is in the Limits and pacing table |
 | Chief of Staff in chat | Any change described in words; it proposes, you press the button |
-| Setup Wizard | A first configuration |
+| Guided setup (Setup > Start) | A first configuration, over the same forms |
 | Text editor | Anything; the service loads the changed file before its next action |
 
 Every change made through the program is checked before it is saved: the file must read
 correctly, every reference must exist, every routine step must link only to declared steps
 or endings, and rules may name only declared outcomes. A broken change is refused with the
 section and field named, and the file on disk stays as it was. Each save through the
-program first keeps a copy of the previous file; Settings > Advanced lists the copies and
+program first keeps a copy of the previous file; Setup > System > Advanced lists the copies and
 restores one. A file edited by hand is checked the same way when the service loads it: a
 broken file is not used, the running settings stay in force, and the reason is recorded once.
 A section the program does not read is named at start and on every Settings page, so a

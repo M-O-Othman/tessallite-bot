@@ -1,4 +1,6 @@
-"""The Setup Wizard: setup-only first run, and on-demand edits that preserve everything else."""
+"""The guided setup: setup-only first run, and on-demand edits that preserve everything else.
+
+Its draft is the Setup page's form values by table (data/settings_pages.toml, page "setup")."""
 
 from __future__ import annotations
 
@@ -36,14 +38,15 @@ class SetupCase(unittest.TestCase):
 
     def draft(self, host: str = "127.0.0.1") -> dict:
         return {
-            "projects": [{"id": "demo", "display_name": "Demo", "remote_url": "https://example.invalid/demo.git",
-                          "base_branch": "main", "protected_branches": ["main", "release-*"], "default": True}],
-            "machines": [{"id": "workstation", "local": True, "python": "python3", "agents": ["claude", "pi"],
-                          "checkouts": {"demo": str(self.checkout)}, "create_worktree": True,
-                          "worktree_root": str(self.tmp / "worktrees")}],
-            "operators": [{"id": "atlas", "display_name": "Atlas", "avatar": "compass", "machine": "workstation",
-                           "allowed_harnesses": ["claude", "pi"], "preferred_harness": "pi"}],
-            "tools": {"planner_agent": "pi", "web_host": host, "web_port": 8123, "background_tick": True},
+            "repositories": {"demo": {"display_name": "Demo", "remote_url": "https://example.invalid/demo.git",
+                                      "base_branch": "main", "protected_branches": ["main", "release-*"], "default": True}},
+            "machines": {"workstation": {"local": True, "python": "python3", "agents": ["claude", "pi"],
+                                         "checkouts": {"demo": str(self.checkout)}, "create_worktree": True,
+                                         "worktree_root": str(self.tmp / "worktrees")}},
+            "operators": {"atlas": {"display_name": "Atlas", "avatar": "compass", "machine": "workstation",
+                                    "allowed_harnesses": ["claude", "pi"], "preferred_harness": "pi"}},
+            "planner": {"agent": "pi"},
+            "web": {"host": host, "port": 8123, "background_tick": True},
         }
 
 
@@ -64,7 +67,8 @@ class TestBootstrap(SetupCase):
         self.assertEqual(self.client.post("/api/coordinator/tick").status_code, 503)
         state = self.client.get("/api/setup/state").json()
         self.assertEqual(state["mode"], "bootstrap")
-        self.assertIn("pi", state["harnesses"])
+        self.assertIn("pi", state["options"]["agents"])
+        self.assertEqual([s["id"] for s in state["steps"]], ["project", "machines", "operators", "chief", "web"])
 
     def test_setup_mode_listens_on_this_machine_only(self):
         self.assertEqual(setup.bootstrap_host("0.0.0.0"), "127.0.0.1")
@@ -95,10 +99,21 @@ class TestBootstrap(SetupCase):
 
     def test_an_incomplete_draft_is_refused_and_nothing_is_written(self):
         draft = self.draft()
-        draft["operators"][0]["allowed_harnesses"] = ["codex"]
+        draft["operators"]["atlas"]["allowed_harnesses"] = ["codex"]
         resp = self.client.post("/api/setup/save", json={"draft": draft})
         self.assertEqual(resp.status_code, 400)
         self.assertIn("does not have", resp.json()["detail"])
+        self.assertFalse(self.config_path.exists())
+
+    def test_a_value_no_step_shows_is_refused(self):
+        draft = self.draft()
+        draft["machines"]["workstation"]["max_jobs"] = 2   # set under Limits and pacing, not here
+        resp = self.client.post("/api/setup/save", json={"draft": draft})
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("does not set max_jobs", resp.json()["detail"])
+        draft = self.draft()
+        draft["aliases"] = {"one": "workstation"}
+        self.assertIn("does not set [aliases]", self.client.post("/api/setup/save", json={"draft": draft}).json()["detail"])
         self.assertFalse(self.config_path.exists())
 
 
@@ -114,17 +129,17 @@ class TestOnDemand(SetupCase):
     def test_the_wizard_starts_from_the_current_configuration(self):
         state = self.client.get("/api/setup/state").json()
         self.assertEqual(state["mode"], "configured")
-        self.assertEqual([m["id"] for m in state["draft"]["machines"]], ["localtest"])
-        self.assertEqual(state["draft"]["tools"]["planner_agent"], "fakeplanner")
+        self.assertEqual(list(state["draft"]["machines"]), ["localtest"])
+        self.assertEqual(state["draft"]["planner"]["agent"], "fakeplanner")
 
     def test_saving_adds_and_never_removes_and_keeps_plans(self):
         plan, _ = self.coordinator.create_plan("list issues")
         draft = {
-            "projects": [{"id": "demo", "display_name": "Demo", "remote_url": "https://example.invalid/test.git",
-                          "protected_branches": ["main"], "default": True}],
-            "machines": [],
-            "operators": [{"id": "mira", "display_name": "Mira", "avatar": "prism", "machine": "localtest"}],
-            "tools": {"web_host": "127.0.0.1"},
+            "repositories": {"demo": {"display_name": "Demo", "remote_url": "https://example.invalid/test.git",
+                                      "protected_branches": ["main"], "default": True}},
+            "machines": {},
+            "operators": {"mira": {"display_name": "Mira", "avatar": "prism", "machine": "localtest"}},
+            "web": {"host": "127.0.0.1"},
         }
         resp = self.client.post("/api/setup/save", json={"draft": draft})
         self.assertEqual(resp.status_code, 200, resp.text)
@@ -142,6 +157,11 @@ class TestOnDemand(SetupCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["harnesses"], {"shell": True, "missing": False})
         self.assertIn("python: Python 3", result["output"])
+        # from the Machines form: its text is read as a save reads it
+        form = {"id": "localtest", "local": True, "python": "python3", "checkouts": f"demo = {self.checkout}"}
+        result = self.client.post("/api/setup/test-machine", json={"machine": form}).json()
+        self.assertTrue(result["ok"], result)
+        self.assertIn("checkout demo:", result["output"])
 
 
 

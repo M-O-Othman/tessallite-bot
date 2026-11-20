@@ -35,8 +35,12 @@ DUE = "watch:due"   # a job failed or was blocked: the next scheduler pass start
 _running = threading.Lock()
 
 
-def settings() -> dict[str, Any]:
-    return tomllib.loads((Path(__file__).with_name("data") / "watch.toml").read_text(encoding="utf-8"))
+def settings(config: Any = None) -> dict[str, Any]:
+    """data/watch.toml, with the limits the configuration's [watch] section sets."""
+    data = tomllib.loads((Path(__file__).with_name("data") / "watch.toml").read_text(encoding="utf-8"))
+    if config is not None:
+        data["limits"] = {**data["limits"], **config.watch}
+    return data
 
 
 def _utc(text: str | None) -> datetime | None:
@@ -183,7 +187,7 @@ def _unreachable(coordinator: "Coordinator", now: datetime) -> list[dict[str, An
 def findings(coordinator: "Coordinator", now: datetime | None = None) -> list[dict[str, Any]]:
     """Every problem the records show now, reported or not."""
     now = now or datetime.now(timezone.utc)
-    limits = settings()["limits"]
+    limits = settings(coordinator.config)["limits"]
     with coordinator._lock:
         found = (_runs(coordinator, now, limits) + _overdue_jobs(coordinator, now, limits)
                  + _failures(coordinator, now, limits) + _unreachable(coordinator, now))
@@ -195,7 +199,7 @@ def run(coordinator: "Coordinator", now: datetime | None = None) -> int:
     """Hand the problems not reported before to the Chief of Staff; returns how many."""
     from .web import chief_front   # the Chief's reply path; imported late (web imports this package)
 
-    cfg = settings()
+    cfg = settings(coordinator.config)
     with coordinator._lock:
         seen = json.loads(conversation.state_get(coordinator.db, SEEN) or "[]")
     fresh = [f for f in findings(coordinator, now) if f["key"] not in seen]

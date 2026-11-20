@@ -58,16 +58,16 @@ class TestPagesReadAndWriteTheFile(SettingsCase):
     def test_saving_one_table_keeps_the_rest_of_the_file_and_its_comments(self):
         before = self.text()
         resp = self.client.put("/api/settings/machines/localtest",
-                               json={"values": {"capabilities": "gpu\nexcel", "max_jobs": "2"}})
+                               json={"values": {"capabilities": "gpu\nexcel", "python": "python3.12"}})
         self.assertEqual(resp.status_code, 200, resp.text)
         after = self.text()
         self.assertIn("# owner's note at the top", after)
         self.assertIn("# the only test machine", after)
         machine = tomllib.loads(after)["machines"]["localtest"]
         self.assertEqual(machine["capabilities"], ["gpu", "excel"])
-        self.assertEqual(machine["max_jobs"], 2)
+        self.assertEqual(machine["python"], "python3.12")
         self.assertEqual(machine["agents"], ["fakeagent"], "keys the form did not send are kept")
-        self.assertEqual(self.coordinator.config.machine("localtest").max_jobs, 2, "the new file is in force")
+        self.assertEqual(self.coordinator.config.machine("localtest").python, "python3.12", "the new file is in force")
         self.assertTrue(Path(resp.json()["backup"]).read_text(encoding="utf-8") == before)
 
     def test_a_rejected_save_changes_nothing(self):

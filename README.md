@@ -17,7 +17,7 @@ the machine it is deployed on. Bots come and go: deleting one hands its waiting 
 similar Bot, and the work it has started finishes first. Each Bot holds one or more roles
 (fixer, reviewer, external reviewer, DevOps, front-end designer, business analyst), which tell
 it the kinds of work it takes on; each role can carry an instruction document every member
-holding it sees in every turn (Settings, Roles).
+holding it sees in every turn (Setup, Team and machines, Roles).
 
 ## What you see
 
@@ -58,7 +58,7 @@ chmod 600 ~/.config/tessallite-bot/.env
 ~/.venv/tessallite-bot/bin/tessallite-bot web     # http://<host>:8123/
 ```
 
-Open the page, select the gear, and paste the token under **This browser**. Without a token
+Open the page, select the gear (Setup), then System, **Access**, and paste the token there. Without a token
 the server only starts on 127.0.0.1.
 
 Then tell the Chief of Staff what you want: "build a routine that reviews every branch I add"

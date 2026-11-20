@@ -1,5 +1,7 @@
 # The Chief of Staff's watch over running work (watch.py).
 # This is content, not code: edit it to change what the watch looks for and what it asks.
+# The [limits] are defaults: the configuration's [watch] section overrides them (Setup, Loop,
+# Limits and pacing), and only the limits listed here may be set there.
 # How often it runs: [chief] watch_interval_minutes in the configuration (0 turns it off), and at
 # once when a job fails or is blocked.
 

@@ -55,7 +55,7 @@ class TestFeatureMap(unittest.TestCase):
             if not feature.get("page"):
                 continue
             self.assertIn(feature["page"], pages, name)
-            tables = {s["table"] for p in pages.values() for s in p.get("sections", [])}
+            tables = {s["table"] for p in pages.values() for s in p.get("sections", []) if s.get("table")}
             for table in [feature.get("table"), *feature.get("also_tables", [])]:
                 if table:
                     self.assertIn(table, tables, name)

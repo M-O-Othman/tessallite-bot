@@ -1,4 +1,4 @@
-"""The Setup Wizard's back end: turn the wizard's draft into the configuration file.
+"""The guided setup's back end: turn its draft into the configuration file.
 
 Two modes:
 
@@ -12,7 +12,8 @@ Two modes:
   or updates entries; it never deletes one, and it never touches plans, logs,
   saved plans or secrets.  Running jobs keep what they were dispatched with.
 
-The draft is plain data: projects, machines, operators and tools.  Machine
+The steps and their fields are the Setup page's own forms (data/settings_pages.toml, page
+"setup"); the draft is their values by table, saved together at the end.  Machine
 tests are light: SSH reachability, Python, the checkout's origin, and which
 harness commands exist.  Nothing is deployed, built, reviewed or run.
 """
@@ -30,9 +31,11 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from . import settings_schema
 from .config import ConfigError, load_config
 from .config_sections import AVATARS
 from .config_store import read_table, replace_table
+from .roles import parse_roles
 
 __all__ = [
     "EXAMPLE_FILE",
@@ -41,6 +44,8 @@ __all__ = [
     "bootstrap_host",
     "draft_from_config",
     "harness_templates",
+    "options",
+    "steps",
     "build_text",
     "check",
     "test_machine",
@@ -73,64 +78,55 @@ def harness_templates() -> dict[str, dict[str, Any]]:
     return tomllib.loads(EXAMPLE_FILE.read_text(encoding="utf-8")).get("agents") or {}
 
 
-def _list(value: Any) -> list[str]:
-    if value is None or value == "":
-        return []
-    if isinstance(value, str):
-        return [v.strip() for v in re.split(r"[\n,]", value) if v.strip()]
-    return [str(v).strip() for v in value if str(v).strip()]
+def steps() -> list[dict[str, Any]]:
+    """The guided setup's steps (data/settings_pages.toml, page "setup"), each with the sections of
+    the page it shows; a section carries the fields of every page that shows its table, as the
+    Setup page's own saves do."""
+    shown = settings_schema.pages()
+    by_id = {page["id"]: page for page in shown}
+    setup_page = by_id["setup"]
+    out = []
+    for step in setup_page["steps"]:
+        tables = step.get("tables")
+        out.append({**step, "sections": [s for s in by_id[step["page"]].get("sections", [])
+                                         if s.get("table") and (not tables or s["table"] in tables)]})
+    return out
+
+
+def _tables() -> dict[str, dict[str, Any]]:
+    """The tables the guided setup writes, each with all its fields."""
+    union = settings_schema.sections()
+    return {s["table"]: union[s["table"]] for step in steps() for s in step["sections"]}
 
 
 def draft_from_config(text: str) -> dict[str, Any]:
-    """The wizard's fields, filled from an existing configuration text."""
+    """The guided setup's values, read from a configuration text: only the fields its forms show
+    (other keys are kept by the save), secrets left out."""
     data = tomllib.loads(text) if text.strip() else {}
-    machines = data.get("machines") or {}
-    web = data.get("web") or {}
+    draft: dict[str, Any] = {}
+    for table, section in _tables().items():
+        keys = {spec["key"] for spec in section["fields"]}
+
+        def shown(body: dict[str, Any]) -> dict[str, Any]:
+            return settings_schema.redact(section, {k: v for k, v in body.items() if k in keys})
+
+        node = data.get(table) or {}
+        if section["kind"] == "collection":
+            draft[table] = {name: shown(body) for name, body in node.items() if isinstance(body, dict)}
+        else:
+            draft[table] = shown(node)
+    return draft
+
+
+def options(text: str) -> dict[str, list[str]]:
+    """The choices the steps' forms offer that do not come from the draft itself: harnesses (the
+    shipped templates and those already configured), avatar symbols and roles."""
+    data = tomllib.loads(text) if text.strip() else {}
+    _, roles = parse_roles(data.get("actions"), data.get("roles"))
     return {
-        "projects": [
-            {
-                "id": name,
-                "display_name": body.get("display_name", ""),
-                "remote_url": body.get("remote_url", ""),
-                "base_branch": body.get("base_branch", ""),
-                "protected_branches": body.get("protected_branches", ["main"]),
-                "default": bool(body.get("default", False)),
-                "ci_command": body.get("ci_command", ""),
-                "deploy_command": body.get("deploy_command", ""),
-            }
-            for name, body in (data.get("repositories") or {}).items()
-        ],
-        "machines": [
-            {
-                "id": name,
-                "local": bool(body.get("local", False)),
-                "ssh": body.get("ssh", ""),
-                "ssh_user": body.get("ssh_user", ""),
-                "python": body.get("python", "python3"),
-                "agents": body.get("agents", []),
-                "checkouts": body.get("checkouts", {}),
-                "repo": body.get("repo", ""),
-                "worktree_root": body.get("worktree_root", ""),
-                "create_worktree": bool(body.get("create_worktree", False)),
-                "max_jobs": body.get("max_jobs"),
-                "enabled": bool(body.get("enabled", True)),
-            }
-            for name, body in machines.items()
-        ],
-        "operators": [
-            {"id": name, **{k: body.get(k) for k in ("display_name", "avatar", "machine", "allowed_harnesses",
-                                                     "preferred_harness", "description", "instructions", "personality")}}
-            for name, body in (data.get("operators") or {}).items()
-        ],
-        "tools": {
-            "planner_agent": (data.get("planner") or {}).get("agent", ""),
-            "gpt_command": ((data.get("agents") or {}).get("gpt") or {}).get("command", ""),
-            "background_tick": bool(web.get("background_tick", True)),
-            "web_host": web.get("host", "127.0.0.1"),
-            "web_port": web.get("port", 8123),
-            "token_env": web.get("token_env", ""),
-            "token_inline": bool(web.get("token")),
-        },
+        "agents": sorted(set(harness_templates()) | set(data.get("agents") or {})),
+        "avatars": list(AVATARS),
+        "roles": sorted(name for name, role in roles.items() if not role.pinned),
     }
 
 
@@ -141,113 +137,77 @@ def _clean_id(value: Any, what: str) -> str:
     return text
 
 
-def _merge(existing: dict[str, Any] | None, updates: dict[str, Any]) -> dict[str, Any]:
-    merged = dict(existing or {})
-    for key, value in updates.items():
-        if value is None or value == "":
-            merged.pop(key, None)
+def _entry_defaults(table: str, name: str, body: dict[str, Any], index: int) -> dict[str, Any]:
+    """What a new configuration needs that its forms may leave empty."""
+    if table == "repositories":
+        remote = body.get("remote_url")
+        if remote and not body.get("allowed_remotes"):
+            body["allowed_remotes"] = [remote]
+        body.setdefault("branch_pattern", "bot/{plan_id}-{task}")
+    elif table == "machines":
+        if body.get("local"):
+            body.pop("ssh", None)
         else:
-            merged[key] = value
-    return merged
+            body.setdefault("ssh", name)
+        body.setdefault("python", "python3")
+        body.setdefault("remote_state_dir", "~/.local/share/tessallite-bot")
+    elif table == "operators":
+        body.setdefault("display_name", name)
+        body.setdefault("avatar", AVATARS[index % len(AVATARS)])
+    return body
 
 
 def build_text(current: str | None, draft: dict[str, Any], bootstrap: bool) -> str:
-    """The configuration text after applying the draft (nothing is written)."""
+    """The configuration text after applying the draft (nothing is written).  Each step's values
+    are checked and coerced like a save on the Setup page; entries the draft does not mention
+    are kept."""
     if bootstrap or not (current or "").strip():
         text = EXAMPLE_FILE.read_text(encoding="utf-8")
         for table in _EXAMPLE_ONLY:
             text = replace_table(text, (table,), None)
     else:
         text = current or ""
+    tables = _tables()
+    for table, incoming in draft.items():
+        section = tables.get(table)
+        if section is None:
+            raise ConfigError(f"the guided setup does not set [{table}]")
+        if section["kind"] != "collection":
+            body = settings_schema.merge(section, read_table(text, (table,)) or {}, incoming or {})
+            text = replace_table(text, (table,), body)
+            continue
+        for index, (raw_name, values) in enumerate((incoming or {}).items()):
+            name = _clean_id(raw_name, f"{section['title']}: name")
+            body = settings_schema.merge(section, read_table(text, (table, name)) or {}, values or {})
+            text = replace_table(text, (table, name), _entry_defaults(table, name, body, index))
+
+    data = tomllib.loads(text)
+    repositories = data.get("repositories") or {}
+    if len(repositories) == 1 and not any(body.get("default") for body in repositories.values()):
+        (name, body), = repositories.items()
+        text = replace_table(text, ("repositories", name), {**body, "default": True})
+    used = {str(data.get("planner", {}).get("agent") or "")}
+    for machine in (data.get("machines") or {}).values():
+        used.update(machine.get("agents") or [])
+    for operator in (data.get("operators") or {}).values():
+        used.update(operator.get("allowed_harnesses") or [])
+        used.add(str(operator.get("preferred_harness") or ""))
+    used.discard("")
+    existing = set(data.get("agents") or {})
     templates = harness_templates()
-
-    projects = draft.get("projects") or []
-    for project in projects:
-        pid = _clean_id(project.get("id"), "project id")
-        existing = read_table(text, ("repositories", pid))
-        remote = str(project.get("remote_url") or "").strip()
-        body = _merge(existing, {
-            "display_name": project.get("display_name"),
-            "remote_url": remote,
-            "allowed_remotes": _list(project.get("allowed_remotes")) or ([remote] if remote else None),
-            "base_branch": project.get("base_branch"),
-            "protected_branches": _list(project.get("protected_branches")) or ["main"],
-            "default": bool(project.get("default")) or len(projects) == 1,
-            "ci_command": project.get("ci_command"),
-            "deploy_command": project.get("deploy_command"),
-        })
-        body.setdefault("branch_pattern", "bot/{plan_id}-{task}")
-        text = replace_table(text, ("repositories", pid), body)
-
-    used_harnesses: set[str] = set()
-    for machine in draft.get("machines") or []:
-        mid = _clean_id(machine.get("id"), "machine name")
-        agents = _list(machine.get("agents"))
-        used_harnesses.update(agents)
-        local = bool(machine.get("local"))
-        body = _merge(read_table(text, ("machines", mid)), {
-            "enabled": bool(machine.get("enabled", True)),
-            "local": local,
-            "ssh": None if local else (machine.get("ssh") or mid),
-            "ssh_user": machine.get("ssh_user"),
-            "python": machine.get("python") or "python3",
-            "agents": agents,
-            "worktree_root": machine.get("worktree_root"),
-            "create_worktree": bool(machine.get("create_worktree")),
-            "max_jobs": int(machine["max_jobs"]) if machine.get("max_jobs") not in (None, "") else None,
-            "remote_state_dir": "~/.local/share/tessallite-bot",
-        })
-        checkouts = {str(k): str(v) for k, v in (machine.get("checkouts") or {}).items() if str(v).strip()}
-        if checkouts:
-            body["checkouts"] = checkouts
-        text = replace_table(text, ("machines", mid), body)
-
-    for operator in draft.get("operators") or []:
-        oid = _clean_id(operator.get("id") or operator.get("display_name"), "operator id")
-        avatar = operator.get("avatar") or AVATARS[0]
-        used_harnesses.update(_list(operator.get("allowed_harnesses")))
-        body = _merge(read_table(text, ("operators", oid)), {
-            "display_name": operator.get("display_name") or oid,
-            "avatar": avatar,
-            "machine": operator.get("machine"),
-            "allowed_harnesses": _list(operator.get("allowed_harnesses")),
-            "preferred_harness": operator.get("preferred_harness"),
-            "description": operator.get("description"),
-            "instructions": operator.get("instructions"),
-            "personality": operator.get("personality"),
-        })
-        text = replace_table(text, ("operators", oid), body)
-
-    tools = draft.get("tools") or {}
-    planner = tools.get("planner_agent")
-    if planner:
-        used_harnesses.add(planner)
-    existing_agents = set((tomllib.loads(text).get("agents") or {}).keys())
-    for harness in sorted(used_harnesses - existing_agents):
+    for harness in sorted(used - existing):
         if harness in templates:
             text = replace_table(text, ("agents", harness), templates[harness])
     if bootstrap:
         # only the harnesses this estate uses are kept from the example
-        for harness in sorted(existing_agents - used_harnesses):
+        for harness in sorted(existing - used):
             text = replace_table(text, ("agents", harness), None)
-    if planner:
-        body = read_table(text, ("planner",)) or {}
-        body["agent"] = planner
-        text = replace_table(text, ("planner",), body)
-    if tools.get("gpt_command") and read_table(text, ("agents", "gpt")):
-        # the review agent: reviews run as a tool job on this harness
-        agent = read_table(text, ("agents", "gpt"))
-        agent["command"] = tools["gpt_command"]
-        text = replace_table(text, ("agents", "gpt"), agent)
 
     web = read_table(text, ("web",)) or {}
-    host = str(tools.get("web_host") or web.get("host") or "127.0.0.1")
-    web.update(host=host, port=int(tools.get("web_port") or web.get("port") or 8123),
-               background_tick=bool(tools.get("background_tick", True)))
-    if not is_loopback(host) and not web.get("token"):
+    if not is_loopback(str(web.get("host") or "127.0.0.1")) and not web.get("token"):
         # a network address always needs a token, kept outside the file
         web["token_env"] = web.get("token_env") or TOKEN_ENV
-    text = replace_table(text, ("web",), web)
+        text = replace_table(text, ("web",), web)
     return text
 
 

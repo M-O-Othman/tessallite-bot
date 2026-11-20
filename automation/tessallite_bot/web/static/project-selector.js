@@ -50,7 +50,7 @@ export async function initProjectSelector(select) {
   select.addEventListener('change', () => {
     if (select.value === MANAGE) {
       select.value = current;
-      window.location.href = '/settings#setup/project';
+      window.location.href = '/settings#repositories';
       return;
     }
     setProject(select.value);

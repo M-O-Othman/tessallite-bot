@@ -388,7 +388,7 @@ first. One writing job per (repository, branch) runs at a time across the fleet.
 ### Saved plans, schedules, approvals and notifications
 
 Saved plans (`[plans.*]`), their schedules (`[schedules.*]`) and notification channels
-(`[notifications.*]`) are best written on the configuration pages (Settings > Plans); the fields are described in the [user guide](user-guide.md#5-saved-plans-recurring-workflows).
+(`[notifications.*]`) are best written on the Setup page (Setup > Loop > Plans); the fields are described in the [user guide](user-guide.md#5-saved-plans-recurring-workflows).
 
 ```bash
 tessallite-bot run-saved nightly-tests        # start one run now

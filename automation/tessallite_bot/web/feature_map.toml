@@ -194,10 +194,10 @@ table = "repositories"
 
 [features.config_overview]
 former = "Configuration: visual overview (git, dispatch, planner, validation, worker safeguards)"
-now = "General, Agents and Repositories pages edit these tables."
+now = "Setup: General (plan validation, worker safeguards) and Chief of Staff (planning) edit these tables; dispatch limits and intervals are under Loop, Limits and pacing; [git] is edited on Advanced."
 page = "general"
-table = "dispatch"
-also_tables = ["validation", "worker", "planner", "git"]
+table = "validation"
+also_tables = ["worker", "planner"]
 
 [features.config_raw]
 former = "Configuration: raw TOML editor"

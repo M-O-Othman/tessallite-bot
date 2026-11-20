@@ -1,6 +1,6 @@
 # Setup pages revamp: open questions
 
-Status: waiting for the owner's answers (20 Nov 2026). No code changes until these are answered.
+Status: answered by the owner on 20 Nov 2026: every proposed option (A) is accepted.
 
 Owner, 20 Nov 2026: "the setup and limit management are redundant and scattered across many
 screens, the layout of setup pages need a complete revamp to be easy to understand, better
@@ -139,4 +139,16 @@ These change what the configuration file accepts, so each needs your decision:
 
 ## Answers
 
-(to be filled in from the owner's replies)
+Owner, 20 Nov 2026, verbatim: "accept all proposed".
+
+| Question | Decision |
+|---|---|
+| Q1 | A: one Setup page with five areas in its left-hand navigation; the gear, the Automation link and the project picker open it at the right area |
+| Q2 | A: the Wizard is a guided first run over the same area forms, with no fields of its own |
+| Q3 | A: one editable "Limits and pacing" table in the Loop area; values stay in their current keys; the three limits fixed in code shown read-only |
+| Q4 | a: keep the default job limit in the Limits table; b: hide `[git]` from the screens, still readable in the file; c: show `worker.protected_branches` with each project's protected branches under Solution; d: only `worker.require_clean_worktree` on screen |
+| Q5 | A: one on/off switch; "Available to switch on" moves to the routine's advanced options as "allowed to run at all" |
+| Q6 | A: one Chief of Staff page under Team; configuration keys unchanged |
+| Q7 | A: the Review browser area is configuration only, with the sign-in steps shown on the page |
+| Q8 | A: Pause work, Resume work and Restart when idle buttons in Setup › Loop, using the existing service API |
+| Q9 | A: the watch interval and thresholds are editable in the Limits table, moved to a `[watch]` configuration section with `data/watch.toml` as defaults |
