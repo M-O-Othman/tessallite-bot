@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, loop_git
+from . import conversation, events, loop_git
 from .models import ConfigError
 
 if TYPE_CHECKING:
@@ -134,19 +134,22 @@ def _overdue_jobs(coordinator: "Coordinator", now: datetime, limits: dict[str, A
 
 def _failures(coordinator: "Coordinator", now: datetime, limits: dict[str, Any]) -> list[dict[str, Any]]:
     """Failed and blocked jobs, one finding per error, whichever Bots it struck: the loop hands a
-    failed step to the next free Bot, so the same refusal is one problem, not one per Bot.  A
-    provider error the loop retries by itself (rate or usage limit, capacity) is left out."""
+    failed step to the next free Bot, so the same refusal is one problem, not one per Bot.  Left
+    out: a provider error the loop retries by itself (rate or usage limit, capacity), and a
+    failure already settled by a later job of the same kind on the branch (events.settled)."""
     from .loop_adapters import transient_error
 
     since = (now - timedelta(hours=int(limits["failure_window_hours"]))).isoformat()
     groups: dict[str, list[tuple[Any, dict[str, Any]]]] = {}
     for row in coordinator.db.execute(
-            "SELECT e.job_id, e.utc, e.repository, e.branch, e.operator, e.detail_json, j.agent FROM events e "
+            "SELECT e.job_id, e.utc, e.repository, e.branch, e.operator, e.detail_json, j.agent, j.purpose "
+            "AS job_purpose, j.branch AS job_branch FROM events e "
             "LEFT JOIN jobs j ON j.id = e.job_id WHERE e.kind IN ('job_finished', 'job_failed', 'job_blocked') "
             "AND e.utc >= ? ORDER BY e.id", (since,)):
         detail = json.loads(row["detail_json"] or "{}")
         error = str(detail.get("error") or "").strip()
-        if error and not transient_error({"commands": [{"argv": ["<agent>"], "output": error}]}):
+        if error and not transient_error({"commands": [{"argv": ["<agent>"], "output": error}]}) \
+                and not events.settled(coordinator.db, row["job_branch"], row["job_purpose"], row["utc"]):
             groups.setdefault(error[:160], []).append((row, detail))
     out = []
     for error, rows in groups.items():

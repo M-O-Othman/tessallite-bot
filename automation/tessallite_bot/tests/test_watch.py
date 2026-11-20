@@ -42,9 +42,10 @@ class WatchCase(unittest.TestCase):
                         (utc.isoformat(), kind, job_id, json.dumps(detail)))
         self.db.commit()
 
-    def job_row(self, job_id: str, state: str) -> None:
-        self.db.execute("INSERT INTO jobs (id, plan_id, machine, agent, mode, depends_on_json, state) "
-                        "VALUES (?, 'P-1', 'localtest', 'fakeagent', 'read', '[]', ?)", (job_id, state))
+    def job_row(self, job_id: str, state: str, branch: str | None = None, purpose: str | None = None) -> None:
+        self.db.execute("INSERT INTO jobs (id, plan_id, machine, agent, mode, depends_on_json, state, branch, purpose) "
+                        "VALUES (?, 'P-1', 'localtest', 'fakeagent', 'read', '[]', ?, ?, ?)",
+                        (job_id, state, branch, purpose))
         self.db.commit()
 
     def kinds(self) -> list[str]:
@@ -99,6 +100,16 @@ class TestFindings(WatchCase):
         self.event("job_failed", later - timedelta(hours=1), job_id="P-3:J1", error=refused)
         weeks = watch.findings(self.coordinator, later)
         self.assertNotEqual(weeks[0]["key"], found[0]["key"])
+
+    def test_a_failure_a_later_job_of_the_same_kind_settled_is_not_reported(self):
+        self.job_row("P-1:J1", "FAILED", branch="integration-work", purpose="fix")
+        self.event("job_failed", NOW - timedelta(minutes=30), job_id="P-1:J1", error="agent exited with code 1")
+        self.job_row("P-2:J1", "DONE", branch="lane/other", purpose="fix")
+        self.event("job_finished", NOW - timedelta(minutes=20), job_id="P-2:J1")
+        self.assertEqual(self.kinds(), ["job_failure"], "a fix on another branch settles nothing")
+        self.job_row("P-3:J1", "DONE", branch="integration-work", purpose="fix")
+        self.event("job_finished", NOW - timedelta(minutes=10), job_id="P-3:J1")
+        self.assertEqual(self.kinds(), [], "the retry on the branch did the work")
 
     def test_a_provider_error_the_loop_retries_is_not_reported(self):
         self.job_row("P-1:J1", "FAILED")

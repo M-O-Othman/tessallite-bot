@@ -620,7 +620,8 @@ plan's card updates itself.
 job fails or is blocked, the Chief of Staff reads the records for problems in running work: a
 routine run that is blocked, or has waited for you for over an hour; a job past its harness's
 time limit; a failed or blocked job (one problem per error, whichever Bots it struck; provider
-errors the loop retries by itself, such as a usage limit, are left out); a machine that did not
+errors the loop retries by itself, such as a usage limit, are left out, and so is a failure a
+later job of the same kind on that branch has already settled); a machine that did not
 answer. Each problem is posted once, with what the Chief proposes: a fix you confirm with one
 button (for example a Bot model the harness refuses), or a question card; a failure is posted
 again when it comes back on a later day. A failed job's error ends with the tool's own last message, so a review tool that is

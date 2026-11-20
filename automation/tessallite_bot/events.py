@@ -13,7 +13,7 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
-__all__ = ["EVENTS_SCHEMA", "EVENT_KINDS", "record", "recent", "last_for_machine"]
+__all__ = ["EVENTS_SCHEMA", "EVENT_KINDS", "record", "recent", "last_for_machine", "settled"]
 
 EVENTS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -122,3 +122,12 @@ def last_for_machine(db: sqlite3.Connection, machine: str) -> str | None:
         (machine,),
     ).fetchone()
     return row["kind"] if row else None
+
+
+def settled(db: sqlite3.Connection, branch: str | None, purpose: str | None, after_utc: str) -> bool:
+    """A failed or blocked job is settled once a later job of the same kind (purpose) on the same
+    branch has finished: the loop's retry, or the owner's rerun, did the work.  The one rule for
+    the watch and for Needs you."""
+    return db.execute(
+        "SELECT 1 FROM events e JOIN jobs j ON j.id = e.job_id WHERE e.kind = 'job_finished' "
+        "AND j.branch IS ? AND j.purpose IS ? AND e.utc > ? LIMIT 1", (branch, purpose, after_utc or "")).fetchone() is not None

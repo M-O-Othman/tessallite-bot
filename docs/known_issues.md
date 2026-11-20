@@ -19,6 +19,11 @@
   `test_a_provider_error_the_loop_retries_is_not_reported`,
   `test_a_failed_job_starts_the_watch_before_the_interval` (fail on the old code), and
   `test_attention_lists_failures_and_approvals` (the watch mark; a settled failure leaves). Tier: T1.
+- Follow-up the same day: the watch reported failures already settled (Faza3's, after Hagras's
+  retry succeeded; the 17:00-19:10 review blocks of the GPT sign-out, whose watch key changed with
+  the new grouping). `events.settled` is now the one rule for the watch and for Needs you: a
+  failure is settled once a later job of the same purpose on the same branch finished. Guard:
+  `test_a_failure_a_later_job_of_the_same_kind_settled_is_not_reported` (fails on 3b229ff).
 
 ## FIXED (2026-11-20): a Bot's failed job said only "agent exited with code 1"
 
