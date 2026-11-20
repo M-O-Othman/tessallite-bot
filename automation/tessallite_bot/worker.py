@@ -49,6 +49,13 @@ DIRTY_REFUSAL = "contains modified or untracked files"
 DELETE_FAILURE = "failed to delete"
 
 
+def _last_said(run) -> str:
+    """The tool's own last line, for a failed job's error: it says why ("Not logged in", "the
+    model is not supported") and the owner needs that, not only an exit code."""
+    said = [line.strip() for line in (run.stderr or run.stdout or "").splitlines() if line.strip()]
+    return f" (its last message: {said[-1][:300]})" if said else ""
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -596,11 +603,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
                 result["error"] = (
                     "the agent produced no output; an empty result is not an approval "
                     "or a completed review"
-                )
-                # the tool's own last line says why ("Not logged in ..."): the owner needs it
-                said = [line.strip() for line in (run.stderr or run.stdout or "").splitlines() if line.strip()]
-                if said:
-                    result["error"] += f" (its last message: {said[-1][:300]})"
+                ) + _last_said(run)
                 result["finished_utc"] = _now()
                 return result
 
@@ -733,7 +736,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             result["error"] = "agent timed out"
         elif run.exit_code != 0:
             result["state"] = "FAILED"
-            result["error"] = f"agent exited with code {run.exit_code}"
+            result["error"] = f"agent exited with code {run.exit_code}" + _last_said(run)
         else:
             result["state"] = "DONE"
         unpushed = (result["state"] == "DONE" and bool(wanted_branch)

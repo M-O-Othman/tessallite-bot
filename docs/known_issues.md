@@ -1,3 +1,19 @@
+## FIXED (2026-11-20): a Bot's failed job said only "agent exited with code 1"
+
+- 21:31 Faza3's fix of integration-work failed in 22 seconds; the chat said "A task on faza3
+  failed: agent exited with code 1". Codex's last line said why: "The 'gpt-6.2-sol' model is not
+  supported when using Codex with a ChatGPT account". `worker.py` added the tool's last message
+  only when a job produced no output; a job that exits with an error code now carries it too
+  (`_last_said`), so the chat line, the Chief and the watch see the reason at once.
+- Test escape: the guard of 436de3a covered the no-output path only; Guard:
+  `test_a_tool_that_exits_with_an_error_says_why` (fails on the old code). Tier: T1.
+
+## OPEN (2026-11-20): the Bot editor accepts a model the harness's sign-in cannot use
+
+- 21:16 every Bot was saved with Codex model `gpt-6.2-sol`; Codex signed in with a ChatGPT account
+  refuses it, so every new Bot job fails at once. The editor does not check the model against
+  what the harness accepts.
+
 ## FIXED (2026-11-20): Up next said nothing was queued while 35 changes waited
 
 - Owner: "the right panel says nothing is queued". `web/static/workspace.js` `renderNext` listed only

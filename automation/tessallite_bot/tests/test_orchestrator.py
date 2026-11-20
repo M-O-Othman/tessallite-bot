@@ -348,6 +348,23 @@ class TestWorkerRepositoryGuards(ConfigDrivenTestCase):
         self.assertIn("not an approval", result["error"])
         self.assertIn("its last message: Error: Not logged in.", result["error"])   # why, for the owner
 
+    def test_a_tool_that_exits_with_an_error_says_why(self):
+        repo = self._make_repo("repo-refused", "https://example.invalid/mirror.git")
+        write_executable(
+            self.tmp / "refused-model",
+            "#!/usr/bin/env python3\n"
+            "import sys\n"
+            "print('working', file=sys.stderr)\n"
+            "print('ERROR: The model is not supported when using Codex with a ChatGPT account.', file=sys.stderr)\n"
+            "sys.exit(1)\n",
+        )
+        payload = self._payload(repo)
+        payload["agent"].update(command=str(self.tmp / "refused-model"), args=[], prompt_content="task")
+        result = execute_job(payload, self.tmp / "job-refused")
+        self.assertEqual(result["state"], "FAILED")
+        self.assertEqual(result["error"], "agent exited with code 1 (its last message: ERROR: The model is not "
+                                          "supported when using Codex with a ChatGPT account.)")
+
     def test_task_only_prompt_uses_the_exact_assigned_wording(self):
         repo = self._make_repo("repo-task", "https://example.invalid/mirror.git")
         payload = self._payload(repo)
