@@ -204,11 +204,12 @@ adds and updates; it never deletes anything, and running work is unaffected.
   this format). Idle members share one row. **Open the fleet board** shows the whole
   map: a status strip with the counts, each lane as a token at its station (the next four queued
   lanes, the four latest merges, the latest review findings on each token, dashed while a lane
-  waits for its turn) and the whole crew under the line, each member at work joined to its lane
-  by a moving line in the colour of its work. Elapsed times tick in place. Motion stops when the
+  waits for its turn) and the whole crew under the line. Each member at work sits on the top
+  edge of its lane's card, its ring in the colour of its work; point at it (or focus it with the
+  keyboard) for who it is, what it does, for how long, and where it runs. Elapsed times tick in place. Motion stops when the
   system asks for reduced motion.
   The board fits the room it has: in a wide side panel it shows each stage's lanes too; in a
-  narrow window the stations stack. Drag a corner of the board to resize it.
+  narrow window the stations stack. Drag the bottom-right corner of the board to resize it.
 * **Panel widths**: drag the divider between the team panel and the conversation, or between
   the conversation and the activity panel, to make a side panel wider or narrower. The width
   comes from the conversation, which keeps at least 380 pixels. A focused divider also moves

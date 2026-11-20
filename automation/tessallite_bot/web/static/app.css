@@ -1251,8 +1251,7 @@ body.is-embedded > .topbar { display: none; }
 .fleet-map { position: relative; border-radius: 14px; padding: 14px 12px 12px;
   background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--primary) 9%, var(--bg)) 0%, var(--bg) 70%);
   border: 1px solid var(--border); }
-.fleet-links { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 0; }
-.fleet-line, .fleet-crew, .fleet-bench { position: relative; z-index: 1; }
+.fleet-line, .fleet-crew, .fleet-bench { position: relative; }
 
 .fleet-line { display: grid; grid-template-columns: repeat(var(--stations), minmax(0, 1fr)); gap: 8px; }
 .fleet-line::before { content: ""; position: absolute; left: 6%; right: 6%; top: 16px; height: 4px; border-radius: 2px;
@@ -1311,9 +1310,6 @@ body.is-embedded > .topbar { display: none; }
 .fleet-crew-member.is-down .fleet-portrait { box-shadow: 0 0 0 3px var(--state-failed); }
 .fleet-crew-member.is-down .fleet-doing { color: var(--state-failed); }
 
-.fleet-link, .fleet-link-glow { fill: none; stroke: var(--tone); stroke-linecap: round; }
-.fleet-link { stroke-width: 2.2; stroke-dasharray: 7 6; animation: fleet-dash 1.1s linear infinite; }
-.fleet-link-glow { stroke-width: 9; opacity: .14; }
 
 .fleet-findings { display: inline-flex; gap: 2px; align-items: center; }
 .fleet-token-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 2px; }
@@ -1342,7 +1338,27 @@ body.is-embedded > .topbar { display: none; }
 .fleet-bench .fleet-initials { font-size: 9px; }
 
 @keyframes fleet-flow { to { background-position: 24px 0; } }
-@keyframes fleet-dash { to { stroke-dashoffset: 13; } }
+/* a member at work sits on the top edge of its lane token, half over it */
+.fleet-token.has-riders { margin-top: 18px; }
+.fleet-riders { position: absolute; top: -17px; right: 8px; display: flex; z-index: 2; }
+.fleet-rider { position: relative; display: block; margin-left: -8px; border-radius: 50%; outline: none;
+  animation: fleet-rider-in .5s cubic-bezier(.3, 1.5, .5, 1) both; }
+.fleet-rider .fleet-portrait { width: 32px; height: 32px; margin: 0;
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--tone);
+  animation: fleet-rider-ring 2.4s ease-out infinite, fleet-rider-float 3.2s ease-in-out infinite; }
+.fleet-rider .fleet-initials { font-size: 11px; }
+.fleet-rider::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 10px); right: -6px; z-index: 30;
+  width: max-content; max-width: 300px; padding: 6px 9px; border-radius: 8px; font-size: 11.5px; line-height: 1.4;
+  white-space: normal; text-align: left; color: var(--bg); background: var(--text); box-shadow: var(--shadow);
+  opacity: 0; transform: translateY(4px); transition: opacity .15s, transform .15s; pointer-events: none; }
+.fleet-rider:hover::after, .fleet-rider:focus-visible::after { opacity: 1; transform: none; }
+.fleet-rider:focus-visible .fleet-portrait { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--tone), 0 0 0 6px var(--text-2); }
+@keyframes fleet-rider-in { from { opacity: 0; transform: translateY(-10px) scale(.4); } to { opacity: 1; transform: none; } }
+@keyframes fleet-rider-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -2px; } }
+@keyframes fleet-rider-ring {
+  0% { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--tone), 0 0 0 4px color-mix(in srgb, var(--tone) 50%, transparent); }
+  70%, 100% { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--tone), 0 0 0 12px transparent; }
+}
 @keyframes fleet-halo { 0% { transform: scale(1); opacity: .55; } 100% { transform: scale(1.55); opacity: 0; } }
 @keyframes fleet-beacon { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent); } 100% { box-shadow: 0 0 0 9px transparent; } }
 @keyframes fleet-ring {
@@ -1369,11 +1385,10 @@ body.is-embedded > .topbar { display: none; }
   .fleet-large .fleet-tokens { flex-direction: row; flex-wrap: wrap; padding-top: 0; }
   .fleet-large .fleet-token { flex: 1 1 150px; }
   .fleet-large .fleet-crew { margin-top: 16px; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
-  .fleet-large .fleet-links { display: none; }   /* with stacked stations the lines would cross the board */
 }
 @keyframes fleet-flow-down { to { background-position: 0 24px; } }
 @media (prefers-reduced-motion: reduce) {
-  .fleet-line::before, .fleet-link, .fleet-mode-dot, .fleet-crew-member.is-working .fleet-portrait,
+  .fleet-line::before, .fleet-mode-dot, .fleet-rider, .fleet-rider .fleet-portrait, .fleet-crew-member.is-working .fleet-portrait,
   .fleet-station.is-live .fleet-stop-dot::after { animation: none; }
 }
 

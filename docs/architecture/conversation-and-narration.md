@@ -58,5 +58,5 @@ to the previous one for the project is written once. The first pass only sets th
 `operations.summary` feeds the side panel: Bots with an activity line
 (`narrator.activity_line`), the loop board (`narrator.loop_board`, one plain line per branch
 per routine), routines, attention items. `fleet-view.js` draws the fleet as a transit map: the
-stages are stations, each lane a token at its stage, and each crew member at work is joined to its
-lane. It reads only the recorded operations data and redraws only when a recorded state changes.
+stages are stations, each lane a token at its stage, and each crew member at work sits on its
+lane's token. It reads only the recorded operations data and redraws only when a recorded state changes.

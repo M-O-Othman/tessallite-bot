@@ -3,18 +3,18 @@
 // "be creative about the visualisation").  Drawn as a transit map:
 //   * the stages are stations on one line (Queue, Making, In review, Fixing, Merging, Merged), each
 //     lane a token at its station;
-//   * the crew (Chief of Staff, Bots, GPT reviewer) stands below; a flowing line joins each
-//     member at work to the lane token it works on, coloured by what it does;
+//   * each member at work sits on the top edge of the lane token it works on (owner, 20 Nov
+//     2026), its ring in the colour of its work, with a tooltip of who, what and how long;
+//   * the crew (Chief of Staff, Bots, GPT reviewer) stands below the line;
 //   * a status strip on top counts each stage.
 // Everything comes from the recorded operations data (/api/operations); nothing is simulated.
 // The side panel shows the line's counts and who is at work, coloured by what each does;
-// the enlarged view shows the whole map with its lines.
+// the enlarged view, or a wide side panel, shows the whole map.
 
 import { pictureUrl, runtimeLine } from './avatars.js';
 import { esc } from './common.js';
 import { duration, findings, nameParts, since } from './task-board.js';
 
-const SVG = 'http://www.w3.org/2000/svg';
 const STAGES = [
   ['queued', 'Queue'], ['making', 'Making'], ['review', 'In review'],
   ['fixing', 'Fixing'], ['merging', 'Merging'], ['merged', 'Merged'],
@@ -80,12 +80,27 @@ function portrait(member) {
   return `<span class="fleet-portrait" data-portrait="${esc(id)}" data-kind="${kind}"><span class="fleet-initials">${esc(initials)}</span></span>`;
 }
 
-function crewMember(member, now, linked) {
+// who is on a lane: name, what it does and for how long, and where it runs
+function tip(member) {
+  const runtime = member.reviewer ? 'web GPT · Extra High' : runtimeLine(member);
+  const lane = member.now.branch ? ' ' + nameParts(member.now.branch)[0] : '';
+  return `${member.label || member.name}: ${member.now.verb}${lane}`
+    + (member.now.since ? ` · ${elapsed(member.now.since)}` : '') + ` · ${runtime}`;
+}
+
+// the members working on a lane, sitting on the top edge of its token
+function riders(workers) {
+  if (!workers?.length) return '';
+  return `<div class="fleet-riders">${workers.map(m =>
+    `<span class="fleet-rider tone-${m.now.tone}" tabindex="0" role="img" title="" aria-label="${esc(tip(m))}" data-tip="${esc(tip(m))}">${portrait(m)}</span>`).join('')}</div>`;
+}
+
+function crewMember(member, now) {
   const lane = now.branch ? nameParts(now.branch)[0] : null;
   const runtime = member.reviewer ? 'web GPT · Extra High' : runtimeLine(member);
   const cls = now.working ? `is-working tone-${now.tone}` : member.machine_reachable === false ? 'is-down' : 'is-idle';
   return `<div class="fleet-crew-member ${cls}${member.chief ? ' is-chief' : ''}" data-member="${esc(member.id)}"
-      ${linked && now.working && now.branch ? `data-target="${esc(now.branch)}"` : ''} title="${esc((member.label || member.name) + ' · ' + runtime)}">
+      title="${esc((member.label || member.name) + ' · ' + runtime)}">
     ${portrait(member)}
     <strong>${esc(member.label || member.name)}</strong>
     <span class="fleet-doing">${esc(now.verb)}${lane ? ` <b>${esc(lane)}</b>` : ''}</span>
@@ -93,11 +108,13 @@ function crewMember(member, now, linked) {
   </div>`;
 }
 
-function token(lane) {
+function token(lane, workers) {
   const [id, title] = nameParts(lane.branch);
   const live = LIVE.has(lane.stage) && !lane.waiting;
-  return `<div class="fleet-token${live ? ' is-live' : ''}${lane.waiting ? ' is-waiting' : ''}${lane.integration ? ' is-integration' : ''}"
+  const tone = workers?.length ? ` tone-${workers[0].now.tone}` : '';
+  return `<div class="fleet-token${live ? ' is-live' : ''}${lane.waiting ? ' is-waiting' : ''}${lane.integration ? ' is-integration' : ''}${workers?.length ? ' has-riders' : ''}${tone}"
       data-lane="${esc(lane.branch)}" title="${esc(lane.branch + (lane.line ? ': ' + lane.line : lane.waiting ? ': waiting for its turn' : ''))}">
+    ${riders(workers)}
     <div class="fleet-token-head"><b>${esc(lane.integration ? 'INT' : id)}</b></div>
     <div class="fleet-token-title">${esc(lane.integration ? lane.branch : title || lane.branch)}</div>
     <div class="fleet-token-foot">${lane.since && lane.stage !== 'queued' ? timer(lane.since) : ''}
@@ -105,7 +122,9 @@ function token(lane) {
   </div>`;
 }
 
-function stations(all) {
+function stations(all, crew) {
+  const on = new Map();   // branch -> the members working on it
+  for (const m of crew) if (m.now.working && m.now.branch) on.set(m.now.branch, [...(on.get(m.now.branch) || []), m]);
   const list = STAGES.concat(all.some(l => l.stage === 'attention') ? [['attention', 'Needs attention']] : []);
   return `<div class="fleet-line" style="--stations:${list.length}">${list.map(([stage, title]) => {
     const here = all.filter(l => l.stage === stage);
@@ -115,7 +134,7 @@ function stations(all) {
     const live = here.some(l => LIVE.has(l.stage) && !l.waiting);
     return `<section class="fleet-station is-${stage}${live ? ' is-live' : ''}">
       <div class="fleet-stop"><span class="fleet-stop-dot"><b>${here.length}</b></span><span class="fleet-stop-name">${esc(title)}</span></div>
-      <div class="fleet-tokens">${shown.map(token).join('')}${here.length > shown.length ? `<div class="fleet-more">+${here.length - shown.length} more</div>` : ''}</div>
+      <div class="fleet-tokens">${shown.map(l => token(l, on.get(l.branch))).join('')}${here.length > shown.length ? `<div class="fleet-more">+${here.length - shown.length} more</div>` : ''}</div>
     </section>`;
   }).join('')}</div>`;
 }
@@ -130,34 +149,6 @@ function strip(all, crew, service, size) {
     ${size === 'small' ? '' : [['making', 'making'], ['review', 'in review'], ['fixing', 'fixing'], ['queued', 'queued'], ['merged', 'merged']]
       .map(([s, label]) => `<div class="fleet-stat is-${s}"><b>${n(s)}</b><span>${label}</span></div>`).join('')}
   </div>`;
-}
-
-// the flowing lines from each member at work to its lane token
-function links(area) {
-  area.querySelector(':scope > svg.fleet-links')?.remove();
-  const box = area.getBoundingClientRect();
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('class', 'fleet-links');
-  svg.setAttribute('width', box.width);
-  svg.setAttribute('height', box.height);
-  for (const member of area.querySelectorAll('[data-target]')) {
-    const target = area.querySelector(`[data-lane="${CSS.escape(member.dataset.target)}"]`);
-    if (!target) continue;
-    const a = member.querySelector('.fleet-portrait').getBoundingClientRect();
-    const b = target.getBoundingClientRect();
-    const x1 = a.left + a.width / 2 - box.left, y1 = a.top - box.top;
-    const x2 = b.left + b.width / 2 - box.left, y2 = b.bottom - box.top;
-    const mid = (y1 + y2) / 2;
-    const tone = [...member.classList].find(c => c.startsWith('tone-')) || 'tone-making';
-    for (const cls of ['fleet-link-glow', 'fleet-link']) {
-      const path = document.createElementNS(SVG, 'path');
-      path.setAttribute('d', `M${x1},${y1} C${x1},${mid} ${x2},${mid} ${x2},${y2}`);
-      path.setAttribute('class', `${cls} ${tone}`);
-      svg.appendChild(path);
-    }
-    target.classList.add(tone);
-  }
-  area.prepend(svg);
 }
 
 // renderFleet(container, data, chief, {size: 'small' | 'large'})
@@ -176,14 +167,14 @@ export function renderFleet(container, data, chief, options = {}) {
     crew.map(m => [m.id, m.now.verb, m.now.branch, m.now.since, m.machine_reachable]), data.service?.mode]);
   if (drawn.get(container)?.key === key) return;
 
-  // members at work stand under their stations (fewer crossing lines); the resting ones last
+  // members at work in the order of their stations; the resting ones last
   const stageOf = m => STAGES.findIndex(([s]) => s === all.find(l => l.branch === m.now.branch)?.stage);
   const atWork = crew.filter(m => m.now.working && !m.chief).sort((a, b) => stageOf(a) - stageOf(b));
   const resting = crew.filter(m => !m.now.working);
   const shown = size === 'large' ? [crew[0], ...atWork, ...resting] : [crew[0], ...atWork];
   container.innerHTML = `<div class="fleet fleet-${size}">${strip(all, crew, data.service, size)}
-    <div class="fleet-map">${stations(all)}
-      <div class="fleet-crew">${shown.map(m => crewMember(m, m.now, size === 'large')).join('')}</div>
+    <div class="fleet-map">${stations(all, crew)}
+      <div class="fleet-crew">${shown.map(m => crewMember(m, m.now)).join('')}</div>
       ${size === 'small' && resting.length ? `<div class="fleet-bench"><span>Idle</span>${resting.map(m =>
         `<span title="${esc(m.label || m.name)}">${portrait(m)}${esc(m.label || m.name)}</span>`).join('')}</div>` : ''}
     </div></div>`;
@@ -197,15 +188,7 @@ export function renderFleet(container, data, chief, options = {}) {
       node.appendChild(img);
     });
   }
-  // the large map joins each member to its lane; the lines follow the layout as it resizes
-  drawn.get(container)?.observer?.disconnect();
-  let observer = null;
-  if (size === 'large') {
-    const area = container.querySelector('.fleet-map');
-    observer = new ResizeObserver(() => links(area));
-    observer.observe(area);
-  }
-  drawn.set(container, { key, observer });
+  drawn.set(container, { key });
 }
 
 // elapsed times move every half minute without redrawing anything
