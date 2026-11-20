@@ -86,6 +86,16 @@
   (`/root/.local/state/elkabeer/tessallite-bot.log`). No report was lost: the watch reported at
   21:57 on the new code. Until the gap is closed, a change that renames a data key ships in two
   deploys, or the deploy pulls after the drain.
+- 20 Nov, from about 22:45 (deploy of 2232512, the Setup page revamp): the owner saw only the
+  Machines page. The new `settings.js` expects `areas` and the limits route; the old server
+  (446db0c, draining for one running job) answered `/api/settings` without areas and
+  `/api/settings/limits` with 405. The page works from the restart on. Handled at once by
+  switching to a pause drain and checking out the running commit again (the old server then
+  serves its own pages), with the new code checked out only once no job ran.
+- Procedure until the code closes the gap: pause drain, wait for "jobs running: 0", pull,
+  restart drain, resume (`deploy/oracle-vm1/README.md`, Restart). Still open: `setup.sh` step 9
+  pulls before it drains, and the server should serve its pages and data files from the commit
+  it runs.
 
 ## FIXED (2026-11-20): a restart waited for a job its own drain held back
 

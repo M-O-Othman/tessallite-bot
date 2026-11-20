@@ -125,6 +125,18 @@ $VM "sudo docker exec Elkabeer bash -c '$BOT service drain --pause'"     # finis
 $VM "sudo docker exec Elkabeer bash -c '$BOT service resume'"            # take on new work again
 ```
 
+To deploy new code, pull only once nothing runs. The bot reads its pages and data files from the
+checkout while it runs, so code pulled during a drain reaches the old server at once (see
+`docs/known_issues.md`, "a deploy serves the new page before the new server runs"):
+
+```bash
+$VM "sudo docker exec Elkabeer bash -c '$BOT service drain --pause'"     # 1. finish running work, start nothing new
+$VM "sudo docker exec Elkabeer bash -c '$BOT service status'"            # 2. repeat until "jobs running: 0"
+$VM sudo docker exec Elkabeer git -C /root/tessallite-bot pull --ff-only # 3. new code, nothing running
+$VM "sudo docker exec Elkabeer bash -c '$BOT service drain --restart'"   # 4. idle: restarts at once on the new code
+$VM "sudo docker exec Elkabeer bash -c '$BOT service resume'"            # 5. once status shows the new code
+```
+
 Only when the bot does not respond (a running job is then left to its own process and collected
 after the restart):
 
