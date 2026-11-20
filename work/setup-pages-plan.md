@@ -1,6 +1,6 @@
 # Setup pages revamp: plan
 
-Status: IN PROGRESS (20 Nov 2026): S1-S6 done, S7 deploying
+Status: DONE (20 Nov 2026): deployed on VM 1 (7e7d19a) and checked live
 
 ## Authority
 
@@ -58,7 +58,7 @@ Parent objective: deliver the whole revamp (all lanes below), deploy to VM 1, ve
 | S4 Loop area | DONE | Routines (embedded Automation), saved plans, schedules, notifications, Pause/Resume/Restart buttons, "Allowed to run at all"; tracks list under Solution | S1 | service button test through the API; screenshot |
 | S5 Team and machines | DONE | Bots in Setup with the workspace's form; Chief of Staff page with `[chief]` and `[planner]` (limits shown read-only); Machines; Coding harnesses; Roles | S1, S2 | screenshot |
 | S6 Wizard over the same forms | DONE | Wizard steps use the schema forms; no wizard-only fields; first run still saves in one step; defaults kept | S1, S5 | setup tests updated to the new payload; screenshot of a first run |
-| S7 Links, documents, deployment | IN_PROGRESS | Gear, Automation link, project picker and Automation page links open the right area; user guide, README, spec updated; deployed on VM 1 and checked live | S1-S6 | scoped suites; live check on VM 1 |
+| S7 Links, documents, deployment | DONE | Gear, Automation link, project picker and Automation page links open the right area; user guide, README, spec updated; deployed on VM 1 and checked live | S1-S6 | scoped suites; live check on VM 1 |
 
 ## Test record
 
@@ -71,6 +71,8 @@ Parent objective: deliver the whole revamp (all lanes below), deploy to VM 1, ve
 | 20 Nov, S6 | `python3 -m pytest -q tessallite_bot/tests/test_setup.py` | guided setup over schema steps; first run in one save; refused keys; connection test from form text | 9 passed | 3.4 s |
 | 20 Nov, lane close | `python3 -m pytest -q` over the 15 test files that use the changed modules (grep for routes_settings, settings_pages, /api/settings, /api/setup, settings_schema, setup., watch, config_sections, /automation, feature_map) | changed paths and their consumers | first run: 1 failed, 238 passed (`test_feature_map`: assumed every section has a table, and the feature map still pointed at the removed `[dispatch]` and `[git]` sections); after fixing the test's table read (intent kept) and the feature map entry: 239 passed | 12 s |
 | 20 Nov, browser | throwaway local server on the test configuration; every Setup page opened in Chrome | rendering, script errors, guided setup round trip | 19 pages render, no script errors; the sign-in text broke mid-sentence (the renderer keeps line breaks), fixed in the content file; the guided setup's last step validates the unchanged configuration | - |
+
+| 20 Nov, VM 1 live | `/api/settings`, `/api/settings/limits`, `/api/setup/state`, `/api/service`, `/settings`, `/static/setup-pages.js`, `/automation?embedded=1` inside Elkabeer, after the restart onto 7e7d19a | deployed Setup page | six areas, 19 pages; review harnesses codex_review and gpt apart from coding harnesses claude, codex, pi; 33 limit rows; five guided steps; pages 200. Before the restart the owner saw only Machines: the old server answered the new page during the drain (deploy gap, `docs/known_issues.md`); handled by a pause drain, the running commit checked out again, and the new code pulled once no job ran | - |
 
 ## Scope check
 
