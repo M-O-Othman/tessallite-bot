@@ -33,7 +33,7 @@ exec 9>/root/.local/state/elkabeer/gpt.lock
 flock 9
 STDOUT_LOG="$(mktemp)"; STDERR_LOG="$(mktemp)"
 python3 "$REPO/scripts/run.py" chatgpt.py "${EXTRA[@]}" --session-id "$(hostname)" --prompt "$PROMPT" \
-    --model latest --effort max --mode browser --timeout 0 --raw >"$STDOUT_LOG" 2>"$STDERR_LOG"
+    --model latest --effort "${GPT_EFFORT:-extra-high}" --mode browser --timeout 0 --raw >"$STDOUT_LOG" 2>"$STDERR_LOG"
 RC=$?
 if [ $RC -ne 0 ]; then cat "$STDERR_LOG" >&2; rm -f "$STDOUT_LOG" "$STDERR_LOG"; exit 1; fi
 if [ -n "$OUT" ]; then cat "$STDOUT_LOG" >"$OUT"; else cat "$STDOUT_LOG"; fi
