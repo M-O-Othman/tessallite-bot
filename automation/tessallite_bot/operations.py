@@ -362,6 +362,9 @@ def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) 
                               "text": f"{c['id']} {c['state'].lower()}: {str(reason)[:200]}"})
     for machine in sorted(unreachable):
         attention.append({"kind": "unreachable", "machine": machine, "text": f"machine {machine} does not answer"})
+    service = narrator.service_flag(coordinator.config)
+    if service and service["mode"] == "pause":   # a restart drain ends by itself; a pause waits for the owner
+        attention.append({"kind": "paused", "text": service["text"], "since": service["since"]})
     branches = _branches(coordinator, rows, index)
     with coordinator._lock:
         task_ledger.reconcile_jobs(coordinator)
@@ -402,6 +405,7 @@ def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) 
         "active": active,
         "branches": branches,
         "attention": attention,
+        "service": service,
         "events": events.recent(coordinator.db, project, event_limit),
         "last_updated_utc": _now().isoformat(),
     }

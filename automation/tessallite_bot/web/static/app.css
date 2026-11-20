@@ -1257,3 +1257,11 @@ body.embedded .settings {min-height:0;}
 .net-node.is-dim text, .net-node.is-dim image { opacity: 0.45; }
 .archive-dialog .net-dialog-head .btn { margin-left: auto; }
 .flow-box.is-here .flow-tool { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
+
+/* the drain or pause in force: top bar flag, Bot tag, summary line (narration.toml [service]) */
+.service-flag {display:inline-flex;align-items:center;height:26px;padding:0 10px;border:1px solid var(--accent);
+  border-radius:13px;font-size:12px;font-weight:600;color:var(--text);background:var(--surface);cursor:help;}
+.service-flag.is-paused {border-color:var(--state-blocked);}
+.drain-tag {display:inline-block;padding:0 6px;border:1px solid var(--accent);border-radius:6px;font-size:10px;
+  font-weight:600;color:var(--text-2);vertical-align:1px;}
+.live-secondary.drain-line {color:var(--text);border-left:3px solid var(--accent);padding-left:8px;}

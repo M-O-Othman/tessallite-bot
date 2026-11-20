@@ -14,13 +14,13 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, team_names
+from . import conversation, service_state, team_names
 from .content import load_toml
 
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["narrate", "sentence", "activity_line", "loop_board", "cleared_key"]
+__all__ = ["narrate", "sentence", "activity_line", "loop_board", "cleared_key", "service_flag"]
 
 NARRATION_FILE = Path(__file__).resolve().parent / "data" / "narration.toml"
 CURSOR = "narrator_cursor"
@@ -181,6 +181,18 @@ def activity_line(status: str, card: dict[str, Any] | None) -> str:
         return lines[state if state in {"unreachable", "elsewhere"} else "idle"]
     template = lines.get(f"{state}:{card.get('purpose') or ''}") or lines.get(state) or lines["idle"]
     return template.format_map({"branch": card["branch"]})
+
+
+def service_flag(config: Any) -> dict[str, Any] | None:
+    """The drain or pause in force, with its sentences for the page (top bar, Bots, routines,
+    summary); None while the service works normally.  Texts: [service] in narration.toml."""
+    request = service_state.drain_request(config)
+    if request is None:
+        return None
+    lines = _templates()["service"]
+    key = "restart_pause" if request["mode"] == "restart" and request.get("then") == "pause" else request["mode"]
+    return {**request, "label": lines[f"{key}:label"], "text": lines[key], "bot": lines["bot"],
+            "routine": lines["routine"]}
 
 
 def cleared_key(project: str) -> str:

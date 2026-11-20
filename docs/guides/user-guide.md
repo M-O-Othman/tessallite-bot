@@ -49,6 +49,13 @@ the work already running finish and be collected, then restarts or stays paused.
 A restart asked while the service is paused (for example by `setup.sh` after new code) restarts
 it and leaves it paused until `service resume`.
 
+The workspace shows a drain or pause while it is in force: **Draining** or **Paused** in the top
+bar (its tooltip says what happens next, since when and who asked), the same tag on every Bot
+(each one starts nothing new until the drain ends), "held by the drain" on each routine that is
+switched on, and the same sentence in the live summary. A drain is service-wide: it holds every
+Bot and the loop together. A pause also appears under Needs you, because it lasts until someone
+resumes work (ask the Chief of Staff, or run `service resume`).
+
 In the conversation, ask the Chief of Staff to pause, restart or resume the team; pausing and
 restarting wait for your button. The same is `GET`/`POST /api/service`. A restart ends the
 service with exit status 75, which its supervisor (systemd `Restart=on-failure`, or a container's
@@ -149,7 +156,7 @@ configuration. It adds and updates; it never deletes anything, and running work 
   edited on the Settings pages.
 * **Live work** (right): tasks, queue, attention items and events reported from the coordinator.
   Needs you lists what waits for you: a branch blocked or paused for your answer, a job waiting for
-  approval, a machine not answering, and a job that failed or was blocked (who, what, on which
+  approval, the service paused, a machine not answering, and a job that failed or was blocked (who, what, on which
   branch, the tool's own reason, how long ago) until a later job of the same kind on that branch
   finishes. The bell counts the same items.
   Each task is a compact card: its id and name on one line (for example **L05** query log

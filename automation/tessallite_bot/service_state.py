@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from .config import Config
     from .coordinator import Coordinator
 
-__all__ = ["RESTART_STATUS", "MODES", "apply", "request", "resume", "drain_mode", "record_running",
+__all__ = ["RESTART_STATUS", "MODES", "apply", "request", "resume", "drain_mode", "drain_request", "record_running",
            "running", "code_sha", "work_in_progress", "status"]
 
 RESTART_STATUS = 75          # EX_TEMPFAIL: a failure to systemd, so Restart=on-failure starts it again
@@ -86,6 +86,14 @@ def resume(config: "Config") -> bool:
     except FileNotFoundError:
         return False
     return True
+
+
+def drain_request(config: "Config") -> dict[str, Any] | None:
+    """The drain or pause in force, {"mode", "since", "by", "then"}, or None."""
+    data = _read(_drain_file(config)) or {}
+    if data.get("mode") not in MODES:
+        return None
+    return {k: data.get(k) for k in ("mode", "since", "by", "then")}
 
 
 def drain_mode(config: "Config") -> str | None:

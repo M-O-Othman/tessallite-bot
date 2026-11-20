@@ -10,7 +10,7 @@ from pathlib import Path
 
 from starlette.testclient import TestClient
 
-from tessallite_bot import conversation, events, watch
+from tessallite_bot import conversation, events, service_state, watch
 from tessallite_bot.config import ConfigError, load_config
 from tessallite_bot.coordinator import Coordinator
 from tessallite_bot.planner import validate_jobs
@@ -172,6 +172,23 @@ class TestCounters(OperationsCase):
         # once the same kind of job on the branch has finished, the failure needs nobody
         self.seed("test", "DONE")
         self.assertNotIn("failed", {a["kind"] for a in self.ops()["attention"]})
+
+    def test_a_drain_or_pause_is_flagged_and_only_a_pause_needs_the_owner(self):
+        self.assertIsNone(self.ops()["service"])
+        config = self.coordinator.config
+        service_state.request(config, "restart", by="command line")
+        data = self.ops()
+        self.assertEqual((data["service"]["mode"], data["service"]["label"]), ("restart", "Draining"))
+        self.assertIn("restarts with the new code", data["service"]["text"])
+        self.assertNotIn("paused", {a["kind"] for a in data["attention"]}, "a restart drain ends by itself")
+        service_state.request(config, "pause", by="web")
+        data = self.ops()
+        self.assertEqual(data["service"]["label"], "Paused")
+        self.assertIn("paused", {a["kind"] for a in data["attention"]})
+        service_state.request(config, "restart", by="deploy")   # a deployment while paused stays paused
+        self.assertIn("stays paused", self.ops()["service"]["text"])
+        service_state.resume(config)
+        self.assertIsNone(self.ops()["service"])
 
     def test_a_job_without_an_operator_on_a_sole_bots_machine_is_that_bots_work(self):
         # the work runs in that Bot's container: it is shown, and drawn, as that Bot working

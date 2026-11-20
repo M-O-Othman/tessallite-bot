@@ -60,7 +60,17 @@ function edited() {
   window.dispatchEvent(new CustomEvent('chief:changed'));
   refresh();
 }
-function renderTeam(ops) {
+// the drain or pause in force (operations "service"): the flag in the top bar
+function renderService(service) {
+  const flag=$('serviceFlag');
+  flag.hidden=!service;
+  if(!service) return;
+  flag.textContent=service.label;
+  flag.classList.toggle('is-paused',service.mode==='pause');
+  const when=service.since?new Date(service.since).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
+  flag.title=service.text+'.'+(when?' Since '+when+(service.by?', asked from '+service.by:'')+'.':'');
+}
+function renderTeam(ops, service) {
   const roster=$('teamRoster');
   const configured=ops.filter(op=>op.configured);
   $('teamCount').textContent=configured.length ? `${configured.length} Agent${configured.length===1?'':'s'}` : '';
@@ -84,6 +94,11 @@ function renderTeam(ops) {
     portrait.innerHTML=botAvatarMarkup(bot.id,bot.avatar,bot.name);
     const labels=el('span','member-labels');
     const name=el('strong','member-name',bot.name);
+    if(service){   // every Bot is held while the service drains: nothing new starts
+      const held=el('span','drain-tag',service.label);
+      held.title=service.bot;
+      name.append(' ',held);
+    }
     const role=el('span','member-role role-badge',(bot.roles||[]).join(' · ')||bot.description||'Team member');
     const runtime=el('span','runtime-line',runtimeLine(bot));
     const detail=el('span','member-update');
@@ -113,6 +128,7 @@ function updateSummary(data) {
   if(today.reviews)bits.push(today.reviews+' review reports saved');
   const merged=today.merged||[];
   if(merged.length)bits.push(merged.length+' branch'+(merged.length===1?'':'es')+' merged today');
+  if(data.service) summary.appendChild(el('p','live-secondary drain-line',data.service.text));
   summary.appendChild(el('p','live-secondary',
     bits.join(' · ')||'The team is ready for its next assignment.'));
 }
@@ -182,6 +198,7 @@ function renderAttention(data) {
   const stuck=(data.loop||[]).filter(e=>e.tone==='attention');
   const waiting=Number(data.counts?.waiting||0);
   const machines=(data.attention||[]).filter(a=>a.kind==='unreachable');
+  const paused=(data.attention||[]).filter(a=>a.kind==='paused');
   // a job that failed or was blocked and has not been done since: who, what, and the tool's reason
   const names=Object.fromEntries((data.bots||[]).map(b=>[b.id,b.name]));
   const failed=(data.attention||[]).filter(a=>a.kind==='failed'||a.kind==='blocked').slice(-4).reverse();
@@ -194,10 +211,17 @@ function renderAttention(data) {
   window.dispatchEvent(new CustomEvent('attention:items',{detail:{items:[
     ...stuck.map(e=>({text:e.branch+': '+(e.line||'needs attention'),target:'attentionFeed'})),
     ...(waiting?[{text:waiting+' task'+(waiting===1?' is':'s are')+' waiting for your approval',target:'attentionFeed'}]:[]),
+    ...paused.map(p=>({text:p.text,target:'attentionFeed'})),
     ...machines.map(m=>({text:m.machine+' is not answering; work there waits',target:'attentionFeed'})),
     ...failed.map(a=>({text:failLine(a),target:'attentionFeed'})),
   ]}}));
-  if(!stuck.length&&!waiting&&!machines.length&&!failed.length){box.appendChild(empty('Nothing needs you right now.'));return;}
+  if(!stuck.length&&!waiting&&!machines.length&&!failed.length&&!paused.length){box.appendChild(empty('Nothing needs you right now.'));return;}
+  for(const p of paused){
+    const row=el('div','live-item urgency');
+    row.appendChild(el('strong','',p.text));
+    if(p.since) row.appendChild(el('span','live-item-meta','since '+duration(since(p.since))+' ago'));
+    box.appendChild(row);
+  }
   for(const entry of stuck.slice(0,5)) box.appendChild(loopRow(entry,true));
   if(waiting){
     const row=el('div','live-item urgency');
@@ -279,7 +303,7 @@ function renderNext(data) {
     box.appendChild(row);
   }
 }
-function renderRoutines(list) {
+function renderRoutines(list, service) {
   const box=$('routineFeed');box.replaceChildren();
   if(!list.length){box.appendChild(empty('No routines for this project.'));return;}
   for(const routine of list) {
@@ -290,7 +314,10 @@ function renderRoutines(list) {
     text.append(title);
     const waiting=routine.queued?` · ${routine.queued} waiting`:'';
     const busy=routine.running?` · ${routine.running} in progress`:'';
-    text.append(el('span','routine-state',routine.state+busy+waiting));
+    const held=service&&routine.on?` · ${service.routine}`:'';
+    const state=el('span','routine-state',routine.state+busy+waiting+held);
+    if(held) state.title=service.text;
+    text.append(state);
     const label=el('label','switch');
     label.title=routine.available?(routine.on?'Pause this routine':'Switch this routine on'):'Disabled in the configuration';
     const box_=document.createElement('input');
@@ -323,8 +350,9 @@ async function refresh() {
     if(!chiefProfile) chiefProfile=await api('/api/chief').catch(()=>null);
     $('livePanel').classList.remove('is-offline');
     const bots=latest.bots||latest.operators||[];
-    if(changed('team',bots)) renderTeam(bots);
-    if(changed('summary',[latest.task_brief?.counts,latest.task_brief?.today,latest.today,latest.counts])) updateSummary(latest);
+    renderService(latest.service);
+    if(changed('team',[bots,latest.service])) renderTeam(bots,latest.service);
+    if(changed('summary',[latest.task_brief?.counts,latest.task_brief?.today,latest.today,latest.counts,latest.service])) updateSummary(latest);
     if(changed('attention',[latest.loop,latest.counts?.waiting,latest.attention,latest.board?.tasks?.map(t=>[t.branch,t.state,t.track])])) renderAttention(latest);
     if(changed('running',[latest.loop,bots,making(latest)])) renderRunning(latest);
     if(changed('queue',[latest.loop,latest.board?.tasks?.map(t=>[t.branch,t.state,t.track])])) renderQueue(latest);
@@ -333,7 +361,7 @@ async function refresh() {
     if($('netDialog').open) renderNetwork($('liveNetworkLarge'),latest,chiefProfile,{size:'large'});
     updateLoopFlow(latest);
     const routines=await api('/api/routines'+suffix);
-    if(changed('routines',routines.routines)) renderRoutines(routines.routines||[]);
+    if(changed('routines',[routines.routines,latest.service])) renderRoutines(routines.routines||[],latest.service);
   } catch(e){
     shown.clear();
     $('livePanel').classList.add('is-offline');
