@@ -22,7 +22,7 @@ export function duration(minutes) {
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 }
 export const since = (utc) => (utc ? (Date.now() - new Date(utc).getTime()) / 60000 : null);
-const clock = (utc) => (utc ? new Date(utc).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+export const clock = (utc) => (utc ? new Date(utc).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
 
 export function findings(counts) {
   if (!counts) return '';

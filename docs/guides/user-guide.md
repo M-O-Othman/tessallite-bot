@@ -198,7 +198,9 @@ adds and updates; it never deletes anything, and running work is unaffected.
   is outlined. The chart follows the panel's refreshes while open.
   **Fleet at work** answers who is doing what. The stages stand as stations on one line (Queue,
   Making, In review, Fixing, Merging, Merged), each with its lane count; a station with work
-  under way has a moving halo. Under the line the Chief of Staff and every member at work have a
+  under way has a moving halo. In review covers the GPT review and the Chief of Staff reading
+  it; Merging is only the merge itself, so a lane passes through it in seconds. A merged lane
+  stays under Merged with the time it was merged. Under the line the Chief of Staff and every member at work have a
   card: a coloured ring (green making, blue reviewing, gold fixing or coordinating), the lane id
   and the time in the step as one chip, elapsed: HH:MM (every elapsed time in the pages uses
   this format). Idle members share one row. **Open the fleet board** shows the whole

@@ -13,7 +13,7 @@
 
 import { pictureUrl, runtimeLine } from './avatars.js';
 import { esc } from './common.js';
-import { duration, findings, nameParts, since } from './task-board.js';
+import { clock, duration, findings, nameParts, since } from './task-board.js';
 
 const STAGES = [
   ['queued', 'Queue'], ['making', 'Making'], ['review', 'In review'],
@@ -31,23 +31,31 @@ const elapsed = (utc) => `elapsed: ${duration(since(utc))}`;
 const timer = (utc) => `<span class="fleet-timer" data-since="${esc(utc)}">${elapsed(utc)}</span>`;
 
 // every lane once, in its stage: the change queue first, then the routine's branches
+// The task list (board) knows the queue, the change being made and the merged lanes (a merged
+// lane leaves the routine's live list); the routine's live list (loop) knows the step of each
+// lane in it.  A step's adapter decides the stage: gpt_bridge and chief_of_staff (the Chief
+// reading a review) are In review, fixer_bot is Fixing, and only chief_merge is Merging.
 export function lanes(data) {
   const out = new Map();
   for (const t of data.board?.tasks || []) {
     const make = t.stages?.make || {};
+    const merge = t.stages?.merge || {};
+    const last = (t.stages?.review?.history || []).at(-1);
     if (t.state === 'planned') out.set(t.branch, { branch: t.branch, stage: 'queued', track: t.track, order: t.order ?? 0 });
     else if (['running', 'waiting'].includes(make.state)) {
       out.set(t.branch, { branch: t.branch, stage: 'making', since: make.since, waiting: make.state === 'waiting' });
+    } else if (t.state === 'done' && merge.state === 'done') {
+      out.set(t.branch, { branch: t.branch, stage: 'merged', since: merge.utc, findings: last?.counts || null });
     }
   }
   for (const e of data.loop || []) {
-    if (out.has(e.branch) && out.get(e.branch).stage !== 'queued') continue;
+    if (out.get(e.branch)?.stage === 'making') continue;
     const lane = { branch: e.branch, since: e.updated, line: e.line, integration: e.integration,
-      findings: (e.series || []).at(-1) || null, waiting: e.waiting || e.state === 'QUEUED' };
+      findings: (e.series || []).at(-1) || null, waiting: e.waiting || e.state === 'QUEUED', adapter: e.adapter };
     if (e.merged || e.tone === 'done') lane.stage = 'merged';
     else if (e.tone === 'attention' || STOPPED.has(e.state)) lane.stage = 'attention';
     else if (e.adapter === 'fixer_bot') lane.stage = 'fixing';
-    else if (e.adapter === 'chief_merge' || e.adapter === 'chief_of_staff') lane.stage = 'merging';
+    else if (e.adapter === 'chief_merge') lane.stage = 'merging';
     else lane.stage = 'review';
     out.set(e.branch, lane);
   }
@@ -56,18 +64,19 @@ export function lanes(data) {
 
 // what one crew member does now, and the branch it works on
 function activity(member, all) {
-  if (member.chief) {
+  if (member.chief) {   // on the lane it merges, else on the review it reads
     const merging = all.find(l => l.stage === 'merging' && !l.waiting);
+    const reading = all.find(l => l.adapter === 'chief_of_staff' && !l.waiting);
     const busy = all.filter(l => LIVE.has(l.stage)).length;
-    return { working: true, tone: 'chief', verb: merging ? 'Merging' : busy ? `Coordinating ${busy}` : 'Watching',
-      branch: merging?.branch || null };
+    const verb = merging ? 'Merging' : reading ? 'Assessing' : busy ? `Coordinating ${busy}` : 'Watching';
+    return { working: true, tone: 'chief', verb, branch: (merging || reading)?.branch || null };
   }
   const job = member.current;
   if (!job || job.state !== 'RUNNING') {
     return { working: false, verb: member.machine_reachable === false ? 'Not answering' : 'Idle' };
   }
   let branch = job.branch;
-  if (!branch && job.purpose === 'review') branch = all.find(l => l.stage === 'review' && !l.waiting)?.branch || null;
+  if (!branch && job.purpose === 'review') branch = all.find(l => l.adapter === 'gpt_bridge' && !l.waiting)?.branch || null;
   return { working: true, tone: TONE[job.purpose] || 'making', verb: VERB[job.purpose] || 'Working', branch, since: job.started_utc };
 }
 
@@ -117,7 +126,8 @@ function token(lane, workers) {
     ${riders(workers)}
     <div class="fleet-token-head"><b>${esc(lane.integration ? 'INT' : id)}</b></div>
     <div class="fleet-token-title">${esc(lane.integration ? lane.branch : title || lane.branch)}</div>
-    <div class="fleet-token-foot">${lane.since && lane.stage !== 'queued' ? timer(lane.since) : ''}
+    <div class="fleet-token-foot">${lane.stage === 'merged' ? (lane.since ? `<span class="fleet-timer">merged ${esc(clock(lane.since))}</span>` : '')
+        : lane.since && lane.stage !== 'queued' ? timer(lane.since) : ''}
       ${lane.findings ? `<span class="fleet-findings">${findings(lane.findings)}</span>` : lane.waiting ? '<span class="fleet-token-note">waiting</span>' : ''}</div>
   </div>`;
 }
