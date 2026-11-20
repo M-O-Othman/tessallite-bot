@@ -35,7 +35,7 @@
 
 "scenario_task_released" = ""
 
-"integration_trust:untrusted" = "**{branch}** is untrusted until its review passes; merges into it are paused"
+"integration_trust:untrusted" = "**{branch}** is untrusted until its review passes; that review covers every branch merged before it starts, and later merges wait for it"
 "integration_trust:trusted" = "**{branch}** is trusted again; merges may continue"
 
 "machine_unreachable" = "{machine} is not answering; work there waits"

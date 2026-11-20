@@ -46,7 +46,7 @@
   has no JavaScript test harness; checked on the VM 1 snapshot (four track heads and "+31 more
   queued"). Tier: T1.
 
-## OPEN (2026-11-20): "merges into it are paused" is wrong for a routine that merges in batches
+## FIXED (2026-11-20): "merges into it are paused" is wrong for a routine that merges in batches
 
 - `data/narration.toml` `integration_trust:untrusted` says merges into the integration branch are
   paused. With `merge_in_batches = true` (the VM 1 tessallite loop) ready branches still join the
@@ -54,6 +54,8 @@
   merged after that line was posted for L04. The merges were correct; the sentence is not. The text
   should say that the review covers every branch merged before it starts and later merges wait
   for it, which holds with and without batches.
+- Fix: the `integration_trust:untrusted` line now says that. Guard: NONE - one line of narration
+  text with no logic behind it.
 
 ## FIXED (2026-11-20): the chat reloaded itself every 2.5 seconds after the portal update
 
