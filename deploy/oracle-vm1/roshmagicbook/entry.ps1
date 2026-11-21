@@ -37,15 +37,16 @@ switch ($words[0]) {
         if ($words.Count -ne 1) { Fail 'usage: status' }
         Log 'status'
         "user: $env:USERNAME"
-        # codex is a standard account: the management interface (CIM) refuses it over SSH, so this
-        # uses tasklist and schtasks, as the harness itself does
-        $desktop = (& tasklist.exe /FI "IMAGENAME eq explorer.exe" /FI "USERNAME eq $env:USERNAME" /NH 2>$null) -match 'explorer\.exe'
-        "desktop session: $(if ($desktop) { 'signed in' } else { 'NOT signed in (Excel cannot run)' })"
-        "excel running: $([bool]((& tasklist.exe /FI 'IMAGENAME eq EXCEL.EXE' /NH 2>$null) -match 'EXCEL\.EXE'))"
+        # codex is a standard account: process owners and the management interface (CIM) are
+        # refused to it over SSH. The tunnel task runs only in codex's signed-in desktop session
+        # (logon trigger, interactive), so a running tunnel means codex is signed in.
+        $tunnel = cmd.exe /c 'schtasks /Query /TN TessalliteBotLink /FO CSV /NH 2>nul' | ConvertFrom-Csv -Header Name, Next, State
+        $state = if ($tunnel) { $tunnel.State } else { 'task not found' }
+        "tunnel: $state"
+        "desktop session: $(if ($state -eq 'Running') { 'signed in' } else { 'NOT signed in (Excel cannot run)' })"
+        "excel running: $([bool](Get-Process EXCEL -ErrorAction SilentlyContinue))"
         $marker = Join-Path $root '.tessallite-excel-harness'
         "harness: $(if (Test-Path $marker) { (Get-Content $marker -Raw).Trim() } else { 'not installed' })"
-        $tunnel = & schtasks.exe /Query /TN TessalliteBotLink /FO CSV /NH 2>$null | ConvertFrom-Csv -Header Name, Next, State
-        "tunnel: $(if ($tunnel) { $tunnel.State } else { 'task not found' })"
         exit 0
     }
     'install' {
