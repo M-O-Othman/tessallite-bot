@@ -55,7 +55,13 @@ class TestInfra(unittest.TestCase):
         self.assertEqual((stack["state"], stack["check"], stack["branch"], stack["commit"]), ("up", "passed", "main", "2065af9"))
         self.assertEqual((stack["containers_up"], stack["containers_unhealthy"]), (2, 1))
         deploy = self.board(stack_containers)["deploy"]
-        self.assertTrue(deploy["building"] and deploy["answered"])
+        # the image builder stays up between builds: not "building", not listed
+        self.assertTrue(deploy["answered"])
+        self.assertFalse(deploy["building"])
+        self.assertNotIn("buildx_buildkit_x", [c["name"] for c in deploy["containers"]])
+        self.note("stack", "state=building", "step=deploy")
+        self.assertTrue(self.board(stack_containers)["deploy"]["building"])
+        self.note("stack", "state=up", "step=")
         # recorded up, containers gone: removed some other way; no answer from Deploy: keep the record
         self.assertEqual(self.board([])["stack"]["state"], "gone")
         self.assertEqual(self.board(None)["stack"]["state"], "up")

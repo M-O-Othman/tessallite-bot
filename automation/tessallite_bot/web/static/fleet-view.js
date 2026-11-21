@@ -170,7 +170,7 @@ function infraTile(kind, value, note, label, tone, tip) {
 const at = (utc) => (utc ? `${clock(utc)} (${duration(since(utc))} ago)` : '');
 
 function deployTile(d) {
-  const running = d.containers.filter(c => !c.name.startsWith('buildx_buildkit_'));
+  const running = d.containers;
   const tip = [d.disk_used_pct !== undefined ? `VM 1 disk (Deploy's images): ${d.disk_used_pct}% used, ${d.disk_free_gb} GB free` : '',
     !d.answered ? 'The Deploy machine did not answer.' : d.building ? 'Building images now.' : 'No image build running.',
     ...running.map(c => `${c.name}: ${c.status}`)].filter(Boolean).join('\n');

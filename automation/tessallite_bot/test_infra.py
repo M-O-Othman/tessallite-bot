@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 __all__ = ["status", "infra_dir"]
 
 STACK_PROJECT = "infra"            # every test stack's compose project (deploy/oracle-vm1/test-stack)
-BUILDER_PREFIX = "buildx_buildkit_"
+BUILDER_PREFIX = "buildx_buildkit_"   # the image builder: it stays up between builds
 DOCKER_CACHE_SECONDS = 20
 STATUS_COMMAND = "/shared/bin/excel-harness status"
 
@@ -83,15 +83,16 @@ def _containers() -> list[dict[str, str]] | None:
     return value
 
 
-def _deploy(folder: Path, containers: list[dict[str, str]] | None) -> dict[str, Any]:
+def _deploy(folder: Path, containers: list[dict[str, str]] | None, stack: dict[str, Any]) -> dict[str, Any]:
     try:
         usage = shutil.disk_usage(folder)
         disk = {"disk_used_pct": round(usage.used * 100 / usage.total), "disk_free_gb": round(usage.free / 2**30, 1)}
     except OSError:
         disk = {}
     return {**disk, "answered": containers is not None,
-            "building": any(c["name"].startswith(BUILDER_PREFIX) for c in containers or []),
-            "containers": containers or []}
+            # images are built only by a stack deploy (test-stack up holds the whole machine)
+            "building": stack.get("state") == "building" and stack.get("step") == "deploy",
+            "containers": [c for c in containers or [] if not c["name"].startswith(BUILDER_PREFIX)]}
 
 
 def _stack(folder: Path, containers: list[dict[str, str]] | None) -> dict[str, Any]:
@@ -134,5 +135,5 @@ def status(coordinator: "Coordinator | None" = None, folder: Path | None = None)
     if folder is None:
         return None
     containers = _containers()
-    return {"deploy": _deploy(folder, containers), "stack": _stack(folder, containers),
-            "windows": _windows(folder, coordinator)}
+    stack = _stack(folder, containers)
+    return {"deploy": _deploy(folder, containers, stack), "stack": stack, "windows": _windows(folder, coordinator)}
