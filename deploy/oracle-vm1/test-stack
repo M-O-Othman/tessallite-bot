@@ -7,7 +7,7 @@
 #   test-stack down    remove the stack: containers and volumes (images stay for the next deploy)
 #
 # Run from a tessallite checkout. The deploy, seed and smoke check are the product's own
-# (deploy/fast-rebuild-deploy, deploy/demo-tenant/reseed.py inside Core); this script only
+# (deploy/fast-rebuild-deploy, deploy/demo-tenant/seed_demo_tenant.sh); this script only
 # supplies VM 1's settings (test-stack.env beside it, secrets from /shared/test-stack-secrets.env)
 # and takes the test queue: up and down hold the whole machine, seed and check one slot.
 # One stack at a time: every stack uses compose project "infra" and the same ports.
@@ -42,7 +42,9 @@ export_settings() {
   export CONVERSATIONAL_CLIENT_URL="${CONVERSATIONAL_CLIENT_URL:-http://deploy:3333}"
 }
 
-seed() { slot narrow "demo tenant" docker exec infra-core-1 python /app/deploy/demo-tenant/reseed.py; }
+# the product's own wrapper: runs reseed.py inside Core as the scheduler (its Python has the
+# loaders); the reset acknowledgement is for this stack, which test-stack owns
+seed() { slot narrow "demo tenant" env TESSALLITE_TEST_TENANT_RESET=1 bash deploy/demo-tenant/seed_demo_tenant.sh; }
 check() {
   slot narrow "smoke check" python3 deploy/fast-rebuild-deploy/smoke_check.py --env-file tessallite/.env
 }
