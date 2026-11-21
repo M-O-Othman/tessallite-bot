@@ -37,8 +37,9 @@ switch ($words[0]) {
         if ($words.Count -ne 1) { Fail 'usage: status' }
         Log 'status'
         "user: $env:USERNAME"
-        $desktop = Get-Process explorer -IncludeUserName -ErrorAction SilentlyContinue |
-            Where-Object { $_.UserName -like "*\$env:USERNAME" }
+        # a standard account may ask for the owner of its own processes only (not -IncludeUserName)
+        $desktop = Get-CimInstance Win32_Process -Filter "Name = 'explorer.exe'" -ErrorAction SilentlyContinue |
+            Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwner -ErrorAction SilentlyContinue).User -eq $env:USERNAME }
         "desktop session: $(if ($desktop) { 'signed in' } else { 'NOT signed in (Excel cannot run)' })"
         "excel running: $([bool](Get-Process EXCEL -ErrorAction SilentlyContinue))"
         $marker = Join-Path $root '.tessallite-excel-harness'
