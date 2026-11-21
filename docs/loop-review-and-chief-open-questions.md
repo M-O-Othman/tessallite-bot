@@ -1,6 +1,6 @@
 # Loop review scope and Chief of Staff decisions: open questions
 
-Status: all answered (owner, 21 Nov 2026). Q1 to Q6: A. Q7: the owner's own rule (below).
+Status: Q1 to Q7 answered (owner, 21 Nov 2026); Q8 open.
 Raised 21 Nov 2026 from the owner's two concerns:
 
 1. "the GPT command seems to be configured too narrow to look at the change and the issues that
@@ -163,6 +163,43 @@ on the disk so that we do not run out of space"
   sweep; 11 such review worktrees held 4.3 GB on VM1. Now every job's worktree goes when the job
   ends (a writing job's work saved as a patch first); the 11 were removed.
 
+## Q8. Who runs the queue for the test machine? (owner, 21 Nov 2026)
+
+"bots will need to queue for deploying their branches and running tests on the test machine, do
+we need to specify an organiser bot (jonny) or elkabeer can do that (handle the queue of
+requests to deploy and run test suites and gates)"
+
+What happens today:
+
+- Every fixer runs its own disposable test containers on the Deploy machine (one Docker daemon),
+  at the same time as the others; nothing makes them take turns.
+- No Bot deploys a branch. A check that needs a running product stack, real Excel or Power BI
+  is only listed in the fixer's DEFERRED-CHECKS line.
+- VM1 gives the Bots, Elkabeer and the Deploy daemon together 2 CPUs and 10 GB of memory. Four
+  fixers' test containers already share that; whether a full product stack fits beside them is
+  not measured.
+- The coordinator already queues jobs per machine (a machine's `max_jobs`, and the
+  capabilities a job requires); a Bot's command inside a job has no queue.
+
+Options:
+
+- **A (recommended): software keeps the queue; Elkabeer decides what needs it.** Test slots on
+  the Deploy machine: every heavy test command and every stack deploy goes through one shared,
+  first-come-first-served queue (a lock the command waits on). Narrow tests share a small
+  number of slots; a full gate or a stack deploy takes the machine alone. Elkabeer decides
+  which branches need a full gate or a stack deploy (the Q7 rule) and asks for it; the fleet
+  board shows the queue and who holds the machine. No extra model calls, nothing to fall
+  asleep, and one owner of the function (the coordinator, which already queues jobs).
+- B: Elkabeer runs the queue itself: each request is a Chief of Staff call that grants or holds
+  a turn. Every turn costs a model call and waits for it, and a Bot's command already running
+  cannot be held by a conversation.
+- C: an organiser Bot (Jonny): a dedicated agent that takes requests and grants turns. The same
+  costs as B, plus an agent that must stay up, and a second owner of what the coordinator
+  already does (queueing work for a machine).
+
+Before relying on stack deploys on VM1, the memory and CPU a full stack needs beside the
+fixers' tests should be measured once.
+
 ## What is blocked
 
-Nothing. Step 2 (Q3 to Q5) is next.
+Nothing. Step 2 (Q3 to Q5) is next; Q8 waits for the owner.
