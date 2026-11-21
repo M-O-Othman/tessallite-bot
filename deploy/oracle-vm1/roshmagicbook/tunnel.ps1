@@ -1,6 +1,6 @@
 # Tessallite bot link (owner, 21 Nov 2026, Q9): keeps codex's tunnel to Jonny on Oracle VM 1 up.
 #  -R 2290: Jonny reaches this PC's SSH; over the tunnel the PC accepts only Jonny's key, which runs
-#           only entry.ps1 (harden-sshd.ps1: keys only, codex only, for loopback connections)
+#           only entry.ps1 (secure-codex.ps1: keys only, codex only, for loopback connections)
 #  -L 18080: Excel reaches the gateway of the stack on VM 1's Deploy machine; nothing else
 # Bound to this PC's loopback: nothing on the local network can use either forward.
 # Started at codex's logon by the task TessalliteBotLink; reconnects after 30 seconds.

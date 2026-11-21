@@ -158,3 +158,24 @@ loopback; host keys pinned both ways; the PC key cannot open a shell on VM 1's h
 client offers no agent, X11 or local command. Pre-existing, not changed: the PC's Windows firewall
 rule "OpenSSH Server (any profile)" admits SSH from any network profile, and its SSH server accepts
 passwords from the local network.
+
+## Harness changes from branches; containing codex (21 Nov 2026)
+
+Owner: "it is critical to be able to change the harness based on new features and fixes"; chose
+"codex as standard" (codex leaves Administrators); asked whether to block the local network
+while tests run; "better keep chrome remote desktop working".
+
+- A branch's harness is Bot-written code, so it runs only inside a contained codex:
+  `secure-codex.ps1` (owner runs it, elevated): tunnel logins keys only and codex only; a firewall
+  rule tied to codex blocks its local-network traffic both ways at all times (a block only during
+  runs would leave installed code unwatched between runs); codex denied every folder open to all
+  signed-in users (found: all of D: and seven personal folders on C: grant Modify to every
+  signed-in account) except the link's folders; the link's scripts and codex's key file belong to
+  Administrators; codex leaves Administrators.
+- Chrome Remote Desktop runs as SYSTEM and LOCAL SERVICE (checked), so none of this applies to it;
+  the script reports its state at the end.
+- `install` returns to the link and `excel-harness` once the script has run and codex has signed
+  in again; until then the live link offers status and run only.
+- Residual: codex keeps the internet (Office activation, Python packages), so Bot code can reach
+  codex's own Office sign-in. If codex's Office uses the owner's personal Microsoft account, a
+  separate licence for codex removes that exposure.

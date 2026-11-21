@@ -84,11 +84,17 @@ server on Jonny's port 2290, and the PC to the gateway of the stack on Deploy (`
 them. Security (owner, 21 Nov 2026: the local network must not become vulnerable): the PC's key
 may only forward (VM 1 host: to Jonny's SSH; Jonny: `deploy:8080` and the listen port 2290);
 over the tunnel the PC's SSH server takes keys only, the account codex only, no forwarding
-(`harden-sshd.ps1`); Jonny's key may only run `entry.ps1`, which runs installed scenarios and
-executes nothing sent over the link, and logs every call to `D:\tessallite-bot-link\entry.log`.
-The coordinator installs the harness from main with `install.ps1` over its own key. Jonny
-carries the capabilities `windows-excel` and `powerbi`; a job there uses
-`/shared/bin/excel-harness status` and `run scenarios/<name>.yaml` (holds a test-queue slot)
+(`secure-codex.ps1`); Jonny's key may only run `entry.ps1` (`status`, `install`, `run`), which
+logs every call to `D:\tessallite-bot-link\entry.log`. Bots test harness changes from their
+branch (owner: "it is critical to be able to change the harness"), so the harness is
+Bot-written code and runs as codex, a standard account that `secure-codex.ps1` contains: a
+firewall rule blocks codex's traffic to the local network both ways at all times (internet and
+loopback stay open), codex is denied every folder that grants all signed-in users access (all of
+D:, and such folders on C:) except the link's own, and the link's scripts and codex's key file
+belong to Administrators. Other accounts, other devices and Chrome Remote Desktop (SYSTEM and
+LOCAL SERVICE) are not affected. Jonny carries the capabilities `windows-excel` and `powerbi`;
+a job there uses `/shared/bin/excel-harness status`, `install <tenant> <project> <model>` and
+`run scenarios/<name>.yaml` (holds a test-queue slot)
 against a stack made with `test-stack up`. To cut the link, on the PC:
 `Disable-ScheduledTask TessalliteBotLink; Stop-ScheduledTask TessalliteBotLink`. The PC trusts the VM 1 stack CA (owner, 21 Nov 2026). The PC needs `codex`
 signed in; locking the screen is fine, signing out stops Excel runs. Add-in scenarios (`30-addin-*`)
