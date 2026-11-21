@@ -1,6 +1,7 @@
 # Loop review scope and Chief of Staff decisions: open questions
 
-Status: open, waiting for the owner. Raised 21 Nov 2026 from the owner's two concerns:
+Status: Q1 to Q6 answered (owner, 21 Nov 2026: "i agree to all recommendations"); Q7 open.
+Raised 21 Nov 2026 from the owner's two concerns:
 
 1. "the GPT command seems to be configured too narrow to look at the change and the issues that
    can emerge from it; there is too much ceremony about the branch and commit numbers that makes
@@ -99,6 +100,50 @@ stays.
   pause. Then Q3 to Q5, which change how the loop decides, with tests, at a second pause.
 - B: all at once.
 
+## Answers
+
+Owner, 21 Nov 2026: "i agree to all recommendations". Q1 to Q6 are answered A. Step 1 (Q1, Q2)
+comes first, then Q3 to Q5.
+
+## Owner's further concerns (21 Nov 2026)
+
+"1) are there any tests or gates run by the fixer or by the chief of staff? 2) is the old
+isolated worktree deleted after the branch is merged and the fixer is ready for a different
+task?"
+
+### Tests and gates (what happens today)
+
+- Fixers are told to run the focused tests of what they changed. All 21 fixes that completed on
+  20-21 Nov report real test runs in their final message (pytest or vitest in a disposable
+  container, with counts). Software does not check this: a fix is accepted when it is pushed,
+  whatever its tests did.
+- The GPT reviewer reads code only; it does not run tests ("execute tests: skipped").
+- At a merge the Chief of Staff runs the focused tests only of files it changed in the merge;
+  with no conflict it runs none, or reuses the branch's earlier evidence. Software refuses the
+  merge only when the Chief itself reports the tests failed.
+- Nothing runs the project's own test gate on the integration branch after merges. A
+  combination of lanes that breaks the build or a test is caught only if the GPT reviewer spots
+  it by reading.
+
+### Q7. A test gate the loop runs itself
+
+- **A (recommended): one gate per merge batch, run by software.** After a merge batch lands on
+  the integration branch, the loop runs the project's narrow gate (its configured command, in a
+  disposable container on the Deploy machine) before the integration review. A failure becomes
+  the integration branch's next fix, with the failing output as its report. Fixers also end with
+  a TESTS line (command and result) that software records and shows on the task.
+- B: keep the fixers' own tests as the only evidence.
+
+### Worktrees (what happens today)
+
+- Every job gets its own worktree and removes it when the job ends: 22 of 22 fix jobs on 20-21
+  Nov removed theirs. A worktree a failed job kept is swept after a set time. A fixer never
+  carries a worktree to its next task.
+- Merged branches stayed on the repository: 23 lane branches on origin, 11 already merged.
+  Fixed (owner, 21 Nov 2026: "make the chief of staff do the delete when the merge is done"):
+  the merge step deletes the merged branch once every commit of it is on the integration branch
+  (commit 3f0aac3). Branches merged before that change are still there.
+
 ## What is blocked
 
-Nothing in the running loop. The changes wait for the owner's answers.
+Nothing in the running loop. Q7 waits for the owner.
