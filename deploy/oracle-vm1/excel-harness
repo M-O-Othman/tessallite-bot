@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# excel-harness — real Excel and Power BI checks on roshmagicbook (owner, 21 Nov 2026, Q9).
+#
+#   excel-harness status                               the Windows machine: session, Excel, harness, tunnel
+#   excel-harness install <tenant> <project> <model>   build the harness from this checkout and install it
+#   excel-harness run scenarios/<name>.yaml            run scenarios (* allowed) and print the result
+#
+# Works on the machine that holds the link key (Jonny: capabilities windows-excel and powerbi).
+# roshmagicbook keeps an SSH tunnel open to Jonny; its port 2290 here is that PC's SSH server,
+# which lets this key run only D:\tessallite-bot-link\entry.ps1 (deploy/oracle-vm1/roshmagicbook).
+# Excel reaches the stack on the Deploy machine through the same tunnel (gateway deploy:8080 as
+# https://localhost:18080), so the stack must be deployed with CERTS_DIR=/shared/test-stack-certs.
+# A run holds one test-queue slot while it uses the stack. Run from the tessallite checkout.
+set -euo pipefail
+
+KEY="${EXCEL_HARNESS_KEY:-/root/.ssh/id_roshmagicbook}"
+KNOWN="${EXCEL_HARNESS_KNOWN_HOSTS:-/root/.ssh/known_hosts_roshmagicbook}"
+PORT="${EXCEL_HARNESS_PORT:-2290}"
+here="$(dirname "$(readlink -f "$0")")"
+link() {
+  ssh -p "$PORT" -i "$KEY" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KNOWN" \
+    -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 codex@127.0.0.1 "$@"
+}
+usage() { echo "usage: excel-harness status | install <tenant> <project> <model> | run scenarios/<name>.yaml" >&2; exit 2; }
+
+[ -r "$KEY" ] || { echo "excel-harness: no link key here ($KEY); Excel jobs run on the machine with windows-excel" >&2; exit 2; }
+[ $# -ge 1 ] || usage
+case "$1" in
+  status)
+    [ $# -eq 1 ] || usage
+    link status ;;
+  install)
+    [ $# -eq 4 ] || usage
+    root="$(git rev-parse --show-toplevel)"
+    out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
+    zip="$(bash "$root/tessallite/tests/excel-xmla/build-portable.sh" --output-dir "$out" \
+      --ca-bundle /shared/test-stack-certs/tessallite-local-ca.crt | tail -1)"
+    base64 -w0 "$zip" | link install "$2" "$3" "$4" ;;
+  run)
+    [ $# -eq 2 ] || usage
+    "$here/test-slot" narrow --label "excel ${2#scenarios/}" -- \
+      ssh -p "$PORT" -i "$KEY" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KNOWN" \
+        -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 \
+        -o ServerAliveInterval=60 codex@127.0.0.1 run "$2" ;;
+  *) usage ;;
+esac

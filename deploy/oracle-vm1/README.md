@@ -76,6 +76,20 @@ machine" figure reads the queue when Elkabeer's `.env` sets
 `TESSALLITE_TEST_QUEUE_DIR=/shared/test-queue`. Measured on 21 Nov 2026: one idle product stack
 uses about 1.1 GB of Deploy's 6 GB; the two CPUs are the limit.
 
+**The Windows test machine.** roshmagicbook, signed in as `codex`, runs real Excel and Power BI
+checks (owner, 21 Nov 2026). Its logon task `TessalliteBotLink` (`roshmagicbook/` here: tunnel
+files and `entry.ps1`) keeps an SSH tunnel open to Jonny through VM 1's host: VM 1 to the PC's SSH
+server on Jonny's port 2290, and the PC to a stack on Deploy (gateway `deploy:8080` as
+`https://localhost:18080`, web 13000, add-in 13443, JDBC 15433, PostgreSQL 15432). Every key is
+restricted: the PC's key may only forward those ports (VM 1 host: to Jonny's SSH only); Jonny's
+key on the PC may only run `entry.ps1`, only as codex, only through the tunnel. Jonny carries the
+capabilities `windows-excel` and `powerbi`; a job there uses `/shared/bin/excel-harness`
+(`status`, `install <tenant> <project> <model>`, `run scenarios/<name>.yaml`), which builds the
+harness from the job's checkout and holds a test-queue slot while it runs. A stack for Excel is
+deployed with `CERTS_DIR=/shared/test-stack-certs`: every VM 1 stack then shares one CA, which
+the PC trusts once. The PC needs `codex` signed in; locking the screen is fine, signing out stops
+Excel runs.
+
 ```bash
 $VM sudo docker exec Faza3 docker ps                       # the team's view of Deploy
 $VM sudo docker exec Deploy docker system df               # images and space

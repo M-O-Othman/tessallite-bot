@@ -1,0 +1,20 @@
+# Tessallite bot link: roshmagicbook (codex) to Jonny on Oracle VM 1 (owner, 21 Nov 2026, Q9)
+Host vm1
+  HostName automation.tessallite.io
+  User opc
+  IdentityFile D:/tessallite-bot-link/id_vm1
+  IdentitiesOnly yes
+  UserKnownHostsFile D:/tessallite-bot-link/known_hosts
+  StrictHostKeyChecking yes
+Host jonny
+  HostName 127.0.0.1
+  Port 2204
+  User root
+  ProxyJump vm1
+  IdentityFile D:/tessallite-bot-link/id_vm1
+  IdentitiesOnly yes
+  UserKnownHostsFile D:/tessallite-bot-link/known_hosts
+  StrictHostKeyChecking yes
+  ServerAliveInterval 30
+  ServerAliveCountMax 3
+  ExitOnForwardFailure yes
