@@ -99,6 +99,30 @@ class TestCleanMerge(AttendedMerge):
         self.assertEqual(parents[1], self.sha)
         self.assertEqual(len(self.prompts), 1, "the Chief of Staff attended the merge")
         self.assertEqual(result["resolved_by"], "none")
+        # the merge done, the merged branch is deleted on origin (owner, 21 Nov 2026)
+        self.assertTrue(result["branch_deleted"]["deleted"])
+        self.assertIsNone(self.remote("task-one"))
+
+    def test_a_merged_branch_that_gained_commits_or_is_protected_is_kept(self):
+        self.integration_with("i.txt", "integration")
+        _git("merge", "--no-edit", self.sha, cwd=self.repo)
+        _git("push", "origin", "loop-integration", cwd=self.repo)
+        _git("checkout", "-B", "task-one", self.sha, cwd=self.repo)
+        (self.repo / "late.txt").write_text("late")
+        _git("add", ".", cwd=self.repo)
+        _git("commit", "-m", "late", cwd=self.repo)
+        _git("push", "-f", "origin", "task-one", cwd=self.repo)
+        late = _git("rev-parse", "HEAD", cwd=self.repo)
+        repository = SimpleNamespace(protected_branches=("main",), base_branch="main")
+        with mock.patch.object(type(self.config), "repository", lambda _self, name: repository):
+            kept = loop_git.delete_merged_branch(self.config, "default", str(self.repo), "task-one",
+                                                 self.sha, "loop-integration")
+            main = loop_git.delete_merged_branch(self.config, "default", str(self.repo), "main",
+                                                 self.remote("main"), "loop-integration")
+        self.assertFalse(kept["deleted"])
+        self.assertEqual(self.remote("task-one"), late, "the late commit is not lost")
+        self.assertFalse(main["deleted"])
+        self.assertIsNotNone(self.remote("main"))
 
     def test_the_owners_decision_for_the_merge_is_in_the_chiefs_brief(self):
         self.answers = [self.merged()]
