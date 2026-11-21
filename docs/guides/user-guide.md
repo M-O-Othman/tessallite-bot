@@ -290,9 +290,12 @@ L43 of the plan, by track"): it shows them as one card (**Queue**, **Discard**),
 branch and track. After **Queue**, each change waits in the Tasks list as QUEUED and the loop
 starts them by itself (`change_requests.queue` and `advance`):
 
-- in the order given, one per track at a time: the next change of a track starts only after the
-  previous one is merged (its run in the routine is Done). Changes without a track have one each;
-- never more at once than the routine's `max_fixers` (every fixer Bot when it is not set), and
+- in the order given, one per track at a time: the next change of a track starts once the
+  previous one has converged (its run waits for, or is in, the merge step) or is merged. Merges
+  go one at a time and do not hold the fixers up; a change a merge sends back to a fixer holds
+  its track again. Changes without a track have one each;
+- never more being made or fixed at once than the routine's `max_fixers` (every fixer Bot when it
+  is not set; a converged change waiting for its merge does not count), and
   only when a fixer Bot is free (one with no job running or waiting for it), so lanes started
   together go to different Bots and the machines are not overloaded;
 - each branch is made from the integration branch as it is when its change starts, so it

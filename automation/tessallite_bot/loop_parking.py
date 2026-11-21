@@ -143,12 +143,7 @@ def answer(coordinator: "Coordinator", run: dict[str, Any], question: str, text:
 
 def _merge_running(coordinator: "Coordinator", scenario: str, project: str) -> Any:
     """A run of this routine whose claimed step merges into the integration branch, or None."""
-    definition = coordinator.config.scenarios.get(scenario)
-    if definition is None:
-        return None
-    tools = coordinator.config.tools
-    merge_events = [event for event, step in definition.steps.items()
-                    if step.tool in tools and tools[step.tool].adapter == "chief_merge"]
+    merge_events = scenario_runs.merge_events(coordinator, scenario)
     if not merge_events:
         return None
     with coordinator._lock:

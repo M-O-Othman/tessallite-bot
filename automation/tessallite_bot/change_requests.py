@@ -10,7 +10,9 @@ Chief of Staff (stop, retry, assign) are not tasks; they never come here.
 ``queue`` records a list of changes the owner gives at once (owner, 20 Nov 2026: "add the
 entire lane list ... so that we do not need to add it lane by lane"); ``advance`` starts them
 on the loop's passes, in order, one per track at a time and at most the routine's fixer cap at
-once, each from the integration branch as it is when the change starts.
+once, each from the integration branch as it is when the change starts.  A lane frees its track
+and its place under the cap once it converges (its run waits for, or is in, the merge step;
+owner, 21 Nov 2026, Q12): merges go one at a time, and the fixers do not wait for them.
 """
 from __future__ import annotations
 
@@ -238,13 +240,17 @@ def _run_state(coordinator: "Coordinator", scenario: str, project: str, branch: 
     return row["state"] if row else None
 
 
-def _holds_track(coordinator: "Coordinator", task: dict[str, Any], scenario: str) -> bool:
-    """A lane holds its track from its start until its run in the routine is DONE (merged);
-    a lane that failed or is blocked keeps holding it, so later lanes wait for the owner."""
+def _holds_track(coordinator: "Coordinator", task: dict[str, Any], scenario: str, converged: set[str]) -> bool:
+    """A lane holds its track from its start until it converges (``converged``: its run waits
+    for, or is in, the merge step) or its run is DONE; a lane that failed or is blocked keeps
+    holding it, so later lanes wait for the owner.  A lane a merge sends back to a fixer holds
+    it again."""
     if task["state"] == "QUEUED":
         return False
     if task["state"] != "COMPLETED":
         return True
+    if task["branch"] in converged:
+        return False
     state = _run_state(coordinator, scenario, task["project"], task["branch"])
     return state is None or state in HOLDING_RUN
 
@@ -265,8 +271,10 @@ def advance(coordinator: "Coordinator") -> int:
         waiting = sorted((t for t in lanes if t["state"] == "QUEUED"), key=lambda t: t["context"]["queue"]["order"])
         if not on or not waiting:
             continue
-        held = {t["context"]["queue"]["track"] for t in lanes if _holds_track(coordinator, t, name)}
-        open_runs = scenario_runs.active_subjects(coordinator, name, project) - {scenario.integration_branch}
+        converged = scenario_runs.converged_subjects(coordinator, name, project)
+        held = {t["context"]["queue"]["track"] for t in lanes if _holds_track(coordinator, t, name, converged)}
+        # a converged lane waits only for its merge: it takes no fixer, so no place under the cap
+        open_runs = scenario_runs.active_subjects(coordinator, name, project) - {scenario.integration_branch} - converged
         making = {t["branch"] for t in tasks if t["project"] == project and t["state"] in {"RUNNING", "ASSIGNED"}}
         room = _cap(coordinator, scenario, project) - len(open_runs | making)
         for task in waiting:

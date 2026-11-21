@@ -686,6 +686,25 @@ def note(coordinator: "Coordinator", run_id: int, facts: dict[str, Any]) -> None
         coordinator.db.commit()
 
 
+def merge_events(coordinator: "Coordinator", scenario: str) -> list[str]:
+    """The steps of a routine that merge a branch into its integration branch (chief_merge)."""
+    definition = coordinator.config.scenarios.get(scenario)
+    tools = coordinator.config.tools
+    return [event for event, step in (definition.steps.items() if definition else ())
+            if step.tool in tools and tools[step.tool].adapter == "chief_merge"]
+
+
+def converged_subjects(coordinator: "Coordinator", scenario: str, project: str) -> set[str]:
+    """Branches whose run is queued for, or in, its merge step: their fixing is over."""
+    events = merge_events(coordinator, scenario)
+    if not events:
+        return set()
+    with coordinator._lock:
+        return {row["subject"] for row in coordinator.db.execute(
+            f"SELECT subject FROM scenario_runs WHERE scenario = ? AND project = ? AND state IN ('QUEUED','RUNNING') "
+            f"AND event IN ({','.join('?' * len(events))})", (scenario, project, *events))}
+
+
 def active_subjects(coordinator: "Coordinator", scenario: str, project: str) -> set[str]:
     with coordinator._lock:
         return {

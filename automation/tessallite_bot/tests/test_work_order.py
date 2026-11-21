@@ -109,7 +109,7 @@ class TestChangeRequest(LoopCase):
         self.assertEqual(task["steps"][0]["step"], "apply changes")
 
     def test_queued_changes_start_in_turn_one_per_track_within_the_cap_from_the_current_integration(self):
-        """Owner, 20 Nov 2026: the whole lane list at once; lanes of one track never overlap."""
+        """Owner, 20 Nov 2026: the whole lane list at once; lanes of one track are not fixed at the same time."""
         from tessallite_bot import routines
 
         repo, _ = git_origin(self.tmp)
@@ -158,13 +158,16 @@ class TestChangeRequest(LoopCase):
                              ["QUEUED", "RUNNING", "QUEUED"])
             self.assertEqual(change_requests.advance(self.coordinator), 0)      # the cap is reached
 
-            # lane/a1 is pushed and merged; integration moved on since the queue was recorded
+            # lane/a1 is pushed and under review: it still holds track A
             first = task_of("lane/a1")
             task_ledger.change(db, first["id"], state="COMPLETED", outcome="pushed", completion="Pushed",
                                evidence={"plan": "P-1"})
             db.execute("UPDATE jobs SET state = 'DONE' WHERE id = 'P-1:J1'")
             run = scenario_runs.enqueue(self.coordinator, "loop", "default", "lane/a1", sha="a" * 40)
-            db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (run["id"],))
+            db.commit()
+            self.assertEqual(change_requests.advance(self.coordinator), 0)
+            # lane/a1 converges and waits for its merge (Q12, owner 21 Nov 2026); integration moved on
+            db.execute("UPDATE scenario_runs SET event = 'merge' WHERE id = ?", (run["id"],))
             db.commit()
             (repo / "merged.txt").write_text("lane one\n")
             _git("add", ".", cwd=repo)
@@ -177,7 +180,8 @@ class TestChangeRequest(LoopCase):
             routines.switch(self.coordinator, "loop", True)
             db.commit()
 
-            # track A is free again: its next lane starts before lane/c1, from integration as it is now
+            # track A is free once lane/a1 converged: its next lane starts before lane/c1, from
+            # integration as it is now, while lane/a1 waits for its merge
             self.assertEqual(change_requests.advance(self.coordinator), 1)
             self.assertEqual([task_of(b)["state"] for b in ("lane/a2", "lane/c1")], ["RUNNING", "QUEUED"])
             self.assertEqual(tip("lane/a2"), tip("loop-integration"))

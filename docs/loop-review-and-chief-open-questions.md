@@ -337,3 +337,33 @@ the answer starts the fix on the moved tip; an answer during review reaches the 
 parking when the branch moved) with test_loop, test_merge_batch, test_conversation, test_work_order,
 test_harness_limits: 157 passed (5 s); the Chief action suites: 134 passed (5 s); ruff clean.
 
+## Q12. A track waits for its lane's merge before starting the next lane (answered, 21 Nov 2026)
+
+Owner, 21 Nov 2026: "we have many idle agents and 21 queued tasks but none is picked up".
+
+What is known (18:25 UTC): 21 lanes are queued in four tracks (A 12, B 4, C 8, D 1). Each track's
+current lane (L10, L31, L18, L33) converged hours ago (L10 at 09:32) and waits to merge into
+integration-work. `change_requests._holds_track`: a lane holds its track from its start until
+its run is DONE (merged). Merges go one at a time, only while integration-work is trusted, each
+with a full gate on cleo (and a second full gate on the base when the first fails); today
+integration-work was untrusted for most of the day (owner questions, fix rounds). So the merge
+line holds every track, and the fixer Bots sit idle.
+
+Options:
+
+1. **Release the track when its lane converges (recommended).** The next lane in the track starts
+   from integration-work as it then is, while the converged lane waits for its merge. Fixers keep
+   working; merges catch up in batches. Cost: a lane may start without its track predecessor's
+   change, so the later merge can conflict in the same service; the Chief resolves a
+   straightforward conflict, a deep one comes to the owner.
+2. **Keep the rule.** Lanes start only after the previous lane in the track merged; no conflicts
+   inside a track, but the fixers wait for the merge line.
+3. **More tracks.** Spread the queued lanes over more tracks (up to `max_fixers`, 6); more lanes in
+   flight, the same merge line.
+
+**Owner's answer (21 Nov 2026): option 1, "When lane converges".** Built in
+`change_requests.advance`: a lane whose run waits for, or is in, the merge step
+(`scenario_runs.converged_subjects`) frees its track and does not count under `max_fixers`.
+Test: `tests/test_work_order.py` (a lane under review still holds its track; once converged the
+next lane starts from the current integration branch; fails without the change).
+
