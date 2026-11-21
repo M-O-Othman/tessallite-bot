@@ -71,6 +71,9 @@ place() {   # place <source> <target> <mode>: copy when different, keep a backup
     echo "   updated $2"
 }
 for f in elkabeer-start.sh tessallite-bot-run.sh deploy-start.sh; do place "$SRC/$f" "$DEPLOY/$f" 755; done
+# the Deploy machine's test queue, seen by every container as /shared/bin/test-slot
+install -d -m 755 /srv/agents-shared/bin /srv/agents-shared/test-queue
+place "$SRC/test-slot" /srv/agents-shared/bin/test-slot 755
 for f in Caddyfile ssh-team.conf GPT gpt-signin config.template.toml setup.sh README.md; do
     place "$SRC/$f" "$DEPLOY/$f" 644
 done

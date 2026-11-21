@@ -43,9 +43,9 @@ Q9 answered A or as written there). Step 1 (Q1, Q2) is live since b2f66ac.
 | C4 Backstop | DONE | recurring blocking finding after two fix rounds with no new note becomes an owner question | C1, C3 | decision test |
 | C5 Flowchart | DONE | owner box with labelled reasons; Limits panel with the values in force | C2 | UI check in the preview; API test |
 | C6 Docs | DONE | user guide, loop-and-routines architecture doc, questions doc | C1-C5 | doc check |
-| C7 Deploy step 2 | TODO | deployed at a pause, running code confirmed | C1-C6 | service status |
-| Q8a Measure a stack | TODO | one product stack on the Deploy machine beside the fixers' tests: memory and CPU recorded | none | measurement in this plan |
-| Q8b Test queue | TODO | heavy test commands and stack deploys wait in one queue per Deploy machine; full gate or deploy takes it alone; board shows holder and waiters | Q8a | queue tests; live check |
+| C7 Deploy step 2 | DONE (a8b584f live 21 Nov; the routine's two Chief steps and merge and fix steps carry owner routes) | deployed at a pause, running code confirmed | C1-C6 | service status |
+| Q8a Measure a stack | DONE | one product stack on the Deploy machine beside the fixers' tests: memory and CPU recorded | none | measurement in this plan |
+| Q8b Test queue | DONE | heavy test commands and stack deploys wait in one queue per Deploy machine; full gate or deploy takes it alone; board shows holder and waiters | Q8a | queue tests; live check |
 | Q9a Tunnel | TODO | roshmagicbook `codex` keeps an outbound SSH tunnel to VM1 | owner keeps `codex` signed in | tunnel answers from VM1 |
 | Q9b Machine in the bot | TODO | machine with `windows-excel`, `powerbi`, max_jobs 1 | Q9a | config loads; job routed |
 | Q9c Harness job | TODO | a job runs a harness scenario against the VM1 stack and returns its log | Q8b, Q9b | one live run |
@@ -57,4 +57,31 @@ Q9 answered A or as written there). Step 1 (Q1, Q2) is live since b2f66ac.
 | 21 Nov | `pytest -n 0 tests/test_chief_case.py` | new decision, case file, owner path, backstop, flowchart, integration goal | 8 passed | 1 s |
 | 21 Nov | `pytest tests/test_chief_case.py test_loop.py test_loop_questions.py test_loop_resilience.py test_scenarios.py test_merge_batch.py test_chief_merge.py test_job_carry.py test_web.py` | changed loop, decision, scenario API and web paths | 158 passed | 15 s |
 | 21 Nov | `node --check` on loop-flow.js, flow.js, loop-history.js; `ruff check --select F` on changed modules | syntax and unused names | clean | 2 s |
+| 21 Nov | `pytest tests/test_test_queue.py test_operators_operations.py test_web.py` | queue script, board reading, workspace data | 45 passed | 16 s |
 | 21 Nov | local preview (test config, pausing routine): Loop flowchart | owner markers, owner box, Limits table | as designed after one layout change | manual |
+
+## Q8a measurement (21 Nov 2026)
+
+- VM1: 2 CPUs (ARM), 10.6 GB memory; the Deploy daemon is capped at 6 GB. With the loop off: the
+  daemon itself 1 to 2 GB, Elkabeer 0.9 GB, Bot containers 0.1 to 0.3 GB each; 7 GB available.
+- The stack built on 26 Oct (images in the Deploy daemon, checkout `/shared/work/stack/fresh`)
+  started in core mode from those images with no rebuild: core 1.0 GB, postgres 61 MB, frontend
+  16 MB at idle; core healthy within a minute. Load was not measured.
+- How it started: `fast-deploy.sh --plan` in that checkout is an older script without `--plan`;
+  it ran a real deploy, which stopped at its own frontend check (it looks for localhost:3000 in
+  Jonny, the containers run in the Deploy daemon). Removed with `deploy/local/teardown.sh` (the
+  daemon had no volumes before; it has none after). The teardown also reset the saved step flags
+  in that checkout's `deploy/local/config.env`.
+- Conclusion: memory fits one stack beside a few narrow test containers; the two CPUs are the
+  limit. Narrow tests share 2 slots; a full gate or a stack deploy holds the machine alone.
+
+## Q8b as built (21 Nov 2026)
+
+- `deploy/oracle-vm1/test-slot`: `narrow` takes one of 2 slots, `full` takes the gate and every
+  slot; kernel file locks (a dead process releases them); one locked record file per waiting
+  or running command. Installed to `/srv/agents-shared/bin` by `setup.sh`.
+- `test_queue.status()` reads the records for the board (`test_queue` in the workspace data;
+  the fleet strip's "test machine" figure, details on hover).
+- The project's Tests instruction (template and live configuration) routes every test command
+  through the queue and, per Q7, allows the full suite or full gate with `full`; it no longer
+  forbids `scripts/run-like-ci.sh`.

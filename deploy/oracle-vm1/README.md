@@ -60,6 +60,22 @@ network and volume left in it is removed; every 10 minutes, containers stopped f
 Deploy runs privileged: anything that can reach `tcp://deploy:2375` (every container on the
 compose network) controls the VM. Its port is not published.
 
+**The test queue.** Every heavy test command and every stack deploy on Deploy runs through
+`/shared/bin/test-slot` (installed by `setup.sh` from `test-slot` here), so the two CPUs are
+shared in turn instead of all at once:
+
+```bash
+/shared/bin/test-slot narrow -- docker run --rm ... pytest <files>   # one of 2 shared slots
+/shared/bin/test-slot full -- <full gate or stack deploy>            # the whole machine
+```
+
+It waits first come, first served and returns the command's exit code; a full run waits for the
+running narrow ones and holds the machine until it ends. The rule for fixers and the Chief of
+Staff is in the project's `instructions` (`[repositories.tessallite]`). The fleet board's "test
+machine" figure reads the queue when Elkabeer's `.env` sets
+`TESSALLITE_TEST_QUEUE_DIR=/shared/test-queue`. Measured on 21 Nov 2026: one idle product stack
+uses about 1.1 GB of Deploy's 6 GB; the two CPUs are the limit.
+
 ```bash
 $VM sudo docker exec Faza3 docker ps                       # the team's view of Deploy
 $VM sudo docker exec Deploy docker system df               # images and space

@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# test-slot — the queue for the Deploy machine's tests and stack deploys (owner, 21 Nov 2026, Q8 A).
+#
+#   test-slot narrow [--label TEXT] -- <command...>   one of TEST_SLOTS shared slots (default 2)
+#   test-slot full   [--label TEXT] -- <command...>   the whole machine: a full gate or a stack deploy
+#
+# Waits first come, first served, runs the command, and returns its exit code. Every Bot
+# container, Elkabeer and the Deploy machine share /shared, so one set of lock files is one
+# queue. The locks are kernel file locks: a process that dies releases them. Each waiting or
+# holding process also keeps a lock on its own record file, so a reader can tell a live record
+# from one left by a killed process (tessallite_bot/test_queue.py).
+#
+# Installed to /srv/agents-shared/bin/test-slot (seen as /shared/bin/test-slot); see README.md.
+set -euo pipefail
+
+usage() { echo "usage: test-slot narrow|full [--label TEXT] -- <command...>" >&2; exit 2; }
+[ $# -ge 1 ] || usage
+KIND="$1"; shift
+case "$KIND" in narrow|full) ;; *) usage ;; esac
+LABEL=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --label) LABEL="${2:-}"; shift 2 ;;
+    --) shift; break ;;
+    *) usage ;;
+  esac
+done
+[ $# -ge 1 ] || usage
+
+QDIR="${TESSALLITE_TEST_QUEUE_DIR:-/shared/test-queue}"
+SLOTS="${TEST_SLOTS:-2}"
+POLL="${TEST_SLOT_POLL_SECONDS:-2}"
+mkdir -p "$QDIR/records"
+WHO="$(hostname)"
+BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
+[ -n "$LABEL" ] || LABEL="$BRANCH"
+ID="${WHO}-$$-$(date +%s)"
+RECORD="$QDIR/records/$ID.json"
+
+json() {   # json STATE SLOTS -- written in place: the same file keeps this process's lock
+  printf '{"who":"%s","label":"%s","kind":"%s","state":"%s","slots":"%s","since":"%s"}\n' \
+    "$WHO" "${LABEL//\"/\'}" "$KIND" "$1" "$2" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$RECORD"
+}
+
+# the record exists, and is locked by this process, for as long as it waits or holds
+json waiting ""
+exec 7<"$RECORD"
+flock -s 7
+trap 'rm -f "$RECORD"' EXIT
+
+# the gate keeps the order: a full run holds it until it ends, so nothing overtakes it
+exec 8>"$QDIR/gate.lock"
+flock 8
+HELD=""
+if [ "$KIND" = "full" ]; then
+  for i in $(seq 1 "$SLOTS"); do
+    eval "exec $((8 + i))>\"$QDIR/slot-$i.lock\""
+    flock $((8 + i))
+  done
+  HELD="all"
+else
+  while [ -z "$HELD" ]; do
+    for i in $(seq 1 "$SLOTS"); do
+      eval "exec $((8 + i))>\"$QDIR/slot-$i.lock\""
+      if flock -n $((8 + i)); then HELD="$i"; break; fi
+      eval "exec $((8 + i))>&-"
+    done
+    [ -n "$HELD" ] || sleep "$POLL"
+  done
+  exec 8>&-   # a narrow run lets the next one in once it has its slot
+fi
+json holding "$HELD"
+set +e
+"$@"
+STATUS=$?
+set -e
+exit "$STATUS"

@@ -20,7 +20,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, events, harness_defaults, narrator, scenario_runs, task_board, task_ledger
+from . import conversation, events, harness_defaults, narrator, scenario_runs, task_board, task_ledger, test_queue
 from .agents import harness_model
 from .config import ConfigError
 
@@ -407,6 +407,7 @@ def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) 
         "attention": attention,
         "service": service,
         "loop_off": narrator.loop_flag(coordinator, project),
+        "test_queue": test_queue.status(),   # who holds the Deploy machine's test slots (Q8 A)
         "events": events.recent(coordinator.db, project, event_limit),
         "last_updated_utc": _now().isoformat(),
     }

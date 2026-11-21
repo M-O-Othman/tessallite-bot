@@ -149,13 +149,26 @@ function stations(all, crew) {
   }).join('')}</div>`;
 }
 
-function strip(all, crew, service, size) {
+// the Deploy machine's test queue (owner, 21 Nov 2026, Q8 A): who holds it, who waits
+function testMachine(queue) {
+  if (!queue) return '';
+  const line = r => `${r.who}: ${r.label || 'tests'} (${r.kind === 'full' ? 'whole machine' : 'slot ' + r.slots})`;
+  const tip = [...queue.holding.map(r => 'Running ' + line(r)), ...queue.waiting.map(r => 'Waiting ' + line(r))].join('\n')
+    || 'No test or stack deploy is running on the Deploy machine.';
+  const full = queue.holding.some(r => r.kind === 'full');
+  const value = queue.holding.length ? (full ? 'full' : queue.holding.length) : 'free';
+  return `<div class="fleet-stat is-tests${full ? ' is-full' : ''}" title="${esc(tip)}"><b>${esc(String(value))}`
+    + `${queue.waiting.length ? `<small> +${queue.waiting.length} waiting</small>` : ''}</b><span>test machine</span></div>`;
+}
+
+function strip(all, crew, service, size, queue) {
   const n = stage => all.filter(l => l.stage === stage).length;
   const working = crew.filter(m => !m.chief && m.now.working).length;
   const mode = service ? (service.mode === 'pause' ? 'Paused' : 'Draining') : 'Running';
   return `<div class="fleet-strip">
     <div class="fleet-stat is-mode is-${mode.toLowerCase()}"><span class="fleet-mode-dot"></span><b>${mode}</b></div>
     <div class="fleet-stat"><b>${working}<small>/${crew.length - 1}</small></b><span>at work</span></div>
+    ${testMachine(queue)}
     ${size === 'small' ? '' : [['making', 'making'], ['review', 'in review'], ['fixing', 'fixing'], ['queued', 'queued'], ['merged', 'merged']]
       .map(([s, label]) => `<div class="fleet-stat is-${s}"><b>${n(s)}</b><span>${label}</span></div>`).join('')}
   </div>`;
@@ -174,7 +187,8 @@ export function renderFleet(container, data, chief, options = {}) {
     ...(reviewer ? [{ ...reviewer, reviewer: true, label: 'GPT reviewer' }] : []),
   ].map(m => ({ ...m, now: activity(m, all) }));
   const key = JSON.stringify([size, all.map(l => [l.branch, l.stage, l.waiting, l.since, l.findings]),
-    crew.map(m => [m.id, m.now.verb, m.now.branch, m.now.since, m.machine_reachable]), data.service?.mode]);
+    crew.map(m => [m.id, m.now.verb, m.now.branch, m.now.since, m.machine_reachable]), data.service?.mode,
+    data.test_queue]);
   if (drawn.get(container)?.key === key) return;
 
   // members at work in the order of their stations; the resting ones last
@@ -182,7 +196,7 @@ export function renderFleet(container, data, chief, options = {}) {
   const atWork = crew.filter(m => m.now.working && !m.chief).sort((a, b) => stageOf(a) - stageOf(b));
   const resting = crew.filter(m => !m.now.working);
   const shown = size === 'large' ? [crew[0], ...atWork, ...resting] : [crew[0], ...atWork];
-  container.innerHTML = `<div class="fleet fleet-${size}">${strip(all, crew, data.service, size)}
+  container.innerHTML = `<div class="fleet fleet-${size}">${strip(all, crew, data.service, size, data.test_queue)}
     <div class="fleet-map">${stations(all, crew)}
       <div class="fleet-crew">${shown.map(m => crewMember(m, m.now)).join('')}</div>
       ${size === 'small' && resting.length ? `<div class="fleet-bench"><span>Idle</span>${resting.map(m =>
