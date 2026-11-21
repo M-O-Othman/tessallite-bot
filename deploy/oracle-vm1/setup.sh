@@ -156,8 +156,8 @@ done
 
 say "5d. Docker for the team: the CLI, pointed at the Deploy container"
 DOCKER_CLI_VERSION=27.5.1
-# buildx 0.20 or later: the product's deploy prunes its build cache with --max-used-space (0.17 lacks it)
-BUILDX_VERSION=0.20.1
+# buildx as on the development machines (0.35): the product's deploy prunes with --max-used-space (0.19+) and bakes Core from service: contexts (0.20 cannot)
+BUILDX_VERSION=0.35.0
 BUILDX_URL=https://github.com/docker/buildx/releases/download/v$BUILDX_VERSION
 (cd "$AGENTS" && docker compose up -d deploy)
 for _ in $(seq 1 30); do docker exec Deploy docker info >/dev/null 2>&1 && break; sleep 2; done
