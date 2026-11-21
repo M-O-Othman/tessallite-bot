@@ -26,7 +26,7 @@ cd "$root"
 slot() { "$here/test-slot" "$1" --label "$label: $2" -- "${@:3}"; }
 note() { "$here/infra-note" stack "$@" || true; }
 # the branch, or for a detached checkout the remote branch it sits on (origin/main)
-where() { local b; b="$(git rev-parse --abbrev-ref HEAD)"; [ "$b" != HEAD ] && echo "$b" || git name-rev --name-only --refs='refs/remotes/*' HEAD | sed 's#^remotes/##; s#[~^].*##'; }
+where() { local b; b="$(git rev-parse --abbrev-ref HEAD)"; [ "$b" != HEAD ] && echo "$b" || git name-rev --name-only --refs='refs/remotes/*' --exclude='refs/remotes/*/HEAD' HEAD | sed 's#^remotes/##; s#[~^].*##'; }
 
 write_env() {
   [ -r "$SECRETS" ] || { echo "test-stack: $SECRETS is missing (deploy/oracle-vm1/README.md)" >&2; exit 2; }
