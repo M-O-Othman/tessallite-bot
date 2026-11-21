@@ -174,6 +174,8 @@ for c in "${TEAM[@]}"; do
           | awk '{print \$1\"  buildx-arm64\"}' | sha256sum -c --quiet -
         install -m 755 buildx-arm64 /root/.docker/cli-plugins/docker-buildx; rm -f buildx-arm64; cd /
       fi
+      # the product's certificate script grants the frontend and gateway users read on the key with setfacl
+      command -v setfacl >/dev/null || { apt-get update -qq && apt-get install -y -qq --no-install-recommends acl >/dev/null; }
       # run-like-ci.sh calls python, which Debian names python3
       ln -sf /usr/bin/python3 /usr/local/bin/python
       docker context inspect deploy >/dev/null 2>&1 || docker context create deploy --docker host=tcp://deploy:2375 >/dev/null
