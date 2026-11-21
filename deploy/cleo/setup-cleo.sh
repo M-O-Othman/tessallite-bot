@@ -11,7 +11,8 @@
 #      runs without a desktop sign-in;
 #   3. lets the dev PC's key (the keys in oz's authorized_keys) sign in as tessbot;
 #   4. creates /shared (VM 1 paths are mirrored there) owned by tessbot, on the /work disk;
-#   5. a firewall table "tessbot": tessbot's processes may not open connections to the home
+#   5. a firewall table "tessbot": the test stack's ports refuse other machines, and tessbot's
+#      processes may not open connections to the home
 #      network or to cleo's own services, except DNS to the router, cleo's SSH and the test stack's ports;
 #      the internet stays open. Loaded at boot by tessbot-firewall.service;
 #   6. stops cleo from sleeping (suspend, hibernate, lid close), so tests are not cut off.
@@ -74,6 +75,13 @@ table inet tessbot {
     ip daddr 127.0.0.0/8 tcp dport { 22, 3000, 3443, 8080, 5433 } accept   # SSH, test stack's ports
     ip daddr { 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10, 224.0.0.0/4, 255.255.255.255 } drop
     ip6 daddr { ::1, fe80::/10, fc00::/7, ff00::/8 } drop
+  }
+  # the test stack's ports answer cleo itself only (the link reaches them on loopback); rootless
+  # Docker's port forwarder listens on every address whatever Docker's own setting says
+  chain in {
+    type filter hook input priority 0; policy accept;
+    iif "lo" accept
+    tcp dport { 3000, 3443, 8080, 5433 } drop
   }
 }
 EOF

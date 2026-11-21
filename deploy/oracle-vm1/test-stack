@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# test-stack — a test-ready product stack on VM 1's Deploy machine (owner, 21 Nov 2026, Q9 B).
+# test-stack — a test-ready product stack, on cleo when it answers, otherwise on VM 1's Deploy
+# machine (owner, 21 Nov 2026, Q9 B and Q10 b).
 #
 #   test-stack up      settings, deploy (whole machine), demo tenant, smoke check
 #   test-stack seed    reload the demo tenant (destructive; only this stack's data)
@@ -12,6 +13,13 @@
 # and takes the test queue: up and down hold the whole machine, seed and check one slot.
 # One stack at a time: every stack uses compose project "infra" and the same ports.
 # Each step is recorded for the fleet board with infra-note (state, step, branch, commit, check).
+#
+# On cleo (deploy/cleo/README.md): `up` picks the machine once (TEST_STACK_TARGET=cleo|deploy
+# overrides; arm64 checks use deploy) and records it as "where"; seed, check and down follow it.
+# Every step runs on cleo in the tessbot-runner container (test-slot TEST_SLOT_IN_RUNNER), where
+# "deploy" names cleo itself, so the settings and the certificate stay as they are. While the
+# stack is up the relay container stack-relay on the Deploy machine publishes its ports, so
+# "deploy:<port>" (Bots' checks, Excel through Jonny) reaches the stack on cleo.
 set -euo pipefail
 
 here="$(dirname "$(readlink -f "$0")")"
@@ -51,6 +59,39 @@ check() {
 
 label="stack $(where)"   # the queue's label: "stack origin/main" for a detached checkout
 
+INFRA="${TESSALLITE_TEST_INFRA_DIR:-/shared/test-infra}"
+CLEO_SOCK="${TESSALLITE_CLEO_DOCKER:-/shared/cleo/docker.sock}"
+RELAY_PORTS="3000 3443 8080 5433"   # the stack's published ports (test-stack.env), relayed from Deploy
+recorded_machine() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("where") or "deploy")' \
+  "$INFRA/stack.json" 2>/dev/null || echo deploy; }
+pick_machine() {
+  case "${TEST_STACK_TARGET:-auto}" in
+    cleo|deploy) echo "$TEST_STACK_TARGET" ;;
+    *) if [ -S "$CLEO_SOCK" ] && timeout 15 docker -H "unix://$CLEO_SOCK" exec tessbot-sync true >/dev/null 2>&1
+       then echo cleo; else echo deploy; fi ;;
+  esac
+}
+use_machine() {   # every queued step of this stack runs on that machine
+  STACK_ON="$1"
+  export TEST_SLOT_TARGET="$1"
+  if [ "$1" = cleo ]; then
+    certs="$(grep -E '^CERTS_DIR=' "$SETTINGS" | cut -d= -f2-)"
+    export TEST_SLOT_IN_RUNNER=1 TEST_SLOT_MIRROR="$certs"
+    TEST_SLOT_RUNNER_ENV="$(grep -oE '^[A-Z_][A-Z0-9_]*=' "$SETTINGS" | tr -d '=' | tr '\n' ' ') CONVERSATIONAL_CLIENT_URL"
+    export TEST_SLOT_RUNNER_ENV
+  fi
+}
+relay() {   # relay up|down: the Deploy machine's relay to the stack on cleo
+  docker rm -f stack-relay >/dev/null 2>&1 || true
+  [ "$1" = up ] || return 0
+  docker image inspect stack-relay >/dev/null 2>&1 \
+    || printf 'FROM alpine:3.20\nRUN apk add --no-cache socat\n' | docker build -q -t stack-relay - >/dev/null
+  local publish=() p
+  for p in $RELAY_PORTS; do publish+=(-p "$p:$p"); done
+  docker run -d --name stack-relay --restart unless-stopped "${publish[@]}" -v /shared:/shared stack-relay sh -c \
+    "for p in $RELAY_PORTS; do socat TCP-LISTEN:\$p,fork,reuseaddr UNIX-CONNECT:/shared/cleo/stack-\$p.sock & done; wait" >/dev/null
+}
+
 # the step that failed stays on the board as "failed at <step>"
 step() {   # step STATE STEP -- command...
   note state="$1" step="$2"
@@ -59,17 +100,21 @@ step() {   # step STATE STEP -- command...
 
 case "$1" in
   up)
-    write_env; export_settings
+    write_env; export_settings; use_machine "$(pick_machine)"
     note state=building step=deploy check= branch="${label#stack }" commit="$(git rev-parse --short HEAD)" \
-      who="$(hostname)" started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      who="$(hostname)" started="$(date -u +%Y-%m-%dT%H:%M:%SZ)" where="$STACK_ON"
     step building deploy -- slot full deploy bash deploy/fast-rebuild-deploy/fast-deploy.sh --skip-smoke-check
+    if [ "$STACK_ON" = cleo ]; then step building relay -- relay up; fi
     step building "demo tenant" -- seed
     note step="smoke check"
     if check; then note state=up step= check=passed; else note state=failed step="smoke check" check=failed; exit 1; fi ;;
-  seed) step up "demo tenant" -- seed; note step= ;;
-  check) note step="smoke check"; if check; then note step= check=passed; else note step= check=failed; exit 1; fi ;;
+  seed) export_settings; use_machine "$(recorded_machine)"; step up "demo tenant" -- seed; note step= ;;
+  check) export_settings; use_machine "$(recorded_machine)"; note step="smoke check"
+    if check; then note step= check=passed; else note step= check=failed; exit 1; fi ;;
   down)
+    export_settings; use_machine "$(recorded_machine)"
     note state=removing step=remove
+    [ "$STACK_ON" = cleo ] && relay down
     slot full "remove" bash -c 'yes y | bash deploy/local/teardown.sh' || { note state=failed step=remove; exit 1; }
     note state=down step= check= ;;
   *) usage ;;

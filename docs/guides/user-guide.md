@@ -225,7 +225,8 @@ adds and updates; it never deletes anything, and running work is unaffected.
   **deploy machine** shows how full the disk is that holds the Deploy machine's images, whether
   images are being built and the containers running there; **test stack** shows the stack made
   with `test-stack up` (up, building and its step, failed and the step, removing, gone or none),
-  the branch and commit it came from, who started it and the smoke check result; **windows
+  the branch and commit it came from, who started it, the machine it runs on (cleo, or the Deploy
+  machine) and the smoke check result; **windows
   excel** shows roshmagicbook (ready, running and the scenario, sign in, offline), the tunnel,
   codex's session, the installed harness and the last install and run with their results. The
   Windows machine is asked again when its record is older than ten minutes

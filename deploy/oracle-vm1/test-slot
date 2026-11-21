@@ -17,7 +17,11 @@
 # For a cleo run the job's folders are copied to the same paths on cleo first (the git work tree,
 # its git folder, the job's scratch folder above TMPDIR, and TEST_SLOT_MIRROR, colon-separated),
 # the command runs with DOCKER_HOST pointed at cleo, and the work tree and scratch folder are
-# copied back (newer files only). TEST_SLOT_TARGET=deploy keeps a run on the Deploy machine.
+# copied back (newer files only). TEST_SLOT_TARGET=deploy keeps a run on the Deploy machine;
+# TEST_SLOT_TARGET=cleo requires cleo (exit 75 when it is off). TEST_SLOT_IN_RUNNER=1 runs the
+# whole command on cleo, in the tessbot-runner container (cleo's Docker, host network, "deploy"
+# naming cleo itself), passing the variables named in TEST_SLOT_RUNNER_ENV: test-stack uses it,
+# because a deploy creates files and rights on the machine it runs on.
 # Each machine has its own queue (cleo's lock files in <queue dir>/cleo), so a full run on one
 # does not hold up the other; the records of both are in <queue dir>/records.
 set -euo pipefail
@@ -57,8 +61,11 @@ CLEO_SYNC="tessbot-sync"   # cleo's copy helper: rsync with cleo's /shared mount
 EXCLUDES=(--exclude=node_modules --exclude=.venv --exclude=__pycache__ --exclude=.pytest_cache
           --exclude=.mypy_cache --exclude=.ruff_cache --exclude=ci-cache)
 RSH="env DOCKER_HOST=unix://$CLEO_SOCK docker exec -i"
+CLEO_HOST_SOCK="${TESSALLITE_CLEO_HOST_DOCKER:-/run/user/1001/docker.sock}"   # the same socket, on cleo
+TARGET="${TEST_SLOT_TARGET:-auto}"
+case "$TARGET" in auto|cleo|deploy) ;; *) echo "test-slot: TEST_SLOT_TARGET is auto, cleo or deploy" >&2; exit 2 ;; esac
 cleo_up() {
-  [ "${TEST_SLOT_TARGET:-auto}" != deploy ] && [ -S "$CLEO_SOCK" ] \
+  [ "$TARGET" != deploy ] && [ -S "$CLEO_SOCK" ] \
     && timeout 15 env DOCKER_HOST="unix://$CLEO_SOCK" docker exec "$CLEO_SYNC" true >/dev/null 2>&1
 }
 # Copies of one folder take turns: parallel runs from one checkout copy the same git folder, and
@@ -111,7 +118,8 @@ release() { exec 8>&-; for i in $(seq 1 "$SLOTS"); do eval "exec $((8 + i))>&-";
 
 # the Deploy machine keeps the queue's original lock files; cleo's are in their own folder
 WHERE=deploy; LOCKS="$QDIR"
-if cleo_up; then WHERE=cleo; LOCKS="$QDIR/cleo"; fi
+if cleo_up; then WHERE=cleo; LOCKS="$QDIR/cleo"
+elif [ "$TARGET" = cleo ]; then echo "test-slot: cleo does not answer (TEST_SLOT_TARGET=cleo)" >&2; exit 75; fi
 
 # the record exists, and is locked by this process, for as long as it waits or holds
 json waiting ""
@@ -130,7 +138,7 @@ if [ "$WHERE" = cleo ]; then
   SCRATCH=""   # the job's scratch folder; a TMPDIR outside /shared is never mounted, so not copied
   case "${TMPDIR:-}" in "$SHARED"/*) SCRATCH="$(dirname "$TMPDIR")"; MIRROR+=("$SCRATCH") ;; esac
   IFS=: read -r -a EXTRA <<< "${TEST_SLOT_MIRROR:-}"; MIRROR+=("${EXTRA[@]}")
-  BACK=("${MIRROR[0]}"); [ -n "$SCRATCH" ] && BACK+=("$SCRATCH")
+  BACK=("${MIRROR[0]}"); [ -n "$SCRATCH" ] && BACK+=("$SCRATCH"); BACK+=("${EXTRA[@]}")
   ok=1; start=$(date +%s)
   for d in "${MIRROR[@]}"; do
     [ -n "$d" ] || continue
@@ -139,21 +147,29 @@ if [ "$WHERE" = cleo ]; then
   done
   if [ "$ok" = 1 ]; then
     echo "test-slot: running on cleo (folders copied in $(( $(date +%s) - start )) s)" >&2
+  elif [ "$TARGET" = cleo ]; then
+    exit 75
   else
     release; WHERE=deploy; json waiting ""; take "$QDIR"
   fi
 fi
 json holding "$HELD"
 set +e
-if [ "$WHERE" = cleo ]; then
+if [ "$WHERE" = cleo ] && [ "${TEST_SLOT_IN_RUNNER:-}" = 1 ]; then
+  PASS=(); for name in ${TEST_SLOT_RUNNER_ENV:-}; do PASS+=(-e "$name"); done
+  env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" docker run --rm -i --network host \
+    --add-host deploy:127.0.0.1 -v "$SHARED:$SHARED" -v "$CLEO_HOST_SOCK:/var/run/docker.sock" \
+    -w "$PWD" "${PASS[@]}" -e TESSALLITE_TEST_MACHINE=cleo tessbot-runner "$@"
+elif [ "$WHERE" = cleo ]; then
   env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" TESSALLITE_TEST_MACHINE=cleo "$@"
-  STATUS=$?
+else
+  "$@"
+fi
+STATUS=$?
+if [ "$WHERE" = cleo ]; then
   for d in "${BACK[@]}"; do
     [ -n "$d" ] && { from_cleo "$d" || echo "test-slot: copying $d back from cleo failed" >&2; }
   done
-else
-  "$@"
-  STATUS=$?
 fi
 set -e
 exit "$STATUS"

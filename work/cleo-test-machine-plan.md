@@ -26,9 +26,9 @@ results back. Bots change nothing.
 | C2 rootless Docker for tessbot | DONE | `docker info` as tessbot shows rootless; runs across reboots | C1 | `docker run --rm hello-world` as tessbot |
 | C3 tunnel cleo to VM 1 | DONE (socket file, not ports) | outbound SSH from tessbot with a forward-only key; Docker socket and cleo's SSH reachable from the Bots; reconnects | C2 | `docker --context cleo info` from Jonny |
 | C4 test-slot runs on cleo | DONE (own queue per machine) | narrow and full runs execute on cleo with the job's folders mirrored and results copied back; VM 1 fallback when cleo is down; board shows where it ran | C3 | one narrow and one full run from a Bot |
-| C5 test-stack on cleo | BLOCKED (owner decision, below) | `test-stack up/seed/check/down` on cleo; cert key readable inside rootless Docker | C3 | smoke check 10/10 on cleo |
-| C6 Excel to cleo's stack | BLOCKED (with C5) | roshmagicbook's link reaches cleo's gateway through VM 1 | C5 | `excel-harness run scenarios/03-pivot-basic.yaml` against cleo |
-| C7 docs | TODO | VM 1 README, cleo README, user guide | C4-C6 | read-through |
+| C5 test-stack on cleo | DONE | `test-stack up/seed/check/down` on cleo; cert key readable inside rootless Docker | C3 | smoke check 10/10 on cleo |
+| C6 Excel to cleo's stack | DONE (relay on Deploy, no link change) | roshmagicbook's link reaches cleo's gateway through VM 1 | C5 | `excel-harness run scenarios/03-pivot-basic.yaml` against cleo |
+| C7 docs | DONE | VM 1 README, cleo README, user guide | C4-C6 | read-through |
 
 Deploy machine on VM 1 stays for arm64 checks (Bug-15141).
 
@@ -59,3 +59,26 @@ rootless Docker's user mapping); cleo settings instead of the `deploy:<port>` na
 Excel path (a relay on VM 1 from Jonny to cleo's gateway, roshmagicbook's link and its allowed
 target changed). Simpler alternative: keep stacks on VM 1's Deploy machine, which the tests no
 longer load, and which arm64 checks (Bug-15141) need anyway. Put to the owner.
+
+Owner, 21 Nov 2026: "b" (stacks move to cleo). Built: runner image `tessbot-runner` on cleo
+(setup-tessbot.sh step 5), link publishes the stack's four ports as sockets, cleo's Docker binds
+published ports to loopback, test-slot runner mode and `TEST_SLOT_TARGET=cleo`, test-stack picks
+and records the machine and starts `stack-relay` on Deploy, the board reads a cleo stack's
+containers over the socket (`TESSALLITE_CLEO_DOCKER` in Elkabeer's `.env`).
+
+- `pytest tessallite_bot/tests/test_test_infra.py tessallite_bot/tests/test_test_queue.py`:
+  9 passed, 4.2 s (new: a stack on cleo is checked against cleo's containers over a socket file).
+- setup-tessbot.sh first rerun stopped at step 4 (`head -1` under pipefail); fixed, rerun: pass.
+- 07:00: `test-stack up` from origin/main 2065af919 on cleo started.
+- 07:12: `test-stack up` on cleo: copy 82 s, deploy, demo tenant, smoke check PASS 10/10, 12 min
+  in all (first build). From VM 1: stack-relay up, `deploy:3000/health` 200, gateway answers.
+- Found: the stack's ports answered from the home network (rootless Docker's port forwarder
+  listens on 0.0.0.0; `"ip": "127.0.0.1"` reaches only the inner proxy). Fix: setup-cleo.sh input
+  chain, ports 3000/3443/8080/5433 from loopback only; rule checked in a throwaway namespace.
+  Owner reruns setup-cleo.sh.
+- Owner, 21 Nov 2026: "yes" to clearing the Deploy machine's builder cache (11.8 GB) once
+  Bug-15141 is verified (the arm64 stack for that check uses it).
+- Owner reran setup-cleo.sh 07:15: ports 3000, 3443, 8080, 5433 closed from the dev PC; relay
+  `deploy:3000/health` still 200.
+- 07:14: `excel-harness install demo project-demo modely` (17 s) and `excel-harness run
+  scenarios/03-pivot-basic.yaml` against the cleo stack through the relay: PASS 9/9 steps, 48 s.

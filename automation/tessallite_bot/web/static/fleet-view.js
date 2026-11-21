@@ -186,6 +186,7 @@ function stackTile(s) {
     : state === 'up' ? 'good' : ['building', 'removing'].includes(state) ? 'busy' : '';
   const tip = state === 'none' ? 'No test stack has been deployed with test-stack up.' : [
     s.branch ? `From ${s.branch} ${s.commit || ''}, by ${s.who || '?'}, started ${at(s.started)}` : '',
+    s.where ? `Runs on ${s.where === 'cleo' ? 'cleo (Deploy relays its ports)' : 'the Deploy machine'}` : '',
     s.step ? `${state === 'failed' ? 'Failed at' : 'Now'}: ${s.step}` : '',
     s.check ? `Smoke check: ${s.check}` : '',
     state === 'gone' ? 'Recorded as up, but its containers are gone.' : '',

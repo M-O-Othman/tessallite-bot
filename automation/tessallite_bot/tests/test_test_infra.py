@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import os
 import shutil
+import socketserver
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -66,6 +68,30 @@ class TestInfra(unittest.TestCase):
         self.assertEqual(self.board([])["stack"]["state"], "gone")
         self.assertEqual(self.board(None)["stack"]["state"], "up")
         self.assertFalse(self.board(None)["deploy"]["answered"])
+
+    def test_a_stack_on_cleo_is_checked_against_cleo_containers(self):
+        """test-stack records where the stack runs; the board asks that machine's Docker (Q10 b)."""
+        rows = b'[{"Names": ["/infra-core-1"], "Labels": {"com.docker.compose.project": "infra"}, "Status": "Up"}]'
+
+        class Docker(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200 if self.path == "/containers/json" else 404)
+                self.end_headers()
+                self.wfile.write(rows)
+
+            def log_message(self, *args):
+                pass
+
+        sock = str(self.dir / "cleo.sock")
+        server = socketserver.UnixStreamServer(sock, Docker)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        test_infra._docker_cache.clear()
+        self.note("stack", "state=up", "step=", "where=cleo")
+        with mock.patch.dict(os.environ, {"TESSALLITE_CLEO_DOCKER": sock, "TESSALLITE_DEPLOY_DOCKER_URL": ""}):
+            stack = test_infra.status(None, folder=self.dir)["stack"]
+        self.assertEqual((stack["where"], stack["state"], stack["containers_up"]), ("cleo", "up", 1))
 
     def test_windows_is_asked_again_only_when_its_record_is_stale(self):
         coordinator = FakeCoordinator()

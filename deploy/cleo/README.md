@@ -21,6 +21,28 @@ the fallback when cleo is off, and stays the machine for arm64 checks.
 `TEST_SLOT_TARGET=deploy` keeps a run on the Deploy machine (arm64 checks). The board's "test
 machine" tooltip says where each run is.
 
+## Test stacks on cleo
+
+`/shared/bin/test-stack up` (owner, 21 Nov 2026, Q10 b) puts the stack on cleo when cleo
+answers, and records `where=cleo`; `seed`, `check` and `down` follow the record.
+`TEST_STACK_TARGET=deploy` keeps a stack on VM 1's Deploy machine (arm64 checks).
+
+- Each step runs on cleo in the `tessbot-runner` container: the product's own `fast-deploy.sh`,
+  seed and smoke check, with cleo's Docker, the host network, and `deploy` naming cleo itself.
+  The settings (`test-stack.env`) and the shared certificate (made for `deploy`, trusted by
+  roshmagicbook) stay as they are; the certificate script grants the gateway and frontend users
+  read on the keys inside rootless Docker's user mapping, which is why the deploy runs on cleo
+  and not with Docker pointed there from VM 1.
+- test-slot copies the checkout and `/shared/test-stack-certs` to cleo before each step.
+- While the stack is up, the relay container `stack-relay` on the Deploy machine publishes ports
+  3000, 3443, 8080 and 5433 and passes each to the socket cleo's link publishes for it
+  (`/shared/cleo/stack-<port>.sock`). `deploy:<port>` therefore reaches the stack on cleo: Bots'
+  checks, and Excel through Jonny (`deploy:8080`), with no change to roshmagicbook's link.
+- The home network cannot reach a test stack: the firewall table's input chain refuses ports
+  3000, 3443, 8080 and 5433 except from cleo itself (rootless Docker's port forwarder listens on
+  every address, whatever `"ip"` in Docker's settings says; checked 21 Nov 2026: closed from the
+  dev PC, open to the link).
+
 ## Containment
 
 The tests are Bot-written code, so they run under their own account:
@@ -33,17 +55,18 @@ The tests are Bot-written code, so they run under their own account:
   the home network. Checked 21 Nov 2026: from a container the internet and DNS work, the router
   and roshmagicbook do not.
 - The link is one outbound SSH connection from `tessbot` to `opc` on VM 1, with a key limited to
-  forwarding (`permitopen` and `permitlisten` closed). It publishes one thing: cleo's Docker
-  socket as `/srv/agents-shared/cleo/docker.sock`. Whoever reaches that socket controls
-  `tessbot`'s Docker, which is the containment above.
+  forwarding (`permitopen` and `permitlisten` closed). It publishes socket files only: cleo's
+  Docker as `/srv/agents-shared/cleo/docker.sock` and the test stack's four ports as
+  `stack-<port>.sock`. Whoever reaches the Docker socket controls `tessbot`'s Docker, which is
+  the containment above.
 
 ## Setup
 
 1. Owner, once, on cleo: `ssh -t cleo.mynet 'sudo bash ~/setup-cleo.sh'` (`setup-cleo.sh`:
    packages, the account, `/shared` on `/work`, the firewall, no sleep).
 2. As `tessbot`: `ssh tessbot@cleo.mynet 'bash -s' < deploy/cleo/setup-tessbot.sh` (rootless
-   Docker with its data in `/work/tessbot/docker`, the link key, `tessbot-link.service`, the copy
-   helper). Copy VM 1's host key into `~tessbot/.ssh/known_hosts` from the dev PC first.
+   Docker with its data in `/work/tessbot/docker` and ports on loopback, the link key,
+   `tessbot-link.service`, the copy helper, the runner image). Copy VM 1's host key into `~tessbot/.ssh/known_hosts` from the dev PC first.
 3. On VM 1, the public half of `~tessbot/.ssh/vm1_link.pub` goes into
    `/home/opc/.ssh/authorized_keys` as
    `restrict,port-forwarding,permitopen="127.0.0.1:1",permitlisten="127.0.0.1:1" <key>`.

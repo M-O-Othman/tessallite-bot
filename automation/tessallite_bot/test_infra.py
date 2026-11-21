@@ -8,7 +8,9 @@ Read only, like test_queue:
   same volume as Deploy's images) and the containers running there (Docker API on the compose
   network, ``TESSALLITE_DEPLOY_DOCKER_URL``; GET only);
 * the test stack: ``stack.json``, written by ``/shared/bin/test-stack`` at every step through
-  ``infra-note`` (deploy/oracle-vm1), checked against the stack's containers;
+  ``infra-note`` (deploy/oracle-vm1), checked against the stack's containers on the machine it
+  names in ``where``: the Deploy machine, or cleo (its Docker socket ``TESSALLITE_CLEO_DOCKER``,
+  deploy/cleo/README.md);
 * Windows testing: ``windows.json``, written by ``/shared/bin/excel-harness`` (link, session,
   harness, last install and run). The link is asked again (``excel-harness status`` on the
   machine with the ``windows-excel`` capability) when the record is older than
@@ -18,8 +20,10 @@ The record folder is ``TESSALLITE_TEST_INFRA_DIR``; without it the board shows n
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import socket
 import shutil
 import threading
 import time
@@ -38,7 +42,7 @@ BUILDER_PREFIX = "buildx_buildkit_"   # the image builder: it stays up between b
 DOCKER_CACHE_SECONDS = 20
 STATUS_COMMAND = "/shared/bin/excel-harness status"
 
-_docker_cache: dict[str, Any] = {"at": 0.0, "value": None}
+_docker_cache: dict[str, dict[str, Any]] = {}
 _refresh = threading.Lock()
 
 
@@ -62,24 +66,53 @@ def _age_seconds(stamp: str) -> float | None:
         return None
 
 
-def _containers() -> list[dict[str, str]] | None:
-    """The Deploy machine's running containers, or None when it does not answer (cached briefly)."""
+class _UnixHTTP(http.client.HTTPConnection):
+    """HTTP over a Docker socket file (cleo's Docker as VM 1 sees it)."""
+
+    def __init__(self, path: str, timeout: float):
+        super().__init__("localhost", timeout=timeout)
+        self._path = path
+
+    def connect(self) -> None:
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self._path)
+
+
+def _list(machine: str) -> bytes | None:
+    if machine == "cleo":
+        path = os.environ.get("TESSALLITE_CLEO_DOCKER", "").strip()
+        if not path:
+            return None
+        conn = _UnixHTTP(path, timeout=3)
+        try:
+            conn.request("GET", "/containers/json")
+            response = conn.getresponse()
+            return response.read() if response.status == 200 else None
+        finally:
+            conn.close()
     url = os.environ.get("TESSALLITE_DEPLOY_DOCKER_URL", "").strip().rstrip("/")
     if not url:
         return None
-    if time.monotonic() - _docker_cache["at"] < DOCKER_CACHE_SECONDS:
-        return _docker_cache["value"]
+    with urllib.request.urlopen(url + "/containers/json", timeout=3) as response:
+        return response.read()
+
+
+def _containers(machine: str = "deploy") -> list[dict[str, str]] | None:
+    """A machine's running containers, or None when it does not answer (cached briefly)."""
+    cached = _docker_cache.get(machine)
+    if cached and time.monotonic() - cached["at"] < DOCKER_CACHE_SECONDS:
+        return cached["value"]
     try:
-        with urllib.request.urlopen(url + "/containers/json", timeout=3) as response:
-            rows = json.loads(response.read().decode())
-        value = [{
+        body = _list(machine)
+        value = None if body is None else [{
             "name": (row.get("Names") or ["?"])[0].lstrip("/"),
             "project": (row.get("Labels") or {}).get("com.docker.compose.project", ""),
             "status": row.get("Status", ""),
-        } for row in rows]
-    except (OSError, ValueError):
+        } for row in json.loads(body.decode())]
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):
         value = None
-    _docker_cache.update(at=time.monotonic(), value=value)
+    _docker_cache[machine] = {"at": time.monotonic(), "value": value}
     return value
 
 
@@ -95,8 +128,10 @@ def _deploy(folder: Path, containers: list[dict[str, str]] | None, stack: dict[s
             "containers": [c for c in containers or [] if not c["name"].startswith(BUILDER_PREFIX)]}
 
 
-def _stack(folder: Path, containers: list[dict[str, str]] | None) -> dict[str, Any]:
+def _stack(folder: Path, deploy_containers: list[dict[str, str]] | None) -> dict[str, Any]:
     record: dict[str, Any] = _read(folder / "stack.json")
+    record["where"] = record.get("where") or "deploy"
+    containers = deploy_containers if record["where"] == "deploy" else _containers(record["where"])
     mine = [c for c in containers or [] if c["project"] == STACK_PROJECT]
     record["containers_up"] = len(mine)
     record["containers_unhealthy"] = sum(1 for c in mine if "unhealthy" in c["status"])
