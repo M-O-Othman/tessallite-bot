@@ -1,3 +1,14 @@
+## FIXED (2026-11-20): an empty outlined oval in the top bar when nothing drains
+
+- Found while moving the theme switch to the header: the top bar showed an empty gold-outlined
+  oval beside the project picker whenever the service ran normally.
+- Cause: `.service-flag` in `web/static/app.css` sets `display: inline-flex`, which overrides the
+  browser's own `[hidden] { display: none }`, so the flag that `workspace.js` hides still showed.
+- Fix: `.service-flag[hidden] { display: none; }`, the pattern the stylesheet already uses for
+  its other hidden elements (`.token-banner[hidden]`, `.tool-editor[hidden]`).
+- Test escape: the drain flag was checked only in a screenshot while draining; Guard: NONE, a
+  one-line style rule checked in the browser (the flag hidden while running). Tier: T0.
+
 ## FIXED (2026-11-20): a Bot's failed job reached neither the Chief of Staff nor Needs you
 
 - Owner: "Elkabeer ignored the issue, he did not fix it or ask me to fix it; the Needs you panel

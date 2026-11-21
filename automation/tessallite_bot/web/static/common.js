@@ -96,7 +96,8 @@ export function decodeAnsi(text) {
   return html;
 }
 
-// Theme: follows the system until the owner picks light or dark; remembered.
+// Theme: follows the system until the owner picks light or dark; remembered.  The switch sits
+// in the main page header (owner, 20 Nov 2026); its icon shows the mode it switches to.
 export function initTheme(button) {
   const apply = (theme) => {
     if (theme === 'light' || theme === 'dark') {
@@ -105,9 +106,10 @@ export function initTheme(button) {
       document.documentElement.removeAttribute('data-theme');
     }
     if (button) {
-      const dark = currentIsDark();
-      button.textContent = dark ? 'Light' : 'Dark';
-      button.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+      const label = currentIsDark() ? 'Switch to light mode' : 'Switch to dark mode';
+      button.dataset.dark = String(currentIsDark());
+      button.setAttribute('aria-label', label);
+      button.title = label;
     }
   };
   const currentIsDark = () => {
@@ -118,6 +120,10 @@ export function initTheme(button) {
   let stored = '';
   try { stored = localStorage.getItem(THEME_KEY) || ''; } catch (e) { stored = ''; }
   apply(stored);
+  // with no choice made, the page follows a change of the system theme
+  window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
+    if (!document.documentElement.getAttribute('data-theme')) apply('');
+  });
   if (button) {
     button.addEventListener('click', () => {
       const next = currentIsDark() ? 'light' : 'dark';

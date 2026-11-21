@@ -579,8 +579,8 @@ async function refreshStatus() {
 }
 
 // ---------------------------------------------------------------- start
-// the theme and token are set in Settings; here the stored theme is only applied
-initTheme(null);
+// the theme switch is in this page's header; the token is set in Setup
+initTheme(document.getElementById('themeSwitch'));
 window.addEventListener('projectchange', showConversation);
 window.addEventListener('chat:reload', showConversation);   // archived or restored (chat-archive.js)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });

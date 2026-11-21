@@ -479,7 +479,7 @@ id = "access"
 area = "system"
 custom = "access"
 title = "Access"
-intro = "This browser's access token and theme."
+intro = "This browser's access token. Light or dark mode is switched in the main page header."
 
 [[pages]]
 id = "advanced"

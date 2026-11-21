@@ -66,20 +66,19 @@ function showSetup(stepId) {
     src="/setup?embedded=1${stepId ? '#' + encodeURIComponent(stepId) : ''}"></iframe>`));
 }
 
-// This browser's own settings: the access token the pages send, and the theme.
+// This browser's own setting: the access token the pages send (the theme switch is in the main
+// page header).
 function browserSettings() {
   const box = el(`<div class="section"><h2>This browser</h2><div class="browser-settings">
     <div class="field"><label for="tokenInput">Access token</label>
       <input type="password" id="tokenInput" aria-label="API bearer token" autocomplete="off" placeholder="Needed when the server sets one"></div>
-    <button class="btn btn-primary" type="button" data-save-token>Save token</button>
-    <button class="btn" type="button" id="btnTheme">Dark</button></div>
+    <button class="btn btn-primary" type="button" data-save-token>Save token</button></div>
     <div class="help">The token is kept in this browser only. The server's token lives in ~/.config/tessallite-bot/.env.</div></div>`);
   const input = box.querySelector('#tokenInput');
   input.value = getToken();
   const saveToken = () => { setToken(input.value); load().then(ok => { if (ok) showAccess(); }); };
   box.querySelector('[data-save-token]').addEventListener('click', saveToken);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveToken(); });
-  initTheme(box.querySelector('#btnTheme'));
   return box;
 }
 

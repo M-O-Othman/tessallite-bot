@@ -225,6 +225,8 @@ adds and updates; it never deletes anything, and running work is unaffected.
   The Routines link opens the routines, drawn as flows, and the reusable Tools. The large animated network is not
   the default screen. Work statuses reflect actual jobs and evidence rather than sample data.
   Precise timestamps, commit ids, host paths and database references are in Details only.
+* **Light or dark mode**: the moon or sun button left of the gear switches it; this browser
+  remembers the choice. Until you pick one, the pages follow the system setting.
 * **Setup** (the gear, top right): every setting, grouped into Start, Solution, Loop, Review
   browser, Team and machines, and System (section 6). The Routines link in the live panel opens
   Setup, Loop, Routines.
@@ -759,7 +761,7 @@ appears on one page only.
 | Team and machines | Coding harnesses | command lines of the coding harnesses. Each shows its command line as it will run, with a legend for the parts filled in per job. The review harnesses are under Review browser |
 | Team and machines | Roles | each role, what it allows and who holds it |
 | System | Task modes, General | task modes; plan validation, worker safeguards, chat, web server, state folders |
-| System | Access | this browser's access token and light or dark mode |
+| System | Access | this browser's access token (light or dark mode is the sun or moon button in the main page header) |
 | System | Advanced | the whole configuration file; backups and Restore |
 
 **Limits and pacing** lists, in groups: how much work runs at once (jobs per machine, per plan,

@@ -467,6 +467,9 @@ textarea.code { font-family: var(--font-mono); font-size: 12.5px; min-height: 60
 }
 .gear:hover, .gear[aria-current="page"] { color: var(--primary); border-color: var(--primary); }
 .gear svg { width: 19px; height: 19px; }
+.theme-switch { cursor: pointer; }
+.theme-switch .icon-sun, .theme-switch[data-dark="true"] .icon-moon { display: none; }
+.theme-switch[data-dark="true"] .icon-sun { display: block; }
 
 /* ---- plan card (compact) --------------------------------------------------- */
 .progress { height: 5px; background: var(--surface-2); border-radius: 3px; overflow: hidden; margin: 2px 0 10px; }
@@ -1205,6 +1208,7 @@ body.embedded .settings {min-height:0;}
 .service-flag {display:inline-flex;align-items:center;height:26px;padding:0 10px;border:1px solid var(--accent);
   border-radius:13px;font-size:12px;font-weight:600;color:var(--text);background:var(--surface);cursor:help;}
 .service-flag.is-paused {border-color:var(--state-blocked);}
+.service-flag[hidden] {display:none;}
 .drain-tag {display:inline-block;padding:0 6px;border:1px solid var(--accent);border-radius:6px;font-size:10px;
   font-weight:600;color:var(--text-2);vertical-align:1px;}
 .live-secondary.drain-line {color:var(--text);border-left:3px solid var(--accent);padding-left:8px;}
