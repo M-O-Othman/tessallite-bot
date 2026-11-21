@@ -1258,6 +1258,11 @@ body.is-embedded > .topbar { display: none; }
 .fleet-stat.is-fixing b { color: var(--accent); }
 .fleet-stat.is-tests { cursor: help; }
 .fleet-stat.is-tests.is-full b { color: var(--state-blocked); }
+.fleet-stat.is-infra { cursor: help; }
+.fleet-stat.is-infra b small { white-space: nowrap; }
+.fleet-stat.is-infra.tone-good b { color: var(--state-done); }
+.fleet-stat.is-infra.tone-busy b { color: var(--state-running); }
+.fleet-stat.is-infra.tone-bad b { color: var(--state-failed); }
 .fleet-stat.is-mode { flex-direction: row; align-items: center; gap: 8px; }
 .fleet-stat.is-mode b { font-size: 14px; }
 .fleet-mode-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--primary);

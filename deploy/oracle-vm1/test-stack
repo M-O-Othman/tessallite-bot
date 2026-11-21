@@ -11,6 +11,7 @@
 # supplies VM 1's settings (test-stack.env beside it, secrets from /shared/test-stack-secrets.env)
 # and takes the test queue: up and down hold the whole machine, seed and check one slot.
 # One stack at a time: every stack uses compose project "infra" and the same ports.
+# Each step is recorded for the fleet board with infra-note (state, step, branch, commit, check).
 set -euo pipefail
 
 here="$(dirname "$(readlink -f "$0")")"
@@ -24,6 +25,9 @@ root="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "test-stack: run i
 cd "$root"
 label="stack $(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo checkout)"
 slot() { "$here/test-slot" "$1" --label "$label: $2" -- "${@:3}"; }
+note() { "$here/infra-note" stack "$@" || true; }
+# the branch, or for a detached checkout the remote branch it sits on (origin/main)
+where() { local b; b="$(git rev-parse --abbrev-ref HEAD)"; [ "$b" != HEAD ] && echo "$b" || git name-rev --name-only --refs='refs/remotes/*' HEAD | sed 's#^remotes/##; s#[~^].*##'; }
 
 write_env() {
   [ -r "$SECRETS" ] || { echo "test-stack: $SECRETS is missing (deploy/oracle-vm1/README.md)" >&2; exit 2; }
@@ -44,14 +48,26 @@ check() {
   slot narrow "smoke check" python3 deploy/fast-rebuild-deploy/smoke_check.py --env-file tessallite/.env
 }
 
+# the step that failed stays on the board as "failed at <step>"
+step() {   # step STATE STEP -- command...
+  note state="$1" step="$2"
+  "${@:4}" || { note state=failed step="$2"; exit 1; }
+}
+
 case "$1" in
   up)
     write_env; export_settings
-    slot full deploy bash deploy/fast-rebuild-deploy/fast-deploy.sh --skip-smoke-check
-    seed
-    check ;;
-  seed) seed ;;
-  check) check ;;
-  down) slot full "remove" bash -c 'yes y | bash deploy/local/teardown.sh' ;;
+    note state=building step=deploy check= branch="$(where)" commit="$(git rev-parse --short HEAD)" \
+      who="$(hostname)" started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    step building deploy -- slot full deploy bash deploy/fast-rebuild-deploy/fast-deploy.sh --skip-smoke-check
+    step building "demo tenant" -- seed
+    note step="smoke check"
+    if check; then note state=up step= check=passed; else note state=failed step="smoke check" check=failed; exit 1; fi ;;
+  seed) step up "demo tenant" -- seed; note step= ;;
+  check) note step="smoke check"; if check; then note step= check=passed; else note step= check=failed; exit 1; fi ;;
+  down)
+    note state=removing step=remove
+    slot full "remove" bash -c 'yes y | bash deploy/local/teardown.sh' || { note state=failed step=remove; exit 1; }
+    note state=down step= check= ;;
   *) usage ;;
 esac

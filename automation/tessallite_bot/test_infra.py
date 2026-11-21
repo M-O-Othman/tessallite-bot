@@ -1,0 +1,138 @@
+"""VM 1's test infrastructure for the fleet board: deploy machine, test stack, Windows testing.
+
+Owner, 21 Nov 2026: "add the deployment, stack testing and windows testing to the fleet board".
+
+Read only, like test_queue:
+
+* the Deploy machine: the disk it shares with VM 1 (statvfs of the shared folder, which is on the
+  same volume as Deploy's images) and the containers running there (Docker API on the compose
+  network, ``TESSALLITE_DEPLOY_DOCKER_URL``; GET only);
+* the test stack: ``stack.json``, written by ``/shared/bin/test-stack`` at every step through
+  ``infra-note`` (deploy/oracle-vm1), checked against the stack's containers;
+* Windows testing: ``windows.json``, written by ``/shared/bin/excel-harness`` (link, session,
+  harness, last install and run). The link is asked again (``excel-harness status`` on the
+  machine with the ``windows-excel`` capability) when the record is older than
+  ``TESSALLITE_WINDOWS_STATUS_SECONDS``, in the background, one at a time.
+
+The record folder is ``TESSALLITE_TEST_INFRA_DIR``; without it the board shows none of this.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import threading
+import time
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .coordinator import Coordinator
+
+__all__ = ["status", "infra_dir"]
+
+STACK_PROJECT = "infra"            # every test stack's compose project (deploy/oracle-vm1/test-stack)
+BUILDER_PREFIX = "buildx_buildkit_"
+DOCKER_CACHE_SECONDS = 20
+STATUS_COMMAND = "/shared/bin/excel-harness status"
+
+_docker_cache: dict[str, Any] = {"at": 0.0, "value": None}
+_refresh = threading.Lock()
+
+
+def infra_dir() -> Path | None:
+    value = os.environ.get("TESSALLITE_TEST_INFRA_DIR", "").strip()
+    return Path(value) if value else None
+
+
+def _read(path: Path) -> dict[str, str]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+
+
+def _age_seconds(stamp: str) -> float | None:
+    try:
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(stamp.replace("Z", "+00:00"))).total_seconds()
+    except (TypeError, ValueError):
+        return None
+
+
+def _containers() -> list[dict[str, str]] | None:
+    """The Deploy machine's running containers, or None when it does not answer (cached briefly)."""
+    url = os.environ.get("TESSALLITE_DEPLOY_DOCKER_URL", "").strip().rstrip("/")
+    if not url:
+        return None
+    if time.monotonic() - _docker_cache["at"] < DOCKER_CACHE_SECONDS:
+        return _docker_cache["value"]
+    try:
+        with urllib.request.urlopen(url + "/containers/json", timeout=3) as response:
+            rows = json.loads(response.read().decode())
+        value = [{
+            "name": (row.get("Names") or ["?"])[0].lstrip("/"),
+            "project": (row.get("Labels") or {}).get("com.docker.compose.project", ""),
+            "status": row.get("Status", ""),
+        } for row in rows]
+    except (OSError, ValueError):
+        value = None
+    _docker_cache.update(at=time.monotonic(), value=value)
+    return value
+
+
+def _deploy(folder: Path, containers: list[dict[str, str]] | None) -> dict[str, Any]:
+    try:
+        usage = shutil.disk_usage(folder)
+        disk = {"disk_used_pct": round(usage.used * 100 / usage.total), "disk_free_gb": round(usage.free / 2**30, 1)}
+    except OSError:
+        disk = {}
+    return {**disk, "answered": containers is not None,
+            "building": any(c["name"].startswith(BUILDER_PREFIX) for c in containers or []),
+            "containers": containers or []}
+
+
+def _stack(folder: Path, containers: list[dict[str, str]] | None) -> dict[str, Any]:
+    record: dict[str, Any] = _read(folder / "stack.json")
+    mine = [c for c in containers or [] if c["project"] == STACK_PROJECT]
+    record["containers_up"] = len(mine)
+    record["containers_unhealthy"] = sum(1 for c in mine if "unhealthy" in c["status"])
+    # a stack recorded as up whose containers are gone was removed some other way
+    if containers is not None and record.get("state") == "up" and not mine:
+        record["state"] = "gone"
+    return record
+
+
+def _ask_windows(coordinator: "Coordinator") -> None:
+    machine = next((m for m in coordinator.config.machines.values() if "windows-excel" in m.capabilities), None)
+    if machine is None or not _refresh.acquire(blocking=False):
+        return
+
+    def run() -> None:
+        try:
+            coordinator._run_remote(machine, STATUS_COMMAND, timeout=60)   # excel-harness records the answer
+        finally:
+            _refresh.release()
+
+    threading.Thread(target=run, name="windows-status", daemon=True).start()
+
+
+def _windows(folder: Path, coordinator: "Coordinator | None") -> dict[str, Any]:
+    record: dict[str, Any] = _read(folder / "windows.json")
+    every = float(os.environ.get("TESSALLITE_WINDOWS_STATUS_SECONDS", "600") or 600)
+    age = _age_seconds(record.get("checked", ""))
+    if coordinator is not None and every > 0 and (age is None or age > every) and record.get("run_state") != "running":
+        _ask_windows(coordinator)
+    return record
+
+
+def status(coordinator: "Coordinator | None" = None, folder: Path | None = None) -> dict[str, Any] | None:
+    """{"deploy": ..., "stack": ..., "windows": ...} or None when no record folder is configured."""
+    folder = folder or infra_dir()
+    if folder is None:
+        return None
+    containers = _containers()
+    return {"deploy": _deploy(folder, containers), "stack": _stack(folder, containers),
+            "windows": _windows(folder, coordinator)}

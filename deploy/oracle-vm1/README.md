@@ -110,6 +110,13 @@ machine, loads the demo tenant with `deploy/demo-tenant/reseed.py` inside Core, 
 check against `deploy`. One stack at a time (compose project `infra`, one port set); `down`
 removes containers and volumes and keeps the images for the next deploy.
 
+**On the fleet board.** `test-stack` and `excel-harness` record each step with `infra-note` in
+`/shared/test-infra` (`stack.json`, `windows.json`). Elkabeer's `.env` sets
+`TESSALLITE_TEST_INFRA_DIR=/shared/test-infra` and `TESSALLITE_DEPLOY_DOCKER_URL=http://deploy:2375`
+(read only: the running containers); the board then shows the deploy machine, the test stack and
+Windows testing beside the test queue, and asks `excel-harness status` on Jonny when the Windows
+record is older than `TESSALLITE_WINDOWS_STATUS_SECONDS` (600).
+
 ```bash
 $VM sudo docker exec Faza3 docker ps                       # the team's view of Deploy
 $VM sudo docker exec Deploy docker system df               # images and space

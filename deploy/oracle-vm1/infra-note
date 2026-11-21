@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""infra-note — record the state of VM 1's test infrastructure for the fleet board (owner, 21 Nov 2026).
+
+    infra-note stack key=value ...     test-stack: the stack on the Deploy machine
+    infra-note windows key=value ...   excel-harness: roshmagicbook, Excel and the last run
+
+Each call merges its keys into <TESSALLITE_TEST_INFRA_DIR>/<name>.json (default /shared/test-infra)
+and stamps "updated". The board only reads these files (automation/tessallite_bot/test_infra.py).
+A failure here never stops the command that called it.
+"""
+import json
+import os
+import sys
+import time
+
+NAMES = {"stack", "windows"}
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2 or argv[0] not in NAMES or any("=" not in pair for pair in argv[1:]):
+        print("usage: infra-note stack|windows key=value ...", file=sys.stderr)
+        return 2
+    folder = os.environ.get("TESSALLITE_TEST_INFRA_DIR", "/shared/test-infra")
+    path = os.path.join(folder, argv[0] + ".json")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        data = {}
+    for pair in argv[1:]:
+        key, value = pair.split("=", 1)
+        data[key] = value.replace("\r", "").strip()
+    data["updated"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    os.makedirs(folder, exist_ok=True)
+    temporary = f"{path}.{os.getpid()}"
+    with open(temporary, "w", encoding="utf-8") as handle:
+        json.dump(data, handle)
+    os.replace(temporary, path)   # readers never see half a file
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception as exc:   # the board is informational: never fail the caller
+        print(f"infra-note: {exc}", file=sys.stderr)
+        sys.exit(0)

@@ -72,8 +72,10 @@ place() {   # place <source> <target> <mode>: copy when different, keep a backup
 }
 for f in elkabeer-start.sh tessallite-bot-run.sh deploy-start.sh; do place "$SRC/$f" "$DEPLOY/$f" 755; done
 # the Deploy machine's test queue, seen by every container as /shared/bin/test-slot
-install -d -m 755 /srv/agents-shared/bin /srv/agents-shared/test-queue
+install -d -m 755 /srv/agents-shared/bin /srv/agents-shared/test-queue /srv/agents-shared/test-infra
 place "$SRC/test-slot" /srv/agents-shared/bin/test-slot 755
+# test-stack and excel-harness record their state for the fleet board (README: "Test stacks")
+place "$SRC/infra-note" /srv/agents-shared/bin/infra-note 755
 # real Excel and Power BI on roshmagicbook through Jonny (README: "The Windows test machine")
 place "$SRC/excel-harness" /srv/agents-shared/bin/excel-harness 755
 # a test-ready product stack on Deploy (README: "Test stacks"); secrets file made by hand once

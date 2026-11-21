@@ -217,6 +217,16 @@ adds and updates; it never deletes anything, and running work is unaffected.
   edge of its lane's card, its ring in the colour of its work; point at it (or focus it with the
   keyboard) for who it is, what it does, for how long, and where it runs. Elapsed times tick in place. Motion stops when the
   system asks for reduced motion.
+  A second strip shows the test infrastructure (when Elkabeer's `.env` sets
+  `TESSALLITE_TEST_INFRA_DIR`); point at a tile for its detail:
+  **deploy machine** shows how full the disk is that holds the Deploy machine's images, whether
+  images are being built and the containers running there; **test stack** shows the stack made
+  with `test-stack up` (up, building and its step, failed and the step, removing, gone or none),
+  the branch and commit it came from, who started it and the smoke check result; **windows
+  excel** shows roshmagicbook (ready, running and the scenario, sign in, offline), the tunnel,
+  codex's session, the installed harness and the last install and run with their results. The
+  Windows machine is asked again when its record is older than ten minutes
+  (`TESSALLITE_WINDOWS_STATUS_SECONDS`), never during a run.
   The board fits the room it has: in a wide side panel it shows each stage's lanes too; in a
   narrow window the stations stack. Drag the bottom-right corner of the board to resize it.
 * **Panel widths**: drag the divider between the team panel and the conversation, or between

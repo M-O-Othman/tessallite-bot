@@ -6,7 +6,7 @@
 //   * each member at work sits on the top edge of the lane token it works on (owner, 20 Nov
 //     2026), its ring in the colour of its work, with a tooltip of who, what and how long;
 //   * the crew (Chief of Staff, Bots, GPT reviewer) stands below the line;
-//   * a status strip on top counts each stage.
+//   * a status strip on top counts each stage; a second strip shows VM 1's test infrastructure.
 // Everything comes from the recorded operations data (/api/operations); nothing is simulated.
 // The side panel shows the line's counts and who is at work, coloured by what each does;
 // the enlarged view, or a wide side panel, shows the whole map.
@@ -161,6 +161,61 @@ function testMachine(queue) {
     + `${queue.waiting.length ? `<small> +${queue.waiting.length} waiting</small>` : ''}</b><span>test machine</span></div>`;
 }
 
+// VM 1's test infrastructure (owner, 21 Nov 2026: "add the deployment, stack testing and windows
+// testing to the fleet board"): one tile each, the detail in its tooltip (test_infra.py)
+function infraTile(kind, value, note, label, tone, tip) {
+  return `<div class="fleet-stat is-infra is-${kind}${tone ? ' tone-' + tone : ''}" title="${esc(tip)}">`
+    + `<b>${esc(value)}${note ? `<small> ${esc(note)}</small>` : ''}</b><span>${esc(label)}</span></div>`;
+}
+const at = (utc) => (utc ? `${clock(utc)} (${duration(since(utc))} ago)` : '');
+
+function deployTile(d) {
+  const running = d.containers.filter(c => !c.name.startsWith('buildx_buildkit_'));
+  const tip = [d.disk_used_pct !== undefined ? `VM 1 disk (Deploy's images): ${d.disk_used_pct}% used, ${d.disk_free_gb} GB free` : '',
+    !d.answered ? 'The Deploy machine did not answer.' : d.building ? 'Building images now.' : 'No image build running.',
+    ...running.map(c => `${c.name}: ${c.status}`)].filter(Boolean).join('\n');
+  const value = d.disk_used_pct !== undefined ? `${d.disk_used_pct}%` : '?';
+  const tone = !d.answered ? 'bad' : d.building ? 'busy' : '';
+  return infraTile('deploy', value, d.building ? 'building' : 'disk', 'deploy machine', tone, tip);
+}
+
+function stackTile(s) {
+  const state = s.state || 'none';
+  const value = { up: 'up', building: 'building', failed: 'failed', removing: 'removing', gone: 'gone', down: 'none', none: 'none' }[state] || state;
+  const tone = state === 'failed' || s.check === 'failed' || s.containers_unhealthy > 0 ? 'bad'
+    : state === 'up' ? 'good' : ['building', 'removing'].includes(state) ? 'busy' : '';
+  const tip = state === 'none' ? 'No test stack has been deployed with test-stack up.' : [
+    s.branch ? `From ${s.branch} ${s.commit || ''}, by ${s.who || '?'}, started ${at(s.started)}` : '',
+    s.step ? `${state === 'failed' ? 'Failed at' : 'Now'}: ${s.step}` : '',
+    s.check ? `Smoke check: ${s.check}` : '',
+    state === 'gone' ? 'Recorded as up, but its containers are gone.' : '',
+    `Containers running: ${s.containers_up}${s.containers_unhealthy ? `, ${s.containers_unhealthy} unhealthy` : ''}`,
+    s.updated ? `Updated ${at(s.updated)}` : ''].filter(Boolean).join('\n');
+  return infraTile('stack', value, state === 'building' ? s.step : s.commit || '', 'test stack', tone, tip);
+}
+
+function windowsTile(w) {
+  const offline = w.link === 'no answer' || (w.tunnel && w.tunnel !== 'Running');
+  const signedOut = w.desktop && w.desktop !== 'signed in';
+  const value = !w.checked ? 'unknown' : w.run_state === 'running' ? 'running' : offline ? 'offline' : signedOut ? 'sign in' : 'ready';
+  const tone = { running: 'busy', offline: 'bad', 'sign in': 'bad', ready: 'good' }[value] || '';
+  const tip = !w.checked ? 'roshmagicbook has not been asked yet (excel-harness status).' : [
+    `roshmagicbook ${w.link === 'answered' ? 'answered' : 'did not answer'} at ${at(w.checked)}`,
+    w.tunnel ? `Tunnel: ${w.tunnel}; codex desktop session: ${w.desktop}; Excel running: ${w.excel}` : '',
+    w.harness ? `Harness: ${w.harness}` : '',
+    w.install_state ? `Last install: ${w.install_state} (${w.install_from || '?'} for ${w.install_for || '?'}, by ${w.install_by || '?'}, ${at(w.install_at)})` : '',
+    w.run_scenario ? `Last run: ${w.run_scenario} ${w.run_state === 'running' ? 'running' : w.run_result || ''} (by ${w.run_by || '?'}, ${at(w.run_at)})` : '',
+  ].filter(Boolean).join('\n');
+  const note = w.run_state === 'running' ? (w.run_scenario || '').replace(/^scenarios\//, '').replace(/\.yaml$/, '')
+    : w.run_result ? `last ${w.run_result}` : '';
+  return infraTile('windows', value, note, 'windows excel', tone, tip);
+}
+
+function infraStrip(infra) {
+  if (!infra) return '';
+  return `<div class="fleet-strip fleet-infra">${deployTile(infra.deploy)}${stackTile(infra.stack)}${windowsTile(infra.windows)}</div>`;
+}
+
 function strip(all, crew, service, size, queue) {
   const n = stage => all.filter(l => l.stage === stage).length;
   const working = crew.filter(m => !m.chief && m.now.working).length;
@@ -188,7 +243,7 @@ export function renderFleet(container, data, chief, options = {}) {
   ].map(m => ({ ...m, now: activity(m, all) }));
   const key = JSON.stringify([size, all.map(l => [l.branch, l.stage, l.waiting, l.since, l.findings]),
     crew.map(m => [m.id, m.now.verb, m.now.branch, m.now.since, m.machine_reachable]), data.service?.mode,
-    data.test_queue]);
+    data.test_queue, data.test_infra]);
   if (drawn.get(container)?.key === key) return;
 
   // members at work in the order of their stations; the resting ones last
@@ -197,6 +252,7 @@ export function renderFleet(container, data, chief, options = {}) {
   const resting = crew.filter(m => !m.now.working);
   const shown = size === 'large' ? [crew[0], ...atWork, ...resting] : [crew[0], ...atWork];
   container.innerHTML = `<div class="fleet fleet-${size}">${strip(all, crew, data.service, size, data.test_queue)}
+    ${infraStrip(data.test_infra)}
     <div class="fleet-map">${stations(all, crew)}
       <div class="fleet-crew">${shown.map(m => crewMember(m, m.now)).join('')}</div>
       ${size === 'small' && resting.length ? `<div class="fleet-bench"><span>Idle</span>${resting.map(m =>

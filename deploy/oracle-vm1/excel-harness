@@ -14,6 +14,7 @@
 # Excel reaches the stack on the Deploy machine through the same tunnel (gateway deploy:8080 as
 # https://localhost:18080), so the stack is one deployed with /shared/bin/test-stack up.
 # A run holds one test-queue slot while it uses the stack.
+# Each call is recorded for the fleet board with infra-note (link, session, harness, last run).
 set -euo pipefail
 
 KEY="${EXCEL_HARNESS_KEY:-/root/.ssh/id_roshmagicbook}"
@@ -24,6 +25,7 @@ link() {
   ssh -p "$PORT" -i "$KEY" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KNOWN" \
     -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 codex@127.0.0.1 "$@"
 }
+note() { "$here/infra-note" windows "$@" || true; }
 usage() { echo "usage: excel-harness status | install <tenant> <project> <model> | run scenarios/<name>.yaml" >&2; exit 2; }
 
 [ -r "$KEY" ] || { echo "excel-harness: no link key here ($KEY); Excel jobs run on the machine with windows-excel" >&2; exit 2; }
@@ -31,19 +33,38 @@ usage() { echo "usage: excel-harness status | install <tenant> <project> <model>
 case "$1" in
   status)
     [ $# -eq 1 ] || usage
-    link status ;;
+    now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    if out="$(link status)"; then
+      printf '%s\n' "$out"
+      field() { printf '%s\n' "$out" | tr -d '\r' | sed -n "s/^$1: //p" | head -1; }
+      note link=answered checked="$now" tunnel="$(field tunnel)" desktop="$(field 'desktop session')" \
+        excel="$(field 'excel running')" harness="$(field harness)"
+    else
+      code=$?
+      note link="no answer" checked="$now"
+      exit "$code"
+    fi ;;
   install)
     [ $# -eq 4 ] || usage
     root="$(git rev-parse --show-toplevel)"
     out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
     zip="$(bash "$root/tessallite/tests/excel-xmla/build-portable.sh" --output-dir "$out" \
       --ca-bundle /shared/test-stack-certs/tessallite-local-ca.crt | tail -1)"
-    base64 -w0 "$zip" | link install "$2" "$3" "$4" ;;
+    from="$(git rev-parse --abbrev-ref HEAD) $(git rev-parse --short HEAD)"
+    note install_state=installing install_from="$from" install_for="$2/$3/$4" install_by="$(hostname)" \
+      install_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    if base64 -w0 "$zip" | link install "$2" "$3" "$4"; then note install_state=installed harness="$from for $2/$3/$4"
+    else code=$?; note install_state="failed ($code)"; exit "$code"; fi ;;
   run)
     [ $# -eq 2 ] || usage
+    note run_state=running run_scenario="$2" run_by="$(hostname)" run_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" run_result=
+    code=0
     "$here/test-slot" narrow --label "excel ${2#scenarios/}" -- \
       ssh -p "$PORT" -i "$KEY" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KNOWN" \
         -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 \
-        -o ServerAliveInterval=60 codex@127.0.0.1 run "$2" ;;
+        -o ServerAliveInterval=60 codex@127.0.0.1 run "$2" || code=$?
+    note run_state=idle run_result="$([ "$code" -eq 0 ] && echo passed || echo "failed ($code)")" \
+      run_ended="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    exit "$code" ;;
   *) usage ;;
 esac
