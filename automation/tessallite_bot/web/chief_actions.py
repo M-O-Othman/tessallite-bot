@@ -393,7 +393,7 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
 
 
 def _change_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
-    """The owner described a change for a branch waiting at its merge: confirm before a fixer gets it."""
+    """The owner described a change for a branch waiting at its merge: a fixer gets it."""
     branch, change = str(action.get("branch") or "").strip(), str(action.get("change") or "").strip()
     waiting = {w["branch"]: w for w in merge_owner.waiting(coordinator, project)}
     if branch not in waiting or not change:
@@ -401,18 +401,13 @@ def _change_card(coordinator: "Coordinator", project: str | None, action: dict[s
         say(coordinator, project, "chief", f"No branch I know of waits for a change with that name (waiting: {names}). "
              "Tell me the branch and the change.")
         return
-    say(coordinator, project, "decision",
-         f"Send **{branch}** back to a fixer with this change, instead of choosing a side?\n\n> {change[:1500]}",
-         decision={"options": [
-             {"id": "yes", "label": "Send it", "action": {"type": "branch_change", "run_id": waiting[branch]["run_id"],
-                                                         "change": change[:4000]}},
-             {"id": "no", "label": "Not now", "action": {"type": "none"}},
-         ]}, details={"branch": branch})
+    _relay(coordinator, project, f"Sent to a fixer for **{branch}**, instead of choosing a side:", change,
+           {"type": "branch_change", "run_id": waiting[branch]["run_id"], "change": change[:4000]})
 
 
 def _reconcile_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
-    """The owner decided how a paused merge goes on, in their own words: confirm, then the merge
-    resumes and follows the decision (owner, 30 Oct)."""
+    """The owner decided how a paused merge goes on, in their own words: the merge resumes and
+    follows the decision (owner, 30 Oct)."""
     branch, guidance = str(action.get("branch") or "").strip(), str(action.get("guidance") or "").strip()
     waiting = {w["branch"]: w for w in merge_owner.waiting(coordinator, project)}
     if branch not in waiting or not guidance:
@@ -420,18 +415,12 @@ def _reconcile_card(coordinator: "Coordinator", project: str | None, action: dic
         say(coordinator, project, "chief", f"No merge I know of waits for a decision with that name (waiting: {names}). "
              "Tell me the branch and what the merge should do.")
         return
-    say(coordinator, project, "decision",
-         f"Resume the merge of **{branch}** with your decision?\n\n> {guidance[:1500]}",
-         decision={"options": [
-             {"id": "yes", "label": "Resume the merge", "action": {"type": "merge_reconcile",
-                                                                  "run_id": waiting[branch]["run_id"],
-                                                                  "guidance": guidance[:4000]}},
-             {"id": "no", "label": "Not now", "action": {"type": "none"}},
-         ]}, details={"branch": branch})
+    _relay(coordinator, project, f"The merge of **{branch}** resumes with your decision:", guidance,
+           {"type": "merge_reconcile", "run_id": waiting[branch]["run_id"], "guidance": guidance[:4000]})
 
 
 def _fixer_answer_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
-    """The owner answered a Bot's waiting question in their own words: confirm before it goes."""
+    """The owner answered a Bot's waiting question in their own words: it goes to the Bot."""
     branch, answer = str(action.get("branch") or "").strip(), str(action.get("answer") or "").strip()
     waiting = {w["branch"]: w for w in loop_questions.waiting(coordinator, project)}
     if branch not in waiting or not answer:
@@ -439,13 +428,19 @@ def _fixer_answer_card(coordinator: "Coordinator", project: str | None, action: 
         say(coordinator, project, "chief", f"No Bot's question waits on a branch with that name (waiting: {names}). "
              "Tell me the branch and your answer.")
         return
-    say(coordinator, project, "decision",
-         f"Send this answer to the Bot on **{branch}**?\n\n> {answer[:3000].replace(chr(10), chr(10) + '> ')}",
-         decision={"options": [
-             {"id": "yes", "label": "Send it", "action": {"type": "answer_fixer", "run_id": waiting[branch]["run_id"],
-                                                         "answer": answer[:4000]}},
-             {"id": "no", "label": "Not now", "action": {"type": "none"}},
-         ]}, details={"branch": branch})
+    _relay(coordinator, project, f"Sent your answer to the Bot on **{branch}**:", answer,
+           {"type": "answer_fixer", "run_id": waiting[branch]["run_id"], "answer": answer[:4000], "relayed": True})
+
+
+def _relay(coordinator: "Coordinator", project: str | None, said: str, words: str, action: dict[str, Any]) -> None:
+    """The owner's own words go where they were meant at once, quoted back (owner, 21 Nov 2026: a
+    card asking to send the owner's answer to the Bot "is a waste of time")."""
+    try:
+        carry_out(coordinator, project, action)
+    except (ConfigError, ValueError, RuntimeError) as exc:
+        say(coordinator, project, "chief", f"I could not pass that on: {exc}.")
+        return
+    say(coordinator, project, "chief", f"{said}\n\n> {words[:3000].replace(chr(10), chr(10) + '> ')}")
 
 
 def _held_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
@@ -568,6 +563,8 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
     elif kind == "answer_fixer":
         # the owner's answer to a fixer's question: the waiting run continues with it
         run = loop_questions.owner_answer(coordinator, int(action["run_id"]), str(action["answer"]))
+        if action.get("relayed"):
+            return   # written in the chat: the Chief is already replying to it
         say(coordinator, project, "chief",
              f"Thank you. **{run['subject']}** continues with your answer on its next fix.")
         # the answer may ask for more than the fixer can do (a role, a model): the Chief reads it too

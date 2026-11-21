@@ -237,9 +237,7 @@ class TestDeepConflicts(LoopCase):
         self.assertIn("Describe it", said)
         chief_actions.apply(self.coordinator, "default", [{"type": "request_branch_change", "branch": "task-a",
                                                           "change": "Round half up."}], "round half up on task-a")
-        confirm = self.cards()[-1]["decision"]["options"][0]["action"]
-        self.assertEqual(confirm["type"], "branch_change")
-        chief_actions.carry_out(self.coordinator, "default", confirm)
+        self.assertIn("> Round half up.", test_loop.conversation_entries(self.coordinator)[-1]["text"])
         run = scenario_runs.get(self.coordinator, self.run["id"])
         self.assertEqual((run["state"], run["event"], run["context"]["owner_change"]), ("QUEUED", "fix", "Round half up."))
 
@@ -251,9 +249,6 @@ class TestDeepConflicts(LoopCase):
         chief_actions.apply(self.coordinator, "default", [{
             "type": "reconcile_merge", "branch": "task-a",
             "guidance": "Use integration-work's statistics source; keep the rounding rule."}], "use integration's stats")
-        confirm = self.cards()[-1]["decision"]["options"][0]["action"]
-        self.assertEqual(confirm["type"], "merge_reconcile")
-        chief_actions.carry_out(self.coordinator, "default", confirm)
         contexts = []
         merge = fake.merge
         fake.merge = lambda coordinator, task: contexts.append(dict(task["context"])) or merge(coordinator, task)
@@ -341,7 +336,10 @@ class TestQueueFairness(LoopCase):
             self.coordinator.db.execute("UPDATE scenario_runs SET updated_utc = '2026-01-01T00:00:00+00:00' "
                                         "WHERE id = ?", (old["id"],))
             self.coordinator.db.commit()
-        cycles = lambda context: int(context.get("cycles", 0))
+
+        def cycles(context):
+            return int(context.get("cycles", 0))
+
         first = scenario_runs.claim(self.coordinator, "review", priority=cycles, max_wait_seconds=90 * 60)
         self.assertEqual(first["branch"], "new-branch")
         scenario_runs.release(self.coordinator, first["run_id"], first["claim_token"], "test")

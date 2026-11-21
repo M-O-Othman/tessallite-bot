@@ -110,15 +110,18 @@ class TestFixerQuestions(QuestionCase):
             written["options"] = written["options"][:1]   # a choice left off: the software's own card
             self.assertIsNone(loop_questions.plain_card(self.coordinator, "default", "demo", "x", options))
 
-    def test_the_owners_own_words_reach_the_fixer_after_they_confirm_them(self):
+    def test_the_owners_own_words_reach_the_fixer_at_once_and_are_quoted_back(self):
+        """Owner, 21 Nov 2026: asking to send the owner's answer to the Bot "is a waste of time"."""
         self.answer({"answer": "", "options": ["A", "B"], "reason": "No rule covers it.", "needs_owner": True})
-        chief_actions.apply(self.coordinator, "default", [{"type": "answer_fixer_question", "branch": "demo",
-                                                           "answer": "Union the candidates up to the row limit."}],
-                            "union them")
-        card = [e for e in conversation.entries(self.coordinator.db, "default") if e["kind"] == "decision"][-1]
-        self.assertIn("Union the candidates", card["text"])
-        with mock.patch("tessallite_bot.web.chief_front.respond"):
-            chief_actions.carry_out(self.coordinator, "default", card["decision"]["options"][0]["action"])
+        cards = len([e for e in conversation.entries(self.coordinator.db, "default") if e["kind"] == "decision"])
+        with mock.patch("tessallite_bot.web.chief_front.respond") as again:
+            chief_actions.apply(self.coordinator, "default", [{"type": "answer_fixer_question", "branch": "demo",
+                                                               "answer": "Union the candidates up to the row limit."}],
+                                "union them")
+        entries = conversation.entries(self.coordinator.db, "default")
+        self.assertEqual(len([e for e in entries if e["kind"] == "decision"]), cards, "no confirmation card")
+        self.assertIn("> Union the candidates", entries[-1]["text"])
+        again.assert_not_called()   # the Chief is already replying to the owner's message
         run = scenario_runs.get(self.coordinator, self.task["run_id"])
         self.assertEqual((run["state"], run["context"]["fixer_answer"]["answer"]),
                          ("QUEUED", "Union the candidates up to the row limit."))

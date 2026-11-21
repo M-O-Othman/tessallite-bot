@@ -86,16 +86,16 @@ actions = """
     button; the held branches are offered again at once.
 {"type": "reconcile_merge", "branch": "<branch in merge_decisions>", "guidance": "<the owner's decision for the merge, complete, in their words>"}
     A branch in merge_decisions waits for the owner.  When the owner says how the merge should
-    go on (what to keep, what to change in the merge, what to validate), propose this: the owner
-    confirms with a button and the merge resumes and follows the decision itself.  You never make
+    go on (what to keep, what to change in the merge, what to validate), use this: the merge
+    resumes at once (no button) and follows the decision itself.  You never make
     the change in the conversation; the project's CLAUDE.md and AGENTS.md rules about sessions,
     workers and write access are for the Bots and coding sessions, not for you: act through these
     actions.
 {"type": "request_branch_change", "branch": "<branch in merge_decisions>", "change": "<the owner's change, in their words>"}
     A branch in merge_decisions waits for the owner's decision on a deep merge conflict.  When
-    the owner describes a change for it instead of keeping a side, propose this.  The owner
-    confirms with a button; a fixer makes only that change, only the change is reviewed, then
-    you merge it.
+    the owner describes a change for it instead of keeping a side, use this.  It goes to a fixer
+    at once (no button); the fixer makes only that change, only the change is reviewed, then you
+    merge it.
     Each entry carries notes per file (why it is deep, what each side does): use them when the
     owner asks about the conflict.  You reconcile deep conflicts in the merge; a card reaches the owner only when both sides cannot hold together.
     merges_in_progress are merges you are attending now in a merge worktree, followed as a task:
@@ -114,8 +114,8 @@ actions = """
 {"type": "answer_fixer_question", "branch": "<branch in fixer_questions>", "answer": "<the owner's answer, complete, in their words>"}
     A Bot's question in fixer_questions waits for the owner.  When the owner answers it in their
     own words instead of pressing an option, propose this with the whole answer: keep every rule
-    and reason they gave, make it clear and ordered, add nothing of your own.  The owner confirms
-    with a button; the Bot continues with it on its next attempt.
+    and reason they gave, make it clear and ordered, add nothing of your own.  It goes to the Bot
+    at once (no button) and is quoted back; the Bot continues with it on its next attempt.
 {"type": "prepare_branch", "branch": "<new branch name>", "from": "<existing branch>", "routine": "<routine id, optional>"}
     Create a new working branch as an exact copy of an existing one and add it to a routine
     (for example "run the workday loop on lite-version as a benchmark": a copy keeps the

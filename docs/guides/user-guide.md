@@ -482,8 +482,8 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
   history. When the Chief cannot write it, the earlier card is shown (`[owner_card]` and
   `owner_card_writer` in `data/loop_prompts.toml`).
 - A merge waiting for you can also be decided in the chat in your own words ("for group 34, use
-  integration-work's statistics source and keep the rest"). The Chief offers a card, "Resume the
-  merge"; the merge resumes and follows your decision in its own worktree (owner, 30 Oct). When a check fails, the Chief gets the problem
+  integration-work's statistics source and keep the rest"). The merge resumes at once (no
+  confirmation card), and the Chief quotes your decision back; the merge follows it in its own worktree (owner, 30 Oct). When a check fails, the Chief gets the problem
   back in the same worktree and fixes it (up to `merge_repair_rounds`, default 2). What is left
   after that reaches you without blocking the work (owner, 29 Oct): a judgement call (a file
   changed beyond the conflicts, tests that did not all pass, a file that differs from the side
@@ -710,7 +710,8 @@ progress appears in it as short event lines.
 * **A fixer's question**: your answer goes to the fixer, and the Chief of Staff reads it too.
   When it asks for something the fixer cannot do (a role, a model, a routine switch), the
   Chief offers that change as a card. You can also answer in your own words instead of
-  pressing an option: the Chief puts your whole answer on a card, and "Send it" passes it on.
+  pressing an option: the Chief passes your whole answer on at once and quotes back what it
+  sent (no confirmation card; owner, 21 Nov 2026).
 
 **Chat history.** **Chat history** (top right of the conversation) archives old messages:
 everything before a date, or everything up to now. Telling the Chief of Staff "clear chat" (or
