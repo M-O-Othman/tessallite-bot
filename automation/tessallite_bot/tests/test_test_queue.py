@@ -108,6 +108,27 @@ class TestQueue(unittest.TestCase):
         (self.dir / "go-2").touch()
         self.assertEqual(waiting.wait(10), 0)
 
+    def test_copies_of_one_folder_to_cleo_take_turns(self):
+        """Parallel runs from one checkout must not copy its git folder at the same time (21 Nov 2026)."""
+        fake = self.dir / "bin"
+        fake.mkdir()
+        (fake / "docker").write_text("#!/bin/sh\nexit 0\n")
+        # the fake copy fails when another copy is in progress, as two real rsyncs into one place do
+        (fake / "rsync").write_text(f"#!/bin/sh\nmkdir {self.dir}/copying 2>/dev/null || exit 23\n"
+                                    f"sleep 0.3; rmdir {self.dir}/copying; exit 0\n")
+        for tool in ("docker", "rsync"):
+            (fake / tool).chmod(0o755)
+        sock = socket.socket(socket.AF_UNIX)
+        sock.bind(str(self.dir / "cleo.sock"))
+        self.addCleanup(sock.close)
+        env = {**self.env, "TEST_SLOTS": "3", "TESSALLITE_CLEO_DOCKER": str(self.dir / "cleo.sock"),
+               "PATH": f"{fake}:{os.environ['PATH']}"}
+        work = self.dir / "work"
+        work.mkdir()
+        runs = [subprocess.Popen(["bash", str(SCRIPT), "narrow", "--", "bash", "-c", "echo $TESSALLITE_TEST_MACHINE"],
+                                 env=env, cwd=work, stdout=subprocess.PIPE, text=True) for _ in range(3)]
+        self.assertEqual([r.communicate(timeout=30)[0].strip() for r in runs], ["cleo"] * 3)
+
     def test_no_queue_is_shown_where_none_is_configured(self):
         os.environ.pop("TESSALLITE_TEST_QUEUE_DIR", None)
         self.assertIsNone(test_queue.status())

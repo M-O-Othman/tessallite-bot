@@ -61,12 +61,26 @@ cleo_up() {
   [ "${TEST_SLOT_TARGET:-auto}" != deploy ] && [ -S "$CLEO_SOCK" ] \
     && timeout 15 env DOCKER_HOST="unix://$CLEO_SOCK" docker exec "$CLEO_SYNC" true >/dev/null 2>&1
 }
+# Copies of one folder take turns: parallel runs from one checkout copy the same git folder, and
+# two copies into one place remove each other's temporary files. A file that vanishes while it is
+# copied (git rewrites its packs) is not a failure (rsync exit 24).
+copy() {   # copy DIR rsync-args...: run rsync for DIR under DIR's copy lock
+  local dir="$1" rc; shift
+  mkdir -p "$QDIR/cleo"
+  (
+    exec 6>"$QDIR/cleo/copy-$(printf '%s' "$dir" | md5sum | cut -c1-16).lock"
+    flock 6
+    rsync "$@"; rc=$?
+    [ "$rc" = 24 ] && rc=0
+    exit "$rc"
+  )
+}
 to_cleo() {   # to_cleo DIR: mirror DIR to the same path on cleo
   timeout 60 env DOCKER_HOST="unix://$CLEO_SOCK" docker exec "$CLEO_SYNC" mkdir -p "$1" &&
-    rsync -a --delete --blocking-io "${EXCLUDES[@]}" -e "$RSH" "$1/" "$CLEO_SYNC:$1/"
+    copy "$1" -a --delete --blocking-io "${EXCLUDES[@]}" -e "$RSH" "$1/" "$CLEO_SYNC:$1/"
 }
 from_cleo() {   # from_cleo DIR: bring back what the run changed; never older or deleted files
-  rsync -a --update --blocking-io "${EXCLUDES[@]}" -e "$RSH" "$CLEO_SYNC:$1/" "$1/"
+  copy "$1" -a --update --blocking-io "${EXCLUDES[@]}" -e "$RSH" "$CLEO_SYNC:$1/" "$1/"
 }
 
 # the gate keeps the order: a full run holds it until it ends, so nothing overtakes it
