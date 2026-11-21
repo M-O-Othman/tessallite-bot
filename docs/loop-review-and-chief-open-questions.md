@@ -1,6 +1,6 @@
 # Loop review scope and Chief of Staff decisions: open questions
 
-Status: Q1 to Q7 answered (owner, 21 Nov 2026); Q8 open.
+Status: Q1 to Q8 answered (owner, 21 Nov 2026); Q9 open.
 Raised 21 Nov 2026 from the owner's two concerns:
 
 1. "the GPT command seems to be configured too narrow to look at the change and the issues that
@@ -200,6 +200,46 @@ Options:
 Before relying on stack deploys on VM1, the memory and CPU a full stack needs beside the
 fixers' tests should be measured once.
 
+Answer (owner, 21 Nov 2026): "Q8A".
+
+## Q9. A Windows machine for Excel and Power BI tests (owner, 21 Nov 2026)
+
+"the limit is we do not have a windows machine for excel, windows and powerBI tests accessible
+from the bots, can we configure roshmagicbook to be that machine?"
+
+What is known:
+
+- roshmagicbook has real Excel, the Tessallite local CA certificate and the Excel harness
+  (`D:\tessallite-excel-harness\excel-xmla`, driven by a scheduled task, because Excel needs a
+  logged-in desktop session). It is reached by SSH as `rasha` from the Linux dev PC on the home
+  network or the phone hotspot.
+- VM1 is in Oracle's cloud and cannot connect into the home network. On 21 Nov it did not
+  answer from the dev PC either (off, asleep or on another network), so whether Power BI
+  Desktop is installed is not known.
+- Excel must reach the stack under test: for a Bot's branch, the stack on VM1's Deploy machine.
+
+Yes, it can be that machine, with these parts (recommended):
+
+1. **Reach without new software:** roshmagicbook opens an outbound SSH tunnel to VM1 at sign-in
+   (Windows' own OpenSSH, a scheduled task that reconnects). It carries VM1's calls to the
+   harness one way and Excel's and Power BI's connection to the stack on VM1 the other way.
+2. **Its own Windows account for tests**, not `rasha`: the Bots run as root on VM1, so whatever
+   the tunnel reaches, every Bot can reach. A dedicated account limited to the harness folder
+   keeps the personal files out of reach.
+3. **In the bot:** roshmagicbook becomes a machine with the capabilities `windows-excel` and
+   `powerbi` and one job at a time, so the coordinator's existing queue (Q8 A) gives the Bots
+   turns. A Linux-side job drives the harness over the tunnel and collects its log.
+4. **Availability:** signed in to that account, not sleeping, and not in use by a person while
+   a run is on (a run closes Excel). When it is off, Excel and Power BI checks stay deferred,
+   as today, and the board says so.
+
+Owner decisions:
+
+- (a) Use roshmagicbook as an always-on test machine on those terms, or only at set hours.
+- (b) A dedicated Windows test account (recommended) or the existing `rasha` account.
+- (c) Install Power BI Desktop on it if it is missing.
+
 ## What is blocked
 
-Nothing. Step 2 (Q3 to Q5) is next; Q8 waits for the owner.
+Step 2 (Q3 to Q5) is next and does not wait. The Windows test machine waits for Q9 and for
+roshmagicbook to be switched on and reachable.
