@@ -23,7 +23,6 @@ usage() { echo "usage: test-stack up|seed|check|down   (from a tessallite checko
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "test-stack: run it from a tessallite checkout" >&2; exit 2; }
 [ -f "$root/deploy/fast-rebuild-deploy/fast-deploy.sh" ] || { echo "test-stack: $root is not a tessallite checkout" >&2; exit 2; }
 cd "$root"
-label="stack $(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo checkout)"
 slot() { "$here/test-slot" "$1" --label "$label: $2" -- "${@:3}"; }
 note() { "$here/infra-note" stack "$@" || true; }
 # the branch, or for a detached checkout the remote branch it sits on (origin/main)
@@ -48,6 +47,8 @@ check() {
   slot narrow "smoke check" python3 deploy/fast-rebuild-deploy/smoke_check.py --env-file tessallite/.env
 }
 
+label="stack $(where)"   # the queue's label: "stack origin/main" for a detached checkout
+
 # the step that failed stays on the board as "failed at <step>"
 step() {   # step STATE STEP -- command...
   note state="$1" step="$2"
@@ -57,7 +58,7 @@ step() {   # step STATE STEP -- command...
 case "$1" in
   up)
     write_env; export_settings
-    note state=building step=deploy check= branch="$(where)" commit="$(git rev-parse --short HEAD)" \
+    note state=building step=deploy check= branch="${label#stack }" commit="$(git rev-parse --short HEAD)" \
       who="$(hostname)" started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     step building deploy -- slot full deploy bash deploy/fast-rebuild-deploy/fast-deploy.sh --skip-smoke-check
     step building "demo tenant" -- seed
