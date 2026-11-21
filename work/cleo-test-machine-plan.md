@@ -1,0 +1,38 @@
+# cleo as the Bots' test machine
+
+Status: in progress. Owner request, 21 Nov 2026: "this is very un productive, setup cleo to be the
+test machine"; "nothing useful in cleo now". Decisions: Q10 in
+`docs/loop-review-and-chief-open-questions.md` (dedicated account tessbot with rootless Docker and
+a home-network block; tests and stacks move; Excel reaches cleo's stack through VM 1).
+
+## Why
+
+VM 1 has two CPUs for Elkabeer, the Bots, the GPT reviewer's browser and the Deploy machine, and
+cannot be resized. Tests and stack builds queue for CPU (run queue 4 to 15). cleo: 8 threads,
+7 GB, 96 GB free on `/work`, x86-64, idle.
+
+## How
+
+The Bots already send every heavy run through `/shared/bin/test-slot`, and their Docker calls go
+to a Docker context. The change stays there: test-slot mirrors the job's folders to the same
+path on cleo, runs the command with Docker pointed at cleo's rootless Docker, and copies the
+results back. Bots change nothing.
+
+## Roster
+
+| Lane | Status | Acceptance | Dependency | Verification |
+|---|---|---|---|---|
+| C1 owner setup on cleo | TODO (owner runs `deploy/cleo/setup-cleo.sh`) | account tessbot, /shared, firewall table loaded, no sleep | owner's sudo | `nft list table inet tessbot`; tessbot cannot reach 192.168.1.x |
+| C2 rootless Docker for tessbot | TODO | `docker info` as tessbot shows rootless; runs across reboots | C1 | `docker run --rm hello-world` as tessbot |
+| C3 tunnel cleo to VM 1 | TODO | outbound SSH from tessbot with a forward-only key; Docker socket and cleo's SSH reachable from the Bots; reconnects | C2 | `docker --context cleo info` from Jonny |
+| C4 test-slot runs on cleo | TODO | narrow and full runs execute on cleo with the job's folders mirrored and results copied back; VM 1 fallback when cleo is down; board shows where it ran | C3 | one narrow and one full run from a Bot |
+| C5 test-stack on cleo | TODO | `test-stack up/seed/check/down` on cleo; cert key readable inside rootless Docker | C3 | smoke check 10/10 on cleo |
+| C6 Excel to cleo's stack | TODO | roshmagicbook's link reaches cleo's gateway through VM 1 | C5 | `excel-harness run scenarios/03-pivot-basic.yaml` against cleo |
+| C7 docs | TODO | VM 1 README, cleo README, user guide | C4-C6 | read-through |
+
+Deploy machine on VM 1 stays for arm64 checks (Bug-15141).
+
+## Test record
+
+- `bash -n deploy/cleo/setup-cleo.sh`: pass.
+- Firewall table loaded in a throwaway network namespace on cleo (`unshare -rn nft -f`): pass.

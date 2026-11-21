@@ -269,3 +269,34 @@ Plan and record: `work/chief-case-file-plan.md`. Two implementation choices with
 
 Q8 is live (test queue, 21 Nov 2026). The Windows machine (Q9) waits for the owner to sign in to
 roshmagicbook as codex; its wiring is in `work/chief-case-file-plan.md`.
+
+## Q10. cleo as the test machine (owner, 21 Nov 2026)
+
+"this is very un productive, setup cleo to be the test machine"; "nothing useful in cleo now".
+
+What is known (checked 21 Nov 2026): VM 1 has two CPUs for Elkabeer, the Bots, the GPT
+reviewer's browser and the Deploy machine, and cannot be resized; tests wait for CPU. cleo is
+on the home network (192.168.1.188), Debian 13, Intel i7-8550U with 8 threads, 7 GB memory,
+96 GB free on `/work`, Docker 29.8 with rootless support, idle, x86-64.
+
+How it can work:
+
+1. **Reach:** cleo keeps an outbound SSH tunnel to VM 1 (as roshmagicbook does); VM 1 cannot
+   connect into the home network.
+2. **One change point:** every heavy test already runs through `/shared/bin/test-slot`. It
+   copies the job's folder to the same path on cleo (rsync over the tunnel), runs the command
+   there and copies the results back. `test-stack` runs the same way. Bots change nothing.
+3. **Containment (open):** whatever runs Docker can be root on that machine, and the tests are
+   Bot-written code. A dedicated account with rootless Docker (no root on cleo) and a firewall
+   rule that blocks that account from the home network keeps cleo's owner files and the other
+   devices out of reach; the internet and the tunnel stay open.
+4. **Capacity:** 8 threads but 7 GB memory: two test slots, or one stack and one slot.
+5. **Excel (open):** roshmagicbook reaches a stack on cleo either over the tunnel through VM 1
+   (no change to its containment) or directly on the home network (codex would need an
+   exception for cleo's gateway port).
+6. **arm64:** cleo is x86-64; VM 1's Deploy machine stays for arm64 checks (Bug-15141).
+
+Owner's answers, 21 Nov 2026: containment "Dedicated account" (tessbot, rootless Docker, home
+network blocked for that account); scope "Tests and stacks" (VM 1's Deploy machine stays for
+arm64 checks only); Excel "Through VM 1" (no change to codex's containment).
+
