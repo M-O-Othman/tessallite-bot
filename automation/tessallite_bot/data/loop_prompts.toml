@@ -539,7 +539,8 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
    write new tests to prove it is correct.  When the feature you tested can practically regress
    even after your change is applied, add the leanest and fastest form of that test to the
    permanent suite; otherwise keep it out, and never add a ceremonial test.  When your change is
-   expected to affect other areas, run the full test suite or the project's full gate as well.
+   expected to affect other areas, say so in your final message: do not run the full test suite
+   or the project's full gate, the Chief of Staff runs it once at the merge (owner, 21 Nov 2026).
    Say in your final message the exact commands you ran and how they ended.
 5. Commit with a clear message, then push: git push origin {branch}
    Never force-push.  Never commit to, merge into or push any other branch.
@@ -602,7 +603,8 @@ You are {bot}, working on the new branch {branch} of repository {repository}, ma
    write new tests to prove it is correct.  When the feature you tested can practically regress
    even after your change is applied, add the leanest and fastest form of that test to the
    permanent suite; otherwise keep it out, and never add a ceremonial test.  When your change is
-   expected to affect other areas, run the full test suite or the project's full gate as well.
+   expected to affect other areas, say so in your final message: do not run the full test suite
+   or the project's full gate, the Chief of Staff runs it once at the merge (owner, 21 Nov 2026).
    Say in your final message the exact commands you ran and how they ended.
 4. Commit with a clear message, then push: git push origin {branch}
    Never force-push.  Never commit to, merge into or push any other branch.
@@ -639,7 +641,8 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
    write new tests to prove it is correct.  When the feature you tested can practically regress
    even after your change is applied, add the leanest and fastest form of that test to the
    permanent suite; otherwise keep it out, and never add a ceremonial test.  When your change is
-   expected to affect other areas, run the full test suite or the project's full gate as well.
+   expected to affect other areas, say so in your final message: do not run the full test suite
+   or the project's full gate, the Chief of Staff runs it once at the merge (owner, 21 Nov 2026).
    Say in your final message the exact commands you ran and how they ended.
 4. Commit with a clear message, then push: git push origin {branch}
    Never force-push.  Never commit to, merge into or push any other branch.

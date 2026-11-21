@@ -7,6 +7,11 @@
 - Cause not yet traced: a test starts a Chief reply thread and does not wait for it before its
   tearDown closes the database. Not caused by the merged-branch delete (3f0aac3), which does
   not touch the chat.
+- 2026-11-21: one run of `pytest tessallite_bot/tests -k "prompt or loop or chief"` (after the
+  fixer test-rule change in `data/loop_prompts.toml`) ended 1 failed, 115 passed; four reruns
+  of the same set passed 116. The failing test's name was not captured. The set includes the
+  four files above, so this thread is the likely cause; the next intermittent failure must be
+  run with `-rf` to name it.
 ## FIXED (2026-11-20): an empty outlined oval in the top bar when nothing drains
 
 - Found while moving the theme switch to the header: the top bar showed an empty gold-outlined
