@@ -41,7 +41,7 @@ class TestDrain(ServiceCase):
         self.assertEqual([k for k in self._kinds() if k.startswith("service_")],
                          ["service_drain", "service_resumed"])
 
-    def test_a_restart_waits_for_running_work_then_is_recorded_once(self):
+    def test_a_restart_waits_for_steps_in_the_service_not_for_jobs_then_is_recorded_once(self):
         loop = loop_driver.LoopDriver(self.coordinator)
         service_state.apply(self.coordinator, "drain", "restart", by="test")
         loop._inflight[1] = {"scenario": "loop"}          # a routine step still under way
@@ -51,6 +51,13 @@ class TestDrain(ServiceCase):
         # a step whose job has not started: the drain holds the job, so waiting for it would never
         # end; the step is taken up again after the restart (LoopDriver._recover)
         loop._inflight[1] = {"scenario": "loop", "plan_id": "P-9"}
+        # a job running on a machine does not hold the restart: it outlives it (owner, 21 Nov 2026)
+        self.coordinator.db.execute(
+            "INSERT INTO plans (id, revision, raw_plan_path, state, created_utc) VALUES ('P-R', 1, 'x', 'RUNNING', 'now')")
+        self.coordinator.db.execute(
+            "INSERT INTO jobs (id, plan_id, machine, agent, branch, mode, depends_on_json, state) "
+            "VALUES ('P-R:J1', 'P-R', 'localtest', 'fakeagent', 'b', 'code', '[]', 'RUNNING')")
+        self.coordinator.db.commit()
         self.assertTrue(service_state.ready_to_restart(self.coordinator, loop))
         self.assertIsNone(service_state.drain_mode(self.config), "the request is fulfilled")
         self.assertFalse(service_state.ready_to_restart(self.coordinator, loop))

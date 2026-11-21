@@ -3,7 +3,10 @@
 ``drain`` asks the running service to start nothing new (no job is dispatched, no routine step
 starts) while the work already running finishes and is collected.  Then:
 
-* ``restart``: once nothing runs, the web service exits with ``RESTART_STATUS``; its supervisor
+* ``restart``: once no routine step runs in the service (a merge, a decision, reading a result),
+  the web service exits with ``RESTART_STATUS``; jobs on the machines run on (they are detached
+  from the service and collected after it starts again), so the restart does not wait for them
+  (owner, 21 Nov 2026: a restart never waits behind long jobs).  Its supervisor
   (systemd ``Restart=on-failure``, or the container's entry loop) starts it again, with the code
   now in the checkout.  The request is cleared on that exit, and at start in case the service
   was stopped some other way.
@@ -138,10 +141,11 @@ def work_in_progress(coordinator: "Coordinator", loop: Any) -> dict[str, int]:
 
 
 def ready_to_restart(coordinator: "Coordinator", loop: Any) -> bool:
-    """A restart was asked and nothing runs any more: record it and say so."""
+    """A restart was asked and no step in this service runs any more: record it and say so.
+    Running jobs do not count: they outlive the restart and are collected after it."""
     if drain_mode(coordinator.config) != "restart":
         return False
-    if any(work_in_progress(coordinator, loop).values()):
+    if work_in_progress(coordinator, loop)["steps"]:
         return False
     _restarted(coordinator.config)
     with coordinator._lock:

@@ -193,7 +193,7 @@ of Staff to restart or pause the team.
 ```bash
 BOT='set -a; . /root/.config/tessallite-bot/.env; set +a; cd /root/tessallite-bot/automation; /root/.venvs/tessallite-bot/bin/python -m tessallite_bot'
 $VM "sudo docker exec Elkabeer bash -c '$BOT service status'"            # drain state, running and checkout code, jobs running
-$VM "sudo docker exec Elkabeer bash -c '$BOT service drain --restart'"   # finish running work, then restart
+$VM "sudo docker exec Elkabeer bash -c '$BOT service drain --restart'"   # finish merges and decisions under way, then restart (jobs run on)
 $VM "sudo docker exec Elkabeer bash -c '$BOT service drain --pause'"     # finish running work, then stay idle
 $VM "sudo docker exec Elkabeer bash -c '$BOT service resume'"            # take on new work again
 ```
@@ -225,7 +225,7 @@ $VM sudo docker exec Elkabeer tail -f /root/.local/state/elkabeer/tessallite-bot
 ```bash
 $VM sudo docker exec Elkabeer git -C /root/tessallite-bot log --oneline -5
 $VM sudo docker exec Elkabeer git -C /root/tessallite-bot checkout <commit>   # detached
-$VM "sudo docker exec Elkabeer bash -c '$BOT service drain --restart'"   # restarts when idle
+$VM "sudo docker exec Elkabeer bash -c '$BOT service drain --restart'"   # restarts once no merge or decision runs
 ```
 
 Return to the current code with `git -C /root/tessallite-bot checkout main` and run
