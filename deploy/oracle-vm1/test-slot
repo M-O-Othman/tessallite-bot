@@ -21,7 +21,8 @@
 # TEST_SLOT_TARGET=cleo requires cleo (exit 75 when it is off). TEST_SLOT_IN_RUNNER=1 runs the
 # whole command on cleo, in the tessbot-runner container (cleo's Docker, host network, "deploy"
 # naming cleo itself), passing the variables named in TEST_SLOT_RUNNER_ENV: test-stack uses it,
-# because a deploy creates files and rights on the machine it runs on.
+# because a deploy creates files and rights on the machine it runs on. On cleo the product's full
+# gate runs TESSALLITE_CI_MAX_JOBS service jobs at once (TESSALLITE_CLEO_CI_JOBS, default 4).
 # Each machine has its own queue (cleo's lock files in <queue dir>/cleo), so a full run on one
 # does not hold up the other; the records of both are in <queue dir>/records.
 set -euo pipefail
@@ -62,6 +63,9 @@ EXCLUDES=(--exclude=node_modules --exclude=.venv --exclude=__pycache__ --exclude
           --exclude=.mypy_cache --exclude=.ruff_cache --exclude=ci-cache)
 RSH="env DOCKER_HOST=unix://$CLEO_SOCK docker exec -i"
 CLEO_HOST_SOCK="${TESSALLITE_CLEO_HOST_DOCKER:-/run/user/1001/docker.sock}"   # the same socket, on cleo
+# service jobs the product's full gate runs at once on cleo (8 threads, 7 GB; the product's default,
+# 2, is sized for VM 1's two CPUs; Bug-15159). A caller's own TESSALLITE_CI_MAX_JOBS wins.
+CLEO_CI_JOBS="${TESSALLITE_CI_MAX_JOBS:-${TESSALLITE_CLEO_CI_JOBS:-4}}"
 TARGET="${TEST_SLOT_TARGET:-auto}"
 case "$TARGET" in auto|cleo|deploy) ;; *) echo "test-slot: TEST_SLOT_TARGET is auto, cleo or deploy" >&2; exit 2 ;; esac
 cleo_up() {
@@ -159,9 +163,9 @@ if [ "$WHERE" = cleo ] && [ "${TEST_SLOT_IN_RUNNER:-}" = 1 ]; then
   PASS=(); for name in ${TEST_SLOT_RUNNER_ENV:-}; do PASS+=(-e "$name"); done
   env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" docker run --rm -i --network host \
     --add-host deploy:127.0.0.1 -v "$SHARED:$SHARED" -v "$CLEO_HOST_SOCK:/var/run/docker.sock" \
-    -w "$PWD" "${PASS[@]}" -e TESSALLITE_TEST_MACHINE=cleo tessbot-runner "$@"
+    -w "$PWD" "${PASS[@]}" -e TESSALLITE_TEST_MACHINE=cleo -e TESSALLITE_CI_MAX_JOBS="$CLEO_CI_JOBS" tessbot-runner "$@"
 elif [ "$WHERE" = cleo ]; then
-  env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" TESSALLITE_TEST_MACHINE=cleo "$@"
+  env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" TESSALLITE_TEST_MACHINE=cleo TESSALLITE_CI_MAX_JOBS="$CLEO_CI_JOBS" "$@"
 else
   "$@"
 fi

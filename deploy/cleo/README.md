@@ -21,6 +21,10 @@ the fallback when cleo is off, and stays the machine for arm64 checks.
 `TEST_SLOT_TARGET=deploy` keeps a run on the Deploy machine (arm64 checks). The board's "test
 machine" tooltip says where each run is.
 
+On cleo the queue sets `TESSALLITE_CI_MAX_JOBS` (default 4, `TESSALLITE_CLEO_CI_JOBS` to change it),
+so the product's full gate runs four service jobs at once instead of the two sized for VM 1's two
+CPUs (Bug-15159). A command that sets `TESSALLITE_CI_MAX_JOBS` itself keeps its own value.
+
 ## Test stacks on cleo
 
 `/shared/bin/test-stack up` (owner, 21 Nov 2026, Q10 b) puts the stack on cleo when cleo

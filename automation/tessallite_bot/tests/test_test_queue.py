@@ -96,9 +96,11 @@ class TestQueue(unittest.TestCase):
                     "PATH": f"{fake}:{os.environ['PATH']}"}
         work = self.dir / "work"
         work.mkdir()
-        ran = subprocess.run(["bash", str(SCRIPT), "narrow", "--", "bash", "-c", "echo $TESSALLITE_TEST_MACHINE"],
+        ran = subprocess.run(["bash", str(SCRIPT), "narrow", "--", "bash", "-c",
+                              "echo $TESSALLITE_TEST_MACHINE ${TESSALLITE_CI_MAX_JOBS:-unset}"],
                              env=cleo_env, cwd=work, timeout=20, capture_output=True, text=True)
-        self.assertEqual((ran.returncode, ran.stdout.strip()), (0, "cleo"))
+        # on cleo the product's full gate runs four service jobs at once (Bug-15159)
+        self.assertEqual((ran.returncode, ran.stdout.strip()), (0, "cleo 4"))
         # cleo off: the run queues behind the Deploy machine's full run
         waiting = self.start("narrow", "after the gate", self.dir / "go-2")
         self.until(lambda: self.labels() == (["deploy gate"], ["after the gate"]))
