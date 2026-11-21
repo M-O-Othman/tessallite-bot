@@ -195,6 +195,27 @@ def service_flag(config: Any) -> dict[str, Any] | None:
             "routine": lines["routine"]}
 
 
+def loop_flag(coordinator: "Coordinator", project: str | None) -> dict[str, Any] | None:
+    """The project's loop switched off (owner, 21 Nov 2026: "i stopped the loop but the drain flag
+    is not shown"): every available routine of the project is off.  None while one is on, or the
+    project has none.  Texts: [routine_off] in narration.toml."""
+    names = [name for name, s in coordinator.config.scenarios.items()
+             if s.enabled and (not project or project in s.projects)]
+    if not names:
+        return None
+    marks = ",".join("?" * len(names))
+    rows = coordinator.db.execute(
+        f"SELECT scenario, is_on, actor, updated_utc FROM routine_switches WHERE scenario IN ({marks})",
+        names).fetchall()
+    if any(r["is_on"] for r in rows):
+        return None
+    latest = max(rows, key=lambda r: r["updated_utc"], default=None)
+    lines = _templates()["routine_off"]
+    routines = ", ".join(n.replace("_", " ") for n in sorted(names))
+    return {"mode": "off", "label": lines["label"], "text": lines["text"].format(routines=routines),
+            "since": latest["updated_utc"] if latest else None, "by": latest["actor"] if latest else None}
+
+
 def cleared_key(project: str) -> str:
     """Conversation state: when the owner last cleared completed branches from the panel."""
     return f"loop_cleared:{project}"

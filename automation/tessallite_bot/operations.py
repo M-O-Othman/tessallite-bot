@@ -406,6 +406,7 @@ def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) 
         "branches": branches,
         "attention": attention,
         "service": service,
+        "loop_off": narrator.loop_flag(coordinator, project),
         "events": events.recent(coordinator.db, project, event_limit),
         "last_updated_utc": _now().isoformat(),
     }

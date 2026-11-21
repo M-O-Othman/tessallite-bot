@@ -49,7 +49,10 @@ the work already running finish and be collected, then restarts or stays paused.
 A restart asked while the service is paused (for example by `setup.sh` after new code) restarts
 it and leaves it paused until `service resume`.
 
-The workspace shows a drain or pause while it is in force: **Draining** or **Paused** in the top
+When every routine of the project is switched off, the top bar shows **Loop off** (its tooltip
+names the routines, since when and who switched them off); it goes when one is switched on. A
+drain or pause takes the flag's place while it is in force. The workspace shows a drain or pause
+while it is in force: **Draining** or **Paused** in the top
 bar (its tooltip says what happens next, since when and who asked), the same tag on every Bot
 (each one starts nothing new until the drain ends), "held by the drain" on each routine that is
 switched on, and the same sentence in the live summary. A drain is service-wide: it holds every
@@ -446,6 +449,10 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
   the same checks apply, and the integration branch's review after the merge checks the
   result. `chief_reconciles_deep = false` in `data/loop_prompts.toml` sends every deep file to
   you instead.
+- Once the merge is pushed, the merged branch is deleted from the repository, when every commit
+  of it is on the integration branch and it gained none since (a later commit keeps it). A
+  protected branch is never deleted. `delete_merged_branch = false` in `data/loop_prompts.toml`
+  keeps merged branches.
 - When two sides seem to contradict, it decides from the project's own rules first (its
   constitution, governing documents and answered decisions), follows them, and names the rule
   it used. Only a file those rules do not settle reaches you; every other file it resolved stays

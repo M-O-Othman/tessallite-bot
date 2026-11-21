@@ -190,6 +190,22 @@ class TestCounters(OperationsCase):
         service_state.resume(config)
         self.assertIsNone(self.ops()["service"])
 
+    def test_the_loop_switched_off_is_flagged_until_a_routine_is_on(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from tessallite_bot import routines
+        names = ["demo_loop"]
+        routine = SimpleNamespace(name="demo_loop", enabled=True, projects=["demo"])
+        patch = mock.patch.dict(self.coordinator.config.scenarios, {"demo_loop": routine})
+        patch.start()
+        self.addCleanup(patch.stop)
+        flag = self.ops()["loop_off"]
+        self.assertEqual((flag["mode"], flag["label"]), ("off", "Loop off"))
+        routines.switch(self.coordinator, names[0], True)
+        self.assertIsNone(self.ops()["loop_off"])
+        routines.switch(self.coordinator, names[0], False)
+        self.assertEqual(self.ops()["loop_off"]["by"], "owner")
+
     def test_a_job_without_an_operator_on_a_sole_bots_machine_is_that_bots_work(self):
         # the work runs in that Bot's container: it is shown, and drawn, as that Bot working
         self.seed("inspect", "RUNNING", operator=None)

@@ -81,6 +81,12 @@ reason_fallback = "no reason was recorded"
 "bot" = "Held: starts nothing new until the drain ends"
 "routine" = "held by the drain"
 
+# Every routine of the project switched off (narrator.loop_flag): the top bar's flag when no drain
+# or pause is in force.  Placeholders: {routines}
+[routine_off]
+label = "Loop off"
+text = "Loop off: {routines} switched off; running steps finish and nothing new starts until it is switched on (ask the Chief of Staff)"
+
 # One plain line per branch in a routine (right panel and live network), from the run's
 # current step.  Keys: "<STATE>:<adapter>" then "<STATE>".  Extra placeholders: {chief}.
 [loop]

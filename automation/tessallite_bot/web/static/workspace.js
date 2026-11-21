@@ -61,13 +61,15 @@ function edited() {
   window.dispatchEvent(new CustomEvent('chief:changed'));
   refresh();
 }
-// the drain or pause in force (operations "service"): the flag in the top bar
-function renderService(service) {
+// the drain or pause in force (operations "service"), else the project's loop switched off
+// (operations "loop_off"): the flag in the top bar
+function renderService(service, loopOff) {
   const flag=$('serviceFlag');
+  service=service||loopOff;
   flag.hidden=!service;
   if(!service) return;
   flag.textContent=service.label;
-  flag.classList.toggle('is-paused',service.mode==='pause');
+  flag.classList.toggle('is-paused',service.mode==='pause'||service.mode==='off');
   const when=service.since?new Date(service.since).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
   flag.title=service.text+'.'+(when?' Since '+when+(service.by?', asked from '+service.by:'')+'.':'');
 }
@@ -351,7 +353,7 @@ async function refresh() {
     if(!chiefProfile) chiefProfile=await api('/api/chief').catch(()=>null);
     $('livePanel').classList.remove('is-offline');
     const bots=latest.bots||latest.operators||[];
-    renderService(latest.service);
+    renderService(latest.service, latest.loop_off);
     if(changed('team',[bots,latest.service])) renderTeam(bots,latest.service);
     if(changed('summary',[latest.task_brief?.counts,latest.task_brief?.today,latest.today,latest.counts,latest.service])) updateSummary(latest);
     if(changed('attention',[latest.loop,latest.counts?.waiting,latest.attention,latest.board?.tasks?.map(t=>[t.branch,t.state,t.track])])) renderAttention(latest);
