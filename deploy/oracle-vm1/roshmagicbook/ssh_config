@@ -1,20 +1,24 @@
 # Tessallite bot link: roshmagicbook (codex) to Jonny on Oracle VM 1 (owner, 21 Nov 2026, Q9)
-Host vm1
-  HostName automation.tessallite.io
-  User opc
+# Host keys pinned; nothing of this PC is offered to the far side (no agent, X11, local commands).
+Host vm1 jonny
   IdentityFile D:/tessallite-bot-link/id_vm1
   IdentitiesOnly yes
   UserKnownHostsFile D:/tessallite-bot-link/known_hosts
   StrictHostKeyChecking yes
+  ForwardAgent no
+  ForwardX11 no
+  PermitLocalCommand no
+  GatewayPorts no
+  PasswordAuthentication no
+  KbdInteractiveAuthentication no
+Host vm1
+  HostName automation.tessallite.io
+  User opc
 Host jonny
   HostName 127.0.0.1
   Port 2204
   User root
   ProxyJump vm1
-  IdentityFile D:/tessallite-bot-link/id_vm1
-  IdentitiesOnly yes
-  UserKnownHostsFile D:/tessallite-bot-link/known_hosts
-  StrictHostKeyChecking yes
   ServerAliveInterval 30
   ServerAliveCountMax 3
   ExitOnForwardFailure yes

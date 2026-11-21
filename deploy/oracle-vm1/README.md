@@ -79,14 +79,18 @@ uses about 1.1 GB of Deploy's 6 GB; the two CPUs are the limit.
 **The Windows test machine.** roshmagicbook, signed in as `codex`, runs real Excel and Power BI
 checks (owner, 21 Nov 2026). Its logon task `TessalliteBotLink` (`roshmagicbook/` here: tunnel
 files and `entry.ps1`) keeps an SSH tunnel open to Jonny through VM 1's host: VM 1 to the PC's SSH
-server on Jonny's port 2290, and the PC to a stack on Deploy (gateway `deploy:8080` as
-`https://localhost:18080`, web 13000, add-in 13443, JDBC 15433, PostgreSQL 15432). Every key is
-restricted: the PC's key may only forward those ports (VM 1 host: to Jonny's SSH only); Jonny's
-key on the PC may only run `entry.ps1`, only as codex, only through the tunnel. Jonny carries the
-capabilities `windows-excel` and `powerbi`; a job there uses `/shared/bin/excel-harness`
-(`status`, `install <tenant> <project> <model>`, `run scenarios/<name>.yaml`), which builds the
-harness from the job's checkout and holds a test-queue slot while it runs, against a stack made
-with `test-stack up`. The PC trusts the VM 1 stack CA (owner, 21 Nov 2026). The PC needs `codex`
+server on Jonny's port 2290, and the PC to the gateway of the stack on Deploy (`deploy:8080` as
+`https://localhost:18080`); both ends bind to loopback, so nothing on the owner's network can use
+them. Security (owner, 21 Nov 2026: the local network must not become vulnerable): the PC's key
+may only forward (VM 1 host: to Jonny's SSH; Jonny: `deploy:8080` and the listen port 2290);
+over the tunnel the PC's SSH server takes keys only, the account codex only, no forwarding
+(`harden-sshd.ps1`); Jonny's key may only run `entry.ps1`, which runs installed scenarios and
+executes nothing sent over the link, and logs every call to `D:\tessallite-bot-link\entry.log`.
+The coordinator installs the harness from main with `install.ps1` over its own key. Jonny
+carries the capabilities `windows-excel` and `powerbi`; a job there uses
+`/shared/bin/excel-harness status` and `run scenarios/<name>.yaml` (holds a test-queue slot)
+against a stack made with `test-stack up`. To cut the link, on the PC:
+`Disable-ScheduledTask TessalliteBotLink; Stop-ScheduledTask TessalliteBotLink`. The PC trusts the VM 1 stack CA (owner, 21 Nov 2026). The PC needs `codex`
 signed in; locking the screen is fine, signing out stops Excel runs. Add-in scenarios (`30-addin-*`)
 are not wired: the stack publishes its add-in as `deploy`, which the PC cannot reach.
 

@@ -61,6 +61,7 @@ Q9 answered A or as written there). Step 1 (Q1, Q2) is live since b2f66ac.
 | 21 Nov | `pytest tests/test_setup.py tests/test_test_queue.py` | template with Jonny's capabilities, queue | 12 passed | 7 s |
 | 21 Nov | live link from Jonny: `status`; `whoami`; account rasha; `-L` forward | forced command, account check, restrict | status answered; the other three refused | manual |
 | 21 Nov | VM 1 stack from the 26 Oct checkout via `test-slot full -- fast-deploy.sh` (FRONTEND_URL=http://deploy:3000) | first stack for an Excel run | deployed and migrated; smoke 6/10 (no tenant; XMLA and JDBC probed on localhost); removed with teardown.sh, Deploy empty | about 10 min |
+| 21 Nov | hardened link, from Jonny: status; install; `run x.yaml;whoami`; password login as Administrator; from the PC: its key asking for deploy:5432 | owner: the local network must not become vulnerable | status answers; install and injection refused and logged; forward refused; password still offered over the tunnel until harden-sshd.ps1 runs | manual |
 | 21 Nov | local preview (test config, pausing routine): Loop flowchart | owner markers, owner box, Limits table | as designed after one layout change | manual |
 
 ## Q8a measurement (21 Nov 2026)
@@ -142,3 +143,18 @@ came up and migrated, but it is not test-ready:
    from a bad one.
 
 The fix is in the product's deploy and seed scripts (tessallite repository), not in the bot.
+
+## Link security review (owner, 21 Nov 2026: "check and secure the connections, i do not want the local network to become vulnerable")
+
+| Finding | Severity | Fix |
+|---|---|---|
+| Over the tunnel the PC's SSH server offers password login to Administrator, codex and rasha | HIGH | `harden-sshd.ps1`: for loopback (tunnel) connections keys only, codex only, no forwarding or TTY; LAN logins unchanged. Owner applies (a system security setting) |
+| `install` executed a package sent by Jonny as codex, an administrator on a LAN PC | HIGH | removed from the link; `entry.ps1` runs installed scenarios only; the coordinator installs from main with `install.ps1` over its own key |
+| The tunnel forwarded five stack ports; the harness uses the gateway only | LOW | `-L 18080` only; the PC key on Jonny `permitopen="deploy:8080"` only |
+| No record of link calls | LOW | `entry.log`: every call, refused or run, with its result |
+
+Checked sound: VM 1 publishes no Deploy port; Bot sshd refuses passwords; both tunnel ends bind
+loopback; host keys pinned both ways; the PC key cannot open a shell on VM 1's host or Jonny; the
+client offers no agent, X11 or local command. Pre-existing, not changed: the PC's Windows firewall
+rule "OpenSSH Server (any profile)" admits SSH from any network profile, and its SSH server accepts
+passwords from the local network.

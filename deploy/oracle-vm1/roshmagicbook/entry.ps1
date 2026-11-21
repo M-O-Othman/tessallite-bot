@@ -5,28 +5,33 @@
 #   D:/tessallite-bot-link/entry.ps1" <Jonny's key>
 # from= admits the key only through the tunnel (the reverse forward lands on this PC's loopback).
 #
-#   status                                  who is signed in, Excel, the installed harness, the tunnel
-#   install <tenant> <project> <model>      stdin: the portable harness zip (base64); installs it for
-#                                           the stack on VM 1 behind the tunnel
-#   run <pattern>                           runs scenarios (scenarios/<name>.yaml, * allowed) in the
-#                                           signed-in desktop session and prints the result
+#   status                    who is signed in, Excel, the installed harness, the tunnel
+#   run scenarios/<name>.yaml runs installed scenarios (* allowed) in the signed-in desktop session
 #
-# The harness itself is tessallite/tests/excel-xmla (build-portable.sh, install-portable.ps1,
-# run-portable.ps1); this script only checks the request and calls it.
+# Nothing sent over the link is executed: Jonny chooses only which installed scenarios run. The
+# harness itself is installed by the coordinator from reviewed code on main (install.ps1, run with
+# the coordinator's own key), because codex is an administrator on a PC inside the owner's network
+# (owner, 21 Nov 2026: "i do not want the local network to become vulnerable"). Every call is
+# logged to D:\tessallite-bot-link\entry.log.
 $ErrorActionPreference = 'Stop'
 $link = 'D:\tessallite-bot-link'
 $root = 'D:\tessallite-vm1-harness'
-$python = 'D:\tessallite-bot-python\python.exe'
 $task = 'TessalliteVm1Harness'
-$slug = '^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$'
-$words = @("$env:SSH_ORIGINAL_COMMAND".Trim() -split '\s+' | Where-Object { $_ })
+$request = "$env:SSH_ORIGINAL_COMMAND".Trim()
+$words = @($request -split '\s+' | Where-Object { $_ })
 if (-not $words) { $words = @('status') }
 
-function Fail([string]$why) { [Console]::Error.WriteLine($why); exit 2 }
+function Log([string]$what) {
+    $line = "$(Get-Date -Format s) $env:USERNAME from $(("$env:SSH_CLIENT" -split ' ')[0]): $what"
+    Add-Content -LiteralPath (Join-Path $link 'entry.log') -Value $line -ErrorAction SilentlyContinue
+}
+function Fail([string]$why) { Log "refused [$request]: $why"; [Console]::Error.WriteLine($why); exit 2 }
 if ($env:USERNAME -ne 'codex') { Fail 'the bot link runs only as codex' }
 
 switch ($words[0]) {
     'status' {
+        if ($words.Count -ne 1) { Fail 'usage: status' }
+        Log 'status'
         "user: $env:USERNAME"
         $desktop = Get-Process explorer -IncludeUserName -ErrorAction SilentlyContinue |
             Where-Object { $_.UserName -like "*\$env:USERNAME" }
@@ -37,40 +42,17 @@ switch ($words[0]) {
         "tunnel: $((Get-ScheduledTask -TaskName TessalliteBotLink -ErrorAction SilentlyContinue).State)"
         exit 0
     }
-    'install' {
-        if ($words.Count -ne 4) { Fail 'usage: install <tenant> <project> <model>' }
-        foreach ($w in $words[1..3]) { if ($w -notmatch $slug) { Fail "not a plain name: $w" } }
-        $credentials = Join-Path $link 'credentials.json'
-        if (-not (Test-Path $credentials)) { Fail "no ${credentials}: the test accounts for the VM 1 stack are not set up" }
-        $text = [Console]::In.ReadToEnd()
-        $stage = Join-Path $link ('stage-' + [guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Path $stage | Out-Null
-        try {
-            $zip = Join-Path $stage 'harness.zip'
-            [IO.File]::WriteAllBytes($zip, [Convert]::FromBase64String(($text -replace '\s', '')))
-            Expand-Archive -LiteralPath $zip -DestinationPath $stage
-            $installer = Join-Path $stage 'excel-xmla\install-portable.ps1'
-            if (-not (Test-Path $installer)) { Fail 'the package has no excel-xmla\install-portable.ps1' }
-            if ((Test-Path $root) -and -not (Test-Path (Join-Path $root '.tessallite-excel-harness'))) { Fail "$root exists and is not a harness folder" }
-            # VM 1 stacks share one CA (/shared/test-stack-certs); their certificates name localhost
-            & $installer -InstallRoot $root -PythonExecutable $python -StackHost localhost `
-                -WebPort 13000 -AddinPort 13443 -GatewayPort 18080 -JdbcPort 15433 `
-                -CaBundlePath (Join-Path $link 'vm1-stack-ca.crt') `
-                -Tenant $words[1] -Project $words[2] -Model $words[3] `
-                -SourceHost 127.0.0.1 -SourcePort 15432 -CredentialFile $credentials -TaskName $task
-            exit $LASTEXITCODE
-        } finally {
-            Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
-        }
-    }
     'run' {
-        if ($words.Count -ne 2 -or $words[1] -notmatch '^scenarios/[A-Za-z0-9_*.-]+\.yaml$') {
+        if ($words.Count -ne 2 -or $words[1] -notmatch '^scenarios/[A-Za-z0-9_*-]+(\.[A-Za-z0-9_*-]+)*\.yaml$') {
             Fail 'usage: run scenarios/<name>.yaml (letters, digits, _ - . and *)'
         }
         $runner = Join-Path $root 'excel-xmla\run-portable.ps1'
-        if (-not (Test-Path $runner)) { Fail 'the harness is not installed: send install first' }
+        if (-not (Test-Path $runner)) { Fail 'the harness is not installed (the coordinator installs it)' }
+        Log "run $($words[1])"
         & $runner -InstallRoot $root -Pattern $words[1] -TaskName $task
-        exit $LASTEXITCODE
+        $code = $LASTEXITCODE
+        Log "run $($words[1]) ended with $code"
+        exit $code
     }
-    default { Fail 'commands: status | install <tenant> <project> <model> | run <pattern>' }
+    default { Fail 'commands: status | run scenarios/<name>.yaml' }
 }
