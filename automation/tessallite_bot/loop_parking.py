@@ -125,7 +125,8 @@ def answer(coordinator: "Coordinator", run: dict[str, Any], question: str, text:
         # unparked records send the review after the merge to that fix
         entries[str(run["id"])] = {**entry, "answer": given}
         _save(coordinator, scenario, project, entries)
-        return scenario_runs.get(coordinator, (active or merging)["id"])
+        # the integration branch's run carries the answer (the parked run while a merge goes on)
+        return scenario_runs.get(coordinator, active["id"]) if active else run
     if tip is None:   # checked first: the question stays parked and can be answered again
         raise ConfigError(f"{branch} cannot be read; the answer could not start its fix")
     del entries[str(run["id"])]

@@ -222,6 +222,9 @@ class TestParkedIntegrationQuestion(LoopCase):
         scenario_runs.enqueue(self.coordinator, "loop", "default", "task-merging", sha=SHA, start_event="merge")
         scenario_runs.claim(self.coordinator, "merger")                   # the merge is running
         chief_actions.carry_out(self.coordinator, "default", self.card()["decision"]["options"][0]["action"])
+        said = [e["text"] for e in conversation.entries(self.coordinator.db, "default") if e["kind"] == "chief"]
+        thanks = [s for s in said if s.startswith("Thank you.")]   # the Chief's own reply may follow
+        self.assertIn("**loop-integration** continues", thanks[-1], "the answer is confirmed for its own branch")
         runs = [r for r in scenario_runs.list_runs(self.coordinator, "default") if r["subject"] == "loop-integration"]
         self.assertEqual([r["state"] for r in runs], ["DONE"], "no fix starts against the moving branch")
         self.assertEqual([r["issue_id"] for r in loop_adapters.carried_records(self.coordinator, self.task)], ["Bug-1"])
