@@ -267,4 +267,5 @@ Plan and record: `work/chief-case-file-plan.md`. Two implementation choices with
 
 ## What is blocked
 
-Nothing. The test queue (Q8) is next; the Windows machine follows.
+Q8 is live (test queue, 21 Nov 2026). The Windows machine (Q9) waits for the owner to sign in to
+roshmagicbook as codex; its wiring is in `work/chief-case-file-plan.md`.

@@ -46,7 +46,7 @@ Q9 answered A or as written there). Step 1 (Q1, Q2) is live since b2f66ac.
 | C7 Deploy step 2 | DONE (a8b584f live 21 Nov; the routine's two Chief steps and merge and fix steps carry owner routes) | deployed at a pause, running code confirmed | C1-C6 | service status |
 | Q8a Measure a stack | DONE | one product stack on the Deploy machine beside the fixers' tests: memory and CPU recorded | none | measurement in this plan |
 | Q8b Test queue | DONE | heavy test commands and stack deploys wait in one queue per Deploy machine; full gate or deploy takes it alone; board shows holder and waiters | Q8a | queue tests; live check |
-| Q9a Tunnel | TODO | roshmagicbook `codex` keeps an outbound SSH tunnel to VM1 | owner keeps `codex` signed in | tunnel answers from VM1 |
+| Q9a Tunnel | BLOCKED (codex must be signed in to a desktop session on roshmagicbook) | roshmagicbook `codex` keeps an outbound SSH tunnel to VM1 | owner keeps `codex` signed in | tunnel answers from VM1 |
 | Q9b Machine in the bot | TODO | machine with `windows-excel`, `powerbi`, max_jobs 1 | Q9a | config loads; job routed |
 | Q9c Harness job | TODO | a job runs a harness scenario against the VM1 stack and returns its log | Q8b, Q9b | one live run |
 
@@ -85,3 +85,23 @@ Q9 answered A or as written there). Step 1 (Q1, Q2) is live since b2f66ac.
 - The project's Tests instruction (template and live configuration) routes every test command
   through the queue and, per Q7, allows the full suite or full gate with `full`; it no longer
   forbids `scripts/run-like-ci.sh`.
+
+## Q9 wiring (designed 21 Nov 2026; waits for the codex desktop sign-in)
+
+Facts: the team containers' SSH servers listen only on VM1's loopback (127.0.0.1:2200-2205);
+a stack on the Deploy daemon is reachable as `deploy:<port>` from the compose network; on
+21 Nov nobody was signed in on roshmagicbook, and Excel needs a signed-in desktop session.
+
+1. Tunnel: a codex logon task on roshmagicbook runs Windows OpenSSH
+   `ssh -N -J opc@VM1 root@127.0.0.1 -p <Jonny's port>` with `-R 127.0.0.1:2290:127.0.0.1:22`
+   (VM1 to the harness) and `-L` forwards to the stack's gateway and database on `deploy`.
+   The key is restricted on VM1's host to forwarding to Jonny's SSH port only, and on Jonny to
+   port forwarding only (`restrict,port-forwarding,permitopen=...,permitlisten=...`).
+2. roshmagicbook accepts Jonny's key for codex only with a forced command: an entry script in
+   `D:\tessallite-excel-harness` that installs a harness archive from stdin, runs a scenario
+   glob through the existing `TessalliteExcelHarness` task, and returns its log. No shell.
+3. Jonny gets the capabilities `windows-excel` and `powerbi`; it already runs one job at a
+   time, so the coordinator's queue gives the Bots turns. The harness run holds the test
+   queue's `full` slot while it uses a stack.
+4. Owner action first: sign in to roshmagicbook as codex and leave the session signed in
+   (locking the screen is fine; signing out stops Excel runs).
