@@ -5,6 +5,7 @@
 #   {hosted} {base_branch} {project_rules}
 #   {report} {severities} {blocking} {outcomes} {rules} {bot}
 #   {integration_note} {hub_records} {earlier} {previous_sha}
+#   {goal} (what the branch is meant to do: task_ledger.goal) {integration}
 # Which outcomes are allowed, and the rules a decision must keep, come from the
 # scenario's own [scenarios.<id>.policy] table, never from this file.
 
@@ -312,13 +313,26 @@ An earlier attempt at this fix (plan {plan}) stopped (a provider error or its ti
 Its unfinished changes could not be applied here ({reason}); start the fix from the branch as it is.
 """
 review = """
-Deep review of branch {branch} in repository {repository}.
-Reviewed commit: {head_sha}. Compared with: {base_sha}.
+Deep review of branch {branch} in repository {repository}: the change from {base_sha} to {head_sha},
+pasted at the end.
 
-Task for this review: {task}
+What this branch is meant to do:
+<<<
+{goal}
+>>>
+
+Review the whole change against that goal and the repository's governing instructions (its
+CLAUDE.md or AGENTS.md, constitution, architecture and decision documents):
+- Does it do what the goal asks, completely, and nothing the goal does not ask for?
+- Correctness, security, data loss and error handling.
+- The blast radius: follow every changed function, field, endpoint, setting and contract to its
+  callers and consumers outside the change (other services, the web pages, Excel, JDBC and XMLA,
+  BI tools, the agent) and report what the change breaks or leaves inconsistent there.
+- The integration branch {integration} already holds other merged work: report where this
+  change no longer fits what is there (the same code changed another way, a contract changed
+  under it).
+Focus this routine adds: {task}
 {earlier}
-Review the change below in depth: correctness, security, data loss, error handling,
-tests, and whether it does what it claims.
 Test findings: report a missing test only for an issue that could regress through an
 ordinary later edit.  Do not suggest test requirements that are theatrical or ceremonial
 (asserting constants, wording, markup, that a function exists, or what a mock was told to
@@ -330,8 +344,7 @@ the owner's.  Review a plan as a plan: its consistency with the constitution, th
 the code it will change.  That the code does not yet do what a plan describes is not a finding.
 A finding that would need one of these documents changed says so in its explanation
 ("owner decision:"), so it goes to the owner and is never changed by a fixer.
-Report every finding on its own line in
-exactly this form:
+Report every finding on its own line in exactly this form:
 
 - [SEVERITY] F<number>: <file>:<line> - <title>. <one-sentence explanation>
 
@@ -356,15 +369,26 @@ compared_previous = "compared with {base_sha}, the commit its previous review co
 compared_fork = "compared with its fork point {base_sha} on {branch}"
 
 review_repository = """
-Use your deep review skill to review branch {branch} of the GitHub repository {hosted},
-at exact commit {head_sha}, {compared}.
-Resolve and inspect commit {head_sha} in {hosted} before proceeding. Do not substitute
-another repository, commit or branch. If you cannot open it, say BLOCKED and do not approve.
+Use your deep review skill on branch {branch} of the GitHub repository {hosted}, at commit
+{head_sha}, {compared}. If you cannot open that exact commit, answer BLOCKED.
 
-Task for this review: {task}
+What this branch is meant to do:
+<<<
+{goal}
+>>>
+
+Review the whole change against that goal and the repository's governing instructions (its
+CLAUDE.md or AGENTS.md, constitution, architecture and decision documents):
+- Does it do what the goal asks, completely, and nothing the goal does not ask for?
+- Correctness, security, data loss and error handling.
+- The blast radius: follow every changed function, field, endpoint, setting and contract to its
+  callers and consumers outside the change (other services, the web pages, Excel, JDBC and XMLA,
+  BI tools, the agent) and report what the change breaks or leaves inconsistent there.
+- The integration branch {integration} already holds other merged work: report where this
+  change no longer fits what is there (the same code changed another way, a contract changed
+  under it).
+Focus this routine adds: {task}
 {earlier}
-Review in depth: correctness, security, data loss, error handling, tests, and whether the
-change does what it claims.
 Test findings: report a missing test only for an issue that could regress through an
 ordinary later edit.  Do not suggest test requirements that are theatrical or ceremonial
 (asserting constants, wording, markup, that a function exists, or what a mock was told to
@@ -389,16 +413,22 @@ REVIEW_SEVERITIES: CRITICAL=<n> HIGH=<n> MEDIUM=<n> LOW=<n>
 REVIEW_SHA: {head_sha}
 """
 
-# Added to a review after a fix round ({earlier} above).
+# Added to a review after a fix round ({earlier} above).  The review still covers the whole change
+# (owner, 21 Nov 2026); the earlier report is the list of findings to check.
 earlier_review = """
-This review covers only the commits since the previous review of this branch (commit
-{previous_sha}). That review's report is below. Check that every finding in it is fixed at
-the reviewed commit; report any that is not, again, with its severity. Then review the new
-commits as usual.
+The previous review of this branch (at commit {previous_sha}) found what is listed below. Check
+each finding at the reviewed commit and report again, with its severity, any that is not fixed,
+or that its fix made worse elsewhere.
 
 Previous report:
 {report}
 {out_of_scope}"""
+
+# The goal in a prompt when no queued or started change is recorded for the branch
+goal_unknown = """
+Not recorded for this branch. Judge the change by its commit messages, its handouts and the
+governing instructions.
+"""
 
 # Added to earlier_review when fixers left product findings in the issue tracker as outside this
 # branch's task (owner, 29 Oct).  Placeholders: {findings}
@@ -417,6 +447,10 @@ one step.  You do not write code and you do not run commands.
 Scenario: {scenario}
 Repository: {repository}
 Branch: {branch}{integration_note}
+What this branch is meant to do:
+<<<
+{goal}
+>>>
 Step task: {task}
 
 Allowed outcomes (choose exactly one): {outcomes}
@@ -445,6 +479,10 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
 
 1. Bring the branch up to date first: git pull --ff-only origin {branch}
 2. Task: {task}
+   What this branch is meant to do (keep every fix within it):
+   <<<
+   {goal}
+   >>>
 3. Address every finding in the review report below that is within this branch's task,
    whatever its severity: {blocking} findings first, then the others.  Lower severities do not
    block a merge, but they are not optional.

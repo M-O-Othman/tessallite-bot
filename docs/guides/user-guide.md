@@ -338,12 +338,15 @@ the reason; **Discard changes** goes back to the saved routine.
    stop it; with `trusted` among `clean_outcomes`, any finding stops it. A routine whose
    integration assessment declares `converging` (the Tessallite loops) trusts it only once it
    has converged (see "The integration branch converges before it is trusted").
-   Each integration review covers only what arrived since the previous one: the merge it
-   follows, or, after a fix round, the fixer's commits.
-6. A branch's first review covers all its own work; after a fix round, a branch (the integration
-   branch too) is reviewed for the fixer's commits only. The reviewer gets the previous report
-   with it and reports again any of its findings that the fix did not remove, so reviews stay
-   small and a pasted diff stays within `max_diff_chars`. A step that succeeds has all its
+   Each integration review covers everything that arrived since the branch was last trusted.
+6. Every review covers the whole change (owner, 21 Nov 2026): a branch from where it left the
+   integration branch, the integration branch from its last trusted point. After a fix round the
+   reviewer also gets the previous report, cleared of its step lines, and reports again any
+   finding the fix did not remove or made worse elsewhere. Each review is told what the branch is
+   meant to do (the change it was queued or started with) and is asked to follow the change to
+   its callers and consumers in other services and clients, and to check it still fits what the
+   integration branch already holds. The fixers and the Chief of Staff's step decisions get the
+   same goal. A pasted diff (`review_by = "diff"`) must stay within `max_diff_chars`. A step that succeeds has all its
    attempts again the next time the run reaches it.
 7. A product finding outside the branch's task (the code it names came from another group's
    work) is registered in the issue tracker as outside the branch. A small one the fixer fixes

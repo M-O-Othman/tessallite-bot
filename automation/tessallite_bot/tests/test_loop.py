@@ -156,7 +156,7 @@ class TestPolicyAndFindings(unittest.TestCase):
             loop_adapters.hosted_name("https://git.example.invalid/o/n.git")
         prompt = loop_adapters._render("review_repository", hosted="o/n", branch="b", base_branch="main",
                                        head_sha="h" * 40, base_sha="a" * 40, task="t", severities="HIGH",
-                                       earlier="", compared="compared with x")
+                                       earlier="", compared="compared with x", goal="g", integration="i")
         self.assertIn("REVIEW_SHA: " + "h" * 40, prompt)
 
     def test_a_report_counts_only_with_its_stated_totals_and_the_reviewed_commit(self):
@@ -642,7 +642,17 @@ class TestGitFacts(LoopCase):
         self.assertIn("trust it: do not verify", sent[1], "the next fixer starts from the handout")
         self.assertIn("OUT_OF_SCOPE:", sent[1], "the fixer is told how to report a finding it leaves")
 
-    def test_after_a_fix_a_branch_review_covers_the_fix_and_its_first_review_the_whole_branch(self):
+    def test_every_branch_review_covers_the_whole_change_its_goal_and_the_findings_to_check(self):
+        # owner, 21 Nov 2026: every round reviews the whole change, with the lane's goal and the
+        # earlier report (without the reviewer's own STEP lines) as the findings to check
+        from tessallite_bot import task_ledger
+        with self.coordinator._lock:
+            task_ledger.create(self.coordinator.db, title="L99", project="default", owner="Chief",
+                               source_type="bot", source_key="change:L99", trigger_type="manual",
+                               branch="task-one", context={"change": {"change_request": "Implement lane L99."}})
+            self.coordinator.db.commit()
+        report = self.tmp / "earlier.md"
+        report.write_text("- [HIGH] F1: b.txt:1 - wrong word.\nSTEP resolve commit: done - opened it\n")
         fixed = self._commit(self.repo, "fix.txt", "task-one")
         _git("push", "origin", "task-one", cwd=self.repo)
         _, _, facts = self._collect(fixed)
@@ -662,9 +672,12 @@ class TestGitFacts(LoopCase):
 
         first = review({})
         self.assertIn("+task", first)                   # b.txt: the branch's own work
-        again = review({"review_base": facts["review_base"]})
+        self.assertIn("Implement lane L99.", first)
+        again = review({"review_base": facts["review_base"], "previous_report": str(report)})
         self.assertIn("+fix.txt", again)
-        self.assertNotIn("+task", again, "the reviewed work is not reviewed again")
+        self.assertIn("+task", again, "the whole change is reviewed again")
+        self.assertIn("[HIGH] F1: b.txt:1", again)
+        self.assertNotIn("STEP resolve commit", again.split("At the end of your final message")[0])
 
     def test_a_project_review_mode_must_be_known(self):
         from tessallite_bot.config_sections import parse_repositories

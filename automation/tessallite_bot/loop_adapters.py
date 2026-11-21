@@ -22,7 +22,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import harness_limits, issue_hub, loop_git, scenario_runs
+from . import harness_limits, issue_hub, loop_git, scenario_runs, task_ledger
 from .content import load_toml
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
@@ -175,14 +175,15 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
     policy = coordinator.config.scenarios[task["scenario"]].policy
     severities = ", ".join((policy.blocking_severities + policy.minor_severities) if policy else ALL_SEVERITIES) or "LOW"
     integration = coordinator.config.scenarios[task["scenario"]].integration_branch
+    # every round reviews the whole change (owner, 21 Nov 2026), with the earlier report as the list
+    # of findings to check: a branch from its fork point, the integration branch from its trusted point
     if integration and task["branch"] == integration:
-        # the integration branch: only what arrived since its last reviewed or trusted point
         trust = scenario_runs.trust(coordinator, task["scenario"], task["project"], integration)
-        base_args = {"since": task["context"].get("review_base") or trust.get("sha")}
+        base_args = {"since": trust.get("sha") or task["context"].get("review_base")}
     else:
-        # a branch: all its own work first; after a fix round only the fix (review_base)
-        base_args = {"also": integration, "since": task["context"].get("review_base")}
+        base_args = {"also": integration, "since": None}
     earlier = _earlier_review(task["context"], cfg)
+    goal = _goal(coordinator, task)
     if (repository.review_by or cfg.get("review_by", "diff")) == "repository":
         # the reviewer reads the exact commit in the hosted repository: no size limit
         base = loop_git.review_base(repo, repository.base_branch, head, **base_args)
@@ -190,12 +191,14 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
         text = _render("review_repository", hosted=hosted, branch=task["branch"],
                        base_branch=repository.base_branch, head_sha=head, base_sha=base,
                        compared=_compared(repo, base, head, base_args, repository.base_branch),
-                       task=task["task"], severities=severities, earlier=earlier)
+                       task=task["task"], severities=severities, earlier=earlier, goal=goal,
+                       integration=integration or repository.base_branch)
     else:
         base, diff = loop_git.review_diff(repo, repository.base_branch, head, int(cfg["max_diff_chars"]),
                                           **base_args)
         text = _render("review", repository=task["project"], branch=task["branch"], head_sha=head,
-                       base_sha=base, task=task["task"], severities=severities, diff=diff, earlier=earlier)
+                       base_sha=base, task=task["task"], severities=severities, diff=diff, earlier=earlier,
+                       goal=goal, integration=integration or repository.base_branch)
     text += "\n" + cfg["prompts"]["steps_report"].strip()
     tool = coordinator.config.tools.get(task["tool"])
     job = {"id": "J1", "machine": "any", "agent": (tool.agent if tool and tool.agent else cfg["review_agent"]),
@@ -204,13 +207,25 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
     return _start_plan(coordinator, task["project"], text, job), {"head_sha": head, "base_sha": base}
 
 
+def _goal(coordinator: "Coordinator", task: dict[str, Any]) -> str:
+    """The branch's goal for a prompt: the change it was queued with, or the prompts' goal_unknown."""
+    with coordinator._lock:
+        recorded = task_ledger.goal(coordinator.db, task["project"], task["branch"])
+    return recorded or settings()["prompts"]["goal_unknown"].strip()
+
+
+# the reviewer's own step lines ("STEP resolve commit: done - ...") are not findings to check again
+STEP_REPORT_LINE = re.compile(r"^\s*STEP [^:\n]+:.*$\n?", re.MULTILINE)
+
+
 def _earlier_review(context: dict[str, Any], cfg: dict[str, Any]) -> str:
     """After a fix round a branch is reviewed from the commit reviewed before (``review_base``),
     so the reviewer gets that review's report to check its findings are gone."""
     path = context.get("previous_report")
     if not path or not Path(path).is_file():
         return ""
-    report = Path(path).read_text(encoding="utf-8", errors="replace")[:int(cfg["earlier_report_chars"])]
+    report = STEP_REPORT_LINE.sub("", Path(path).read_text(encoding="utf-8", errors="replace"))
+    report = re.sub(r"\n{3,}", "\n\n", report).strip()[:int(cfg["earlier_report_chars"])]
     kept = context.get("out_of_scope") or {}
     findings = "\n".join(f"- {key}: {note}" for key, note in sorted(kept.items()))
     out_of_scope = _render("earlier_out_of_scope", findings=findings) if kept else ""
@@ -243,7 +258,7 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
                   else settings()["prompts"]["fix_no_report"].strip())
         handout = task["context"].get("handout")
         text = _render("fix", bot=operator.display_name, branch=task["branch"], repository=task["project"],
-                       task=task["task"], blocking=blocking, report=report,
+                       task=task["task"], blocking=blocking, report=report, goal=_goal(coordinator, task),
                        project_rules=rules, hub_records=_records_note(coordinator, task),
                        handout=_render("fix_handout", handout=handout) if handout else "")
     answered = task["context"].get("fixer_answer")
@@ -457,9 +472,8 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
              "cycles": int(task["context"].get("cycles", 0)) + 1}
     facts.update(_handed_on(task["context"], str(result.get("agent_message") or "")))
     if reviewed:
-        # the next review covers the fix only, with the report it answers; measuring the whole
-        # branch again every round made each review larger than the last
-        # (an owner's change answers no report: its review covers only the change)
+        # the next review covers the whole change again (owner, 21 Nov 2026), with the report it
+        # answers as the findings to check (an owner's change answers no report)
         facts.update(review_base=reviewed, previous_report=None if task["context"].get("owner_change")
                      else task["context"].get("report_path"))
     return True, evidence, facts
@@ -606,6 +620,7 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
     prompt = _render(
         "decision", scenario=scenario.name, repository=task["project"], branch=task["branch"],
         integration_note=" (the scenario's integration branch)" if integration else "",
+        goal=_goal(coordinator, task),
         task=task["task"], outcomes=", ".join(outcomes),
         rules=_rules(scenario.policy), report=report,
     )

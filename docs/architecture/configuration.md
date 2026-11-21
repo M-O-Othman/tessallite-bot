@@ -414,7 +414,8 @@ every step; they are left out of the picture.
 
 The Chief of Staff attends every merge; a straightforward conflict it resolves, a deep one waits
 for the owner's decision at the merge step. A converged branch is not reviewed again; after a
-`change_requested` fix only the change is reviewed. A merge queues the integration branch's
+`change_requested` fix the whole branch is reviewed again, like every review (each covers the
+whole change, with the branch's goal from `task_ledger.goal`). A merge queues the integration branch's
 review at `integration_review`. Until the integration branch has converged and is trusted,
 nothing else merges.
 

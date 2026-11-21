@@ -148,6 +148,17 @@ def get(db: sqlite3.Connection, task_id: str) -> dict[str, Any]:
     return _row(row)
 
 
+def goal(db: sqlite3.Connection, project: str, branch: str) -> str:
+    """What a branch is meant to do: the change it was queued or started with (owner, 21 Nov 2026:
+    the reviewer, the fixers and the Chief of Staff get the lane's goal).  '' when none is recorded."""
+    for row in db.execute("SELECT context_json FROM work_tasks WHERE project=? AND branch=? "
+                          "ORDER BY created_utc DESC", (project, branch)):
+        change = (json.loads(row["context_json"] or "{}").get("change") or {}).get("change_request")
+        if change:
+            return str(change).strip()
+    return ""
+
+
 def by_source(db: sqlite3.Connection, source_key: str) -> dict[str, Any] | None:
     row = db.execute("SELECT * FROM work_tasks WHERE source_key=?", (source_key,)).fetchone()
     return _row(row) if row else None
