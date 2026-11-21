@@ -9,7 +9,7 @@
 # roshmagicbook keeps an SSH tunnel open to Jonny; its port 2290 here is that PC's SSH server,
 # which lets this key run only D:\tessallite-bot-link\entry.ps1 (deploy/oracle-vm1/roshmagicbook).
 # Excel reaches the stack on the Deploy machine through the same tunnel (gateway deploy:8080 as
-# https://localhost:18080), so the stack must be deployed with CERTS_DIR=/shared/test-stack-certs.
+# https://localhost:18080), so the stack is one deployed with /shared/bin/test-stack up.
 # A run holds one test-queue slot while it uses the stack. Run from the tessallite checkout.
 set -euo pipefail
 

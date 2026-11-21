@@ -85,10 +85,20 @@ restricted: the PC's key may only forward those ports (VM 1 host: to Jonny's SSH
 key on the PC may only run `entry.ps1`, only as codex, only through the tunnel. Jonny carries the
 capabilities `windows-excel` and `powerbi`; a job there uses `/shared/bin/excel-harness`
 (`status`, `install <tenant> <project> <model>`, `run scenarios/<name>.yaml`), which builds the
-harness from the job's checkout and holds a test-queue slot while it runs. A stack for Excel is
-deployed with `CERTS_DIR=/shared/test-stack-certs`: every VM 1 stack then shares one CA, which
-the PC trusts once. The PC needs `codex` signed in; locking the screen is fine, signing out stops
-Excel runs.
+harness from the job's checkout and holds a test-queue slot while it runs, against a stack made
+with `test-stack up`. The PC trusts the VM 1 stack CA (owner, 21 Nov 2026). The PC needs `codex`
+signed in; locking the screen is fine, signing out stops Excel runs. Add-in scenarios (`30-addin-*`)
+are not wired: the stack publishes its add-in as `deploy`, which the PC cannot reach.
+
+**Test stacks.** `/shared/bin/test-stack up|seed|check|down`, run from a tessallite checkout,
+gives a test-ready product stack on Deploy with the product's own tools: it writes
+`tessallite/.env` from `/srv/agents-shared/test-stack-secrets.env` (passwords and keys, 0600, made
+once from a working stack's `.env`, never in git) plus `test-stack.env` here (HTTPS on the gateway,
+addresses by the name `deploy`, the shared CA in `/shared/test-stack-certs` with `deploy` on the
+certificate, the demo tenant's public seed values), deploys with `fast-deploy.sh` holding the whole
+machine, loads the demo tenant with `deploy/demo-tenant/reseed.py` inside Core, and runs the smoke
+check against `deploy`. One stack at a time (compose project `infra`, one port set); `down`
+removes containers and volumes and keeps the images for the next deploy.
 
 ```bash
 $VM sudo docker exec Faza3 docker ps                       # the team's view of Deploy

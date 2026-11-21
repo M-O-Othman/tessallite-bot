@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# test-stack — a test-ready product stack on VM 1's Deploy machine (owner, 21 Nov 2026, Q9 B).
+#
+#   test-stack up      settings, deploy (whole machine), demo tenant, smoke check
+#   test-stack seed    reload the demo tenant (destructive; only this stack's data)
+#   test-stack check   the post-deploy smoke check, against the stack where it runs
+#   test-stack down    remove the stack: containers and volumes (images stay for the next deploy)
+#
+# Run from a tessallite checkout. The deploy, seed and smoke check are the product's own
+# (deploy/fast-rebuild-deploy, deploy/demo-tenant/reseed.py inside Core); this script only
+# supplies VM 1's settings (test-stack.env beside it, secrets from /shared/test-stack-secrets.env)
+# and takes the test queue: up and down hold the whole machine, seed and check one slot.
+# One stack at a time: every stack uses compose project "infra" and the same ports.
+set -euo pipefail
+
+here="$(dirname "$(readlink -f "$0")")"
+SETTINGS="${TEST_STACK_SETTINGS:-$here/test-stack.env}"
+SECRETS="${TEST_STACK_SECRETS:-/shared/test-stack-secrets.env}"
+usage() { echo "usage: test-stack up|seed|check|down   (from a tessallite checkout)" >&2; exit 2; }
+[ $# -eq 1 ] || usage
+
+root="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "test-stack: run it from a tessallite checkout" >&2; exit 2; }
+[ -f "$root/deploy/fast-rebuild-deploy/fast-deploy.sh" ] || { echo "test-stack: $root is not a tessallite checkout" >&2; exit 2; }
+cd "$root"
+label="stack $(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo checkout)"
+slot() { "$here/test-slot" "$1" --label "$label: $2" -- "${@:3}"; }
+
+write_env() {
+  [ -r "$SECRETS" ] || { echo "test-stack: $SECRETS is missing (deploy/oracle-vm1/README.md)" >&2; exit 2; }
+  local keys
+  keys="$(grep -oE '^[A-Z_][A-Z0-9_]*=' "$SETTINGS" | tr -d '=' | paste -sd'|')"
+  umask 077
+  { grep -vE "^(${keys})=" "$SECRETS"; echo; cat "$SETTINGS"; } > tessallite/.env
+}
+
+# the values the deploy script reads from the shell as well as from the file
+export_settings() {
+  set -a; . "$SETTINGS"; set +a
+  export CONVERSATIONAL_CLIENT_URL="${CONVERSATIONAL_CLIENT_URL:-http://deploy:3333}"
+}
+
+seed() { slot narrow "demo tenant" docker exec infra-core-1 python /app/deploy/demo-tenant/reseed.py; }
+check() {
+  slot narrow "smoke check" python3 deploy/fast-rebuild-deploy/smoke_check.py --env-file tessallite/.env
+}
+
+case "$1" in
+  up)
+    write_env; export_settings
+    slot full deploy bash deploy/fast-rebuild-deploy/fast-deploy.sh --skip-smoke-check
+    seed
+    check ;;
+  seed) seed ;;
+  check) check ;;
+  down) slot full "remove" bash -c 'yes y | bash deploy/local/teardown.sh' ;;
+  *) usage ;;
+esac

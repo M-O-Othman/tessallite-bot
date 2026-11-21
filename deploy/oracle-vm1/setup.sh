@@ -76,6 +76,9 @@ install -d -m 755 /srv/agents-shared/bin /srv/agents-shared/test-queue
 place "$SRC/test-slot" /srv/agents-shared/bin/test-slot 755
 # real Excel and Power BI on roshmagicbook through Jonny (README: "The Windows test machine")
 place "$SRC/excel-harness" /srv/agents-shared/bin/excel-harness 755
+# a test-ready product stack on Deploy (README: "Test stacks"); secrets file made by hand once
+place "$SRC/test-stack" /srv/agents-shared/bin/test-stack 755
+place "$SRC/test-stack.env" /srv/agents-shared/bin/test-stack.env 644
 for f in Caddyfile ssh-team.conf GPT gpt-signin config.template.toml setup.sh README.md; do
     place "$SRC/$f" "$DEPLOY/$f" 644
 done
