@@ -1,6 +1,6 @@
 # Loop review scope and Chief of Staff decisions: open questions
 
-Status: Q1 to Q6 answered (owner, 21 Nov 2026: "i agree to all recommendations"); Q7 open.
+Status: all answered (owner, 21 Nov 2026). Q1 to Q6: A. Q7: the owner's own rule (below).
 Raised 21 Nov 2026 from the owner's two concerns:
 
 1. "the GPT command seems to be configured too narrow to look at the change and the issues that
@@ -144,6 +144,25 @@ task?"
   the merge step deletes the merged branch once every commit of it is on the integration branch
   (commit 3f0aac3). Branches merged before that change are still there.
 
+### Q7 answer and the worktree answer (owner, 21 Nov 2026)
+
+"narrow tests to check the fix by the agent as part of the fix work, the fixer might create new
+tests to verify the correctness of the fix, if the feature being tested can practically regress
+even after the fix is applied, the fixer might choose to add the leanest and fastest form of the
+test to the permanent test suites; the fixer chooses to run full test suite or full gate if the
+impact of his work is expected to affect other areas, chief of staff might choose to run full
+gates on a branch before merging based on assessment of the type of work done on the branch,
+there is no need to delete the merged branches; it is required to delete the isolated worktrees
+on the disk so that we do not run out of space"
+
+- No software gate. The fix, change and owner-change prompts carry the fixer's rule; the merge
+  prompt lets the Chief of Staff run the full gate on the merged result when the branch's work
+  can affect other areas.
+- The merged-branch delete (3f0aac3) is reverted; no branch was deleted while it was live.
+- Worktrees: a blocked job, and a failed read-only job, kept their worktree until a 48-hour
+  sweep; 11 such review worktrees held 4.3 GB on VM1. Now every job's worktree goes when the job
+  ends (a writing job's work saved as a patch first); the 11 were removed.
+
 ## What is blocked
 
-Nothing in the running loop. Q7 waits for the owner.
+Nothing. Step 2 (Q3 to Q5) is next.

@@ -452,10 +452,6 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
   the same checks apply, and the integration branch's review after the merge checks the
   result. `chief_reconciles_deep = false` in `data/loop_prompts.toml` sends every deep file to
   you instead.
-- Once the merge is pushed, the merged branch is deleted from the repository, when every commit
-  of it is on the integration branch and it gained none since (a later commit keeps it). A
-  protected branch is never deleted. `delete_merged_branch = false` in `data/loop_prompts.toml`
-  keeps merged branches.
 - When two sides seem to contradict, it decides from the project's own rules first (its
   constitution, governing documents and answered decisions), follows them, and names the rule
   it used. Only a file those rules do not settle reaches you; every other file it resolved stays
@@ -513,8 +509,18 @@ consumers. A full suite or whole CI job runs only when the change carries a risk
 cannot cover (a shared module, a migration or schema change, a security, tenant or row-security
 boundary, configuration, build or dependency changes, or a change across several services), and
 the fixer names that risk in its report. A failure is shown to be on the base commit by running
-only the failing tests there. The rule is the fixer role's standing instructions
-(`data/roles.toml`); a project's own rules for fixers may say how to select tests.
+only the failing tests there. A fixer may write tests to prove its fix; it keeps the leanest and
+fastest form of one in the permanent suite only when the feature can practically regress after
+the fix is applied, and it names the commands it ran and how they ended. Before a merge the Chief
+of Staff assesses the branch's work and runs the project's full gate on the merged result when
+the work can affect other areas (a shared contract or schema, security, persistence or
+migrations, a core engine, more than one service); otherwise the focused tests are enough. The
+rule is the fixer role's standing instructions (`data/roles.toml`) and the fix and merge prompts
+(`data/loop_prompts.toml`); a project's own rules for fixers may say how to select tests.
+
+Every job works in its own worktree, removed when the job ends, whatever its outcome: a writing
+job's unfinished work is saved as a patch in the job folder first. A worktree is kept only when
+saving its work failed, and is swept after `kept_worktree_hours`.
 
 A fixer that pushed its fix and then ran out of time while still checking has done its job:
 the loop sends the pushed commit to review, provided it is the fixer's own commit and builds on

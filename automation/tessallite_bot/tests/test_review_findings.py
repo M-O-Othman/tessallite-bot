@@ -209,6 +209,19 @@ class TestWorktreeCleanup(WorkerCase):
         self.assertIn("half-done.txt", (self.tmp / "job-wt-fail" / result["wip"]["patch"]).read_text())
         self.assertFalse(Path(result["worktree"]).exists())
 
+    def test_a_blocked_or_failed_jobs_worktree_goes_with_its_work_saved(self):
+        # owner, 21 Nov 2026: worktrees left by blocked jobs filled the disk
+        repo = self._make_repo("repo-wt-blocked", "https://example.invalid/mirror.git")
+        reader = self.payload_with_worktree(repo, self.agent("ro-writer", "open('notes.txt', 'w').write('x')\n"))
+        blocked = execute_job(reader, self.tmp / "job-wt-blocked")
+        self.assertEqual(blocked["state"], "BLOCKED")
+        self.assertTrue(blocked["worktree_removed"])
+        self.assertFalse(Path(blocked["worktree"]).exists())
+        quiet = self.payload_with_worktree(repo, self.agent("ro-failing", "import sys; sys.exit(3)\n"))
+        failed = execute_job(quiet, self.tmp / "job-wt-ro-fail")
+        self.assertEqual(failed["state"], "FAILED")
+        self.assertFalse(Path(failed["worktree"]).exists(), "a read-only job has no work to keep")
+
     def test_a_failed_jobs_worktree_is_kept_when_its_work_cannot_be_saved(self):
         repo = self._make_repo("repo-wt-big", "https://example.invalid/mirror.git")
         agent = self.agent("failing-big", "open('half-done.txt', 'w').write('x' * 100)\nimport sys; sys.exit(3)\n")

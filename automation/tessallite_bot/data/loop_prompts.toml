@@ -129,10 +129,6 @@ chief_reconciles_deep = true
 # marker or an unstaged change left, failing tests), the Chief gets the problem back in the same
 # worktree and fixes it, up to this many times, before the owner is asked
 merge_repair_rounds = 2
-# the merged branch is deleted on origin when the merge is pushed, as part of the Chief's merge
-# step (owner, 21 Nov 2026), only when every commit of it is on the integration branch and it
-# gained none since; a protected branch is never deleted
-delete_merged_branch = true
 
 # The project's issue tracker (repository issue_hub_project): every finding of a loop review is
 # registered when the review is read (issue_hub.py).  The record is written from this template;
@@ -498,10 +494,13 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
    change for it, do not commit or push anything, and end your final message with the
    question for the owner: the finding, the change it would need, and the options.  The
    answer comes back to the next attempt with your saved work.
-4. Run your own deep review of your changes and address what it finds.  Run the focused
-   tests of what you changed; a full suite only when your role's rules call for it.
-   Prove each fix with a test run; keep a test in the suite only when the issue could regress
-   through an ordinary later edit, and never a ceremonial one (the rules below say which).
+4. Run your own deep review of your changes and address what it finds.
+   Test your work as part of it (owner, 21 Nov 2026): check it with narrow tests; you may
+   write new tests to prove it is correct.  When the feature you tested can practically regress
+   even after your change is applied, add the leanest and fastest form of that test to the
+   permanent suite; otherwise keep it out, and never add a ceremonial test.  When your change is
+   expected to affect other areas, run the full test suite or the project's full gate as well.
+   Say in your final message the exact commands you ran and how they ended.
 5. Commit with a clear message, then push: git push origin {branch}
    Never force-push.  Never commit to, merge into or push any other branch.
 6. End your final message with your session handout for the next fixer of this branch,
@@ -550,8 +549,12 @@ You are {bot}, working on the new branch {branch} of repository {repository}, ma
 <<<
 {change}
 >>>
-3. Test it according to the project rules below: the focused tests of what you changed, and
-   a test kept in the suite only when the change could regress through an ordinary later edit.
+3. Test your work as part of it (owner, 21 Nov 2026): check it with narrow tests; you may
+   write new tests to prove it is correct.  When the feature you tested can practically regress
+   even after your change is applied, add the leanest and fastest form of that test to the
+   permanent suite; otherwise keep it out, and never add a ceremonial test.  When your change is
+   expected to affect other areas, run the full test suite or the project's full gate as well.
+   Say in your final message the exact commands you ran and how they ended.
 4. Commit with a clear message, then push: git push origin {branch}
    Never force-push.  Never commit to, merge into or push any other branch.
 
@@ -583,8 +586,12 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
 1. Bring the branch up to date first: git pull --ff-only origin {branch}
 2. Make exactly this change on {branch}, nothing else.  Do not merge {target} or any other
    branch into {branch}, and do not work on review findings.
-3. Run the focused tests of what you changed.  Keep a new test only when the change could
-   regress through an ordinary later edit, and never a ceremonial one.
+3. Test your work as part of it (owner, 21 Nov 2026): check it with narrow tests; you may
+   write new tests to prove it is correct.  When the feature you tested can practically regress
+   even after your change is applied, add the leanest and fastest form of that test to the
+   permanent suite; otherwise keep it out, and never add a ceremonial test.  When your change is
+   expected to affect other areas, run the full test suite or the project's full gate as well.
+   Say in your final message the exact commands you ran and how they ended.
 4. Commit with a clear message, then push: git push origin {branch}
    Never force-push.  Never commit to, merge into or push any other branch.
 
@@ -630,7 +637,13 @@ for how this project runs its tests); they must pass, except a failure that also
 commit you merge into and comparing the failing test and its error; keep it in the issue
 tracker; do not fix it in the merge.  Report "passed": true when no failure is caused by the
 merge, and name the proven older failures in the summary (owner, 30 Oct: merges were repeated
-to repair failures the merge had already proved were older).  Do not commit, merge, rebase or
+to repair failures the merge had already proved were older).
+Before you report, assess the kind of work {branch} did: its goal, its review and the files it
+changed.  When it can affect other areas (a shared contract or schema, security, persistence or
+migrations, a core engine, more than one service), run the project's full gate on the merged
+result as well (owner, 21 Nov 2026; {governing_files} say how); the same rule for older failures
+applies.  Otherwise the focused tests are enough.  Say in the tests summary which you chose and
+why.  Do not commit, merge, rebase or
 push: software does that after checking your work.
 
 {deep_rule}

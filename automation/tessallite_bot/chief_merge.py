@@ -37,7 +37,6 @@ from .models import AgentContext, ConfigError
 from .planner import _extract_json
 
 if TYPE_CHECKING:
-    from .config import Config
     from .coordinator import Coordinator
 
 __all__ = ["attend", "in_progress"]
@@ -51,16 +50,6 @@ JUDGEMENT = ("files outside the conflicts changed", "the focused tests", "is not
 def _needs_judgement(problem: str) -> bool:
     return problem.startswith(JUDGEMENT) or " is not the " in problem
 SIDES = ("branch", "integration")
-
-
-def _done(config: Config, task: dict[str, Any], repo: str, sha: str, target: str,
-          facts: dict[str, Any]) -> dict[str, Any]:
-    """A merge that is pushed: the merged branch is deleted on origin when every commit of it is on
-    the integration branch ([prompts] delete_merged_branch); the facts say whether and why."""
-    if loop_adapters.settings().get("delete_merged_branch", False):
-        facts["branch_deleted"] = loop_git.delete_merged_branch(config, task["project"], repo,
-                                                                task["branch"], sha, target)
-    return facts
 
 
 def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
@@ -89,8 +78,7 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
         facts = {"target": merge.target, "source_sha": sha, "start_sha": merge.start, "created": merge.created,
                  "conflicts": merge.conflicted, "overlap": merge.overlap, "decided": decided}
         if merge.already_merged:
-            return _done(config, task, repo, sha, merge.target,
-                         {**facts, "merged_sha": merge.start, "note": "the integration branch already has this commit"})
+            return {**facts, "merged_sha": merge.start, "note": "the integration branch already has this commit"}
         for path, side in decided.items():
             loop_git.take_side(merge, path, side)
         # what an earlier attempt of this same merge resolved before the owner was asked
@@ -112,9 +100,8 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
                         "files": [_unclassified(p, problem) for p in merge.conflicted if p not in decided]
                         or [_unclassified(p, problem) for p in merge.overlap]}
             message = f"Merge {task['branch']} ({sha[:12]}) into {merge.target} [{scenario.name}]"
-            return _done(config, task, repo, sha, merge.target,
-                         {**facts, "confirmed_by_owner": accepted.get("problem", ""),
-                          "merged_sha": loop_git.commit_and_push(merge, message), "resolved_by": "chief"})
+            return {**facts, "confirmed_by_owner": accepted.get("problem", ""),
+                    "merged_sha": loop_git.commit_and_push(merge, message), "resolved_by": "chief"}
         try:
             verdict = _ask_chief(coordinator, task, merge, decided, reconcile, kept=kept,
                                  problem=task["context"].get("merge_fix") or "")
@@ -164,10 +151,9 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
                     "files": [_unclassified(p, problem) for p in merge.conflicted if p not in decided]
                     or [_unclassified(p, problem) for p in merge.overlap]}
         message = f"Merge {task['branch']} ({sha[:12]}) into {merge.target} [{scenario.name}]"
-        return _done(config, task, repo, sha, merge.target,
-                     {**facts, "merged_sha": loop_git.commit_and_push(merge, message),
-                      "resolved_by": "chief" if set(merge.conflicted) - set(decided) else
-                                     "owner" if decided else "none"})
+        return {**facts, "merged_sha": loop_git.commit_and_push(merge, message),
+                "resolved_by": "chief" if set(merge.conflicted) - set(decided) else
+                               "owner" if decided else "none"}
     finally:
         loop_git.close_merge(repo, merge, work)
 

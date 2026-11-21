@@ -16,7 +16,7 @@ from .models import ConfigError
 
 __all__ = ["BranchMoved", "local_checkout", "fetch", "remote_sha", "is_ancestor", "review_base", "review_diff", "OpenMerge",
            "open_merge", "take_side", "index_entries", "blob", "unstaged", "commit_and_push", "close_merge",
-           "copy_branch", "delete_merged_branch", "prune_merge_worktrees"]
+           "copy_branch", "prune_merge_worktrees"]
 
 
 def _git(repo: str, *args: str) -> tuple[int, str]:
@@ -230,38 +230,6 @@ def close_merge(repo: str, merge: OpenMerge | None, work_dir: Path) -> None:
     if merge is not None and not merge.already_merged:
         _git(str(work_dir), "merge", "--abort")
     _git(repo, "worktree", "remove", "--force", str(work_dir))
-
-
-def delete_merged_branch(config: Config, project: str, repo: str, branch: str, sha: str,
-                         target: str) -> dict[str, str | bool]:
-    """Delete ``branch`` on origin once its merge is pushed (owner, 21 Nov 2026: the Chief of Staff
-    deletes the merged branch when the merge is done).
-
-    Only when every commit of it is on ``target`` and its tip is still the merged ``sha``: a
-    branch that gained commits since is kept, and the delete is a compare-and-swap on that tip.
-    A protected branch, and the integration branch itself, are never deleted.  Never raises: the
-    merge stands either way, and the reason a branch was kept is returned.
-    """
-    repository = config.repository(project)
-    protected = protected_set(repository.protected_branches, config.worker.protected_branches)
-    if branch == target or is_protected(branch, protected):
-        return {"deleted": False, "reason": f"{branch} is protected or the integration branch"}
-    try:
-        fetch(repo)
-        tip, merged_into = remote_sha(repo, branch), remote_sha(repo, target)
-    except ConfigError as exc:
-        return {"deleted": False, "reason": str(exc)[:300]}
-    if tip is None:
-        return {"deleted": False, "reason": f"{branch} is no longer on origin"}
-    if tip != sha:
-        return {"deleted": False, "reason": f"{branch} has commits after the merged {sha[:12]}"}
-    if merged_into is None or not is_ancestor(repo, sha, merged_into):
-        return {"deleted": False, "reason": f"{target} does not contain {sha[:12]}"}
-    code, out = _git(repo, "push", f"--force-with-lease=refs/heads/{branch}:{sha}", "origin",
-                     f":refs/heads/{branch}")
-    if code != 0:
-        return {"deleted": False, "reason": f"origin refused the delete: {out[-300:]}"}
-    return {"deleted": True, "reason": f"every commit of {branch} is on {target}"}
 
 
 def copy_branch(config: Config, project: str, source: str, target: str) -> dict[str, str]:

@@ -759,12 +759,19 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             result["cleanup"] = _end_job_processes(sweep, worker_cfg)
         _release_lock(handle)
         # a finished job's worktree is removed, never by force: git refuses to remove one
-        # with uncommitted or untracked changes.  A failed job's worktree goes as well once
-        # its work is saved in wip.patch (or it had none); kept only when saving failed.
+        # with uncommitted or untracked changes.  A failed or blocked job's worktree goes as well
+        # (owner, 21 Nov 2026: delete the worktrees so the disk does not run out): a writing job's
+        # work is saved in wip.patch first, a read-only job has none; kept only when saving failed.
+        ended = result.get("state") in ("FAILED", "BLOCKED")
+        writing = bool(payload.get("writes"))
+        if (ended and writing and "wip" not in result and result.get("worktree")
+                and Path(result["worktree"]).is_dir()):
+            result["wip"] = save_wip(result["worktree"], result.get("start_sha"), job_dir,
+                                     int(worker_cfg.get("wip_patch_max_bytes", 5_000_000)))
         saved = "wip" in result and not (result.get("wip") or {}).get("error")
-        removable = result.get("state") == "DONE" or (result.get("state") == "FAILED" and saved)
+        removable = result.get("state") == "DONE" or (ended and (saved or not writing))
         if payload.get("cleanup_worktree") and result.get("worktree") and removable:
-            force = ["--force"] if result.get("state") == "FAILED" else []
+            force = ["--force"] if ended else []
             code, out = _git(repo, "worktree", "remove", *force, result["worktree"])
             released = bool(force)
             if code != 0 and not force and DIRTY_REFUSAL in out:
