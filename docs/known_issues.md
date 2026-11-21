@@ -1,3 +1,12 @@
+## OPEN (2026-11-21): a Bot whose machine is disabled still shows as idle and reachable
+
+- After `[machines.hagras] enabled = false` (container stopped, owner 21 Nov 2026), `/api/operations`
+  lists Hagras with `configured: true` and `machine_reachable: true`, so the fleet board puts it
+  in the Idle row as if it could take work. Work assignment is correct (`change_requests._fixers`,
+  `loop_driver` skip disabled machines); only the display is wrong.
+- Where: `operations.py` team rows (the reachability comes from the last machine event, and a
+  disabled machine is never contacted again). Expected: such a Bot is shown as off, not idle.
+
 ## OPEN (2026-11-21): a chat reply thread outlives its test and writes to a closed database
 
 - Running `tests/test_chief_merge.py`, `test_merge_batch.py`, `test_loop.py` and
