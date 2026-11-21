@@ -32,6 +32,7 @@
 "scenario_outcome:chief_merge:change_requested" = "**{branch}** goes back to a fixer with your change"
 "scenario_outcome:chief_of_staff:converging" = "**{branch}** has open findings to fix before it is trusted; merges wait"
 "scenario_outcome:*:failed" = "**{branch}** is blocked: {reason}"
+"scenario_outcome:*:paused" = "**{branch}** waits for your decision"
 
 "scenario_task_released" = ""
 

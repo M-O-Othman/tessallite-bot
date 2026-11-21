@@ -1439,3 +1439,10 @@ that carries out the action and ends at once closes the database while the threa
 so pytest sometimes prints `PytestUnhandledThreadExceptionWarning` ("Cannot operate on a closed
 database") for `tests/test_loop_questions.py`. The tests pass; the warning comes and goes with
 timing. Root cause: the thread is not joined or stubbed in tests.
+
+## FIXED (2026-11-21): a step waiting for the owner was told as "blocked: no reason was recorded"
+
+`narrator.sentence` treated a `$pause` outcome as a failure, so the Chief of Staff's decision card on
+lane/bug-15159-full-gate-jobs appeared next to "is blocked: no reason was recorded". A pause now uses
+the outcome's own sentence, else "waits for your decision" (`data/narration.toml`). Test:
+`tests/test_loop.py::TestNarration`.

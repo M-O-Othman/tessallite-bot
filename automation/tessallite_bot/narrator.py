@@ -90,8 +90,11 @@ def sentence(coordinator: "Coordinator", event: dict[str, Any],
         return None  # only a step that starts work is told; finishes are told by scenario_outcome
     adapter = _adapter(coordinator, detail.get("tool"))
     outcome = str(detail.get("outcome") or "")
-    failed = kind == "scenario_outcome" and (
-        detail.get("next_event") in {"$blocked", "$pause"} or outcome.lower() in {"failed", "error", "timeout"})
+    # a step that waits for the owner is a pause, not a failure (owner, 21 Nov 2026: a decision card
+    # was told as "blocked: no reason was recorded")
+    paused = kind == "scenario_outcome" and detail.get("next_event") == "$pause"
+    failed = kind == "scenario_outcome" and not paused and (
+        detail.get("next_event") == "$blocked" or outcome.lower() in {"failed", "error", "timeout"})
     if failed:
         outcome = "failed"
     if kind == "integration_trust":
@@ -99,7 +102,10 @@ def sentence(coordinator: "Coordinator", event: dict[str, Any],
     if kind == "scenario_enqueued" and detail.get("resumed"):
         outcome = "resumed"   # a paused run continues at its own step, not at a new review
     template = None
-    for key in _key_candidates(kind, adapter, outcome):
+    keys = _key_candidates(kind, adapter, outcome)
+    if paused:   # the outcome's own sentence first, then the general one for a pause
+        keys = [k for k in keys if k != kind] + [f"{kind}:*:paused", kind]
+    for key in keys:
         if key in templates["events"]:
             template = templates["events"][key]
             break

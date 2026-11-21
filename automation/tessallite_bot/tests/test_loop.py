@@ -205,6 +205,20 @@ class LoopCase(unittest.TestCase):
         switch_on_routines(self.coordinator)  # the owner's switch; routines start off
 
 
+class TestNarration(LoopCase):
+    def test_a_step_waiting_for_the_owner_is_told_as_a_decision_not_a_block(self):
+        from tessallite_bot import narrator
+
+        def said(tool, outcome, nxt):
+            return narrator.sentence(self.coordinator, {
+                "kind": "scenario_outcome", "branch": "lane/x",
+                "detail": {"tool": tool, "outcome": outcome, "next_event": nxt, "scenario": "loop"}})
+
+        self.assertEqual(said("chief", "unclear", "$pause"), "**lane/x** needs your decision; it waits for your answer")
+        self.assertEqual(said("merger", "conflict", "$pause"), "**lane/x** waits for your decision")
+        self.assertIn("is blocked", said("review", "failed", "$blocked"))
+
+
 class TestConfiguration(LoopCase):
     def test_a_routine_may_cap_its_fixers_LOOP_10(self):
         text = self.coordinator.config.source.read_text().replace(
