@@ -1,6 +1,6 @@
 # Loop review scope and Chief of Staff decisions: open questions
 
-Status: Q1 to Q8 answered (owner, 21 Nov 2026); Q9 open.
+Status: Q1 to Q9 answered (owner, 21 Nov 2026); Q9 (a) open, used whenever the machine is on until answered.
 Raised 21 Nov 2026 from the owner's two concerns:
 
 1. "the GPT command seems to be configured too narrow to look at the change and the issues that
@@ -239,7 +239,22 @@ Owner decisions:
 - (b) A dedicated Windows test account (recommended) or the existing `rasha` account.
 - (c) Install Power BI Desktop on it if it is missing.
 
+Answer (owner, 21 Nov 2026): "B use codex, powerbi installed". (a) not answered: the machine is
+used whenever it is on and reachable.
+
+Checked on 21 Nov 2026 over SSH from the dev PC: Windows 11 Home, 8 logical CPUs, 7 GB memory,
+on mains power, sleep and hibernate off on mains; Excel at
+`C:\Program Files\Microsoft Office\Root\Office16\EXCEL.EXE`; Power BI Desktop 2.158 at
+`D:\Microsoft Power BI Desktop\bin\PBIDesktop.exe`; the harness at
+`D:\tessallite-excel-harness\excel-xmla`; the `codex` account exists, is an administrator and
+accepts the dev PC's SSH key; drive C has 5 GB free, drive D 333 GB (test files and caches go
+on D).
+
+Build order: (1) the test queue on VM1 and one measured product stack on the Deploy machine
+(Q8); (2) the tunnel from roshmagicbook's `codex` account to VM1 and the machine in the bot with
+the capabilities `windows-excel` and `powerbi`; (3) a job that runs a harness scenario against
+the stack on VM1 and returns its log. Excel needs `codex` signed in to a desktop session.
+
 ## What is blocked
 
-Step 2 (Q3 to Q5) is next and does not wait. The Windows test machine waits for Q9 and for
-roshmagicbook to be switched on and reachable.
+Nothing. Step 2 (Q3 to Q5) and the test queue (Q8) come first; the Windows machine follows.
