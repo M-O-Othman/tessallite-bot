@@ -18,7 +18,9 @@ the scenario's configuration; the driver only knows the four adapter contracts
   budget, ``max_transient_attempts``, waits longer, and the next attempt continues the
   work the failed one saved.
 * A fixer that finishes without pushing (it asks a question) is answered by the Chief of
-  Staff, or by the owner on a decision card (:mod:`tessallite_bot.loop_questions`).
+  Staff, or by the owner on a decision card (:mod:`tessallite_bot.loop_questions`).  On the
+  integration branch the owner's question parks its findings, so merges go on while it waits
+  (:mod:`tessallite_bot.loop_parking`).
 * The Chief of Staff attends every merge (:mod:`tessallite_bot.chief_merge`); a deep conflict
   waits for the owner's decision (:mod:`tessallite_bot.merge_owner`).  A converged branch is
   never reviewed again: the integration branch's review follows the merge, and the integration
@@ -37,8 +39,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from . import (change_requests, chief_merge, conversation, events, fleet, harness_limits, loop_adapters, loop_git, loop_questions,
-               merge_batch, merge_owner, roles, scenario_runs, service_state, task_ledger, team_names)
+from . import (change_requests, chief_merge, conversation, events, fleet, harness_limits, loop_adapters, loop_git, loop_parking,
+               loop_questions, merge_batch, merge_owner, roles, scenario_runs, service_state, task_ledger, team_names)
 from .models import ConfigError
 from .tool_registry import ADAPTER_OUTCOMES
 
@@ -552,11 +554,35 @@ class LoopDriver:
                 loop_questions.ask_owner(self.coordinator, task, bot_name, question, verdict)
                 scenario_runs.pause(self.coordinator, task["run_id"], task["claim_token"],
                                     "waiting for the owner to answer the fixer's question")
-                self._activity(task, "waiting for the owner to answer the fixer's question")
+                if self._park(task, bot_name, verdict, evidence):
+                    self._activity(task, loop_adapters.settings()["parked"]["activity"])
+                else:
+                    self._activity(task, "waiting for the owner to answer the fixer's question")
         except ConfigError as exc:
             self._release(task, f"the fixer's question could not be handled: {exc}")
         except Exception as exc:  # pragma: no cover - a thread must never die silently
             self._release(task, f"{type(exc).__name__}: {exc}")
+
+    def _park(self, task: dict[str, Any], bot_name: str, verdict: dict[str, Any],
+              evidence: dict[str, Any]) -> bool:
+        """The integration branch's question waits for the owner without holding the merges
+        (owner, 21 Nov 2026, Q11; :mod:`tessallite_bot.loop_parking`).  Only when its records are
+        known and the branch is still at the commit the fixer was given; False leaves the run
+        paused as before."""
+        scenario = self.coordinator.config.scenarios.get(task["scenario"])
+        if not loop_parking.enabled() or not scenario or task["branch"] != scenario.integration_branch:
+            return False
+        carried = loop_adapters.carried_records(self.coordinator, task)
+        if carried is None:
+            return False   # the tracker cannot be read: nothing would carry the findings
+        records = sorted({r["issue_id"] for r in carried} | set((task["context"].get("hub_records") or {}).values()))
+        self._fetched.pop(task["project"], None)
+        tip = self._integration_tip(task["project"], task["branch"])
+        if not records or tip is None or tip != task["context"].get("head_sha"):
+            return False
+        loop_parking.park(self.coordinator, task, records=records, tip=tip,
+                          bot_name=bot_name, verdict=verdict, resume_from=evidence.get("wip"))
+        return True
 
     def _say(self, task: dict[str, Any], text: str) -> None:
         with self.coordinator._lock:

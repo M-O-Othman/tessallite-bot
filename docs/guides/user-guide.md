@@ -605,6 +605,16 @@ product, the architecture or the ways of work, a decision card in the conversati
 the branch waits for your choice (`fixer_question_chars`, `max_fixer_questions` in
 `data/loop_prompts.toml`).
 
+A question on the integration branch does not hold the merges (owner, 21 Nov 2026,
+`park_integration_questions`). Its open findings are parked: the Chief of Staff says which
+tracker records, the integration branch is trusted at its current commit with them carried, and
+finished branches keep merging, each with its review. Parked records do not stop the integration
+branch from converging while they wait. Your answer, on the same card, starts their fix on the
+integration branch as it is then; when the integration branch is already under review or fix, its
+next fix gets your answer. A question is parked only when its records are in the tracker and the
+integration branch has not moved since the fixer started; otherwise it waits as above. The waiting
+questions the Chief of Staff lists include parked ones.
+
 Some documents are yours alone (owner, 29 Oct): the project's constitution and governing rules,
 recorded decisions and answered questions, and plans or specifications for work not yet built.
 A reviewer judges a plan as a plan (does it agree with the constitution, the decisions and the

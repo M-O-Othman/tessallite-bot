@@ -1431,3 +1431,11 @@ registers what was missed. Configured per project (`issue_hub_project`).
   account are stopped too, and how to continue sooner (`[fallback] provider` in
   `data/chief_prompts.toml`). Guards: `test_a_usage_limit_is_told_with_its_reset_time_not_try_again`,
   `test_an_ordinary_model_failure_still_says_try_again`. Tier: T1.
+
+## OPEN (2026-11-21): the Chief's reply thread can outlive a test's database
+
+`web/chief_actions.py` (`answer_fixer`) starts `chief_front.respond` on a daemon thread. A test
+that carries out the action and ends at once closes the database while the thread still writes,
+so pytest sometimes prints `PytestUnhandledThreadExceptionWarning` ("Cannot operate on a closed
+database") for `tests/test_loop_questions.py`. The tests pass; the warning comes and goes with
+timing. Root cause: the thread is not joined or stubbed in tests.

@@ -120,6 +120,10 @@ policy_decides_when_chief_unavailable = true
 # gives it another round.  A tracker that cannot be reached counts as not converged.
 converging_outcome = "converging"
 max_integration_cycles = 3
+# An owner question on the integration branch parks its findings instead of holding every merge
+# (owner, 21 Nov 2026, Q11): the run ends, the branch is trusted at its tip with the records
+# carried, converged branches keep merging, and the owner's answer starts the fix.  Texts: [parked].
+park_integration_questions = true
 # the Chief of Staff reconciles a deep merge conflict itself, keeping both intents, and asks the
 # owner only when both cannot hold together (owner, 29 Oct 2026); false: every deep file goes
 # to the owner
@@ -918,6 +922,15 @@ another_round = "Another fix round"
 # The owner's decision card for a question (a fixer's, a merge's): {branch} {question} {what}
 # {so_what} {users} {options} {recommended}.  Owner, 30 Oct: a plain stand-alone question with
 # the so-what and the user impact; the Bot's own words stay in the branch's history.
+[parked]
+# the conversation, when a question is parked: {bot} {branch} {records}
+said = "{bot} needs your decision on **{branch}** (the card above). Meanwhile I parked its open findings ({records}), so finished branches keep merging, each with its review. Your answer starts their fix."
+# the branch's history and the integration trust reason: {records}
+history = "parked for the owner's answer: {records}; merges go on"
+trust = "trusted with {records} parked for the owner's answer"
+unparked = "the owner answered the parked question on {records}; its fix runs now"
+activity = "the fixer's question waits for the owner; its findings are parked and merges go on"
+
 [owner_card]
 text = """
 **{branch}: {question}**

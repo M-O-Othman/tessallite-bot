@@ -300,3 +300,40 @@ Owner's answers, 21 Nov 2026: containment "Dedicated account" (tessbot, rootless
 network blocked for that account); scope "Tests and stacks" (VM 1's Deploy machine stays for
 arm64 checks only); Excel "Through VM 1" (no change to codex's containment).
 
+## Q11. An owner question on integration-work stops every merge (open, 21 Nov 2026)
+
+Owner, 21 Nov 2026: "why it blocked waiting me while work was queued in other lanes".
+
+What happened: at 09:53 the integration-work fixer (Hazal2om) held a sign-in fix that needed a
+product choice, and the Chief of Staff sent it to the owner. The run paused until the owner's
+answer at 16:18. Four converged lanes (L10, L18, L31, L33) waited to merge the whole time, and
+with no other lane enrolled every Bot except the paused one was idle.
+
+Why: the routine setting `merge_requires_trusted_integration = true` (in the bot's design since
+25 Oct 2026, not an owner decision). Nothing merges into integration-work until it is trusted at
+its current tip (converged: no open finding). The reason for the rule: each merge is reviewed
+against the last trusted point, so a fault can be traced to the merge that brought it; merging
+onto an unconverged branch mixes the open finding with the new code, and the held fix must then
+be redone on a moved branch.
+
+Options:
+
+1. **Park the finding (recommended).** When an integration fix needs the owner, the Chief of
+   Staff records the finding as an open Issue Hub record carried with integration-work, puts the
+   fixer's saved work aside, and lets the merges continue. The owner's answer starts the fix as
+   its own step on the current tip. Merges keep their review trail; only the waiting finding is
+   carried longer.
+2. **Merge anyway while paused.** Converged lanes merge while the fix waits; each merge still
+   gets its review. The held fix has to be redone on a moved branch, and the next review mixes
+   the open finding with the new merges.
+3. **Keep the rule, reach the owner sooner.** No change to the loop; an owner question sends an
+   alert (for example a phone notification) so the wait is minutes, not hours.
+
+Owner's answer, 21 Nov 2026: "Park the finding". Built as `park_integration_questions`
+(`loop_parking`); a question is parked only when its records are in the tracker and the
+integration branch has not moved since the fixer started, otherwise it waits as before.
+Tests, 21 Nov 2026: `tests/test_loop_questions.py` (new: parked question lets merges go on and
+the answer starts the fix on the moved tip; an answer during review reaches the next fix once; no
+parking when the branch moved) with test_loop, test_merge_batch, test_conversation, test_work_order,
+test_harness_limits: 157 passed (5 s); the Chief action suites: 134 passed (5 s); ruff clean.
+

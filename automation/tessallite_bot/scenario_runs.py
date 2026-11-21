@@ -542,8 +542,10 @@ def update_paused(coordinator: "Coordinator", run_id: int, facts: dict[str, Any]
         coordinator.db.commit()
 
 
-def finish_paused(coordinator: "Coordinator", run_id: int, reason: str) -> dict[str, Any]:
-    """The owner ended a waiting run (it is done as it is)."""
+def finish_paused(coordinator: "Coordinator", run_id: int, reason: str, *,
+                  outcome: str = "closed_by_owner", by: str = "owner") -> dict[str, Any]:
+    """A waiting run is done as it is: the owner ended it, or (``outcome="parked"``, by the loop)
+    its owner question was parked so merges go on (:mod:`tessallite_bot.loop_parking`)."""
     with coordinator._lock:
         run = _get(coordinator, run_id)
         if run["state"] != "PAUSED":
@@ -554,13 +556,13 @@ def finish_paused(coordinator: "Coordinator", run_id: int, reason: str) -> dict[
         coordinator.db.execute(
             "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
             "VALUES (?,?,?,?,?,?,?)",
-            (run_id, moment, run["event"], "owner", "closed_by_owner", "$done", json.dumps({"reason": reason[:500]})))
+            (run_id, moment, run["event"], by, outcome, "$done", json.dumps({"reason": reason[:500]})))
         for task in coordinator.db.execute(
                 "SELECT id FROM work_tasks WHERE run_id = ? AND state NOT IN ('COMPLETED','CANCELLED')",
                 (run_id,)).fetchall():
-            task_ledger.change(coordinator.db, task["id"], state="COMPLETED", outcome="closed_by_owner",
-                               completion=reason[:200], evidence={"decided_by": "owner", "reason": reason[:500]},
-                               next_action="Workflow complete", actor="owner")
+            task_ledger.change(coordinator.db, task["id"], state="COMPLETED", outcome=outcome,
+                               completion=reason[:200], evidence={"decided_by": by, "reason": reason[:500]},
+                               next_action="Workflow complete", actor=by)
         coordinator.db.commit()
         return _row(_get(coordinator, run_id))
 

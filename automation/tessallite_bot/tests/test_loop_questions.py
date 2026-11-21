@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from unittest import mock
 
-from tessallite_bot import conversation, harness_limits, loop_adapters, loop_questions, scenario_runs
+from tessallite_bot import conversation, harness_limits, issue_hub, loop_adapters, loop_questions, scenario_runs
 from tessallite_bot.agents import AgentRun
 from tessallite_bot.loop_driver import LoopDriver
 from tessallite_bot.tests.test_loop import LoopCase
@@ -144,6 +144,83 @@ class TestFixerQuestions(QuestionCase):
         text = start.call_args.args[2]
         self.assertIn(QUESTION, text)
         self.assertIn("Answer from the owner: Keep the scope", text)
+
+
+
+class TestParkedIntegrationQuestion(LoopCase):
+    """Owner, 21 Nov 2026 (Q11): a question on the integration branch parks its findings, so
+    converged branches keep merging; the owner's answer starts the fix."""
+    UNSURE = {"answer": "", "confidence": "low", "change": "product", "needs_owner": True,
+              "options": ["End older sessions first", "Stage the transition"], "reason": "A product choice."}
+    RECORD = {"issue_id": "Bug-1", "severity": "HIGH", "refs": "a.py:1", "title": "Sessions renew", "branch":
+              "loop-integration", "own": True}
+
+    def setUp(self):
+        super().setUp()
+        self.driver = LoopDriver(self.coordinator)
+        self.report = self.tmp / "report.md"
+        self.report.write_text("- [HIGH] F1: a.py:1 - Sessions renew. Why.")
+        self.tip = SHA
+        self.patches = [mock.patch.object(issue_hub, "carried", lambda *a, **k: [dict(self.RECORD)]),
+                        mock.patch.object(LoopDriver, "_integration_tip", lambda d, p, b: self.tip),
+                        mock.patch.object(loop_questions.loop_git, "local_checkout", lambda *a: str(self.tmp)),
+                        mock.patch.object(loop_questions.loop_git, "fetch", lambda *a: None),
+                        mock.patch.object(loop_questions.loop_git, "remote_sha", lambda *a: self.tip)]
+        for patcher in self.patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "loop-integration", sha=SHA,
+                              start_event="integration_fix",
+                              context={"head_sha": SHA, "report_path": str(self.report), "hub_records": {"F1": "Bug-1"}})
+        self.task = scenario_runs.claim(self.coordinator, "fixer")
+
+    def ask(self):
+        with mock.patch.object(loop_questions, "ask_chief", return_value=dict(self.UNSURE)):
+            self.driver._answer_question(self.task, {"question": QUESTION, "bot": "ada", "plan_id": "P-1",
+                                                     "wip": {"patch": "/x/wip.patch", "base_sha": SHA}})
+        return scenario_runs.get(self.coordinator, self.task["run_id"])
+
+    def card(self):
+        return [e for e in conversation.entries(self.coordinator.db, "default") if e["kind"] == "decision"][-1]
+
+    def test_merges_go_on_while_the_question_waits_and_the_answer_starts_the_fix(self):
+        run = self.ask()
+        self.assertEqual(run["state"], "DONE")
+        trust = scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")
+        self.assertEqual((bool(trust["trusted"]), trust["sha"]), (True, SHA))
+        self.assertTrue(self.driver._merge_allowed({"scenario": "loop", "project": "default"}))
+        self.assertEqual(loop_adapters.carried_records(self.coordinator, self.task), [])   # parked
+        waiting = loop_questions.waiting(self.coordinator, "default")
+        self.assertEqual([(w["branch"], w["parked"]) for w in waiting], [("loop-integration", ["Bug-1"])])
+        self.tip = "b" * 40                                    # a converged branch merged meanwhile
+        chief_actions.carry_out(self.coordinator, "default", self.card()["decision"]["options"][0]["action"])
+        fix = next(r for r in scenario_runs.list_runs(self.coordinator, "default") if r["state"] == "QUEUED")
+        self.assertEqual((fix["subject"], fix["event"], fix["context"]["head_sha"]),
+                         ("loop-integration", "integration_fix", "b" * 40))
+        self.assertEqual(fix["context"]["fixer_answer"]["answer"], "End older sessions first")
+        self.assertEqual(fix["context"]["report_path"], str(self.report))
+        self.assertIsNone(fix["context"]["resume_from"], "the saved work was for the older tip")
+        self.assertFalse(scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")["trusted"])
+        self.assertEqual([r["issue_id"] for r in loop_adapters.carried_records(self.coordinator, self.task)], ["Bug-1"])
+        self.assertEqual(loop_questions.waiting(self.coordinator, "default"), [])
+
+    def test_an_answer_while_the_branch_is_in_review_reaches_its_next_fix_once(self):
+        self.ask()
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "loop-integration", sha=SHA,
+                              start_event="integration_review")          # a merge queued its review
+        chief_actions.carry_out(self.coordinator, "default", self.card()["decision"]["options"][1]["action"])
+        self.assertEqual([r["issue_id"] for r in loop_adapters.carried_records(self.coordinator, self.task)], ["Bug-1"])
+        fix_task = {**self.task, "context": {"report_path": str(self.report)}}
+        with mock.patch.object(loop_adapters, "_start_plan", return_value="P-2") as start:
+            loop_adapters.start_fix(self.coordinator, fix_task, "ada")
+            loop_adapters.start_fix(self.coordinator, fix_task, "ada")
+        self.assertIn("Stage the transition", start.call_args_list[0].args[2])
+        self.assertNotIn("Stage the transition", start.call_args_list[1].args[2])
+
+    def test_the_run_waits_as_before_when_the_branch_moved_or_no_record_carries_it(self):
+        self.tip = "c" * 40
+        self.assertEqual(self.ask()["state"], "PAUSED")
+        self.assertTrue(loop_questions.waiting(self.coordinator, "default"))
 
 
 class TestChiefRule(LoopCase):

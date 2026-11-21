@@ -22,7 +22,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import harness_limits, issue_hub, loop_git, scenario_runs, task_ledger
+from . import harness_limits, issue_hub, loop_git, loop_parking, scenario_runs, task_ledger
 from .content import load_toml
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
@@ -272,7 +272,8 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
     if task["context"].get("chief_note"):
         # the Chief of Staff's note on which findings matter and why (owner, 21 Nov 2026, Q3)
         text += "\n" + _render("fix_chief_note", note=task["context"]["chief_note"])
-    answered = task["context"].get("fixer_answer")
+    # an owner's answer to a parked question of this branch reaches its next fix (loop_parking)
+    answered = task["context"].get("fixer_answer") or loop_parking.take_answer(coordinator, task)
     if answered:
         # the previous attempt's question and the answer it was given (Chief of Staff or owner)
         by = answered.get("by", "chief")
@@ -322,13 +323,18 @@ def _listed(records: list[dict[str, Any]]) -> str:
 
 def carried_records(coordinator: "Coordinator", task: dict[str, Any]) -> list[dict[str, Any]] | None:
     """The open tracker records the integration branch carries: the merged branches' minor ones
-    and its own (earlier and new).  [] for any other branch; None when the tracker cannot be read."""
+    and its own (earlier and new), less those parked for the owner's answer (loop_parking).
+    [] for any other branch; None when the tracker cannot be read."""
     scenario = coordinator.config.scenarios.get(task.get("scenario") or "")
     if scenario is None or not scenario.integration_branch or task["branch"] != scenario.integration_branch:
         return []
     minor = scenario.policy.minor_severities if scenario.policy else ("MEDIUM", "LOW")
-    return issue_hub.carried(coordinator, task["project"], integration=task["branch"],
-                             merged=list(task["context"].get("batch_branches") or []), severities=minor)
+    found = issue_hub.carried(coordinator, task["project"], integration=task["branch"],
+                              merged=list(task["context"].get("batch_branches") or []), severities=minor)
+    if not found:
+        return found
+    parked = loop_parking.parked_ids(coordinator, scenario.name, task["project"])
+    return [r for r in found if r["issue_id"] not in parked]
 
 
 def _hand_on(coordinator: "Coordinator", plan_id: str, saved: dict[str, Any] | None, cfg: dict[str, Any]) -> None:
@@ -599,7 +605,10 @@ def current_review(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str
     if context.get("report_path") and Path(context["report_path"]).is_file():
         return {k: context.get(k) for k in ("report_path", "counts", "head_sha")}
     tools = coordinator.config.tools
-    adapter = lambda tool: tools[tool].adapter if tool in tools else ""
+
+    def adapter(tool: str) -> str:
+        return tools[tool].adapter if tool in tools else ""
+
     with coordinator._lock:
         rows = coordinator.db.execute(
             "SELECT h.tool, h.outcome, h.evidence_json, r.context_json FROM scenario_history h "

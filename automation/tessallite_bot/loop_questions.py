@@ -13,7 +13,7 @@ import json
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, events, harness_limits, loop_adapters, loop_git, scenario_runs
+from . import conversation, events, harness_limits, loop_adapters, loop_git, loop_parking, scenario_runs
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
 
@@ -81,7 +81,7 @@ def asked(question: str) -> str:
 
 
 def waiting(coordinator: "Coordinator", project: str | None) -> list[dict[str, Any]]:
-    """Fixers' questions waiting for the owner (facts for the Chief of Staff)."""
+    """Fixers' questions waiting for the owner (facts for the Chief of Staff), parked ones too."""
     chars = int(loop_adapters.settings()["owner_question_chars"])
     with coordinator._lock:
         rows = coordinator.db.execute(
@@ -96,6 +96,16 @@ def waiting(coordinator: "Coordinator", project: str | None) -> list[dict[str, A
         found.append({"run_id": run["id"], "branch": run["subject"],
                       "question": asked(str(held.get("question") or ""))[-chars:],
                       "options": chief.get("options", []), "why_the_owner": chief.get("reason", "")[:400]})
+    for scenario in coordinator.config.scenarios.values():
+        for name in ([project] if project else list(scenario.projects)):
+            if not scenario.integration_branch or name not in scenario.projects:
+                continue
+            for entry in loop_parking.waiting(coordinator, scenario.name, name):
+                run = scenario_runs.get(coordinator, entry["run_id"])
+                held = run["context"].get("fixer_question") or {}
+                found.append({"run_id": entry["run_id"], "branch": entry["branch"], "parked": entry["records"],
+                              "question": asked(str(held.get("question") or ""))[-chars:],
+                              "options": entry["options"], "why_the_owner": entry["why"]})
     return found
 
 
@@ -195,11 +205,17 @@ def ask_owner(coordinator: "Coordinator", task: dict[str, Any], bot_name: str,
 
 
 def owner_answer(coordinator: "Coordinator", run_id: int, answer: str) -> dict[str, Any]:
-    """The owner chose an answer: the waiting run is queued again with it."""
+    """The owner chose an answer: the waiting run is queued again with it, or, for a parked
+    question, its fix goes on (:mod:`tessallite_bot.loop_parking`)."""
     run = scenario_runs.get(coordinator, run_id)
     asked = (run["context"].get("fixer_question") or {}).get("question", "")
-    queued = scenario_runs.requeue(coordinator, run_id, {
-        "fixer_answer": {"question": asked, "answer": answer, "by": "the owner"}})
+    if run["state"] != "PAUSED" and loop_parking.holds(coordinator, run):
+        repo = loop_git.local_checkout(coordinator.config, run["project"])
+        loop_git.fetch(repo)
+        queued = loop_parking.answer(coordinator, run, asked, answer, loop_git.remote_sha(repo, run["subject"]))
+    else:
+        queued = scenario_runs.requeue(coordinator, run_id, {
+            "fixer_answer": {"question": asked, "answer": answer, "by": "the owner"}})
     with coordinator._lock:
         events.record(coordinator.db, "fixer_answered", repository=run["project"], branch=run["subject"],
                       scenario=run["scenario"], run_id=run_id, answer=answer, by="owner")
