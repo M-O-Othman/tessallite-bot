@@ -174,14 +174,17 @@ function deployTile(d) {
   const tip = [d.disk_used_pct !== undefined ? `VM 1 disk (Deploy's images): ${d.disk_used_pct}% used, ${d.disk_free_gb} GB free` : '',
     !d.answered ? 'The Deploy machine did not answer.' : d.building ? 'Building images now.' : 'No image build running.',
     ...running.map(c => `${c.name}: ${c.status}`)].filter(Boolean).join('\n');
-  const value = d.disk_used_pct !== undefined ? `${d.disk_used_pct}%` : '?';
+  // what the machine is doing comes first; the disk figure is small print (owner, 21 Nov 2026: a
+  // large "77%" read as a deployment that never finished)
+  const value = !d.answered ? 'no answer' : d.building ? 'building' : 'idle';
   const tone = !d.answered ? 'bad' : d.building ? 'busy' : '';
-  return infraTile('deploy', value, d.building ? 'building' : 'disk', 'deploy machine', tone, tip);
+  const disk = d.disk_used_pct !== undefined ? `disk ${d.disk_used_pct}% full` : '';
+  return infraTile('deploy', value, disk, 'deploy machine', tone, tip);
 }
 
 function stackTile(s) {
   const state = s.state || 'none';
-  const value = { up: 'up', building: 'building', failed: 'failed', removing: 'removing', gone: 'gone', down: 'none', none: 'none' }[state] || state;
+  const value = { up: 'up', building: 'building', failed: 'failed', removing: 'removing', gone: 'gone', down: 'down', none: 'none' }[state] || state;
   const tone = state === 'failed' || s.check === 'failed' || s.containers_unhealthy > 0 ? 'bad'
     : state === 'up' ? 'good' : ['building', 'removing'].includes(state) ? 'busy' : '';
   const tip = state === 'none' ? 'No test stack has been deployed with test-stack up.' : [
@@ -192,7 +195,8 @@ function stackTile(s) {
     state === 'gone' ? 'Recorded as up, but its containers are gone.' : '',
     `Containers running: ${s.containers_up}${s.containers_unhealthy ? `, ${s.containers_unhealthy} unhealthy` : ''}`,
     s.updated ? `Updated ${at(s.updated)}` : ''].filter(Boolean).join('\n');
-  return infraTile('stack', value, state === 'building' ? s.step : s.commit || '', 'test stack', tone, tip);
+  const note = state === 'building' ? s.step : state === 'down' && s.commit ? `last ${s.commit}` : s.commit || '';
+  return infraTile('stack', value, note, 'test stack', tone, tip);
 }
 
 function windowsTile(w) {

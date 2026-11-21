@@ -217,6 +217,18 @@ class TestParkedIntegrationQuestion(LoopCase):
         self.assertIn("Stage the transition", start.call_args_list[0].args[2])
         self.assertNotIn("Stage the transition", start.call_args_list[1].args[2])
 
+    def test_an_answer_during_a_merge_waits_for_the_fix_after_it(self):
+        self.ask()
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "task-merging", sha=SHA, start_event="merge")
+        scenario_runs.claim(self.coordinator, "merger")                   # the merge is running
+        chief_actions.carry_out(self.coordinator, "default", self.card()["decision"]["options"][0]["action"])
+        runs = [r for r in scenario_runs.list_runs(self.coordinator, "default") if r["subject"] == "loop-integration"]
+        self.assertEqual([r["state"] for r in runs], ["DONE"], "no fix starts against the moving branch")
+        self.assertEqual([r["issue_id"] for r in loop_adapters.carried_records(self.coordinator, self.task)], ["Bug-1"])
+        with mock.patch.object(loop_adapters, "_start_plan", return_value="P-2") as start:
+            loop_adapters.start_fix(self.coordinator, {**self.task, "context": {"report_path": str(self.report)}}, "ada")
+        self.assertIn("End older sessions first", start.call_args.args[2])
+
     def test_the_run_waits_as_before_when_the_branch_moved_or_no_record_carries_it(self):
         self.tip = "c" * 40
         self.assertEqual(self.ask()["state"], "PAUSED")

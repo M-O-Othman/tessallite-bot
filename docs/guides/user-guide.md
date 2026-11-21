@@ -222,9 +222,10 @@ adds and updates; it never deletes anything, and running work is unaffected.
   (`deploy/cleo/README.md`).
   A second strip shows the test infrastructure (when Elkabeer's `.env` sets
   `TESSALLITE_TEST_INFRA_DIR`); point at a tile for its detail:
-  **deploy machine** shows how full the disk is that holds the Deploy machine's images, whether
-  images are being built and the containers running there; **test stack** shows the stack made
-  with `test-stack up` (up, building and its step, failed and the step, removing, gone or none),
+  **deploy machine** shows what the Deploy machine is doing (idle, building images, or no
+  answer), with how full the disk that holds its images is in small print and the containers
+  running there in its detail; **test stack** shows the stack made with `test-stack up` (up,
+  building and its step, failed and the step, removing, gone, down with the last commit, or none),
   the branch and commit it came from, who started it, the machine it runs on (cleo, or the Deploy
   machine) and the smoke check result; **windows
   excel** shows roshmagicbook (ready, running and the scenario, sign in, offline), the tunnel,

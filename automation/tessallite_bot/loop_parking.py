@@ -118,11 +118,14 @@ def answer(coordinator: "Coordinator", run: dict[str, Any], question: str, text:
         active = coordinator.db.execute(
             "SELECT id FROM scenario_runs WHERE scenario = ? AND project = ? AND subject = ? "
             "AND state IN ('QUEUED','RUNNING','PAUSED')", (scenario, project, branch)).fetchone()
-    if active:
-        # the integration branch is under review or fix: its next fix takes the answer
+    merging = _merge_running(coordinator, scenario, project)
+    if active or merging:
+        # the integration branch is under review or fix, or a merge is about to move it (a fix
+        # started now would race the merge's push): its next fix takes the answer, and the
+        # unparked records send the review after the merge to that fix
         entries[str(run["id"])] = {**entry, "answer": given}
         _save(coordinator, scenario, project, entries)
-        return scenario_runs.get(coordinator, active["id"])
+        return scenario_runs.get(coordinator, (active or merging)["id"])
     if tip is None:   # checked first: the question stays parked and can be answered again
         raise ConfigError(f"{branch} cannot be read; the answer could not start its fix")
     del entries[str(run["id"])]
@@ -135,6 +138,22 @@ def answer(coordinator: "Coordinator", run: dict[str, Any], question: str, text:
                             reason=_settings()["parked"]["unparked"].format(records=", ".join(entry["records"])))
     return scenario_runs.enqueue(coordinator, scenario, project, branch, sha=tip, start_event=entry["event"],
                                  context=context)
+
+
+def _merge_running(coordinator: "Coordinator", scenario: str, project: str) -> Any:
+    """A run of this routine whose claimed step merges into the integration branch, or None."""
+    definition = coordinator.config.scenarios.get(scenario)
+    if definition is None:
+        return None
+    tools = coordinator.config.tools
+    merge_events = [event for event, step in definition.steps.items()
+                    if step.tool in tools and tools[step.tool].adapter == "chief_merge"]
+    if not merge_events:
+        return None
+    with coordinator._lock:
+        return coordinator.db.execute(
+            f"SELECT id FROM scenario_runs WHERE scenario = ? AND project = ? AND state = 'RUNNING' "
+            f"AND event IN ({','.join('?' * len(merge_events))})", (scenario, project, *merge_events)).fetchone()
 
 
 def take_answer(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any] | None:
