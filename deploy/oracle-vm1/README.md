@@ -60,6 +60,12 @@ network and volume left in it is removed; every 10 minutes, containers stopped f
 Deploy runs privileged: anything that can reach `tcp://deploy:2375` (every container on the
 compose network) controls the VM. Its port is not published.
 
+**Hagras is down** (owner, 21 Nov 2026): the VM has two CPUs and cannot be resized, and the
+Deploy machine's tests competed with five Bots, Elkabeer and the GPT reviewer's browser for them.
+`[machines.hagras] enabled = false` keeps work off it and its container is stopped
+(`unless-stopped`: it stays down across restarts; `setup.sh` starts only Elkabeer and Deploy). To
+bring it back: set `enabled = true` and `cd /opt/agents && sudo docker compose up -d hagras`.
+
 **The test queue.** Every heavy test command and every stack deploy on Deploy runs through
 `/shared/bin/test-slot` (installed by `setup.sh` from `test-slot` here), so the two CPUs are
 shared in turn instead of all at once:

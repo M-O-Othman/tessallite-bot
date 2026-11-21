@@ -288,7 +288,7 @@ tessallite = "/shared/work/Hazal2om/checkouts/tessallite-workspace"
 tessallite_bot = "/shared/work/Hazal2om/checkouts/tessallite-bot"
 
 [machines.hagras]
-enabled = true
+enabled = false   # owner, 21 Nov 2026: container taken down (2 CPUs, the VM cannot be resized)
 ssh = "hagras"                 # the container on the compose network (/root/.ssh/team.conf)
 ssh_user = "root"
 ssh_options = []
