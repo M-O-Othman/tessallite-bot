@@ -87,9 +87,22 @@ switch ($words[0]) {
         $runner = Join-Path $root 'excel-xmla\run-portable.ps1'
         if (-not (Test-Path $runner)) { Fail 'the harness is not installed: send install first' }
         Log "run $($words[1])"
+        $started = Get-Date
         & $runner -InstallRoot $root -Pattern $words[1] -TaskName $task
         $code = $LASTEXITCODE
         Log "run $($words[1]) ended with $code"
+        # the report is codex's alone on this PC: print it, so the job sees what Excel did
+        $report = Get-ChildItem (Join-Path $root 'excel-xmla\reports') -Directory -Filter 'run-*' -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -ge $started.AddSeconds(-5) } | Sort-Object LastWriteTime | Select-Object -Last 1
+        if ($report) {
+            foreach ($file in @(Get-Item (Join-Path $report.FullName 'summary.md') -ErrorAction SilentlyContinue) +
+                    @(Get-ChildItem $report.FullName -Filter '*.md' | Where-Object Name -ne 'summary.md' | Sort-Object Name)) {
+                "===== $($file.Name)"
+                Get-Content -LiteralPath $file.FullName
+            }
+        } else { 'no report was written for this run' }
+        $runLog = Join-Path $root 'out\run.log'
+        if ($code -ne 0 -and (Test-Path $runLog)) { '===== out\run.log (last 60 lines)'; Get-Content -LiteralPath $runLog -Tail 60 }
         exit $code
     }
     default { Fail 'commands: status | install <tenant> <project> <model> | run scenarios/<name>.yaml' }
