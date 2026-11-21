@@ -62,6 +62,11 @@ foreach ($log in 'entry.log', 'tunnel.log') {
 icacls 'D:\tessallite-bot-python' /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' "*${sid}:(OI)(CI)RX" | Out-Null
 # the harness folder is codex's own: the installer sets rights inside it
 icacls 'D:\tessallite-vm1-harness' /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' "*${sid}:(OI)(CI)F" | Out-Null
+# files copied in keep rights of their own (an upload left "Authenticated Users: Modify" on
+# entry.ps1): reset every file below to the folder's rights, then grant the logs again
+icacls "$link\*" /reset /T /C /Q | Out-Null
+icacls 'D:\tessallite-bot-python\*' /reset /T /C /Q | Out-Null
+foreach ($log in 'entry.log', 'tunnel.log') { icacls (Join-Path $link $log) /grant "*${sid}:M" | Out-Null }
 # an owner may grant itself rights again: the link's scripts, key and Python belong to Administrators
 icacls $link /setowner Administrators /T /C /Q | Out-Null
 icacls 'D:\tessallite-bot-python' /setowner Administrators /T /C /Q | Out-Null
