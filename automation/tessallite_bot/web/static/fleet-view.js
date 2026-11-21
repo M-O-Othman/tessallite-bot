@@ -152,9 +152,9 @@ function stations(all, crew) {
 // the Deploy machine's test queue (owner, 21 Nov 2026, Q8 A): who holds it, who waits
 function testMachine(queue) {
   if (!queue) return '';
-  const line = r => `${r.who}: ${r.label || 'tests'} (${r.kind === 'full' ? 'whole machine' : 'slot ' + r.slots})`;
+  const line = r => `${r.who}: ${r.label || 'tests'} (${r.kind === 'full' ? 'whole machine' : 'slot ' + r.slots}${r.where ? ', on ' + r.where : ''})`;
   const tip = [...queue.holding.map(r => 'Running ' + line(r)), ...queue.waiting.map(r => 'Waiting ' + line(r))].join('\n')
-    || 'No test or stack deploy is running on the Deploy machine.';
+    || 'No test or stack deploy is running (cleo, or the Deploy machine when cleo is off).';
   const full = queue.holding.some(r => r.kind === 'full');
   const value = queue.holding.length ? (full ? 'full' : queue.holding.length) : 'free';
   return `<div class="fleet-stat is-tests${full ? ' is-full' : ''}" title="${esc(tip)}"><b>${esc(String(value))}`

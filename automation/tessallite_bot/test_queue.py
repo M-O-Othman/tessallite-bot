@@ -58,7 +58,7 @@ def status(folder: Path | None = None) -> dict[str, Any] | None:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue   # being written
-        entry = {k: str(record.get(k) or "") for k in ("who", "label", "kind", "slots", "since")}
+        entry = {k: str(record.get(k) or "") for k in ("who", "label", "kind", "slots", "where", "since")}
         (holding if record.get("state") == "holding" else waiting).append(entry)
     holding.sort(key=lambda r: r["since"])
     waiting.sort(key=lambda r: r["since"])

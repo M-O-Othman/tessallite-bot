@@ -11,6 +11,15 @@
 # from one left by a killed process (tessallite_bot/test_queue.py).
 #
 # Installed to /srv/agents-shared/bin/test-slot (seen as /shared/bin/test-slot); see README.md.
+#
+# Where it runs (owner, 21 Nov 2026, Q10): on cleo when its link answers, otherwise on the Deploy
+# machine. cleo's rootless Docker is reached as /shared/cleo/docker.sock (deploy/cleo/README.md).
+# For a cleo run the job's folders are copied to the same paths on cleo first (the git work tree,
+# its git folder, the job's scratch folder above TMPDIR, and TEST_SLOT_MIRROR, colon-separated),
+# the command runs with DOCKER_HOST pointed at cleo, and the work tree and scratch folder are
+# copied back (newer files only). TEST_SLOT_TARGET=deploy keeps a run on the Deploy machine.
+# Each machine has its own queue (cleo's lock files in <queue dir>/cleo), so a full run on one
+# does not hold up the other; the records of both are in <queue dir>/records.
 set -euo pipefail
 
 usage() { echo "usage: test-slot narrow|full [--label TEXT] -- <command...>" >&2; exit 2; }
@@ -38,40 +47,99 @@ ID="${WHO}-$$-$(date +%s)"
 RECORD="$QDIR/records/$ID.json"
 
 json() {   # json STATE SLOTS -- written in place: the same file keeps this process's lock
-  printf '{"who":"%s","label":"%s","kind":"%s","state":"%s","slots":"%s","since":"%s"}\n' \
-    "$WHO" "${LABEL//\"/\'}" "$KIND" "$1" "$2" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$RECORD"
+  printf '{"who":"%s","label":"%s","kind":"%s","state":"%s","slots":"%s","where":"%s","since":"%s"}\n' \
+    "$WHO" "${LABEL//\"/\'}" "$KIND" "$1" "$2" "$WHERE" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$RECORD"
 }
+
+SHARED="${TESSALLITE_SHARED_ROOT:-/shared}"   # the folder VM 1 and cleo both have at this path
+CLEO_SOCK="${TESSALLITE_CLEO_DOCKER:-$SHARED/cleo/docker.sock}"
+CLEO_SYNC="tessbot-sync"   # cleo's copy helper: rsync with cleo's /shared mounted
+EXCLUDES=(--exclude=node_modules --exclude=.venv --exclude=__pycache__ --exclude=.pytest_cache
+          --exclude=.mypy_cache --exclude=.ruff_cache --exclude=ci-cache)
+RSH="env DOCKER_HOST=unix://$CLEO_SOCK docker exec -i"
+cleo_up() {
+  [ "${TEST_SLOT_TARGET:-auto}" != deploy ] && [ -S "$CLEO_SOCK" ] \
+    && timeout 15 env DOCKER_HOST="unix://$CLEO_SOCK" docker exec "$CLEO_SYNC" true >/dev/null 2>&1
+}
+to_cleo() {   # to_cleo DIR: mirror DIR to the same path on cleo
+  timeout 60 env DOCKER_HOST="unix://$CLEO_SOCK" docker exec "$CLEO_SYNC" mkdir -p "$1" &&
+    rsync -a --delete --blocking-io "${EXCLUDES[@]}" -e "$RSH" "$1/" "$CLEO_SYNC:$1/"
+}
+from_cleo() {   # from_cleo DIR: bring back what the run changed; never older or deleted files
+  rsync -a --update --blocking-io "${EXCLUDES[@]}" -e "$RSH" "$CLEO_SYNC:$1/" "$1/"
+}
+
+# the gate keeps the order: a full run holds it until it ends, so nothing overtakes it
+take() {   # take LOCKDIR: wait for this run's share of that machine; sets HELD
+  mkdir -p "$1"
+  exec 8>"$1/gate.lock"
+  flock 8
+  HELD=""
+  if [ "$KIND" = "full" ]; then
+    for i in $(seq 1 "$SLOTS"); do
+      eval "exec $((8 + i))>\"$1/slot-$i.lock\""
+      flock $((8 + i))
+    done
+    HELD="all"
+  else
+    while [ -z "$HELD" ]; do
+      for i in $(seq 1 "$SLOTS"); do
+        eval "exec $((8 + i))>\"$1/slot-$i.lock\""
+        if flock -n $((8 + i)); then HELD="$i"; break; fi
+        eval "exec $((8 + i))>&-"
+      done
+      [ -n "$HELD" ] || sleep "$POLL"
+    done
+    exec 8>&-   # a narrow run lets the next one in once it has its slot
+  fi
+}
+release() { exec 8>&-; for i in $(seq 1 "$SLOTS"); do eval "exec $((8 + i))>&-"; done; }
+
+# the Deploy machine keeps the queue's original lock files; cleo's are in their own folder
+WHERE=deploy; LOCKS="$QDIR"
+if cleo_up; then WHERE=cleo; LOCKS="$QDIR/cleo"; fi
 
 # the record exists, and is locked by this process, for as long as it waits or holds
 json waiting ""
 exec 7<"$RECORD"
 flock -s 7
 trap 'rm -f "$RECORD"' EXIT
+take "$LOCKS"
 
-# the gate keeps the order: a full run holds it until it ends, so nothing overtakes it
-exec 8>"$QDIR/gate.lock"
-flock 8
-HELD=""
-if [ "$KIND" = "full" ]; then
-  for i in $(seq 1 "$SLOTS"); do
-    eval "exec $((8 + i))>\"$QDIR/slot-$i.lock\""
-    flock $((8 + i))
+if [ "$WHERE" = cleo ]; then
+  MIRROR=()
+  if TOP="$(git rev-parse --show-toplevel 2>/dev/null)"; then
+    MIRROR+=("$TOP" "$(cd "$TOP" && cd "$(git rev-parse --git-common-dir)" && pwd)")
+  else
+    MIRROR+=("$PWD")
+  fi
+  SCRATCH=""   # the job's scratch folder; a TMPDIR outside /shared is never mounted, so not copied
+  case "${TMPDIR:-}" in "$SHARED"/*) SCRATCH="$(dirname "$TMPDIR")"; MIRROR+=("$SCRATCH") ;; esac
+  IFS=: read -r -a EXTRA <<< "${TEST_SLOT_MIRROR:-}"; MIRROR+=("${EXTRA[@]}")
+  BACK=("${MIRROR[0]}"); [ -n "$SCRATCH" ] && BACK+=("$SCRATCH")
+  ok=1; start=$(date +%s)
+  for d in "${MIRROR[@]}"; do
+    [ -n "$d" ] || continue
+    case "$d" in "$SHARED"/*) ;; *) echo "test-slot: $d is not under $SHARED; using the Deploy machine" >&2; ok=0; break ;; esac
+    to_cleo "$d" || { echo "test-slot: copying $d to cleo failed; using the Deploy machine" >&2; ok=0; break; }
   done
-  HELD="all"
-else
-  while [ -z "$HELD" ]; do
-    for i in $(seq 1 "$SLOTS"); do
-      eval "exec $((8 + i))>\"$QDIR/slot-$i.lock\""
-      if flock -n $((8 + i)); then HELD="$i"; break; fi
-      eval "exec $((8 + i))>&-"
-    done
-    [ -n "$HELD" ] || sleep "$POLL"
-  done
-  exec 8>&-   # a narrow run lets the next one in once it has its slot
+  if [ "$ok" = 1 ]; then
+    echo "test-slot: running on cleo (folders copied in $(( $(date +%s) - start )) s)" >&2
+  else
+    release; WHERE=deploy; json waiting ""; take "$QDIR"
+  fi
 fi
 json holding "$HELD"
 set +e
-"$@"
-STATUS=$?
+if [ "$WHERE" = cleo ]; then
+  env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" TESSALLITE_TEST_MACHINE=cleo "$@"
+  STATUS=$?
+  for d in "${BACK[@]}"; do
+    [ -n "$d" ] && { from_cleo "$d" || echo "test-slot: copying $d back from cleo failed" >&2; }
+  done
+else
+  "$@"
+  STATUS=$?
+fi
 set -e
 exit "$STATUS"

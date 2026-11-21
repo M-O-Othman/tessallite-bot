@@ -1,8 +1,9 @@
-"""The Deploy machine's test queue: the test-slot script and the board's reading of it (Q8 A)."""
+"""The test queue (Deploy machine and cleo): the test-slot script and the board's reading of it (Q8 A, Q10)."""
 from __future__ import annotations
 
 import os
 import signal
+import socket
 import shutil
 import subprocess
 import tempfile
@@ -21,7 +22,8 @@ class TestQueue(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp(prefix="test-queue-"))
         self.addCleanup(shutil.rmtree, self.dir, True)
         self.env = {**os.environ, "TESSALLITE_TEST_QUEUE_DIR": str(self.dir), "TEST_SLOTS": "1",
-                    "TEST_SLOT_POLL_SECONDS": "0.1"}
+                    "TEST_SLOT_POLL_SECONDS": "0.1", "TESSALLITE_SHARED_ROOT": str(self.dir),
+                    "TESSALLITE_CLEO_DOCKER": str(self.dir / "no-cleo.sock")}   # cleo is off
         self.procs = []
 
     def tearDown(self):
@@ -73,6 +75,38 @@ class TestQueue(unittest.TestCase):
         quick = subprocess.run(["bash", str(SCRIPT), "narrow", "--", "true"], env=self.env, cwd=self.dir,
                                timeout=20)
         self.assertEqual(quick.returncode, 0)
+
+    def test_cleo_has_its_own_queue_and_a_run_falls_back_when_it_is_off(self):
+        """A full run on the Deploy machine does not hold up a run on cleo (owner, 21 Nov 2026, Q10)."""
+        fake = self.dir / "bin"
+        fake.mkdir()
+        for tool in ("docker", "rsync"):   # cleo answers and every copy succeeds
+            (fake / tool).write_text("#!/bin/sh\nexit 0\n")
+            (fake / tool).chmod(0o755)
+        sock = socket.socket(socket.AF_UNIX)
+        sock.bind(str(self.dir / "cleo.sock"))
+        self.addCleanup(sock.close)
+        deploy_env = {**self.env, "TEST_SLOT_TARGET": "deploy"}
+        held = subprocess.Popen(["bash", str(SCRIPT), "full", "--label", "deploy gate", "--", "bash", "-c",
+                                 f"while [ ! -e {self.dir / 'go'} ]; do sleep 0.05; done"],
+                                env=deploy_env, cwd=self.dir, start_new_session=True)
+        self.procs.append(held)
+        self.until(lambda: self.labels() == (["deploy gate"], []))
+        cleo_env = {**self.env, "TESSALLITE_CLEO_DOCKER": str(self.dir / "cleo.sock"),
+                    "PATH": f"{fake}:{os.environ['PATH']}"}
+        work = self.dir / "work"
+        work.mkdir()
+        ran = subprocess.run(["bash", str(SCRIPT), "narrow", "--", "bash", "-c", "echo $TESSALLITE_TEST_MACHINE"],
+                             env=cleo_env, cwd=work, timeout=20, capture_output=True, text=True)
+        self.assertEqual((ran.returncode, ran.stdout.strip()), (0, "cleo"))
+        # cleo off: the run queues behind the Deploy machine's full run
+        waiting = self.start("narrow", "after the gate", self.dir / "go-2")
+        self.until(lambda: self.labels() == (["deploy gate"], ["after the gate"]))
+        (self.dir / "go").touch()
+        self.until(lambda: self.labels() == (["after the gate"], []))
+        self.assertEqual(test_queue.status(self.dir)["holding"][0]["where"], "deploy")
+        (self.dir / "go-2").touch()
+        self.assertEqual(waiting.wait(10), 0)
 
     def test_no_queue_is_shown_where_none_is_configured(self):
         os.environ.pop("TESSALLITE_TEST_QUEUE_DIR", None)

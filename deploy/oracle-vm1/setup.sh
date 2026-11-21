@@ -73,6 +73,14 @@ place() {   # place <source> <target> <mode>: copy when different, keep a backup
 for f in elkabeer-start.sh tessallite-bot-run.sh deploy-start.sh; do place "$SRC/$f" "$DEPLOY/$f" 755; done
 # the Deploy machine's test queue, seen by every container as /shared/bin/test-slot
 install -d -m 755 /srv/agents-shared/bin /srv/agents-shared/test-queue /srv/agents-shared/test-infra
+# cleo, the Bots' test machine (owner, 21 Nov 2026, Q10): its link signs in as opc and publishes
+# cleo's Docker as /srv/agents-shared/cleo/docker.sock; a reconnect replaces the stale socket
+install -d -m 755 -o opc -g opc /srv/agents-shared/cleo
+if [ ! -f /etc/ssh/sshd_config.d/10-cleo-link.conf ]; then
+  printf '# cleo link: a reconnecting link replaces its stale socket in /srv/agents-shared/cleo\nStreamLocalBindUnlink yes\n' \
+    > /etc/ssh/sshd_config.d/10-cleo-link.conf
+  sshd -t && systemctl reload sshd
+fi
 place "$SRC/test-slot" /srv/agents-shared/bin/test-slot 755
 # test-stack and excel-harness record their state for the fleet board (README: "Test stacks")
 place "$SRC/infra-note" /srv/agents-shared/bin/infra-note 755
@@ -178,6 +186,8 @@ for c in "${TEAM[@]}"; do
       fi
       # the product's certificate script grants the frontend and gateway users read on the key with setfacl
       command -v setfacl >/dev/null || { apt-get update -qq && apt-get install -y -qq --no-install-recommends acl >/dev/null; }
+      # test-slot copies a job's folders to cleo with rsync (deploy/cleo/README.md)
+      command -v rsync >/dev/null || { apt-get update -qq && apt-get install -y -qq --no-install-recommends rsync >/dev/null; }
       # run-like-ci.sh calls python, which Debian names python3
       ln -sf /usr/bin/python3 /usr/local/bin/python
       docker context inspect deploy >/dev/null 2>&1 || docker context create deploy --docker host=tcp://deploy:2375 >/dev/null
