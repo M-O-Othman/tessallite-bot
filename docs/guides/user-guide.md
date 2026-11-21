@@ -217,6 +217,9 @@ adds and updates; it never deletes anything, and running work is unaffected.
   edge of its lane's card, its ring in the colour of its work; point at it (or focus it with the
   keyboard) for who it is, what it does, for how long, and where it runs. Elapsed times tick in place. Motion stops when the
   system asks for reduced motion.
+  The **test machine** figure counts the runs in the test queue; its tooltip names each run, its
+  share and where it runs: on cleo when cleo is up, otherwise on the Deploy machine
+  (`deploy/cleo/README.md`).
   A second strip shows the test infrastructure (when Elkabeer's `.env` sets
   `TESSALLITE_TEST_INFRA_DIR`); point at a tile for its detail:
   **deploy machine** shows how full the disk is that holds the Deploy machine's images, whether

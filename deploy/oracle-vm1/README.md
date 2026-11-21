@@ -82,6 +82,12 @@ machine" figure reads the queue when Elkabeer's `.env` sets
 `TESSALLITE_TEST_QUEUE_DIR=/shared/test-queue`. Measured on 21 Nov 2026: one idle product stack
 uses about 1.1 GB of Deploy's 6 GB; the two CPUs are the limit.
 
+**Tests run on cleo** (owner, 21 Nov 2026, Q10): when cleo's Docker answers at
+`/shared/cleo/docker.sock`, test-slot queues the run for cleo (its own queue), copies the job's
+work tree, git folder and scratch folder there, runs the command with `DOCKER_HOST` on cleo and
+copies newer files back. When cleo is off it uses Deploy as above. `TEST_SLOT_TARGET=deploy`
+keeps an arm64 check on Deploy. Setup, containment and repairs: `deploy/cleo/README.md`.
+
 **The Windows test machine.** roshmagicbook, signed in as `codex`, runs real Excel and Power BI
 checks (owner, 21 Nov 2026). Its logon task `TessalliteBotLink` (`roshmagicbook/` here: tunnel
 files and `entry.ps1`) keeps an SSH tunnel open to Jonny through VM 1's host: VM 1 to the PC's SSH

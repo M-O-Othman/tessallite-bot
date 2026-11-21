@@ -22,10 +22,10 @@ results back. Bots change nothing.
 
 | Lane | Status | Acceptance | Dependency | Verification |
 |---|---|---|---|---|
-| C1 owner setup on cleo | TODO (owner runs `deploy/cleo/setup-cleo.sh`) | account tessbot, /shared, firewall table loaded, no sleep | owner's sudo | `nft list table inet tessbot`; tessbot cannot reach 192.168.1.x |
-| C2 rootless Docker for tessbot | TODO | `docker info` as tessbot shows rootless; runs across reboots | C1 | `docker run --rm hello-world` as tessbot |
-| C3 tunnel cleo to VM 1 | TODO | outbound SSH from tessbot with a forward-only key; Docker socket and cleo's SSH reachable from the Bots; reconnects | C2 | `docker --context cleo info` from Jonny |
-| C4 test-slot runs on cleo | TODO | narrow and full runs execute on cleo with the job's folders mirrored and results copied back; VM 1 fallback when cleo is down; board shows where it ran | C3 | one narrow and one full run from a Bot |
+| C1 owner setup on cleo | DONE 06:30 | account tessbot, /shared, firewall table loaded, no sleep | owner's sudo | `nft list table inet tessbot`; tessbot cannot reach 192.168.1.x |
+| C2 rootless Docker for tessbot | DONE | `docker info` as tessbot shows rootless; runs across reboots | C1 | `docker run --rm hello-world` as tessbot |
+| C3 tunnel cleo to VM 1 | DONE (socket file, not ports) | outbound SSH from tessbot with a forward-only key; Docker socket and cleo's SSH reachable from the Bots; reconnects | C2 | `docker --context cleo info` from Jonny |
+| C4 test-slot runs on cleo | DONE (own queue per machine) | narrow and full runs execute on cleo with the job's folders mirrored and results copied back; VM 1 fallback when cleo is down; board shows where it ran | C3 | one narrow and one full run from a Bot |
 | C5 test-stack on cleo | TODO | `test-stack up/seed/check/down` on cleo; cert key readable inside rootless Docker | C3 | smoke check 10/10 on cleo |
 | C6 Excel to cleo's stack | TODO | roshmagicbook's link reaches cleo's gateway through VM 1 | C5 | `excel-harness run scenarios/03-pivot-basic.yaml` against cleo |
 | C7 docs | TODO | VM 1 README, cleo README, user guide | C4-C6 | read-through |
@@ -36,3 +36,11 @@ Deploy machine on VM 1 stays for arm64 checks (Bug-15141).
 
 - `bash -n deploy/cleo/setup-cleo.sh`: pass.
 - Firewall table loaded in a throwaway network namespace on cleo (`unshare -rn nft -f`): pass.
+- C2: container on cleo reaches the internet and DNS; router 192.168.1.1, roshmagicbook :22 and
+  cleo's CUPS blocked for tessbot and its containers: pass.
+- C3: `docker -H unix:///shared/cleo/docker.sock info` from Jonny prints cleo, 8 CPUs, rootless: pass.
+- C4: copy of a 464 MB job 74 s first time, 0.8 s repeat. Trial on VM 1 (own queue folder): run on
+  cleo, file and scratch log copied back, exit 7 kept, cleo off falls back to Deploy, a cleo run
+  not held by a Deploy full run (3 s): pass. `pytest tessallite_bot/tests/test_test_queue.py
+  tessallite_bot/tests/test_test_infra.py`: 7 passed, 3.6 s (new case for the per-machine queue).
+- Live from 06:40: Faza3's and Hadeya's narrow runs queue for cleo and copy their folders.
