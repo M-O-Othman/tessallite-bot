@@ -26,8 +26,8 @@ results back. Bots change nothing.
 | C2 rootless Docker for tessbot | DONE | `docker info` as tessbot shows rootless; runs across reboots | C1 | `docker run --rm hello-world` as tessbot |
 | C3 tunnel cleo to VM 1 | DONE (socket file, not ports) | outbound SSH from tessbot with a forward-only key; Docker socket and cleo's SSH reachable from the Bots; reconnects | C2 | `docker --context cleo info` from Jonny |
 | C4 test-slot runs on cleo | DONE (own queue per machine) | narrow and full runs execute on cleo with the job's folders mirrored and results copied back; VM 1 fallback when cleo is down; board shows where it ran | C3 | one narrow and one full run from a Bot |
-| C5 test-stack on cleo | TODO | `test-stack up/seed/check/down` on cleo; cert key readable inside rootless Docker | C3 | smoke check 10/10 on cleo |
-| C6 Excel to cleo's stack | TODO | roshmagicbook's link reaches cleo's gateway through VM 1 | C5 | `excel-harness run scenarios/03-pivot-basic.yaml` against cleo |
+| C5 test-stack on cleo | BLOCKED (owner decision, below) | `test-stack up/seed/check/down` on cleo; cert key readable inside rootless Docker | C3 | smoke check 10/10 on cleo |
+| C6 Excel to cleo's stack | BLOCKED (with C5) | roshmagicbook's link reaches cleo's gateway through VM 1 | C5 | `excel-harness run scenarios/03-pivot-basic.yaml` against cleo |
 | C7 docs | TODO | VM 1 README, cleo README, user guide | C4-C6 | read-through |
 
 Deploy machine on VM 1 stays for arm64 checks (Bug-15141).
@@ -44,3 +44,18 @@ Deploy machine on VM 1 stays for arm64 checks (Bug-15141).
   not held by a Deploy full run (3 s): pass. `pytest tessallite_bot/tests/test_test_queue.py
   tessallite_bot/tests/test_test_infra.py`: 7 passed, 3.6 s (new case for the per-machine queue).
 - Live from 06:40: Faza3's and Hadeya's narrow runs queue for cleo and copy their folders.
+- 06:42: one Faza3 run fell back to the Deploy machine while two first copies filled the link (the
+  15 s cleo check timed out); safe, slower. Hadeya split its runs itself: arm64 checks with
+  `TEST_SLOT_TARGET=deploy`, x86-64 checks on cleo from a small scratch folder.
+
+## C5/C6 finding (21 Nov 2026)
+
+Tests work by pointing Docker at cleo because the gate's host-side steps create nothing the
+containers mount. A stack deploy is different: `fast-deploy.sh` writes `tessallite/.env` and
+generates the certificates (with read rights for container users 1006 and 101) on the machine it
+runs on, after test-slot has copied the folders. Moving stacks needs: a runner container on cleo
+that runs the deploy, seed and smoke check there (so the certificate rights are set inside
+rootless Docker's user mapping); cleo settings instead of the `deploy:<port>` names; and a new
+Excel path (a relay on VM 1 from Jonny to cleo's gateway, roshmagicbook's link and its allowed
+target changed). Simpler alternative: keep stacks on VM 1's Deploy machine, which the tests no
+longer load, and which arm64 checks (Bug-15141) need anyway. Put to the owner.
