@@ -46,9 +46,9 @@ Q9 answered A or as written there). Step 1 (Q1, Q2) is live since b2f66ac.
 | C7 Deploy step 2 | DONE (a8b584f live 21 Nov; the routine's two Chief steps and merge and fix steps carry owner routes) | deployed at a pause, running code confirmed | C1-C6 | service status |
 | Q8a Measure a stack | DONE | one product stack on the Deploy machine beside the fixers' tests: memory and CPU recorded | none | measurement in this plan |
 | Q8b Test queue | DONE | heavy test commands and stack deploys wait in one queue per Deploy machine; full gate or deploy takes it alone; board shows holder and waiters | Q8a | queue tests; live check |
-| Q9a Tunnel | BLOCKED (codex must be signed in to a desktop session on roshmagicbook) | roshmagicbook `codex` keeps an outbound SSH tunnel to VM1 | owner keeps `codex` signed in | tunnel answers from VM1 |
-| Q9b Machine in the bot | TODO | machine with `windows-excel`, `powerbi`, max_jobs 1 | Q9a | config loads; job routed |
-| Q9c Harness job | TODO | a job runs a harness scenario against the VM1 stack and returns its log | Q8b, Q9b | one live run |
+| Q9a Tunnel | DONE (21 Nov: logon task TessalliteBotLink; Jonny reaches the PC on 2290) | roshmagicbook `codex` keeps an outbound SSH tunnel to VM1 | owner keeps `codex` signed in | tunnel answers from VM1 |
+| Q9b Machine in the bot | DONE (8c9031e live: Jonny carries windows-excel, powerbi; the planner lists them) | machine with `windows-excel`, `powerbi`, max_jobs 1 | Q9a | config loads; job routed |
+| Q9c Harness job | BLOCKED (excel-harness live, CA trusted 21 Nov; a VM 1 stack cannot yet be made test-ready from a Bot: see "VM 1 stack gap"; owner decision) | a job runs a harness scenario against the VM1 stack and returns its log | Q8b, Q9b | one live run |
 
 ## Test record
 
@@ -58,6 +58,9 @@ Q9 answered A or as written there). Step 1 (Q1, Q2) is live since b2f66ac.
 | 21 Nov | `pytest tests/test_chief_case.py test_loop.py test_loop_questions.py test_loop_resilience.py test_scenarios.py test_merge_batch.py test_chief_merge.py test_job_carry.py test_web.py` | changed loop, decision, scenario API and web paths | 158 passed | 15 s |
 | 21 Nov | `node --check` on loop-flow.js, flow.js, loop-history.js; `ruff check --select F` on changed modules | syntax and unused names | clean | 2 s |
 | 21 Nov | `pytest tests/test_test_queue.py test_operators_operations.py test_web.py` | queue script, board reading, workspace data | 45 passed | 16 s |
+| 21 Nov | `pytest tests/test_setup.py tests/test_test_queue.py` | template with Jonny's capabilities, queue | 12 passed | 7 s |
+| 21 Nov | live link from Jonny: `status`; `whoami`; account rasha; `-L` forward | forced command, account check, restrict | status answered; the other three refused | manual |
+| 21 Nov | VM 1 stack from the 26 Oct checkout via `test-slot full -- fast-deploy.sh` (FRONTEND_URL=http://deploy:3000) | first stack for an Excel run | deployed and migrated; smoke 6/10 (no tenant; XMLA and JDBC probed on localhost); removed with teardown.sh, Deploy empty | about 10 min |
 | 21 Nov | local preview (test config, pausing routine): Loop flowchart | owner markers, owner box, Limits table | as designed after one layout change | manual |
 
 ## Q8a measurement (21 Nov 2026)
@@ -105,3 +108,37 @@ a stack on the Deploy daemon is reachable as `deploy:<port>` from the compose ne
    queue's `full` slot while it uses a stack.
 4. Owner action first: sign in to roshmagicbook as codex and leave the session signed in
    (locking the screen is fine; signing out stops Excel runs).
+
+## Q9 as built (21 Nov 2026)
+
+- Link: roshmagicbook codex logon task `TessalliteBotLink` runs `D:\tessallite-bot-link\tunnel.ps1`
+  (Windows OpenSSH, jump through VM 1's host to Jonny's SSH): reverse 2290 to the PC's SSH, forwards
+  18080/13000/13443/15433/15432 to the stack on `deploy`. Keys: the PC's key may only forward
+  (VM 1 host: `permitopen=127.0.0.1:2204`; Jonny: the stack ports and `permitlisten` 2290). Jonny's
+  key in the PC's `administrators_authorized_keys`: `restrict`, `from=127.0.0.1`, forced
+  `entry.ps1`; `entry.ps1` refuses every account but codex (that file is shared by all
+  administrators).
+- Python for codex: rasha's Python 3.14 copied to `D:\tessallite-bot-python` (rasha's profile is
+  closed to codex's normal session). rasha's own harness and its settings are untouched.
+- `excel-harness` on Jonny; capabilities on Jonny; Tests rule names them.
+- VM 1 stacks share one CA: `/shared/test-stack-certs` (from the 26 Oct stack checkout;
+  "Tessallite Local Dev CA", SHA-1 2E:6A:74:41:...:0E:A7, valid to 2036). The PC does not trust it
+  yet: a trust-store change is the owner's step.
+- Design change: a harness run holds a `narrow` slot, not `full` (it mostly waits on Windows; a
+  full slot would stop all other tests for up to two hours).
+
+## VM 1 stack gap (found 21 Nov 2026; blocks Q9c and every live test a Bot runs on VM 1)
+
+The owner trusted the VM 1 stack CA on roshmagicbook (21 Nov). A stack deployed from Jonny then
+came up and migrated, but it is not test-ready:
+
+1. XMLA TLS is off in that checkout's `tessallite/.env` (`GATEWAY_XMLA_TLS_ENABLED=false`); Excel
+   users and the shared local stack use HTTPS on 8080.
+2. No tenant: the dev deploy does not seed. The seed scripts (`tessallite/scripts/reseed_acme_demo.sh`,
+   `deploy/demo-tenant/seed_demo_tenant.sh`) expect PostgreSQL and the API on the host they run on;
+   on VM 1 those ports bind to the Deploy machine's loopback (127.0.0.1:5432, 127.0.0.1:8001), out of
+   reach from a Bot container.
+3. The smoke check probes XMLA and JDBC on localhost, so from a Bot it cannot tell a good deploy
+   from a bad one.
+
+The fix is in the product's deploy and seed scripts (tessallite repository), not in the bot.
