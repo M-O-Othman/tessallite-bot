@@ -90,7 +90,7 @@ branch (owner: "it is critical to be able to change the harness"), so the harnes
 Bot-written code and runs as codex, a standard account that `secure-codex.ps1` contains: a
 firewall rule blocks codex's traffic to the local network both ways at all times (internet and
 loopback stay open), codex is denied every folder that grants all signed-in users access (all of
-D:, and such folders on C:) except the link's own, and the link's scripts and codex's key file
+D:, and such folders on C:) except the link's own (the harness installs in codex's profile), and the link's scripts and codex's key file
 belong to Administrators. Other accounts, other devices and Chrome Remote Desktop (SYSTEM and
 LOCAL SERVICE) are not affected. Jonny carries the capabilities `windows-excel` and `powerbi`;
 a job there uses `/shared/bin/excel-harness status`, `install <tenant> <project> <model>` and

@@ -17,7 +17,9 @@
 # to become vulnerable"). Every call is logged to D:\tessallite-bot-link\entry.log.
 $ErrorActionPreference = 'Stop'
 $link = 'D:\tessallite-bot-link'
-$root = 'D:\tessallite-vm1-harness'
+# in codex's own profile: codex is denied D:\ itself, and the installer's New-Item -Force checks
+# every parent folder
+$root = Join-Path $env:USERPROFILE 'tessallite-vm1-harness'
 $python = 'D:\tessallite-bot-python\python.exe'
 $task = 'TessalliteVm1Harness'
 $slug = '^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$'

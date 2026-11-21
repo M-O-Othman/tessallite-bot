@@ -8,14 +8,14 @@
 #  2 Firewall: codex's traffic to the local network is blocked, both ways; the internet and the
 #    tunnel (loopback) stay open. Other accounts and devices are not affected.
 #  3 Files: codex is denied every folder that grants all signed-in users access (all of D:, and
-#    those on C:), except the link's own folders
+#    those on C:), except the link's own folders (the harness is in codex's profile)
 #  4 Jonny's key moves to codex's own key file (administrators' file no longer applies to codex)
 #  5 codex leaves Administrators
 $ErrorActionPreference = 'Stop'
 $codex = 'codex'
 $sid = (New-Object Security.Principal.NTAccount $codex).Translate([Security.Principal.SecurityIdentifier]).Value
 $link = 'D:\tessallite-bot-link'
-$open = @($link, 'D:\tessallite-bot-python', 'D:\tessallite-vm1-harness')   # the only folders codex keeps
+$open = @($link, 'D:\tessallite-bot-python')   # the only folders codex keeps
 $stamp = '20261121-codex'
 function Say([string]$what) { "  $what" }
 
@@ -60,8 +60,7 @@ foreach ($log in 'entry.log', 'tunnel.log') {
     icacls $path /grant "*${sid}:M" | Out-Null
 }
 icacls 'D:\tessallite-bot-python' /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' "*${sid}:(OI)(CI)RX" | Out-Null
-# the harness folder is codex's own: the installer sets rights inside it
-icacls 'D:\tessallite-vm1-harness' /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' "*${sid}:(OI)(CI)F" | Out-Null
+# the harness lives in codex's own profile (entry.ps1): nothing to grant on D:
 # files copied in keep rights of their own (an upload left "Authenticated Users: Modify" on
 # entry.ps1): reset every file below to the folder's rights, then grant the logs again
 icacls "$link\*" /reset /T /C /Q | Out-Null
