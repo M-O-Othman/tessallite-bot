@@ -94,6 +94,8 @@ function describe(e) {
   }
   if (e.kind === 'fixer_answered') return ['You answered', d.answer || ''];
   if (e.kind === 'merge_owner_asked') return ['Merge needs your decision', (d.files || []).join(', ')];
+  if (e.kind === 'owner_case_asked') return [d.reason === 'backstop' ? 'Not converging; sent to you' : chiefName + ' asked you', d.question || ''];
+  if (e.kind === 'owner_case_answer') return [d.end ? 'You ended the lane' : 'You answered', (d.answer || '') + ((d.waive || []).length ? ' (waived ' + d.waive.join(', ') + ')' : '')];
   return [e.kind, ''];
 }
 

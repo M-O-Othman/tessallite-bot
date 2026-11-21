@@ -29,7 +29,10 @@ holding it sees in every turn (Setup, Team and machines, Roles).
   fleet board shows the whole map), routines with their switches, what needs you, what is running, the branches in the loop
   as compact cards (completed ones marked, with Clear completed) and what comes next. **All
   tasks** opens every task with its make, review, fix and merge stages; **Loop flowchart** draws
-  the running routine with the branches at each step.
+  the running routine with the branches at each step, where you are brought in and why, and the
+  limits in force. Each loop decision of the Chief of Staff reads a case file (earlier reviews,
+  repeating findings, notes, questions and your answers) and may ask you the first time a finding
+  needs your decision.
 
 The Chief of Staff can change settings and routines from the conversation: it shows each change
 before and after, and nothing is saved until you press Save (`settings_change.py`).

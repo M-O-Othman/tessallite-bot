@@ -255,6 +255,16 @@ Build order: (1) the test queue on VM1 and one measured product stack on the Dep
 the capabilities `windows-excel` and `powerbi`; (3) a job that runs a harness scenario against
 the stack on VM1 and returns its log. Excel needs `codex` signed in to a desktop session.
 
+## Step 2 as built (21 Nov 2026)
+
+Plan and record: `work/chief-case-file-plan.md`. Two implementation choices within the answers:
+
+- "Ask the owner" and "stop the lane" use the step's existing pausing outcome; no routine
+  configuration changed.
+- Q5: one arrow per step into one owner box crossed the whole chart and could not be read, so
+  each step that can bring the owner in carries a "→ You" marker with its reason, and the owner's
+  box with the reasons and the Limits table sits under the chart.
+
 ## What is blocked
 
-Nothing. Step 2 (Q3 to Q5) and the test queue (Q8) come first; the Windows machine follows.
+Nothing. The test queue (Q8) is next; the Windows machine follows.

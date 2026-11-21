@@ -51,6 +51,8 @@ EVENT_KINDS = (
     "scenario_paused",
     "fixer_question",
     "fixer_answered",
+    "owner_case_asked",
+    "owner_case_answer",
     "merge_owner_asked",
     "integration_trust",
     "loop_activity",

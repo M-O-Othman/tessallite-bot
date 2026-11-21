@@ -43,6 +43,11 @@ integration_review ──review──► chief_assesses_integration ──truste
 | The integration branch is claimed before every other branch | `scenario_runs.claim` |
 | A review report counts only with one `REVIEW_SEVERITIES` line and a `REVIEW_SHA` naming the reviewed commit | `loop_adapters.read_verdict` |
 | The Chief of Staff picks a declared outcome; the routine's policy replaces a choice that breaks it (CRITICAL/HIGH always need fixing; waivers only where the policy lists them, with a reason) | `loop_adapters.decide`, `loop_adapters.guard` |
+| A decision reads a case file built from the loop's own records (reviews and recurring findings, earlier decisions and notes, questions and answers, the owner's answers and latest messages) | `chief_case`, `loop_history.branch_history` |
+| A decision may carry a note to the fixer, set aside MEDIUM/LOW findings (into the run's `out_of_scope`, which the next review is told about), or ask the owner / stop the lane through the step's pausing outcome with the Chief's card; the owner's choice requeues the same decision, may waive named findings for that report or end the run; one owner question per report; only the owner waives CRITICAL/HIGH | `chief_outcomes`, `loop_questions.ask_decision` / `decision_answer`, `chief_actions.carry_out` (`answer_decision`) |
+| Backstop: a CRITICAL/HIGH finding in `backstop_reviews` reviews in a row and a fix decision with no new note become an owner card | `chief_outcomes.backstop` |
+| The integration branch's goal is the goals of the lanes in its open batch | `loop_adapters._goal` |
+| The loop flowchart marks each step that can bring the owner in and lists the reasons and limits (`[flowchart]`) | `chief_outcomes.owner_routes` / `limits`, `GET /api/scenarios`, `web/static/loop-flow.js` |
 | Fixers are chosen round robin among free Bots whose machine has a checkout of the project | `loop_driver._free_bot` |
 | A branch is reviewed from its later fork point (main or the integration branch); the integration branch from the point before the merge or its last trusted commit | `loop_git.review_base` |
 | Only `- [SEVERITY] F<n>:` lines count as findings | `loop_adapters.severity_counts` |

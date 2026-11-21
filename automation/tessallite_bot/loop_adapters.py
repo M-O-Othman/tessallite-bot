@@ -211,6 +211,14 @@ def _goal(coordinator: "Coordinator", task: dict[str, Any]) -> str:
     """The branch's goal for a prompt: the change it was queued with, or the prompts' goal_unknown."""
     with coordinator._lock:
         recorded = task_ledger.goal(coordinator.db, task["project"], task["branch"])
+        merged = [(b, task_ledger.goal(coordinator.db, task["project"], b))
+                  for b in (task.get("context") or {}).get("batch_branches") or [] if b != task["branch"]]
+    if not recorded and merged:
+        # the integration branch's goal: the goals of the lanes merged into it since it was trusted
+        texts = settings()["prompts"]
+        return texts["integration_goal"].strip() + "\n" + "\n".join(
+            texts["integration_goal_line"].format(branch=b, goal=" ".join((g or texts["goal_unknown"]).split())[:600])
+            for b, g in merged)
     return recorded or settings()["prompts"]["goal_unknown"].strip()
 
 
@@ -261,6 +269,9 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
                        task=task["task"], blocking=blocking, report=report, goal=_goal(coordinator, task),
                        project_rules=rules, hub_records=_records_note(coordinator, task),
                        handout=_render("fix_handout", handout=handout) if handout else "")
+    if task["context"].get("chief_note"):
+        # the Chief of Staff's note on which findings matter and why (owner, 21 Nov 2026, Q3)
+        text += "\n" + _render("fix_chief_note", note=task["context"]["chief_note"])
     answered = task["context"].get("fixer_answer")
     if answered:
         # the previous attempt's question and the answer it was given (Chief of Staff or owner)
@@ -608,6 +619,11 @@ def current_review(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str
 
 
 def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """One Chief of Staff decision with its case file (owner, 21 Nov 2026, Q3/Q4): an outcome,
+    and optionally a note to the fixer, findings set aside, or a card for the owner
+    (chief_outcomes.py).  ``evidence["patch"]`` is the run context the decision leaves."""
+    from . import chief_case, chief_outcomes, loop_history   # they import this module
+
     config = coordinator.config
     scenario = config.scenarios[task["scenario"]]
     # a routine need not review: without a standing review the Chief of Staff decides by the
@@ -617,12 +633,15 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
     report = (Path(review["report_path"]).read_text(encoding="utf-8", errors="replace") if review
               else settings()["prompts"]["decision_no_report"].strip())
     integration = bool(scenario.integration_branch and task["branch"] == scenario.integration_branch)
+    case, again = chief_case.case_file(coordinator, task)
+    can_pause = chief_outcomes.pausing(task["outcomes"]) is not None
     prompt = _render(
         "decision", scenario=scenario.name, repository=task["project"], branch=task["branch"],
         integration_note=" (the scenario's integration branch)" if integration else "",
         goal=_goal(coordinator, task),
-        task=task["task"], outcomes=", ".join(outcomes),
-        rules=_rules(scenario.policy), report=report,
+        task=task["task"], outcomes=", ".join(outcomes + (list(chief_outcomes.OWNER_KINDS) if can_pause else [])),
+        rules=_rules(scenario.policy), report=report, case=case,
+        owner_kinds=settings()["prompts"]["decision_owner_kinds"].strip() if can_pause else "",
     )
     folder = config.paths.local_work_dir / "decisions" / uuid.uuid4().hex
     folder.mkdir(parents=True, mode=0o700)
@@ -651,17 +670,34 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
     # the strictest of the report's stated totals, its labelled lines and the Chief of Staff's count
     counts = {s: max(measured[s], int(stated.get(s, 0) or 0), int(claimed.get(s, 0) or 0))
               for s in ALL_SEVERITIES}
-    if chosen not in outcomes:
-        fallback = scenario.policy.fallback_outcome if scenario.policy else ""
+    report_path = review["report_path"] if review else None
+    findings = list(loop_history._findings(report_path)) if report_path else []
+    counts, patch, refused = chief_outcomes.adjust(task, answer, findings, report_path, counts)
+    fallback = scenario.policy.fallback_outcome if scenario.policy else ""
+    to_fixer = str(answer.get("note") or "").strip()[:2000]
+    owner = chief_outcomes.owner_route(task, answer, findings, report_path, reason)
+    if owner:
+        chosen, note = chief_outcomes.pausing(task["outcomes"]), ""
+    elif chosen not in outcomes:
         chosen, note = (fallback if fallback in outcomes else ""), f"{chosen!r} is not a declared outcome"
         if not chosen:
             raise ConfigError(f"the Chief of Staff chose {answer.get('outcome')!r}, which this step does not declare")
     else:
         chosen, note = guard(scenario.policy, chosen, counts, reason)
+    if not owner:
+        owner = chief_outcomes.backstop(task, chosen, fallback, again, to_fixer, report_path)
+        if owner:
+            chosen = chief_outcomes.pausing(task["outcomes"])
     (folder / "decision.json").write_text(json.dumps(answer, indent=2), encoding="utf-8")
+    note = "; ".join(x for x in [note, *refused] if x)
+    patch["chief_note"] = to_fixer if chosen == fallback and to_fixer else None
+    if owner:
+        patch["owner_answer"] = None   # a new question; its answer is recorded when given
     evidence = {"decision": answer.get("outcome"), "final": chosen, "reason": reason, "counts": counts,
                 "overridden": note or None, "record": str(folder / "decision.json"),
-                "report": review["report_path"] if review else None}
+                "report": report_path, "note": patch["chief_note"],
+                "set_aside": patch.pop("set_aside_ids", None),
+                "owner_card": owner, "patch": patch}
     if review and review["report_path"] != task["context"].get("report_path"):
         # an earlier run's review stands for this run: the next steps act on it
         evidence["carried"] = review

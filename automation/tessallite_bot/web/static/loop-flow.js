@@ -4,6 +4,9 @@
 // same picture as the Automation page); the branches now at each step sit on that step.
 // A routine that takes change tasks from the queue starts with the step that makes the change
 // (a Bot, before the first review), so the whole path of a task is on the chart.
+// Each step that can bring the owner in shows that route first ("Needs your decision → You");
+// the owner's box, the reasons and the limits in force are under the chart (owner, 21 Nov 2026:
+// arrows from every such step into one box crossed the chart and could not be read).
 
 import { api, esc } from './common.js';
 import { renderFlow, words } from './flow.js';
@@ -27,6 +30,31 @@ function withMake(definition, tools, hasChanges) {
       task: 'A Bot takes the next change from its track in the queue, makes it on its branch and pushes it.' },
     ...definition.steps],
   };
+}
+
+// each step that can bring the owner in gets that route as its first ending; the step's own
+// pause ending is the same route, so it is replaced
+function withOwner(definition, owner) {
+  const routes = owner?.routes?.[definition.id] || {};
+  if (!Object.keys(routes).length) return definition;
+  const steps = definition.steps.map(s => {
+    if (!routes[s.event]) return s;
+    const kept = Object.entries(s.outcomes || {}).filter(([, next]) => next !== '$pause');
+    return { ...s, outcomes: { [routes[s.event]]: '$owner', ...Object.fromEntries(kept) } };
+  });
+  return { ...definition, steps };
+}
+
+function ownerNotes(owner, limits) {
+  const notes = document.createElement('div');
+  notes.className = 'loop-flow-notes';
+  const reasons = (owner?.when_asked || []).map(r => `<li>${esc(r)}</li>`).join('');
+  const rows = (limits || []).map(l =>
+    `<tr><td>${esc(l.label)}</td><td>${esc(String(l.value))}${l.unit ? ' ' + esc(l.unit) : ''}</td></tr>`).join('');
+  notes.innerHTML = (reasons ? `<section class="loop-flow-owner"><h4>${esc(owner.owner_box)}</h4>`
+      + `<p>${esc(owner.owner_task)}</p><ul>${reasons}</ul></section>` : '')
+    + (rows ? `<section><h4>Limits</h4><table class="loop-flow-limits"><tbody>${rows}</tbody></table></section>` : '');
+  return notes;
 }
 
 function markersFor(id, data) {
@@ -61,10 +89,11 @@ function draw(data) {
     section.className = 'loop-flow-routine';
     section.innerHTML = `<h3>${esc(words(definition.id))}<span class="net-dialog-note">`
       + `${on.has(definition.id) ? 'switched on' : 'paused'}${queued ? ` · ${queued} changes queued` : ''}</span></h3>`;
-    section.appendChild(renderFlow(withMake(definition, definitions.tools, changes),
+    section.appendChild(renderFlow(withOwner(withMake(definition, definitions.tools, changes), definitions.owner),
       { tools: definitions.tools, markers: markersFor(definition.id, data) }));
     body.appendChild(section);
   }
+  body.appendChild(ownerNotes(definitions.owner, definitions.limits));
 }
 
 export async function openLoopFlow(data) {
@@ -86,6 +115,7 @@ export async function openLoopFlow(data) {
     const [scenarios, routines] = await Promise.all([api('/api/scenarios' + q), api('/api/routines' + q)]);
     if (!dialog) return;
     definitions = { list: scenarios.definitions || [], tools: scenarios.tools || [],
+      owner: scenarios.owner || null, limits: scenarios.limits || [],
       on: (routines.routines || []).filter(r => r.on).map(r => r.id) };
     draw(data);
   } catch (err) {

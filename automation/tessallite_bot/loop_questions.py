@@ -20,7 +20,8 @@ from .planner import _extract_json
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["ask_chief", "ask_owner", "owner_answer", "asked", "waiting", "plain_card", "render_card"]
+__all__ = ["ask_chief", "ask_owner", "owner_answer", "asked", "waiting", "plain_card", "render_card",
+           "ask_decision", "decision_answer"]
 
 CONFIDENT = "high"
 NO_CHANGE = "none"
@@ -204,3 +205,39 @@ def owner_answer(coordinator: "Coordinator", run_id: int, answer: str) -> dict[s
                       scenario=run["scenario"], run_id=run_id, answer=answer, by="owner")
         coordinator.db.commit()
     return queued
+
+
+def ask_decision(coordinator: "Coordinator", task: dict[str, Any], card: dict[str, Any], report: str | None) -> None:
+    """The Chief of Staff's question at a loop decision (or the backstop's): the owner's choice
+    goes back to the same decision step (owner, 21 Nov 2026, Q3/Q4)."""
+    actions = [{"id": f"d{i}", "label": o["label"],
+                "action": {"type": "answer_decision", "run_id": task["run_id"], "answer": o["answer"],
+                           "waive": o.get("waive") or [], "end": bool(o.get("end")), "report": report}}
+               for i, o in enumerate(card["options"], 1)]
+    with coordinator._lock:
+        conversation.append(coordinator.db, task["project"], "decision", render_card(task["branch"], card),
+                            decision={"options": actions})
+        events.record(coordinator.db, "owner_case_asked", repository=task["project"], branch=task["branch"],
+                      scenario=task["scenario"], run_id=task["run_id"], event=task["event"],
+                      reason=card.get("kind"), question=card.get("question", "")[:300])
+        coordinator.db.commit()
+
+
+def decision_answer(coordinator: "Coordinator", run_id: int, answer: str, *, waive: list[str] | None = None,
+                    end: bool = False, report: str | None = None) -> dict[str, Any]:
+    """The owner chose on a decision card: the lane ends, or the decision step runs again with
+    the answer (and the findings the owner waived for that report)."""
+    run = scenario_runs.get(coordinator, run_id)
+    if end:
+        done = scenario_runs.finish_paused(coordinator, run_id, f"ended by the owner: {answer}")
+    else:
+        facts: dict[str, Any] = {"owner_answer": {"answer": answer, "report": report}}
+        if waive:
+            facts["owner_waived"] = {"report": report, "ids": list(waive), "reason": answer}
+        done = scenario_runs.requeue(coordinator, run_id, facts)
+    with coordinator._lock:
+        events.record(coordinator.db, "owner_case_answer", repository=run["project"], branch=run["subject"],
+                      scenario=run["scenario"], run_id=run_id, answer=answer, waive=list(waive or []),
+                      end=end, by="owner")
+        coordinator.db.commit()
+    return done

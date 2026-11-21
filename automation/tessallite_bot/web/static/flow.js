@@ -4,7 +4,8 @@
 import { esc } from './common.js';
 
 const BOX_W = 210, BOX_H = 128, GAP_X = 46, GAP_Y = 64, PAD = 18, LOOP_LANE = 26;
-const ENDS = { $done: 'Done', $blocked: 'Stopped', $pause: 'Paused' };
+// $owner: the loop flowchart's route to the owner (loop-flow.js); routines never declare it
+const ENDS = { $done: 'Done', $blocked: 'Stopped', $pause: 'Paused', $owner: 'You' };
 const SVG = 'http://www.w3.org/2000/svg';
 
 export const words = (id) => String(id || '').replace(/[_-]+/g, ' ').replace(/^./, c => c.toUpperCase());

@@ -11,8 +11,8 @@ import re
 import threading
 from typing import TYPE_CHECKING, Any
 
-from .. import (change_requests, config_store, config_watch, conversation, loop_enrol, loop_git, loop_questions, merge_owner,
-               routine_design, routines, scenario_runs, service_state, settings_change, team_names)
+from .. import (change_requests, config_store, config_watch, conversation, loop_adapters, loop_enrol, loop_git, loop_questions,
+               merge_owner, routine_design, routines, scenario_runs, service_state, settings_change, team_names)
 from ..config import ConfigError
 from ..config_sections import model_value
 from ..scenario_defs import describe_scenario
@@ -575,6 +575,14 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
         threading.Thread(target=respond, daemon=True, kwargs={"source": "answer"}, args=(
             coordinator, project,
             f"On **{run['subject']}** the owner answered the fixer's question: {action['answer']}")).start()
+    elif kind == "answer_decision":
+        # the owner's choice on a loop decision card: the lane ends, or the decision runs again with it
+        run = loop_questions.decision_answer(coordinator, int(action["run_id"]), str(action["answer"]),
+                                             waive=[str(i) for i in action.get("waive") or []],
+                                             end=bool(action.get("end")), report=action.get("report"))
+        texts = loop_adapters.settings()["case_file"]
+        say(coordinator, project, "chief",
+            texts["answered_end" if action.get("end") else "answered_again"].strip().format(branch=run["subject"]))
     elif kind == "merge_side":
         say(coordinator, project, "chief",
             merge_owner.choose(coordinator, int(action["run_id"]), str(action["file"]), str(action["side"])))

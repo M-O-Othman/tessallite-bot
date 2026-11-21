@@ -198,7 +198,11 @@ adds and updates; it never deletes anything, and running work is unaffected.
   **Loop flowchart** draws each routine that is switched on (or still has branches in it) as a
   flowchart, the same picture as the Automation page. A routine that takes changes from the queue
   starts with a "Make the change" step. Each step carries the branches now at it; a step with work
-  is outlined. The chart follows the panel's refreshes while open.
+  is outlined. A step that can bring you in shows that route first, in amber ("Needs your
+  decision → You", "Deep merge conflict → You", "Question for you → You"). Under the chart, your
+  box lists when you are asked, and a Limits table shows the retries, pauses and round limits in
+  force (`[flowchart]` in `data/loop_prompts.toml`). The chart follows the panel's refreshes while
+  open.
   **Fleet at work** answers who is doing what. The stages stand as stations on one line (Queue,
   Making, In review, Fixing, Merging, Merged), each with its lane count; a station with work
   under way has a moving halo. In review covers the GPT review and the Chief of Staff reading
@@ -376,6 +380,28 @@ cannot be reached the review still counts; the failure is recorded as a
 `hub_registration_failed` event, and `tessallite-bot hub-sync` registers the findings of the
 latest review of every open run later (running it twice creates nothing new). The record
 template is `[issue_hub]` in `data/loop_prompts.toml`.
+
+**How the Chief of Staff decides a loop step.** Each decision gets a case file with the review
+report: what the branch is meant to do (for the integration branch, the goals of the lanes merged
+into it since it was last trusted), every review of the branch with its counts, the findings that
+earlier reviews also reported, the earlier decisions and notes, the fixers' questions and the
+answers, your answers for this branch and your latest answers elsewhere in the project, and your
+latest messages to the Chief. Besides the step's outcomes the Chief may:
+
+- send the branch to a fixer with a **note** on which findings matter and why; the fixer gets it;
+- **set aside** MEDIUM or LOW findings that are outside the lane, with the reason; they stay in
+  the issue tracker and the next review does not count them;
+- **ask you now**, the first time a finding needs your decision (product behaviour, a security
+  contract, the governing documents or the plan, or a finding the reviewer marked as yours);
+- **stop the lane** when it cannot reach its goal as written.
+
+Asking and stopping post a card the Chief wrote; your choice goes back to the same decision, and
+an option may waive named findings or end the lane. You are asked at most once per review. Only
+you waive a CRITICAL or HIGH finding: software never merges a branch with one open that you have
+not waived, and refuses a Chief's set-aside of one. When a CRITICAL or HIGH finding appears in
+three reviews in a row (`backstop_reviews` in `[case_file]`) and the Chief decides another fix
+without a new note, you get the card instead: fix again, waive those findings, or end the lane.
+Wording and sizes: `[case_file]` and `decision` in `data/loop_prompts.toml`.
 
 **Merging every ready branch at once.** With `merge_in_batches = true` in a routine's policy
 (the Tessallite loop has it: the owner's standing instruction), every branch that is ready to

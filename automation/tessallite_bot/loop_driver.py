@@ -725,10 +725,17 @@ class LoopDriver:
         try:
             if adapter == "chief_of_staff":
                 outcome, evidence = loop_adapters.decide(self.coordinator, task)
-                outcome, extra = self._converging(task, outcome, evidence.get("counts") or {})
+                patch = evidence.pop("patch", None) or {}
+                card = evidence.get("owner_card")
+                if not card:
+                    outcome, extra = self._converging(task, outcome, evidence.get("counts") or {})
+                else:
+                    extra = {}
                 # an earlier run's standing review: the next steps act on it
                 carried = {k: v for k, v in (evidence.pop("carried", None) or {}).items() if v is not None}
-                self._finish(task, outcome, evidence, {"decision": evidence, **carried, **extra}, literal=True)
+                self._finish(task, outcome, evidence, {"decision": evidence, **carried, **patch, **extra}, literal=True)
+                if card:   # the Chief asks the owner (or the backstop does): the run waits for the choice
+                    loop_questions.ask_decision(self.coordinator, task, card, evidence.get("report"))
                 self._after_decision(task, extra)
             else:
                 evidence = chief_merge.attend(self.coordinator, task)

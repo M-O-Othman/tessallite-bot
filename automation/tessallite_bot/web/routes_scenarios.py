@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from .. import routine_design, scenario_runs
+from .. import chief_outcomes, routine_design, scenario_runs
 from ..team_names import performer
 from ..models import ConfigError
 from ..scenario_defs import describe_scenario
@@ -57,6 +57,11 @@ def list_scenarios(request: Request, project: str | None = Query(default=None)) 
                   for t in coordinator.config.tools.values()],
         "catalogue": routine_design.catalogue(coordinator, project),
         "runs": scenario_runs.list_runs(coordinator, project),
+        # the loop flowchart: where the owner comes in and why, and the limits in force (Q5)
+        "owner": {**chief_outcomes.flowchart_texts(), "routes": {
+            s.name: chief_outcomes.owner_routes(s, lambda tool: getattr(coordinator.config.tools.get(tool), "adapter", ""))
+            for s in coordinator.config.scenarios.values() if not project or project in s.projects}},
+        "limits": chief_outcomes.limits(),
     }
 
 

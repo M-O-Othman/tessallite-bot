@@ -1195,6 +1195,17 @@ body.embedded .settings {min-height:0;}
 /* Loop flowchart dialog (loop-flow.js): the branches at each step */
 .loop-flow { width: min(1180px, 96vw); }
 .loop-flow-routine h3 { display: flex; align-items: baseline; gap: 10px; }
+/* the owner's box and the notes under the chart: when the owner is asked, and the limits */
+.flow-end-owner { color: var(--accent); border-color: var(--accent); }
+.loop-flow-owner { align-self: start; border: 1px dashed var(--accent); border-radius: var(--radius-card); padding: 10px 12px; }
+.loop-flow-owner p { margin: 0 0 6px; font-size: 12px; }
+.loop-flow-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px 24px; margin-top: 14px; }
+.loop-flow-notes h4 { margin: 0 0 6px; font-size: 13px; }
+.loop-flow-notes ul { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
+.loop-flow-notes li { margin-bottom: 4px; }
+.loop-flow-limits { width: 100%; border-collapse: collapse; font-size: 12px; }
+.loop-flow-limits td { padding: 3px 6px; border-bottom: 1px solid var(--border); color: var(--muted); }
+.loop-flow-limits td:last-child { text-align: right; white-space: nowrap; color: var(--text); font-family: var(--font-mono); }
 .flow-box.is-here { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
 .flow-box.is-here .flow-task { -webkit-line-clamp: 1; }
 .flow-here { display: flex; gap: 3px; flex-wrap: wrap; flex-shrink: 0; }

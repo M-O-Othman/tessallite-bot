@@ -22,11 +22,11 @@ if TYPE_CHECKING:
 __all__ = ["review_series", "branch_history"]
 
 EVENT_KINDS = ("scenario_enqueued", "scenario_task_released", "scenario_paused", "fixer_question", "fixer_answered",
-               "merge_owner_asked")
+               "merge_owner_asked", "owner_case_asked", "owner_case_answer")
 FINDING = re.compile(r"^\s*[-*]?\s*\[(CRITICAL|HIGH|MEDIUM|LOW)\]\s*(F\d+):\s*(.+?)\s+-\s+(.+?)(?:\.\s|$)",
                      re.IGNORECASE | re.MULTILINE)
 # the evidence a step keeps that is worth showing; paths and record files stay out
-SHOWN = ("plan_id", "counts", "decision", "final", "reason", "overridden", "bot", "previous_sha",
+SHOWN = ("plan_id", "counts", "decision", "final", "reason", "overridden", "note", "set_aside", "bot", "previous_sha",
          "pushed_sha", "merged_sha", "error", "machine")
 
 

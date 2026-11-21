@@ -25,7 +25,7 @@
 "scenario_outcome:chief_of_staff:ready_to_merge" = "**{branch}** is ready to merge into {integration}"
 "scenario_outcome:chief_of_staff:trusted" = "**{branch}** passed its review and is trusted"
 "scenario_outcome:chief_of_staff:waived_insignificant" = "**{branch}**: the remaining minor findings were waived and it is trusted"
-"scenario_outcome:chief_of_staff:unclear" = "The Chief of Staff could not settle **{branch}**; it is waiting for you"
+"scenario_outcome:chief_of_staff:unclear" = "**{branch}** needs your decision; it waits for your answer"
 "merge_owner_asked" = "Merging **{branch}** into {integration} needs your decision"
 "scenario_outcome:fixer_bot:pushed" = "{bot} pushed a fix to **{branch}**; a fresh review is queued"
 "scenario_outcome:chief_merge:merged" = "Merged **{branch}** into {integration}"
