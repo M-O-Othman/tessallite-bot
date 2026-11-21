@@ -1,3 +1,12 @@
+## OPEN (2026-11-21): a chat reply thread outlives its test and writes to a closed database
+
+- Running `tests/test_chief_merge.py`, `test_merge_batch.py`, `test_loop.py` and
+  `test_loop_questions.py` in one pytest call ends with PytestUnhandledThreadExceptionWarning:
+  `web/chief_front.respond` (via `chief_actions.say` and `conversation.append`) writes after a
+  test closed its database. Each file alone passes without the warning.
+- Cause not yet traced: a test starts a Chief reply thread and does not wait for it before its
+  tearDown closes the database. Not caused by the merged-branch delete (3f0aac3), which does
+  not touch the chat.
 ## FIXED (2026-11-20): an empty outlined oval in the top bar when nothing drains
 
 - Found while moving the theme switch to the header: the top bar showed an empty gold-outlined
