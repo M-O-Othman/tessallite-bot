@@ -156,6 +156,9 @@ done
 
 say "5d. Docker for the team: the CLI, pointed at the Deploy container"
 DOCKER_CLI_VERSION=27.5.1
+# buildx 0.20 or later: the product's deploy prunes its build cache with --max-used-space (0.17 lacks it)
+BUILDX_VERSION=0.20.1
+BUILDX_URL=https://github.com/docker/buildx/releases/download/v$BUILDX_VERSION
 (cd "$AGENTS" && docker compose up -d deploy)
 for _ in $(seq 1 30); do docker exec Deploy docker info >/dev/null 2>&1 && break; sleep 2; done
 for c in "${TEAM[@]}"; do
@@ -163,6 +166,13 @@ for c in "${TEAM[@]}"; do
       if ! /usr/local/bin/docker --version 2>/dev/null | grep -q ' $DOCKER_CLI_VERSION,'; then
         curl -fsSL https://download.docker.com/linux/static/stable/aarch64/docker-$DOCKER_CLI_VERSION.tgz \
           | tar -xz -C /usr/local/bin --strip-components=1 docker/docker
+      fi
+      if ! docker buildx version 2>/dev/null | grep -q ' v$BUILDX_VERSION '; then
+        mkdir -p /root/.docker/cli-plugins; cd /tmp
+        curl -fsSL -o buildx-arm64 $BUILDX_URL/buildx-v$BUILDX_VERSION.linux-arm64
+        curl -fsSL $BUILDX_URL/checksums.txt | grep 'buildx-v$BUILDX_VERSION.linux-arm64\$' \
+          | awk '{print \$1\"  buildx-arm64\"}' | sha256sum -c --quiet -
+        install -m 755 buildx-arm64 /root/.docker/cli-plugins/docker-buildx; rm -f buildx-arm64; cd /
       fi
       # run-like-ci.sh calls python, which Debian names python3
       ln -sf /usr/bin/python3 /usr/local/bin/python
