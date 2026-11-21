@@ -1,0 +1,104 @@
+# Loop review scope and Chief of Staff decisions: open questions
+
+Status: open, waiting for the owner. Raised 21 Nov 2026 from the owner's two concerns:
+
+1. "the GPT command seems to be configured too narrow to look at the change and the issues that
+   can emerge from it; there is too much ceremony about the branch and commit numbers that makes
+   the review completely isolated"
+2. "the loop configuration makes it so hard for the Chief of Staff to understand what is
+   required and how to handle the tasks; that is why it keeps failing in addressing simple
+   diversions or requesting owner involvement at the right time"
+
+Nothing has been changed. The findings below come from the live routine `tessallite_loop` on
+VM1, the review prompt sent for lane L07 (plan P-20261120-080), `data/loop_prompts.toml` and
+`loop_adapters.decide`.
+
+## Finding 1: the reviewer never learns what the lane is for, and sees less each round
+
+| What the reviewer gets | Effect |
+|---|---|
+| "Task for this review" is the routine step's text, the same for every lane in the queue | The lane's own goal (its plan entry, the defect it fixes, its acceptance) is never sent. "Whether the change does what it claims" has nothing to compare against, and a deliberate behaviour change looks like a regression. L07's embed exemption change was reported as a conflict with the constitution, went to a fixer, then to the owner as a card. |
+| After the first round: "This review covers only the commits since the previous review" | Each round sees only the newest fix commits. How a fix interacts with the rest of the change, and what it breaks in callers, falls outside the review. L03 has carried the same two HIGH findings through three rounds. |
+| The opening paragraph is the repository, the exact commit, "do not substitute", "say BLOCKED" | The substance of the request is two lines; commit pinning takes as much room as the review itself. |
+| The previous report is pasted with the reviewer's own STEP lines ("STEP resolve commit: done ...") | Noise, repeated every round. |
+| Nothing asks about the blast radius | No instruction to trace callers and consumers outside the diff (other services, UI, Excel, JDBC), or to check what the integration branch already holds from other lanes that touch the same code. |
+
+Commit pinning has a real purpose (the review must judge the pushed commit), so one line of it
+stays.
+
+## Finding 2: the Chief's loop decision is a stateless count, and the owner is reached by counters
+
+- The flowchart shows seven steps. The behaviour that decides outcomes lives outside it: more
+  than 25 settings and about 30 prompt texts in `data/loop_prompts.toml` (fixer questions,
+  owner cards, converging rounds, merge repair, deep conflicts, holds, priorities). The chart
+  does not show where the owner comes in, or why.
+- A Chief step (`chief_assesses_branch`, `chief_assesses_integration`) is one call with five
+  inputs: the routine name, the branch, the step text, the review report, and the severity
+  rules. Software then replaces its choice whenever it disagrees with the severity counts. In
+  practice the outcome is fixed by counting HIGH and CRITICAL findings; the Chief adds nothing.
+- The Chief never sees: what the lane is meant to achieve; earlier rounds and whether findings
+  shrink or repeat; the owner's earlier answers for this lane or the project; findings the
+  reviewer marked "owner decision"; the other lanes.
+- Its outcomes are fix, merge, or "unclear" (the whole run pauses with a generic message). It
+  cannot ask the owner a specific question, set an out-of-scope finding aside, or say "this
+  finding contradicts what the lane was asked to do".
+- The owner is reached by counters: after three fixer questions on one step, or three
+  integration rounds. Real decisions reach the owner late, after fixers have spent rounds on
+  them, while questions the rules could settle still produce cards.
+- The Chief the owner talks to (Elkabeer, `data/chief_prompts.toml`) and the Chief that decides
+  loop steps (`decision` in `data/loop_prompts.toml`) are separate calls with separate context.
+  What the owner tells Elkabeer does not reach the next step decision.
+
+## Questions
+
+### Q1. What does each review round look at?
+
+- **A (recommended): the whole change from the fork point, every round.** The earlier report
+  comes with it as "check these are fixed". The reviewer sees how fixes interact with the rest
+  of the change. Cost: each round reads more; with `review_by = "repository"` there is no size
+  limit.
+- B: as now, only the commits since the last review, plus the earlier report.
+
+### Q2. Where does the lane's goal come from?
+
+- **A (recommended): the plan entry the lane was queued from** (for Phase 2, its section of
+  `work/fable-review-remediation-plan.md`), stored with the queued branch when the Chief queues
+  it, and sent to the reviewer, the fixers and the Chief.
+- B: the branch's own commit messages and handout (no change to queuing; less reliable).
+
+### Q3. What may the Chief decide at a loop step?
+
+- **A (recommended): one Chief with a case file and wider outcomes.** Each step gets a short
+  case file: the lane goal, the rounds so far with the finding trend, owner answers recorded
+  for this lane and project-wide, findings marked "owner decision", and the owner's standing
+  instructions from the conversation. Outcomes: fix (with a note to the fixer on which
+  findings matter and why), merge, ask the owner now (the Chief writes the card), set a finding
+  aside as outside the lane (registered in the Hub), or stop the lane. Software keeps one hard
+  guard: no merge with an open CRITICAL or HIGH finding the owner has not waived.
+- B: keep the count-based decision, add only the case file as information.
+
+### Q4. When is the owner asked?
+
+- **A (recommended): by the Chief's judgment, with one backstop.** The Chief asks when the
+  finding needs an owner decision (product, security contract, governing documents) the first
+  time it appears. Backstop: a finding that survives two fix rounds forces the Chief either to
+  change the fix instruction or to ask the owner.
+- B: as now, after the question and round counters run out.
+
+### Q5. The flowchart
+
+- **A (recommended):** show the owner as a box in the chart, with each arrow into it labelled
+  by its reason (owner decision finding, finding not converging, deep merge conflict), and move
+  the timing and retry settings off the chart into a "Limits" panel.
+- B: leave the chart as it is.
+
+### Q6. Rollout
+
+- **A (recommended): in two steps.** First Q1 and Q2 (the review prompt and the lane goal):
+  mostly prompt text plus storing the goal when queuing, low risk, deployable at the next
+  pause. Then Q3 to Q5, which change how the loop decides, with tests, at a second pause.
+- B: all at once.
+
+## What is blocked
+
+Nothing in the running loop. The changes wait for the owner's answers.
