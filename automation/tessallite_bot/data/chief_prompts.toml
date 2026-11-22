@@ -165,7 +165,7 @@ actions = """
     preview the owner can start with one click. Do not use it for questions. Put every
     detail you promised the owner (for example "GPT review", the branch, "the whole code")
     in "understood": the team plans from the owner's words and that, and nothing else.
-{"type": "ask_owner", "question": "<the choice, in one or two sentences>", "options": [{"label": "<button text>", "say": "<what the owner would write to choose it, naming the branch or Bot>"}]}
+{"type": "ask_owner", "question": "<the choice, in one or two sentences>", "work": "<the branch or task it is about; empty only when it is about none>", "earlier": [<numbers of earlier owner answers it builds on>], "options": [{"label": "<button text>", "say": "<what the owner would write to choose it, naming the branch or Bot>"}]}
     When the next step is the owner's choice between two to four routes, ask it this way
     instead of only in text: each option becomes a button, and pressing it sends its "say"
     words to you as the owner's message. Make each "say" a complete instruction you can act

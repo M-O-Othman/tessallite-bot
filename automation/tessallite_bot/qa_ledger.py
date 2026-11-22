@@ -14,11 +14,12 @@ reader turns them into names.  The caller commits.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
-__all__ = ["QA_SCHEMA", "CHIEF", "OWNER", "ask", "answer", "answer_run", "note", "card_posted", "card_resolved",
+__all__ = ["QA_SCHEMA", "CHIEF", "OWNER", "ask", "answer", "answer_run", "note", "card_posted", "work_of", "digest", "card_resolved",
            "card_closed", "card_thread", "rows", "backfill"]
 
 CHIEF, OWNER = "chief", "owner"
@@ -107,11 +108,16 @@ def _about(decision: dict[str, Any]) -> tuple[str | None, int | None]:
     return None, None
 
 
-def card_posted(db: sqlite3.Connection, project: str | None, entry_id: int, text: str,
-                decision: dict[str, Any]) -> None:
-    """A decision card: it carries a Bot's question already in the ledger ("ledger" in the
-    decision), or it is the Chief of Staff's own question."""
-    labels = [str(o.get("label") or "") for o in decision.get("options") or []]
+# a branch named in a card's words: "lane/L43-password-guessing-limits", or a card that starts
+# with its branch ("**integration-work: Should ...")
+NAMED_BRANCH = re.compile(r"\b((?:lane|bug|fix|feature)/[A-Za-z0-9._/-]*[A-Za-z0-9])")
+LEADING_BRANCH = re.compile(r"^[*\s]*([A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*):\s")
+
+
+def work_of(db: sqlite3.Connection, text: str, decision: dict[str, Any]) -> tuple[str | None, int | None]:
+    """The work a card is about (owner, 22 Nov 2026: "add the name of work"): the branch its
+    buttons act on, the branch of the routine run they act on, the work the Chief named when it
+    asked ("work"), or a branch its text or its buttons' words name."""
     branch, run_id = _about(decision)
     if run_id is not None and branch is None:
         try:
@@ -119,6 +125,21 @@ def card_posted(db: sqlite3.Connection, project: str | None, entry_id: int, text
         except sqlite3.OperationalError:   # a store without routine runs
             row = None
         branch = row[0] if row else None
+    if branch is None and isinstance(decision.get("work"), str) and decision["work"].strip():
+        branch = decision["work"].strip()[:120]
+    if branch is None:
+        words = [text or ""] + [_option_words(o) for o in decision.get("options") or []]
+        found = NAMED_BRANCH.search("\n".join(words))
+        lead = LEADING_BRANCH.match(text or "")
+        branch = found.group(1) if found else (lead.group(1) if lead and "-" in lead.group(1) else None)
+    return branch, run_id
+
+def card_posted(db: sqlite3.Connection, project: str | None, entry_id: int, text: str,
+                decision: dict[str, Any]) -> None:
+    """A decision card: it carries a Bot's question already in the ledger ("ledger" in the
+    decision), or it is the Chief of Staff's own question."""
+    labels = [str(o.get("label") or "") for o in decision.get("options") or []]
+    branch, run_id = work_of(db, text, decision)
     linked = decision.get("ledger")
     if isinstance(linked, int):
         db.execute("UPDATE qa_ledger SET entry_id = ?, options_json = ? WHERE id = ?",
@@ -178,6 +199,41 @@ def rows(db: sqlite3.Connection, project: str | None = None, *, limit: int = 500
     return found
 
 
+def _first_line(text: str) -> str:
+    """A question's own sentence: its first line that is not the cut note, without emphasis."""
+    for line in (text or "").splitlines():
+        line = line.strip().strip("*").strip()
+        if line and line != CUT_MARK:
+            return line
+    return ""
+
+
+def digest(db: sqlite3.Connection, project: str | None, *, entries: int, question_chars: int,
+           answer_chars: int) -> str:
+    """The owner's earlier answers and the questions waiting for the owner, newest first, one
+    line each, for the Chief of Staff to read before it asks the owner anything (owner,
+    22 Nov 2026: "make the chief of staff review the questions and answer ledger before asking
+    owner").  The numbers are the ledger's, which the owner sees on the Questions page."""
+    where = "(state = 'open' OR (state = 'answered' AND answered_by = 'owner'))"
+    params: list[Any] = []
+    if project:
+        where += " AND (project = ? OR project IS NULL)"
+        params.append(project)
+    lines = []
+    for row in db.execute(f"SELECT id, asked_utc, branch, state, answered_utc, question, answer, choice "
+                          f"FROM qa_ledger WHERE {where} ORDER BY asked_utc DESC, id DESC LIMIT ?",
+                          (*params, entries)).fetchall():
+        lid, asked, branch, state, answered, question, words, choice = tuple(row)
+        head = f"#{lid} ({(answered or asked or '')[:10]}, {branch or 'no task named'})"
+        q = _first_line(question)[:question_chars]
+        if state == OPEN:
+            lines.append(f"{head} WAITING for the owner: {q}")
+        else:
+            picked = f' chose "{choice}":' if choice else " answered:"
+            lines.append(f"{head} {q} -> the owner{picked} {(words or '').strip()[:answer_chars]}")
+    return "\n".join(lines) or "None recorded."
+
+
 EVENT_QUESTION_CHARS = 2000   # loop_driver kept the last 2000 characters in the fixer_question event
 CUT_MARK = "(The start of this question was not recorded.)"
 
@@ -201,7 +257,7 @@ def backfill(db: sqlite3.Connection) -> int:
             "WHERE kind = 'decision' AND decision_json IS NOT NULL ORDER BY id").fetchall():
         decision = json.loads(raw or "{}")
         labels = [str(o.get("label") or "") for o in decision.get("options") or []]
-        branch, run_id = _about(decision)
+        branch, run_id = work_of(db, text, decision)
         lid = ask(db, project, branch, run_id, CHIEF, text, options=labels, utc=utc)
         db.execute("UPDATE qa_ledger SET entry_id = ? WHERE id = ?", (entry_id, lid))
         resolved = decision.get("resolved") or {}

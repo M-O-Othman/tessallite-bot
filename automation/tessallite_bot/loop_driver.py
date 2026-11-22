@@ -560,8 +560,10 @@ class LoopDriver:
                     qa_ledger.note(self.coordinator.db, ledger, qa_ledger.CHIEF,
                                    verdict.get("reason") or "Sent to the owner.")
                     verdict = {**verdict, "ledger": ledger}   # the card carries it (ask_owner)
-                else:
+                else:   # with the Chief's grounds (the documents or the owner's earlier answer)
                     qa_ledger.answer(self.coordinator.db, ledger, qa_ledger.CHIEF, verdict["answer"])
+                    if verdict.get("reason"):
+                        qa_ledger.note(self.coordinator.db, ledger, qa_ledger.CHIEF, verdict["reason"])
                 self.coordinator.db.commit()
             if not verdict["needs_owner"]:
                 facts["fixer_answer"] = {"question": question, "answer": verdict["answer"],

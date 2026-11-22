@@ -941,6 +941,22 @@ you, Answered by the Chief of Staff or Replaced, or search the questions, answer
 A waiting question has **Go to its card**, so you can answer it there. The ledger starts with the
 cards and the Bots' questions recorded before it existed.
 
+Before the Chief of Staff asks you anything (a Bot's question, a review decision, a card the
+software builds, or a question in the chat), it reads your earlier answers and the questions
+still waiting in the ledger.
+- When an earlier answer already settles the question, it follows that answer and says which
+  one (its number in the ledger) instead of asking again.
+- It does not ask what a waiting question already asks.
+- A card that builds on earlier answers lists them as "Earlier answers: #40, #42".
+- An option that needs work that does not exist yet (a hosting change, a new component, another
+  lane) says so and names that work.
+- A change that users would notice, such as a query refused or a sign-in behaving differently,
+  always comes to you, even when it is the secure choice.
+
+Each entry names the work it is about: the branch or task the card acts on, the work the Chief
+named when it asked, or a branch named in the question or its options. "No task" means the
+question is about none.
+
 Every save is checked by the same loader the coordinator uses. A rejected save changes nothing
 and shows the reason. A save that sends a setting its page does not list is refused (naming
 the setting) rather than reported as saved; edit such settings on **Advanced**. The project

@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, Any
 from .. import (chief_merge, config_watch, conversation, loop_questions, merge_owner, qa_ledger, roles, routine_design,
                routines, scenario_runs, settings_change, team_names)
 from ..config import ConfigError
-from ..loop_adapters import ProviderError, retry_at
+from ..loop_adapters import ProviderError, earlier_answers, retry_at
 from ..content import load_toml
 from ..scenario_defs import describe_scenario
 from . import chat
@@ -140,6 +140,7 @@ def _prompt(coordinator: "Coordinator", project: str | None, message: str, sourc
         + json.dumps(_history(coordinator, project), ensure_ascii=False)
         + "\n\nRECORDED FACTS:\n"
         + json.dumps(_facts(coordinator, project), ensure_ascii=False, default=str)[:int(limits["recorded_chars"])]
+        + "\n\nQUESTION LEDGER:\n" + earlier_answers(coordinator, project)
         + "\n\nFINISHED WORK (newest first; each job's own final report and the branches it pushed):\n"
         + json.dumps(finished_work(coordinator, project, int(limits["finished_jobs"]), int(limits["report_chars"])),
                      ensure_ascii=False, default=str)

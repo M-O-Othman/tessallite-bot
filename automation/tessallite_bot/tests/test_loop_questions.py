@@ -93,6 +93,37 @@ class TestFixerQuestions(QuestionCase):
         self.assertEqual([o["label"] for o in options], ["Use the gateway address", "Keep the web address"])
         self.assertEqual(options[0]["action"]["answer"], "Publish the gateway endpoint for Excel.")
 
+    def test_the_chief_reads_the_owners_earlier_answers_before_it_asks_and_the_card_names_them(self):
+        # owner, 22 Nov 2026: the same release-check question reached the owner five times
+        db = self.coordinator.db
+        earlier = conversation.append(db, "default", "decision", "**demo: Run four release checks at once?**",
+                                      decision={"options": [{"id": "a", "label": "Service checks only",
+                                                             "action": {"type": "owner_says", "text": "Four service checks."}},
+                                                            {"id": "b", "label": "All checks", "action": {"type": "none"}}]})
+        conversation.resolve(db, earlier, "a")
+        db.commit()
+        number = qa_ledger.rows(db)[0]["id"]
+        seen = {}
+
+        def chief(config, context_for, cwd, env=None):
+            context = context_for(mock.Mock(sandbox_by_mode={}))
+            seen["prompt"] = open(context.prompt_file, encoding="utf-8").read()
+            return None, AgentRun([], 0, "", "", json.dumps({"answer": "Follow #%d." % number, "confidence": "high",
+                                                             "change": "none", "reason": "#%d settles it." % number}), False)
+        with mock.patch.object(harness_limits, "run_chief", chief), \
+                mock.patch.object(loop_questions.loop_git, "local_checkout", lambda config, project: str(self.tmp)):
+            verdict = loop_questions.ask_chief(self.coordinator, self.task, "ada", "Run four checks at once?")
+        self.assertIn(f'#{number} (', seen["prompt"])
+        self.assertIn('Run four release checks at once? -> the owner chose "Service checks only": Four service checks.',
+                      seen["prompt"])
+        self.assertFalse(verdict["needs_owner"], "an earlier owner answer settles it")
+        card = loop_questions.owner_card_from({
+            "question": "Run more checks?", "what": "w", "so_what": "s", "users": "u", "recommended": "r",
+            "earlier": [f"#{number}", number, "x"],
+            "options": [{"label": "A", "impact": "i", "answer": "a"}, {"label": "B", "impact": "i", "answer": "b"}]})
+        self.assertEqual(card["earlier"], [number])
+        self.assertIn(f"**Earlier answers:** #{number}", loop_questions.render_card("demo", card))
+
     def test_an_incomplete_card_falls_back_to_the_old_one(self):
         self.assertIsNone(loop_questions.owner_card_from({"question": "Which?", "options": []}))
 

@@ -37,6 +37,7 @@ def ask_chief(coordinator: "Coordinator", task: dict[str, Any], bot_name: str, q
         "fixer_question", bot=bot_name, branch=task["branch"], repository=task["project"],
         question=question, report=report,
         project_rules=config.repository(task["project"]).instructions.strip() or "None.",
+        earlier=loop_adapters.earlier_answers(coordinator, task["project"]),
         governing_files=", ".join(config.worker.governing_files) or "the repository's governing files",
     )
     folder = config.paths.local_work_dir / "fixer-questions" / uuid.uuid4().hex
@@ -124,15 +125,27 @@ def owner_card_from(raw: Any) -> dict[str, Any] | None:
     options = [o for o in options if o["label"] and o["answer"]]
     if not all(card.values()) or len(options) < 2:
         return None
-    return {**card, "options": options}
+    return {**card, "options": options, "earlier": earlier_numbers(raw.get("earlier"))}
+
+
+def earlier_numbers(raw: Any) -> list[int]:
+    """The question ledger numbers a card builds on ("#42" or 42), at most eight."""
+    found = []
+    for item in raw if isinstance(raw, list) else []:
+        text = str(item).strip().lstrip("#")
+        if text.isdigit() and int(text) not in found:
+            found.append(int(text))
+    return found[:8]
 
 
 def render_card(branch: str, card: dict[str, Any]) -> str:
     """The owner's decision card in plain words (data/loop_prompts.toml [owner_card])."""
     texts = loop_adapters.settings()["owner_card"]
     options = "\n".join(texts["option"].format(label=o["label"], impact=o["impact"]) for o in card["options"])
-    return texts["text"].strip().format(branch=branch, options=options,
-                                        **{k: card[k] for k in CARD_FIELDS}) + "\n\n" + texts["history"]
+    earlier = (texts["earlier"].format(numbers=", ".join(f"#{n}" for n in card["earlier"])) + "\n\n"
+               if card.get("earlier") else "")
+    return (texts["text"].strip().format(branch=branch, options=options, **{k: card[k] for k in CARD_FIELDS})
+            + "\n\n" + earlier + texts["history"])
 
 
 def plain_card(coordinator: "Coordinator", project: str, branch: str, situation: str,
@@ -143,7 +156,8 @@ def plain_card(coordinator: "Coordinator", project: str, branch: str, situation:
     config = coordinator.config
     choices = "\n".join(f"- {o['id']}: {o['label']}" for o in options)
     prompt = loop_adapters._render("owner_card_writer", branch=branch, repository=project,
-                                   situation=situation[:6000], choices=choices)
+                                   situation=situation[:6000], choices=choices,
+                                   earlier=loop_adapters.earlier_answers(coordinator, project))
     try:
         repo = loop_git.local_checkout(config, project)
         folder = config.paths.local_work_dir / "owner-cards" / uuid.uuid4().hex

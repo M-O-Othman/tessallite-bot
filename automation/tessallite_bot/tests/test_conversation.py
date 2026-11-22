@@ -656,11 +656,23 @@ class TestQuestionLedger(ConversationCase):
         self.assertEqual((row["state"], row["answered_by"], row["choice"], row["answer"]),
                          ("answered", "owner", "Wait for the review", "Hold the merge until the review."))
 
+    def test_a_chat_question_names_its_work_and_the_chief_reads_the_ledger_before_asking(self):
+        chief_actions.apply(self.coordinator, "default", [{
+            "type": "ask_owner", "question": "Fix hosting now or wait?", "work": "lane/L43-password-guessing-limits",
+            "earlier": ["#49"], "options": [{"label": "Fix now", "say": "Fix hosting now"},
+                                            {"label": "Wait", "say": "Wait for the hosting change"}]}], "")
+        (row,) = qa_ledger.rows(self.db)
+        self.assertEqual(row["branch"], "lane/L43-password-guessing-limits")
+        self.assertIn("Earlier answers: #49", row["question"])
+        prompt = chief_front._prompt(self.coordinator, "default", "hello")
+        self.assertIn(f"#{row['id']} (", prompt)
+        self.assertIn("WAITING for the owner: Fix hosting now or wait?", prompt)
+
     def test_the_page_reads_the_ledger_with_names_and_earlier_questions_are_filled_in_once(self):
         conversation.append(self.db, "default", "decision", "[[chief]] asks: keep the scope?", decision={
             "options": [{"id": "y", "label": "Keep it", "action": {"type": "none"}},
                         {"id": "n", "label": "Widen it", "action": {"type": "none"}}]})
-        card = conversation.append(self.db, "default", "decision", "Second question", decision={
+        card = conversation.append(self.db, "default", "decision", "**integration-work: Second question**", decision={
             "options": [{"id": "y", "label": "Yes", "action": {"type": "none"}},
                         {"id": "n", "label": "No", "action": {"type": "none"}}]})
         conversation.resolve(self.db, card, "n")
@@ -680,7 +692,8 @@ class TestQuestionLedger(ConversationCase):
         chief = self.coordinator.config.chief.display_name
         self.assertEqual((first["asked_by"], first["question"], first["state"]),
                          (chief, f"{chief} asks: keep the scope?", "open"))
-        self.assertEqual((second["answered_by"], second["choice"]), ("You", "No"))
+        self.assertEqual((second["answered_by"], second["choice"], second["branch"]),
+                         ("You", "No", "integration-work"))   # the work named at the card's start
 
 
 class TestReplyOnACard(ConversationCase):

@@ -22,7 +22,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import harness_limits, issue_hub, loop_git, loop_parking, scenario_runs, task_ledger
+from . import harness_limits, issue_hub, loop_git, loop_parking, qa_ledger, scenario_runs, task_ledger
 from .content import load_toml
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
@@ -37,6 +37,17 @@ ALL_SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 
 def settings() -> dict[str, Any]:
     return load_toml(PROMPTS_FILE)
+
+
+def earlier_answers(coordinator: Any, project: str | None) -> str:
+    """The question ledger as the Chief of Staff reads it before asking the owner anything
+    (prompts.earlier_answers, limits in [ledger])."""
+    limits = settings()["ledger"]
+    with coordinator._lock:
+        digest = qa_ledger.digest(coordinator.db, project, entries=int(limits["entries"]),
+                                  question_chars=int(limits["question_chars"]),
+                                  answer_chars=int(limits["answer_chars"]))
+    return settings()["prompts"]["earlier_answers"].strip().format(digest=digest)
 
 
 def scope_path(branch: str) -> str:
@@ -663,6 +674,7 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
         task=task["task"], outcomes=", ".join(outcomes + (list(chief_outcomes.OWNER_KINDS) if can_pause else [])),
         rules=_rules(scenario.policy), report=report, case=case,
         owner_kinds=settings()["prompts"]["decision_owner_kinds"].strip() if can_pause else "",
+        earlier=earlier_answers(coordinator, task["project"]) if can_pause else "",
     )
     folder = config.paths.local_work_dir / "decisions" / uuid.uuid4().hex
     folder.mkdir(parents=True, mode=0o700)

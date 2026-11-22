@@ -234,6 +234,30 @@ chief_merge = 1
 # The Chief of Staff answers a fixer that stopped before pushing.  It runs read-only in the
 # project's checkout.  Placeholders: {bot} {branch} {repository} {question} {report}
 # {project_rules} {governing_files}
+# The question ledger in every prompt that can ask the owner (owner, 22 Nov 2026: "make the chief
+# of staff review the questions and answer ledger before asking owner").  On 21-22 Nov the same
+# release-check question reached the owner five times, and a recommended option hid that it needed
+# hosting work nobody had built.  Placeholder: {digest} (qa_ledger.digest; limits in [ledger])
+earlier_answers = """
+The owner's earlier answers and the questions waiting for the owner (the question ledger,
+newest first; #n is the number the owner sees on the Questions page):
+<<<
+{digest}
+>>>
+Read them before you ask the owner anything:
+- When an earlier answer already settles the question, follow it and do not ask again; name its
+  number (#n) in your reason.
+- Do not ask what a WAITING question already asks.
+- When you do ask, list the numbers of the earlier answers the question builds on or would
+  change in the card's "earlier" list, and say in "what" what is new since them.
+- When an option needs work that does not exist yet (a hosting or infrastructure change, a new
+  service or component, another lane), its impact says so and names that work; the recommended
+  option is never one whose missing work the card leaves out.
+- A change users would notice (a query refused or answered differently, a figure changed, a
+  sign-in or access behaviour changed) is the owner's decision, even when it is the secure
+  choice.
+"""
+
 fixer_question = """
 You are the Chief of Staff of a review-and-fix loop.  {bot}, a fixer on branch {branch} of
 {repository}, finished its work but did not push it.  Its final message, which may contain a
@@ -259,7 +283,8 @@ Answer with one JSON object and nothing else:
             "options": [{{"label": "<button text, a few plain words>",
                           "impact": "<what this choice changes for users, and its cost or risk>",
                           "answer": "<the instruction the fixer follows if the owner chooses it>"}}],
-            "recommended": "<the label you recommend, and why in one sentence>"}}}}
+            "recommended": "<the label you recommend, and why in one sentence>",
+            "earlier": [<numbers of the earlier owner answers it builds on or would change>]}}}}
 
 The card is what the owner reads when the owner decides (owner, 30 Oct: "plain stand alone
 question with so what and user impact").  The owner has not seen the fixer's message, its
@@ -276,6 +301,10 @@ options, the recommended one first.
   answered question, or a plan or specification for work not yet built is always change
   "product": the owner decides it, never you or a fixer (owner, 29 Oct).
 - options: two to four short, concrete answers for the owner, the recommended one first.
+- When an earlier owner answer settles the question, answer from it: confidence high, change
+  none, and its number in reason.  A change users would notice is change "product".
+
+{earlier}
 
 Project rules:
 {project_rules}
@@ -314,13 +343,16 @@ Situation:
 Choices (keep each id; give each a plain label of a few words and its impact):
 {choices}
 
+{earlier}
+
 Answer with one JSON object and nothing else:
 {{"question": "<the decision, one plain sentence ending in a question mark>",
   "what": "<what is happening, two or three plain sentences>",
   "so_what": "<why it matters>",
   "users": "<what users of the product see or can do, now and after>",
   "options": [{{"id": "<choice id>", "label": "<button text>", "impact": "<what it changes for users, and its cost or risk>"}}],
-  "recommended": "<the label you recommend, and why in one sentence>"}}
+  "recommended": "<the label you recommend, and why in one sentence>",
+  "earlier": [<numbers of the earlier owner answers it builds on or would change>]}}
 """
 
 # Added to the next fix prompt after a question was answered.  Placeholders: {question} {answer} {by}
@@ -563,6 +595,9 @@ How to decide:
   the issue tracker and are not this branch's findings: leave them out of the outcome and counts.
 - When the owner already answered a question about this review (case file), follow the answer.
 {owner_kinds}
+
+{earlier}
+
 Answer with one JSON object and nothing else:
 {{"outcome": "<one allowed outcome>", "counts": {{"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}}, "reason": "<one or two plain sentences>", "note": "<to the fixer, or empty>", "set_aside": {{"ids": [], "reason": ""}}, "owner": null}}
 """
@@ -578,7 +613,8 @@ decision_owner_kinds = """
   {"question": "...", "what": "what happened", "so_what": "why it matters", "users": "what it
   means for users", "recommended": "which option and why", "options": [{"label": "short",
   "impact": "what follows", "answer": "the instruction the loop follows", "waive": ["F2"],
-  "end": false}]}. Two to four options. "waive" lists findings the option waives (the owner's
+  "end": false}], "earlier": [42]}. Two to four options; "earlier" lists the numbers of the
+  earlier owner answers the question builds on or would change. "waive" lists findings the option waives (the owner's
   choice); "end": true ends the lane.
 """
 
@@ -1037,6 +1073,13 @@ trust = "trusted with {records} parked for the owner's answer"
 unparked = "the owner answered the parked question on {records}; its fix runs now"
 activity = "the fixer's question waits for the owner; its findings are parked and merges go on"
 
+# How much of the question ledger the Chief of Staff reads before it asks the owner
+# (prompts.earlier_answers): the newest entries, each cut to these lengths.
+[ledger]
+entries = 40
+question_chars = 220
+answer_chars = 420
+
 [owner_card]
 text = """
 **{branch}: {question}**
@@ -1053,6 +1096,7 @@ text = """
 **Recommended:** {recommended}
 """
 option = "- **{label}**: {impact}"
+earlier = "**Earlier answers:** {numbers}"
 history = "The full notes are in the branch's history."
 
 # Every branch made for a new change task starts with one commit: its scope file (owner, 22 Nov
