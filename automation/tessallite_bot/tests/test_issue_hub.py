@@ -94,6 +94,22 @@ class TestRegistration(HubCase):
                                             plan_id="P-2", head_sha=SHA)["F7"], "Bug-1")
         self.assertEqual(len(self.records()), 2)
 
+    def test_an_adjacent_defect_is_registered_outside_the_branchs_work_and_never_counted(self):
+        # owner, 22 Nov 2026: the review is wide enough to find defects next to the change; they
+        # are recorded, but neither block the branch nor become its fixer's or integration's work
+        report = REPORT.format(sha=SHA).replace(
+            "\nREVIEW_SEVERITIES", "- ADJACENT [HIGH] A1: shared/auth.py:40 - Token expiry is never checked. "
+                                   "Expired tokens still sign in.\n\nREVIEW_SEVERITIES")
+        self.assertEqual(loop_adapters.severity_counts(report), {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 1, "LOW": 0})
+        records = issue_hub.register(self.coordinator, "default", "lane/x", report, plan_id="P-1", head_sha=SHA)
+        self.assertEqual(sorted(records), ["F1", "F2"], "the branch's own records only")
+        adjacent = next(r for r in self.records() if r["title"] == "Token expiry is never checked")
+        self.assertEqual(adjacent["tags"], ["lane/x", "review-adjacent"])
+        self.assertNotIn("loop-review", adjacent["tags"], "not carried to the integration branch")
+        self.assertIn("did not cause it", adjacent["body"])
+        again = issue_hub.register(self.coordinator, "default", "lane/x", report, plan_id="P-2", head_sha=SHA)
+        self.assertEqual((again, len(self.records())), (records, 3), "registered once")
+
     def test_a_finding_someone_already_registered_is_found_not_duplicated(self):
         issue_hub.register(self.coordinator, "default", "demo", REPORT.format(sha=SHA), plan_id="P-1", head_sha=SHA)
         with self.coordinator._lock:   # the loop forgot, the tracker still has them

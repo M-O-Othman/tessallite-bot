@@ -710,6 +710,32 @@ regress through an ordinary later edit and the test is not ceremonial. Reviews a
 rule: the review prompts (`data/loop_prompts.toml`) and the review steps of the shipped
 routines say not to ask for theatrical or ceremonial tests or tests of behaviour that cannot
 regress.
+
+**What a review checks.** The reviewer reads the code at the reviewed commit, not only the
+changed lines. It checks four things:
+1. **The task.** It opens the plan entry, lane or issue named in the goal and checks every
+   acceptance item.
+2. **The change.** Correctness, security, tenant and permission boundaries, data loss, error
+   handling, and the repository's governing rules.
+3. **Effects elsewhere.** Callers and consumers in other services and surfaces, including web
+   pages, Excel, JDBC, XMLA, BI tools, the agent, help pages and translations.
+4. **Fit with the integration branch.**
+
+The routine's focus text names the project's own rules. For tessallite these are the four
+pinned fix rules, the SQL generation rules and the protected engines.
+
+The prompt defines what each severity means. CRITICAL is wrong numbers, a crossed security or
+tenant boundary, or lost data. HIGH is a broken feature, client or contract, an unmet
+acceptance item, or a broken governing rule.
+
+Each finding is one line: what goes wrong and for whom, its cause, and the fix.
+
+Defects the reviewer finds in code next to the change, that the change did not cause, come in
+their own section as `ADJACENT [SEVERITY] A<n>` lines:
+- They never count toward the branch's severities and never block it.
+- They are registered in the issue tracker with the `review-adjacent` tag. They are not
+  tagged `loop-review`, so they are neither the fixer's work nor carried to the integration
+  branch.
 The shipped harnesses also switch subagents off: Codex with `--disable multi_agent`, Claude Code
 with `--disallowedTools=Agent`.
 

@@ -50,6 +50,13 @@ CREATE TABLE IF NOT EXISTS hub_findings (
 FINDING = re.compile(
     r"^\s*(?:[-*]\s*)?\[\s*(CRITICAL|HIGH|MEDIUM|LOW)\s*\]\s*(F\d+)\s*:\s*(\S+)\s+[-–—]\s+(.+?)\s*$",
     re.IGNORECASE | re.MULTILINE)
+# '- ADJACENT [HIGH] A1: path/to/file.py:12 - Title. What goes wrong.': a defect the reviewer found
+# next to the change that the change did not cause (owner, 22 Nov 2026).  It never counts toward
+# the branch's severities; it is registered without the loop-review tag, so it is neither the
+# lane's work nor carried to the integration branch.
+ADJACENT = re.compile(
+    r"^\s*(?:[-*]\s*)?ADJACENT\s*\[\s*(CRITICAL|HIGH|MEDIUM|LOW)\s*\]\s*(A\d+)\s*:\s*(\S+)\s+[-–—]\s+(.+?)\s*$",
+    re.IGNORECASE | re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -71,9 +78,10 @@ def _words(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
 
 
-def parse(report: str) -> list[Finding]:
+def parse(report: str, *, adjacent: bool = False) -> list[Finding]:
+    """The report's findings of this change; with ``adjacent``, its ADJACENT defects instead."""
     found = []
-    for severity, number, location, rest in FINDING.findall(report):
+    for severity, number, location, rest in (ADJACENT if adjacent else FINDING).findall(report):
         title, _, explanation = rest.partition(". ")
         found.append(Finding(severity.upper(), number.upper(), location.strip("`"),
                              title.strip().rstrip(".")[:200], explanation.strip()))
@@ -105,7 +113,8 @@ def _run(argv: list[str], timeout: int) -> dict[str, Any]:
 
 def register(coordinator: "Coordinator", project: str, branch: str, report: str, *,
              plan_id: str | None, head_sha: str | None) -> dict[str, str]:
-    """Register every finding of one review report; {F-number: record ID}.
+    """Register every finding of one review report; {F-number: record ID}.  Its ADJACENT
+    defects are registered too, as records outside the branch's work, and not returned.
 
     Raises HubError when the Hub cannot be reached; what was registered before the
     error is kept, and the next registration of the same report continues from there.
@@ -121,20 +130,24 @@ def register(coordinator: "Coordinator", project: str, branch: str, report: str,
                  "--branch", branch]
     scope = [*repository.issue_hub_command, *selectors]
     records: dict[str, str] = {}
-    for finding in parse(report):
+    # adjacent defects are looked up across the project: other lanes' reviews may have found them
+    wide = selectors[:4]
+    for finding, near in [(f, False) for f in parse(report)] + [(f, True) for f in parse(report, adjacent=True)]:
+        key = ("adjacent|" if near else "") + finding.key
         with coordinator._lock:
             row = coordinator.db.execute(
                 "SELECT issue_id FROM hub_findings WHERE project = ? AND branch = ? AND finding_key = ?",
-                (project, branch, finding.key)).fetchone()
-        issue_id = row[0] if row else _existing(scope, selectors, finding, timeout) or _create(
-            scope, finding, cfg, branch=branch, plan_id=plan_id, head_sha=head_sha, timeout=timeout)
-        records[finding.number] = issue_id
+                (project, branch, key)).fetchone()
+        issue_id = row[0] if row else _existing(scope, wide if near else selectors, finding, timeout) or _create(
+            scope, finding, cfg, branch=branch, plan_id=plan_id, head_sha=head_sha, timeout=timeout, adjacent=near)
+        if not near:   # the branch's own records: the fixer's list and the trust check
+            records[finding.number] = issue_id
         if not row:
             with coordinator._lock:
                 coordinator.db.execute(
                     "INSERT OR IGNORE INTO hub_findings (project, branch, finding_key, issue_id, first_plan, "
                     "created_utc) VALUES (?,?,?,?,?,?)",
-                    (project, branch, finding.key, issue_id, plan_id,
+                    (project, branch, key, issue_id, plan_id,
                      datetime.now(timezone.utc).isoformat()))
                 coordinator.db.commit()
     return records
@@ -150,8 +163,8 @@ def _existing(scope: list[str], selectors: list[str], finding: Finding, timeout:
 
 
 def _create(scope: list[str], finding: Finding, cfg: dict[str, Any], *, branch: str,
-            plan_id: str | None, head_sha: str | None, timeout: int) -> str:
-    body = cfg["description"].strip().format_map({
+            plan_id: str | None, head_sha: str | None, timeout: int, adjacent: bool = False) -> str:
+    body = cfg["adjacent_description" if adjacent else "description"].strip().format_map({
         "explanation": finding.explanation or finding.title, "severity": finding.severity,
         "number": finding.number, "location": finding.location, "title": finding.title,
         "branch": branch, "plan_id": plan_id or "unknown", "head_sha": head_sha or "unknown"})
@@ -161,7 +174,7 @@ def _create(scope: list[str], finding: Finding, cfg: dict[str, Any], *, branch: 
     try:
         argv = [*scope, "create", "--severity", finding.severity, "--title", finding.title,
                 "--description-file", path, "--refs", finding.location]
-        for tag in (branch, *cfg.get("tags", [])):
+        for tag in (branch, *cfg.get("adjacent_tags" if adjacent else "tags", [])):
             argv += ["--tag", tag]
         answer = _run(argv, timeout)
     finally:

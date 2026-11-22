@@ -176,6 +176,26 @@ finding updates this record with its fix and evidence; the finding is closed onl
 evidence.
 """
 # what the fixer is told about the records (placeholder: {records}, one "F<n>: Bug-<n>" a line)
+# A review's ADJACENT defects (not caused by the change): registered outside the lane's work.
+adjacent_tags = ["review-adjacent"]
+adjacent_description = """
+## Issue explanation
+
+{explanation}
+
+## Finding
+
+- Severity: {severity}
+- Location: `{location}`
+- Title: {title}
+- Adjacent defect {number} of review plan {plan_id}: found while reviewing branch {branch} at
+  commit {head_sha}; the change on that branch did not cause it
+
+## Record
+
+Registered by the review-and-fix loop as a defect next to the reviewed change.  It is not that
+branch's work; it waits for its own fix.
+"""
 fix_records = """
 Issue Hub records for the findings in the report (already registered; update these records
 with your fix and evidence, and do not register these findings again):
@@ -334,20 +354,30 @@ What this branch is meant to do:
 {goal}
 >>>
 When the branch has the file {scope_path}, it records the owner's request and the Chief of
-Staff's instructions to its Bot; read it first.
+Staff's instructions to its Bot; read it first.  When the goal names a plan entry, lane or issue
+record, open it: its acceptance criteria and listed issues are the task.
 
-Review the whole change against that goal and the repository's governing instructions (its
-CLAUDE.md or AGENTS.md, constitution, architecture and decision documents):
-- Does it do what the goal asks, completely, and nothing the goal does not ask for?
-- Correctness, security, data loss and error handling.
-- The blast radius: follow every changed function, field, endpoint, setting and contract to its
-  callers and consumers outside the change (other services, the web pages, Excel, JDBC and XMLA,
-  BI tools, the agent) and report what the change breaks or leaves inconsistent there.
-- The integration branch {integration} already holds other merged work: report where this
-  change no longer fits what is there (the same code changed another way, a contract changed
-  under it).
+Read the code at the reviewed commit, not only the changed lines, and check:
+1. The task: each acceptance item and listed issue is done; nothing is missing, done in part,
+   or added beyond the task.
+2. The change: correctness, security, tenant and permission boundaries, data loss, error
+   handling, and the repository's governing rules (its CLAUDE.md or AGENTS.md, constitution,
+   architecture and decision documents; the focus below names the rules that matter most).
+3. Effects elsewhere: follow every changed function, field, endpoint, setting and contract to
+   its callers and consumers in other services and surfaces (web pages, Excel, JDBC, XMLA, BI
+   tools, the agent, help pages, translations); report what breaks, answers differently or is
+   left inconsistent there.
+4. Fit with {integration}: where this change no longer fits work already merged there (the
+   same code changed another way, a contract changed under it).
 Focus this routine adds: {task}
 {earlier}
+Severity:
+- CRITICAL: wrong numbers or data reach users, a security, tenant or permission boundary is
+  crossed, data is lost, or the product breaks for everyone.
+- HIGH: a feature, client or contract breaks for some users, an acceptance item is not met, or
+  a governing rule is broken.
+- MEDIUM: a defect with a workaround or limited reach, or a missing test as described below.
+- LOW: a minor defect or inconsistency.
 Test findings: report a missing test only for an issue that could regress through an
 ordinary later edit.  Do not suggest test requirements that are theatrical or ceremonial
 (asserting constants, wording, markup, that a function exists, or what a mock was told to
@@ -359,16 +389,24 @@ the owner's.  Review a plan as a plan: its consistency with the constitution, th
 the code it will change.  That the code does not yet do what a plan describes is not a finding.
 A finding that would need one of these documents changed says so in its explanation
 ("owner decision:"), so it goes to the owner and is never changed by a fixer.
-Report every finding on its own line in exactly this form:
+Report every finding of this change on one line, in exactly this form, and nothing more for it
+(no headings, summaries or test plans):
 
-- [SEVERITY] F<number>: <file>:<line> - <title>. <one-sentence explanation>
+- [SEVERITY] F<number>: <file>:<line> - <title>. <what goes wrong, for whom>. Cause: <root cause>. Fix: <the correct fix>.
+
+Then report, in the same way, any defect you confirmed in code this change calls, relies on or
+sits next to, that the change did not cause.  These are registered in the issue tracker and do
+not block this branch; do not search the rest of the repository for them:
+
+- ADJACENT [SEVERITY] A<number>: <file>:<line> - <title>. <what goes wrong, for whom>.
 
 SEVERITY is one of: {severities}. This is a read-only review: do not create, change or
 delete any file in the repository (a changed file blocks the review); keep any scratch file
 outside it, and do not commit, push, merge or install anything.
-If there are no findings at all, write exactly: NO FINDINGS
+If this change has no F findings, write exactly NO FINDINGS in their place (ADJACENT entries may still follow).
 
-End the report with exactly these two plain-text lines, counting every finding above:
+End the report with exactly these two plain-text lines, counting the F findings above (not the
+ADJACENT ones):
 
 REVIEW_SEVERITIES: CRITICAL=<n> HIGH=<n> MEDIUM=<n> LOW=<n>
 REVIEW_SHA: {head_sha}
@@ -384,7 +422,7 @@ compared_previous = "compared with {base_sha}, the commit its previous review co
 compared_fork = "compared with its fork point {base_sha} on {branch}"
 
 review_repository = """
-Use your deep review skill on branch {branch} of the GitHub repository {hosted}, at commit
+Deep review of branch {branch} of the GitHub repository {hosted}, at commit
 {head_sha}, {compared}. If you cannot open that exact commit, answer BLOCKED.
 
 What this branch is meant to do:
@@ -392,20 +430,30 @@ What this branch is meant to do:
 {goal}
 >>>
 When the branch has the file {scope_path}, it records the owner's request and the Chief of
-Staff's instructions to its Bot; read it first.
+Staff's instructions to its Bot; read it first.  When the goal names a plan entry, lane or issue
+record, open it: its acceptance criteria and listed issues are the task.
 
-Review the whole change against that goal and the repository's governing instructions (its
-CLAUDE.md or AGENTS.md, constitution, architecture and decision documents):
-- Does it do what the goal asks, completely, and nothing the goal does not ask for?
-- Correctness, security, data loss and error handling.
-- The blast radius: follow every changed function, field, endpoint, setting and contract to its
-  callers and consumers outside the change (other services, the web pages, Excel, JDBC and XMLA,
-  BI tools, the agent) and report what the change breaks or leaves inconsistent there.
-- The integration branch {integration} already holds other merged work: report where this
-  change no longer fits what is there (the same code changed another way, a contract changed
-  under it).
+Read the code at the reviewed commit, not only the changed lines, and check:
+1. The task: each acceptance item and listed issue is done; nothing is missing, done in part,
+   or added beyond the task.
+2. The change: correctness, security, tenant and permission boundaries, data loss, error
+   handling, and the repository's governing rules (its CLAUDE.md or AGENTS.md, constitution,
+   architecture and decision documents; the focus below names the rules that matter most).
+3. Effects elsewhere: follow every changed function, field, endpoint, setting and contract to
+   its callers and consumers in other services and surfaces (web pages, Excel, JDBC, XMLA, BI
+   tools, the agent, help pages, translations); report what breaks, answers differently or is
+   left inconsistent there.
+4. Fit with {integration}: where this change no longer fits work already merged there (the
+   same code changed another way, a contract changed under it).
 Focus this routine adds: {task}
 {earlier}
+Severity:
+- CRITICAL: wrong numbers or data reach users, a security, tenant or permission boundary is
+  crossed, data is lost, or the product breaks for everyone.
+- HIGH: a feature, client or contract breaks for some users, an acceptance item is not met, or
+  a governing rule is broken.
+- MEDIUM: a defect with a workaround or limited reach, or a missing test as described below.
+- LOW: a minor defect or inconsistency.
 Test findings: report a missing test only for an issue that could regress through an
 ordinary later edit.  Do not suggest test requirements that are theatrical or ceremonial
 (asserting constants, wording, markup, that a function exists, or what a mock was told to
@@ -417,14 +465,22 @@ the owner's.  Review a plan as a plan: its consistency with the constitution, th
 the code it will change.  That the code does not yet do what a plan describes is not a finding.
 A finding that would need one of these documents changed says so in its explanation
 ("owner decision:"), so it goes to the owner and is never changed by a fixer.
-Report every finding on its own line in exactly this form:
+Report every finding of this change on one line, in exactly this form, and nothing more for it
+(no headings, summaries or test plans):
 
-- [SEVERITY] F<number>: <file>:<line> - <title>. <one-sentence explanation>
+- [SEVERITY] F<number>: <file>:<line> - <title>. <what goes wrong, for whom>. Cause: <root cause>. Fix: <the correct fix>.
+
+Then report, in the same way, any defect you confirmed in code this change calls, relies on or
+sits next to, that the change did not cause.  These are registered in the issue tracker and do
+not block this branch; do not search the rest of the repository for them:
+
+- ADJACENT [SEVERITY] A<number>: <file>:<line> - <title>. <what goes wrong, for whom>.
 
 SEVERITY is one of: {severities}. No writes, merges or external tool installation.
-If there are no findings at all, write exactly: NO FINDINGS
+If this change has no F findings, write exactly NO FINDINGS in their place (ADJACENT entries may still follow).
 
-End the report with exactly these two plain-text lines, counting every finding above:
+End the report with exactly these two plain-text lines, counting the F findings above (not the
+ADJACENT ones):
 
 REVIEW_SEVERITIES: CRITICAL=<n> HIGH=<n> MEDIUM=<n> LOW=<n>
 REVIEW_SHA: {head_sha}
@@ -503,6 +559,8 @@ How to decide:
   say what to do differently.
 - You may set aside MEDIUM or LOW findings that are outside the lane ("set_aside": their ids
   and the reason). They stay registered in the issue tracker.
+- ADJACENT entries in the report are defects the change did not cause; they are registered in
+  the issue tracker and are not this branch's findings: leave them out of the outcome and counts.
 - When the owner already answered a question about this review (case file), follow the answer.
 {owner_kinds}
 Answer with one JSON object and nothing else:
