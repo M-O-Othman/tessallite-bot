@@ -694,6 +694,14 @@ class TestQuestionLedger(ConversationCase):
                          (chief, f"{chief} asks: keep the scope?", "open"))
         self.assertEqual((second["answered_by"], second["choice"], second["branch"]),
                          ("You", "No", "integration-work"))   # the work named at the card's start
+        # a long Bot message keeps its end from a whole line; the ledger summary shows its question
+        long = "x" * 50 + " half a word\nThe report line.\nMay I widen the scope?\nSTEP done"
+        kept = qa_ledger.keep_end(long, 50)
+        self.assertEqual(kept, qa_ledger.CUT_MARK + "\n\nThe report line.\nMay I widen the scope?\nSTEP done")
+        lid = qa_ledger.ask(self.db, "default", "lane/L12-x", None, "ada", kept)
+        self.assertIn(f"#{lid} (", qa_ledger.digest(self.db, "default", entries=5, question_chars=100, answer_chars=100))
+        self.assertIn("WAITING for the owner: May I widen the scope?",
+                      qa_ledger.digest(self.db, "default", entries=5, question_chars=100, answer_chars=100))
         queue = "Queue these?\nA: lane/L07-roles - Implement\nB: lane/L42-backup - Implement"
         self.assertEqual(qa_ledger.work_of(self.db, queue, {"options": []}), ("2 tasks", None))
 

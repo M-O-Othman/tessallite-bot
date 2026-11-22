@@ -548,7 +548,7 @@ def _pushed_before_time_ran_out(coordinator: "Coordinator", task: dict[str, Any]
 
 def _question(result: dict[str, Any]) -> str:
     limit = int(settings().get("fixer_question_chars", 4000))
-    return str(result.get("agent_message") or "").strip()[-limit:]
+    return qa_ledger.keep_end(str(result.get("agent_message") or "").strip(), limit)
 
 
 def machine_error(error: Any) -> str:

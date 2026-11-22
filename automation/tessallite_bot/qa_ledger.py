@@ -19,7 +19,7 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
-__all__ = ["QA_SCHEMA", "CHIEF", "OWNER", "ask", "answer", "answer_run", "note", "card_posted", "work_of", "digest", "card_resolved",
+__all__ = ["QA_SCHEMA", "CHIEF", "OWNER", "keep_end", "ask", "answer", "answer_run", "note", "card_posted", "work_of", "digest", "card_resolved",
            "card_closed", "card_thread", "rows", "backfill"]
 
 CHIEF, OWNER = "chief", "owner"
@@ -202,13 +202,16 @@ def rows(db: sqlite3.Connection, project: str | None = None, *, limit: int = 500
     return found
 
 
-def _first_line(text: str) -> str:
-    """A question's own sentence: its first line that is not the cut note, without emphasis."""
-    for line in (text or "").splitlines():
-        line = line.strip().strip("*").strip()
-        if line and line != CUT_MARK:
-            return line
-    return ""
+def _first_line(text: str, *, asked_by: str = CHIEF) -> str:
+    """A question's own sentence: a card's first line, or the last line of a Bot's message that
+    asks something (its report comes first), without emphasis or the cut note."""
+    lines = [line.strip().strip("*").strip() for line in (text or "").splitlines()]
+    lines = [line for line in lines if line and line != CUT_MARK]
+    if asked_by != CHIEF:
+        asking = [line for line in lines if "?" in line]
+        if asking:
+            return asking[-1]
+    return lines[0] if lines else ""
 
 
 def digest(db: sqlite3.Connection, project: str | None, *, entries: int, question_chars: int,
@@ -223,12 +226,12 @@ def digest(db: sqlite3.Connection, project: str | None, *, entries: int, questio
         where += " AND (project = ? OR project IS NULL)"
         params.append(project)
     lines = []
-    for row in db.execute(f"SELECT id, asked_utc, branch, state, answered_utc, question, answer, choice "
+    for row in db.execute(f"SELECT id, asked_utc, branch, state, answered_utc, question, answer, choice, asked_by "
                           f"FROM qa_ledger WHERE {where} ORDER BY asked_utc DESC, id DESC LIMIT ?",
                           (*params, entries)).fetchall():
-        lid, asked, branch, state, answered, question, words, choice = tuple(row)
+        lid, asked, branch, state, answered, question, words, choice, asker = tuple(row)
         head = f"#{lid} ({(answered or asked or '')[:10]}, {branch or 'no task named'})"
-        q = _first_line(question)[:question_chars]
+        q = _first_line(question, asked_by=asker)[:question_chars]
         if state == OPEN:
             lines.append(f"{head} WAITING for the owner: {q}")
         else:
@@ -241,12 +244,20 @@ EVENT_QUESTION_CHARS = 2000   # loop_driver kept the last 2000 characters in the
 CUT_MARK = "(The start of this question was not recorded.)"
 
 
+def _marked(tail: str) -> str:
+    rest = tail.split("\n", 1)[1].lstrip() if "\n" in tail else tail
+    return f"{CUT_MARK}\n\n{rest}"
+
+
+def keep_end(text: str, limit: int) -> str:
+    """The end of a long message (a Bot's question comes last), starting at a whole line and
+    marked as shortened, never mid-word."""
+    return text if len(text) <= limit else _marked(text[-limit:])
+
+
 def cut_start(text: str) -> str:
     """A question recorded without its start begins at its first whole line, marked as cut."""
-    if len(text) < EVENT_QUESTION_CHARS - 1:
-        return text
-    rest = text.split("\n", 1)[1].lstrip() if "\n" in text else text
-    return f"{CUT_MARK}\n\n{rest}"
+    return text if len(text) < EVENT_QUESTION_CHARS - 1 else _marked(text)
 
 
 def backfill(db: sqlite3.Connection) -> int:
