@@ -557,7 +557,9 @@ working, and updates their records (`max_nearby_records` in `data/loop_prompts.t
 
 A fixer marks the records it fixed as fixed, pending verification; the loop closes them when the
 fix is verified (owner, 22 Nov 2026): a lane's records when the lane merges (its review converged
-and the merge gate passed), the integration branch's when its review passes and it is trusted.
+and the merge gate passed), the integration branch's when its review passes and it is trusted
+(also when it is trusted with records parked for your answer; not when you trust it as it is after
+the fix rounds, since its review did not pass).
 Each record gets the merge or review commit as evidence (`[issue_hub]` `pending_status`,
 `closed_note` in `data/loop_prompts.toml`); the closing is recorded as a `hub_records_closed`
 event.

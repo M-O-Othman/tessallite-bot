@@ -16,6 +16,7 @@ import json
 import re
 import subprocess
 import tempfile
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
     from .coordinator import Coordinator
 
 __all__ = ["HUB_SCHEMA", "Finding", "parse", "register", "register_report", "sync_open_runs", "open_records", "carried",
-           "close_fixed"]
+           "close_fixed", "close_fixed_later"]
 
 PROMPTS_FILE = Path(__file__).parent / "data" / "loop_prompts.toml"
 
@@ -271,6 +272,22 @@ def close_fixed(coordinator: "Coordinator", project: str, branch: str, evidence:
             except HubError as exc:
                 problem = f"{issue_id}: {exc}"
     return closed, problem
+
+
+def close_fixed_later(coordinator: "Coordinator", project: str, branch: str, evidence: str) -> threading.Thread:
+    """``close_fixed`` off the caller's thread (the loop and the web requests do not wait for the
+    tracker); the closing is recorded as a ``hub_records_closed`` event."""
+    def close() -> None:
+        closed, problem = close_fixed(coordinator, project, branch, evidence)
+        if closed or problem:
+            with coordinator._lock:
+                events.record(coordinator.db, "hub_records_closed", repository=project, branch=branch,
+                              closed=closed, problem=problem)
+                coordinator.db.commit()
+
+    thread = threading.Thread(target=close, name=f"hub-close-{branch}", daemon=True)
+    thread.start()
+    return thread
 
 
 def _record(item: dict[str, Any], branch: str) -> dict[str, Any]:

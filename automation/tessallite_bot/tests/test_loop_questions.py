@@ -164,7 +164,11 @@ class TestParkedIntegrationQuestion(LoopCase):
         self.report = self.tmp / "report.md"
         self.report.write_text("- [HIGH] F1: a.py:1 - Sessions renew. Why.")
         self.tip = SHA
+        self.closing = []
         self.patches = [mock.patch.object(issue_hub, "carried", lambda *a, **k: [dict(self.RECORD)]),
+                        mock.patch.object(issue_hub, "close_fixed_later",
+                                          lambda coordinator, project, branch, evidence:
+                                          self.closing.append((project, branch, evidence))),
                         mock.patch.object(LoopDriver, "_integration_tip", lambda d, p, b: self.tip),
                         mock.patch.object(loop_questions.loop_git, "local_checkout", lambda *a: str(self.tmp)),
                         mock.patch.object(loop_questions.loop_git, "fetch", lambda *a: None),
@@ -191,6 +195,8 @@ class TestParkedIntegrationQuestion(LoopCase):
         self.assertEqual(run["state"], "DONE")
         trust = scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")
         self.assertEqual((bool(trust["trusted"]), trust["sha"]), (True, SHA))
+        # converged but for the parked record: the branch's fixed records close (owner, 22 Nov 2026)
+        self.assertEqual([(p, b, SHA in e) for p, b, e in self.closing], [("default", "loop-integration", True)])
         self.assertTrue(self.driver._merge_allowed({"scenario": "loop", "project": "default"}))
         self.assertEqual(loop_adapters.carried_records(self.coordinator, self.task), [])   # parked
         waiting = loop_questions.waiting(self.coordinator, "default")

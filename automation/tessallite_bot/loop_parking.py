@@ -28,7 +28,7 @@ import json
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, scenario_runs
+from . import conversation, issue_hub, scenario_runs
 from .models import ConfigError
 
 if TYPE_CHECKING:
@@ -81,6 +81,9 @@ def park(coordinator: "Coordinator", task: dict[str, Any], *, records: list[str]
                                 outcome="parked", by="loop")
     scenario_runs.set_trust(coordinator, task["scenario"], task["project"], task["branch"], trusted=True,
                             sha=tip, reason=texts["trust"].format(records=listed))
+    # the review converged but for the parked records: the fixed ones are verified (owner, 22 Nov 2026)
+    issue_hub.close_fixed_later(coordinator, task["project"], task["branch"],
+                                issue_hub._settings()["closed_trust"].format(branch=task["branch"], sha=tip))
     with coordinator._lock:
         conversation.append(coordinator.db, task["project"], "chief",
                             texts["said"].format(bot=bot_name, branch=task["branch"], records=listed))

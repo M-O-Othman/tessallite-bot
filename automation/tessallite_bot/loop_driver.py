@@ -600,20 +600,9 @@ class LoopDriver:
 
     def _close_fixed(self, task: dict[str, Any], subject: str, note: str, **values: str) -> None:
         """The branch's records a fixer marked pending verification are verified now (a merge with
-        its gate passed, or a trusted review): they are closed in the tracker, off the loop's
-        thread, and the closing is recorded."""
-        evidence = issue_hub._settings()[note].format(**values)
-        coordinator, project = self.coordinator, task["project"]
-
-        def close() -> None:
-            closed, problem = issue_hub.close_fixed(coordinator, project, subject, evidence)
-            if closed or problem:
-                with coordinator._lock:
-                    events.record(coordinator.db, "hub_records_closed", branch=subject,
-                                  closed=closed, problem=problem)
-                    coordinator.db.commit()
-
-        threading.Thread(target=close, name=f"hub-close-{subject}", daemon=True).start()
+        its gate passed, or a trusted review): they are closed in the tracker."""
+        issue_hub.close_fixed_later(self.coordinator, task["project"], subject,
+                                    issue_hub._settings()[note].format(**values))
 
     def _converging(self, task: dict[str, Any], outcome: str, counts: dict[str, int]) -> tuple[str, dict[str, Any]]:
         """The integration branch is trusted only once it has converged (owner, 28 Oct 2026): its
