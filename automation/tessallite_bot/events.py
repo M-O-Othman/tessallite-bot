@@ -55,6 +55,7 @@ EVENT_KINDS = (
     "owner_case_answer",
     "merge_owner_asked",
     "integration_trust",
+    "hub_records_closed",
     "loop_activity",
     "work_task_changed",
     "hub_findings_registered",

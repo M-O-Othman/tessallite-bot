@@ -29,8 +29,16 @@ args = sys.argv[1:]
 if Path(__file__).with_suffix(".down").exists():
     print(json.dumps({{"ok": False, "message": "hub down"}})); sys.exit(1)
 branch = args[args.index("--branch") + 1] if "--branch" in args else None
-if "find" in args and "--status" in args:   # a listing of open records
-    print(json.dumps({{"ok": True, "items": [r for r in records if r.get("status", "OPEN") == "OPEN"]}}))
+if "find" in args and "--status" in args:   # a listing by status (and branch, when given)
+    status = args[args.index("--status") + 1]
+    print(json.dumps({{"ok": True, "items": [r for r in records if r.get("status", "OPEN") == status
+                                           and (branch is None or r["branch"] == branch)]}}))
+elif "update" in args:
+    record = next(r for r in records if r["issue_id"] == args[args.index("update") + 1])
+    record["status"] = args[args.index("--set") + 1].split("=", 1)[1]
+    record["body"] = record.get("body", "") + Path(args[args.index("--append-file") + 1]).read_text()
+    store.write_text(json.dumps(records))
+    print(json.dumps({{"ok": True, "issue": record}}))
 elif "find" in args:
     query = args[args.index("find") + 1]
     hits = [r for r in records if r["branch"] == branch and r["title"] == query]
@@ -173,3 +181,46 @@ class TestCarriedRecords(HubCase):
         self.hub.with_suffix(".down").write_text("")
         self.assertIsNone(issue_hub.carried(self.coordinator, "default", integration="loop-integration",
                                             merged=["merged-branch"], severities=("MEDIUM", "LOW")))
+
+
+class TestClosingVerifiedFixes(HubCase):
+    """Owner, 22 Nov 2026: fixed records are closed on the evidence that verifies them, a lane's
+    at its merge and the integration branch's when it is trusted; none waits for a step that
+    never comes."""
+
+    def seed(self, *records):
+        self.hub.with_suffix(".json").write_text(json.dumps([
+            {"issue_id": i, "branch": b, "title": i, "severity": "MEDIUM", "status": s, "body": ""}
+            for i, b, s in records]))
+
+    def test_only_the_branchs_pending_records_are_closed_with_the_evidence(self):
+        self.seed(("Bug-1", "lane/a", "FIXED-PENDING-VERIFICATION"), ("Bug-2", "lane/a", "OPEN"),
+                  ("Bug-3", "lane/b", "FIXED-PENDING-VERIFICATION"))
+        closed, problem = issue_hub.close_fixed(self.coordinator, "default", "lane/a", "merged at abc")
+        self.assertEqual((closed, problem), (["Bug-1"], None))
+        status = {r["issue_id"]: r["status"] for r in self.records()}
+        self.assertEqual(status, {"Bug-1": "CLOSED", "Bug-2": "OPEN", "Bug-3": "FIXED-PENDING-VERIFICATION"})
+        self.assertIn("merged at abc", self.records()[0]["body"])
+
+    def test_a_merge_closes_the_lanes_records_and_a_trusted_review_the_integration_branchs(self):
+        import threading
+        from tessallite_bot import loop_driver
+        self.seed(("Bug-1", "lane/a", "FIXED-PENDING-VERIFICATION"),
+                  ("Bug-2", "loop-integration", "FIXED-PENDING-VERIFICATION"))
+        driver = loop_driver.LoopDriver(self.coordinator)
+        merge = {"scenario": "loop", "project": "default", "branch": "lane/a", "tool": "merger", "context": {}}
+        driver._after_outcome(merge, "merged", {"merged_sha": "c" * 40}, {})
+        trust = {"scenario": "loop", "project": "default", "branch": "loop-integration", "tool": "chief",
+                 "context": {"head_sha": "d" * 40}}
+        driver._after_outcome(trust, "trusted", {}, {})
+        for thread in threading.enumerate():
+            if thread.name.startswith("hub-close-"):
+                thread.join(10)
+        bodies = {r["issue_id"]: (r["status"], r["body"]) for r in self.records()}
+        self.assertEqual(bodies["Bug-1"][0], "CLOSED")
+        self.assertIn("merged into loop-integration at " + "c" * 40, bodies["Bug-1"][1])
+        self.assertEqual(bodies["Bug-2"][0], "CLOSED")
+        self.assertIn("review of loop-integration at " + "d" * 40, bodies["Bug-2"][1])
+        kinds = [r["kind"] for r in self.coordinator.db.execute("SELECT kind FROM events")]
+        self.assertEqual(kinds.count("hub_records_closed"), 2)
+

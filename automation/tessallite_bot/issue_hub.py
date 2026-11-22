@@ -28,7 +28,8 @@ from .models import ConfigError
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["HUB_SCHEMA", "Finding", "parse", "register", "register_report", "sync_open_runs", "open_records", "carried"]
+__all__ = ["HUB_SCHEMA", "Finding", "parse", "register", "register_report", "sync_open_runs", "open_records", "carried",
+           "close_fixed"]
 
 PROMPTS_FILE = Path(__file__).parent / "data" / "loop_prompts.toml"
 
@@ -234,6 +235,42 @@ def _open_items(coordinator: "Coordinator", project: str) -> list[dict[str, Any]
                    "--tag", "loop-review", "--limit", str(int(cfg.get("open_records_scan", 500)))],
                   int(cfg.get("timeout_seconds", 60)))
     return list(answer.get("items") or [])
+
+
+def close_fixed(coordinator: "Coordinator", project: str, branch: str, evidence: str) -> tuple[list[str], str | None]:
+    """Close ``branch``'s records a fixer marked pending verification, with ``evidence`` appended
+    (owner, 22 Nov 2026: 108 fixed records waited for a verification no step performed).
+
+    Returns the closed IDs and the problem, if the tracker could not be read or refused one."""
+    repository = coordinator.config.repository(project)
+    if not repository.issue_hub_project:
+        return [], None
+    cfg = _settings()
+    timeout = int(cfg.get("timeout_seconds", 60))
+    selectors = ["--project", repository.issue_hub_project,
+                 "--repository", repository.issue_hub_repository or repository.issue_hub_project]
+    try:
+        items = _run([*repository.issue_hub_command, *selectors, "find", *selectors,
+                      "--status", cfg["pending_status"], "--branch", branch,
+                      "--limit", str(int(cfg.get("open_records_scan", 500)))], timeout).get("items") or []
+    except HubError as exc:
+        return [], str(exc)
+    note = cfg["closed_note"].strip().format(branch=branch, evidence=evidence)
+    closed, problem = [], None
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "closed.md"
+        path.write_text(note + "\n", encoding="utf-8")
+        for item in items:
+            issue_id = str(item.get("issue_id") or "")
+            if not issue_id or item.get("branch") != branch:
+                continue
+            try:
+                _run([*repository.issue_hub_command, *selectors, "update", issue_id,
+                      "--set", f"status={cfg['closed_status']}", "--append-file", str(path)], timeout)
+                closed.append(issue_id)
+            except HubError as exc:
+                problem = f"{issue_id}: {exc}"
+    return closed, problem
 
 
 def _record(item: dict[str, Any], branch: str) -> dict[str, Any]:

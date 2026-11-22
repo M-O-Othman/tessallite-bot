@@ -39,7 +39,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from . import (change_requests, chief_merge, conversation, events, fleet, harness_limits, loop_adapters, loop_git, loop_parking,
+from . import (change_requests, chief_merge, conversation, events, fleet, harness_limits, issue_hub, loop_adapters, loop_git,
+               loop_parking,
                loop_questions, merge_batch, merge_owner, roles, scenario_runs, service_state, task_ledger, team_names)
 from .models import ConfigError
 from .tool_registry import ADAPTER_OUTCOMES
@@ -162,7 +163,10 @@ class LoopDriver:
             scenario_runs.set_trust(self.coordinator, scenario.name, task["project"], target,
                                     trusted=True, sha=task["context"].get("head_sha"),
                                     reason=str(evidence.get("reason") or outcome))
+            self._close_fixed(task, target, "closed_trust", branch=target,
+                              sha=str(task["context"].get("head_sha") or ""))
         if self._adapter(task["tool"]) == "chief_merge" and "merged_sha" in evidence:
+            self._close_fixed(task, task["branch"], "closed_merge", target=target, sha=str(evidence["merged_sha"]))
             scenario_runs.set_trust(self.coordinator, scenario.name, task["project"], target,
                                     trusted=False, sha=str(evidence["merged_sha"]),
                                     reason=f"{task['branch']} merged; waiting for review")
@@ -593,6 +597,23 @@ class LoopDriver:
         """Fix cycles already spent: the more, the sooner; it restarts every N cycles."""
         every = max(1, int(loop_adapters.settings().get("priority_reset_after_cycles", 5)))
         return int(context.get("cycles", 0) or 0) % every
+
+    def _close_fixed(self, task: dict[str, Any], subject: str, note: str, **values: str) -> None:
+        """The branch's records a fixer marked pending verification are verified now (a merge with
+        its gate passed, or a trusted review): they are closed in the tracker, off the loop's
+        thread, and the closing is recorded."""
+        evidence = issue_hub._settings()[note].format(**values)
+        coordinator, project = self.coordinator, task["project"]
+
+        def close() -> None:
+            closed, problem = issue_hub.close_fixed(coordinator, project, subject, evidence)
+            if closed or problem:
+                with coordinator._lock:
+                    events.record(coordinator.db, "hub_records_closed", branch=subject,
+                                  closed=closed, problem=problem)
+                    coordinator.db.commit()
+
+        threading.Thread(target=close, name=f"hub-close-{subject}", daemon=True).start()
 
     def _converging(self, task: dict[str, Any], outcome: str, counts: dict[str, int]) -> tuple[str, dict[str, Any]]:
         """The integration branch is trusted only once it has converged (owner, 28 Oct 2026): its

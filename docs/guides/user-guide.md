@@ -555,6 +555,13 @@ branch, and records of branches already merged (and of the integration branch) i
 findings touch. The fixer addresses those within its task, as it would an issue it finds while
 working, and updates their records (`max_nearby_records` in `data/loop_prompts.toml`).
 
+A fixer marks the records it fixed as fixed, pending verification; the loop closes them when the
+fix is verified (owner, 22 Nov 2026): a lane's records when the lane merges (its review converged
+and the merge gate passed), the integration branch's when its review passes and it is trusted.
+Each record gets the merge or review commit as evidence (`[issue_hub]` `pending_status`,
+`closed_note` in `data/loop_prompts.toml`); the closing is recorded as a `hub_records_closed`
+event.
+
 Fixers run focused tests: the tests of the code they changed and of its direct callers and
 consumers. A full suite or whole CI job runs only when the change carries a risk focused tests
 cannot cover (a shared module, a migration or schema change, a security, tenant or row-security

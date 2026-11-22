@@ -140,6 +140,18 @@ merge_repair_rounds = 2
 [issue_hub]
 timeout_seconds = 60
 tags = ["loop-review"]
+# A fixer marks the records it fixed as pending verification; the loop closes them on the
+# evidence that verifies them (owner, 22 Nov 2026): a lane's at its merge (the merge gate passed),
+# the integration branch's when a review passes and the branch is trusted.  {branch} {evidence}
+pending_status = "FIXED-PENDING-VERIFICATION"
+closed_status = "CLOSED"
+closed_note = """
+**Verified by the review-and-fix loop**
+
+The fix on {branch} is verified: {evidence}.
+"""
+closed_merge = "merged into {target} at {sha}, after its review converged and the merge gate passed"
+closed_trust = "the review of {branch} at {sha} passed with every carried record closed, and the branch is trusted"
 description = """
 ## Issue explanation
 
