@@ -887,7 +887,17 @@ and lists them; selecting one goes to it. A question names its branch and starts
 own words; a blocked branch that waits on a question goes to that question card, in the bell and
 in the live panel. While a question card is scrolled out of view, a button at the top of the
 conversation says how many wait and leads to the oldest. A question asked again closes its
-earlier card ("Asked again below"), so only the newest copy waits for your answer. When the
+earlier card ("Asked again below"), so only the newest copy waits for your answer.
+
+Every open question card has a reply box under its buttons. Use it for a follow-up question, a
+request for clarification, or an answer that is not one of the options. The Chief of Staff
+answers with the card in front of it, and your message is marked "Reply to: <question>".
+- A question or clarification leaves the card open for your choice.
+- When the Chief acts on your own answer, it closes the card with a note saying how you
+  answered.
+- When the Chief asks a new question in reply, the new card replaces the old one.
+
+Going to a card from the bell or the live panel puts the cursor in its reply box. When the
 server does not accept this browser's access token, a banner says so and links to **Access**.
 
 Every save is checked by the same loader the coordinator uses. A rejected save changes nothing

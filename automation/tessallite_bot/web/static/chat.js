@@ -80,8 +80,14 @@ function decisionButtons(entry) {
     const chosen = (decision.options || []).find(o => o.id === decision.resolved.choice);
     return `<div class="decision-done">${esc(chosen ? chosen.label : (decision.resolved.note || 'Answered'))}</div>`;
   }
+  // owner, 22 Nov 2026: besides the buttons, a question, a clarification or another option
   return `<div class="decision-actions">${(decision.options || []).map((o, i) =>
-    `<button class="${i === 0 ? 'primary' : 'ghost'}" data-decision="${entry.id}" data-choice="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`;
+    `<button class="${i === 0 ? 'primary' : 'ghost'}" data-decision="${entry.id}" data-choice="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>
+    <form class="decision-reply" data-reply="${entry.id}">
+      <input type="text" maxlength="4000" aria-label="Reply to this question"
+             placeholder="Ask a question, ask for clarification, or give another option">
+      <button type="submit" class="ghost">Send</button>
+    </form>`;
 }
 
 // The branches a question is about: its options' actions, its details, or the "**branch: ..."
@@ -119,7 +125,10 @@ function updateJump() {
 scroller.addEventListener('scroll', () => requestAnimationFrame(updateJump), { passive: true });
 
 function renderEntry(entry) {
-  if (entry.kind === 'owner') return el(`<div class="msg msg-user" data-entry="${entry.id}"><div class="bubble">${esc(entry.text)}</div></div>`);
+  if (entry.kind === 'owner') {
+    const about = entry.details?.reply_to ? `<div class="reply-about">Reply to: ${esc(entry.details.card || 'a question')}</div>` : '';
+    return el(`<div class="msg msg-user" data-entry="${entry.id}"><div class="bubble">${about}${esc(entry.text)}</div></div>`);
+  }
   if (entry.kind === 'event') {
     return el(`<div class="event-chip" data-entry="${entry.id}"><span class="event-dot" aria-hidden="true"></span>
       <span class="event-text">${renderMarkdown(entry.text).replace(/^<p>|<\/p>$/g, '')}</span>
@@ -242,6 +251,26 @@ log.addEventListener('click', async (e) => {
     buttons.forEach(b => { b.disabled = false; });   // still answerable, unless poll shows it was answered
   }
   await poll();   // the answered card comes back in "answered" and is drawn again
+});
+
+log.addEventListener('submit', async (e) => {
+  const form = e.target.closest('[data-reply]');
+  if (!form) return;
+  e.preventDefault();
+  const input = form.querySelector('input');
+  const message = input.value.trim();
+  if (!message) return;
+  const controls = [...form.elements];
+  controls.forEach(c => { c.disabled = true; });
+  try {
+    await api(`/api/conversation/decisions/${form.dataset.reply}/reply`, { method: 'POST', body: { message } });
+    input.value = '';
+  } catch (err) {
+    addError(err.message);
+  } finally {
+    controls.forEach(c => { c.disabled = false; });
+  }
+  await poll();
 });
 
 async function act(body, button) {

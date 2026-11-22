@@ -54,7 +54,7 @@ from .chief_actions import apply, carry_out, say
 if TYPE_CHECKING:
     from ..coordinator import Coordinator
 
-__all__ = ["submit", "respond", "decide", "pending", "suggestions"]
+__all__ = ["submit", "respond", "decide", "reply_to_card", "pending", "suggestions"]
 
 PROMPTS_FILE = Path(__file__).resolve().parents[1] / "data" / "chief_prompts.toml"
 HISTORY = 16
@@ -158,6 +158,8 @@ def _header(source: str, prompts: dict[str, Any]) -> str:
         return _watch_header()
     if source == "answer":
         return prompts["answer_header"].strip()
+    if source == "card":
+        return prompts["card_header"].strip()
     return "OWNER'S LATEST MESSAGE:"
 
 
@@ -201,11 +203,13 @@ def _fallback(coordinator: "Coordinator", project: str | None, message: str, pro
     say(coordinator, project, "chief", text)
 
 
-def respond(coordinator: "Coordinator", project: str | None, message: str, source: str = "owner") -> None:
+def respond(coordinator: "Coordinator", project: str | None, message: str, source: str = "owner",
+            words: str | None = None) -> None:
     """Produce the Chief of Staff's reply to the owner's latest message, to the watch's report
     of problems in running work (``source="watch"``), or to the owner's answer to a fixer's
     question (``source="answer"``); slow: calls the model."""
-    owner = source == "owner"
+    words = message if words is None else words   # the owner's own words, without the card around them
+    owner = source in ("owner", "card")   # a reply typed on a card is the owner's own words too
     try:
         config_watch.refresh(coordinator)   # a settings file changed outside the service is read first
         with coordinator._lock:
@@ -223,7 +227,7 @@ def respond(coordinator: "Coordinator", project: str | None, message: str, sourc
             if parsed["reply"].strip():
                 say(coordinator, project, "chief", parsed["reply"][:4000])
             # only the owner's own words can confirm a branch; the watch's report never does
-            apply(coordinator, project, parsed["actions"], message if owner else "")
+            apply(coordinator, project, parsed["actions"], words if owner else "")
     except Exception:
         LOG.exception("the Chief of Staff could not answer")
         say(coordinator, project, "chief", _prompts()["fallback"]["failed"])
@@ -273,6 +277,56 @@ def submit(coordinator: "Coordinator", project: str | None, message: str, *,
     else:
         respond(coordinator, project, text)
     return entry
+
+
+def reply_to_card(coordinator: "Coordinator", entry_id: int, message: str, *, background: bool = True) -> int:
+    """The owner typed on an open card instead of pressing a button (owner, 22 Nov 2026: "there is
+    no way I can ask a follow-up question, request clarification or add option C").
+
+    The words are stored as the owner's message; the Chief of Staff answers with the card in front
+    of it.  The card stays open for a question; it closes when the Chief acts on the words
+    (close_card) or asks a newer question in reply.  Returns the stored entry id.
+    """
+    text = message.strip()
+    if not text:
+        raise ValueError("write a message")
+    if len(text) > MAX_MESSAGE:
+        raise ValueError("that message is too long")
+    with coordinator._lock:
+        card = conversation.get(coordinator.db, entry_id)
+        if card is None or card["kind"] != "decision":
+            raise ValueError("no such question")
+        if (card["decision"] or {}).get("resolved"):
+            raise ValueError("this question was already answered")
+        project = card["project"]
+        if _still_answering(coordinator, project):
+            raise ValueError("I am still answering your last message; send this one when I reply")
+        entry = conversation.append(coordinator.db, project, "owner", text,
+                                    details={"reply_to": entry_id, "card": card["text"][:160]})
+        conversation.state_set(coordinator.db, _pending_key(project), datetime.now(timezone.utc).isoformat())
+        coordinator.db.commit()
+    options = [{"id": o.get("id"), "label": o.get("label"), "action": o.get("action")}
+               for o in (card["decision"] or {}).get("options", [])]
+    framed = (json.dumps({"card_id": entry_id, "question": card["text"][:3000], "options": options},
+                         ensure_ascii=False, default=str)[:6000] + "\n\nTHE OWNER'S WORDS:\n" + text)
+    args = (coordinator, project, entry_id, entry, framed, text)
+    if background:
+        threading.Thread(target=_answer_card, args=args, daemon=True).start()
+    else:
+        _answer_card(*args)
+    return entry
+
+
+def _answer_card(coordinator: "Coordinator", project: str | None, card_id: int, reply_id: int,
+                 framed: str, words: str) -> None:
+    respond(coordinator, project, framed, source="card", words=words)
+    with coordinator._lock:   # a newer question asked in reply replaces the card
+        newer = coordinator.db.execute(
+            "SELECT id FROM conversation_entries WHERE id > ? AND kind = 'decision' "
+            "AND (project IS ? OR project IS NULL) ORDER BY id LIMIT 1", (reply_id, project)).fetchone()
+        if newer and conversation.close(coordinator.db, card_id, "Replaced by the newer question below",
+                                        superseded_by=newer["id"]):
+            coordinator.db.commit()
 
 
 def decide(coordinator: "Coordinator", entry_id: int, choice: str) -> None:

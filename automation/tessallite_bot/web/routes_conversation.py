@@ -28,6 +28,10 @@ class DecisionChoice(BaseModel):
     choice: str
 
 
+class CardReply(BaseModel):
+    message: str
+
+
 class RoutineSwitch(BaseModel):
     on: bool
 
@@ -122,6 +126,18 @@ def post_decision(entry_id: int, payload: DecisionChoice, request: Request) -> d
             coordinator.db.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from None
     return {"ok": True}
+
+
+@router.post("/conversation/decisions/{entry_id}/reply")
+def post_card_reply(entry_id: int, payload: CardReply, request: Request) -> dict[str, Any]:
+    """The owner's own words on an open card: a question, a clarification or another option."""
+    coordinator = _coordinator(request)
+    try:
+        entry = chief_front.reply_to_card(coordinator, entry_id, payload.message,
+                                          background=request.app.state.chief_in_background)
+    except (ValueError, ConfigError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return {"entry_id": entry}
 
 
 @router.get("/conversation/suggestions")

@@ -213,6 +213,20 @@ def resolve(db: sqlite3.Connection, entry_id: int, choice: str) -> dict[str, Any
     return option
 
 
+def close(db: sqlite3.Connection, entry_id: int, note: str, superseded_by: int | None = None) -> bool:
+    """Close an open card answered in the owner's own words (a reply, not one of its buttons);
+    False when it is not an open card.  The caller commits."""
+    entry = get(db, entry_id)
+    decision = (entry or {}).get("decision") or {}
+    if not entry or entry["kind"] != "decision" or decision.get("resolved"):
+        return False
+    decision["resolved"] = {"choice": None, "utc": _utc(), "note": note[:200],
+                            **({"superseded_by": superseded_by} if superseded_by else {})}
+    db.execute("UPDATE conversation_entries SET decision_json = ? WHERE id = ?",
+               (json.dumps(decision, sort_keys=True, default=str), entry_id))
+    return True
+
+
 def state_get(db: sqlite3.Connection, key: str) -> str | None:
     row = db.execute("SELECT value FROM conversation_state WHERE key = ?", (key,)).fetchone()
     return row["value"] if row else None

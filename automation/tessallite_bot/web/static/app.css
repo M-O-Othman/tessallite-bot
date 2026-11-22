@@ -1436,3 +1436,10 @@ body.is-embedded > .topbar { display: none; }
 .question-jump:hover, .question-jump:focus-visible {background:var(--accent);color:var(--surface);}
 .question-jump[hidden] {display:none;}
 
+/* a reply typed on an open question card */
+.decision-reply { display: flex; gap: 8px; margin-top: 8px; }
+.decision-reply input { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid var(--border);
+  border-radius: 6px; font: inherit; background: var(--surface); color: inherit; }
+.decision-reply input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.reply-about { font-size: 12px; opacity: .75; margin-bottom: 4px; }
+

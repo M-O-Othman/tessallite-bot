@@ -392,6 +392,8 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
             _fixer_answer_card(coordinator, project, action)
         elif kind == "continue_change":
             _continue_change(coordinator, project, action)
+        elif kind == "close_card":
+            _close_card(coordinator, project, action)
 
 
 def _change_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
@@ -432,6 +434,19 @@ def _fixer_answer_card(coordinator: "Coordinator", project: str | None, action: 
         return
     _relay(coordinator, project, f"Sent your answer to the Bot on **{branch}**:", answer,
            {"type": "answer_fixer", "run_id": waiting[branch]["run_id"], "answer": answer[:4000], "relayed": True})
+
+
+def _close_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """The owner's own words decided an open card: it closes, saying how it was answered."""
+    try:
+        entry_id = int(action.get("card_id"))
+    except (TypeError, ValueError):
+        return
+    note = str(action.get("note") or "Answered in your own words").strip()
+    with coordinator._lock:
+        card = conversation.get(coordinator.db, entry_id)
+        if card and card["project"] in (project, None) and conversation.close(coordinator.db, entry_id, note):
+            coordinator.db.commit()
 
 
 def _continue_change(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:

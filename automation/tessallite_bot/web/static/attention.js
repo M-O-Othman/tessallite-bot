@@ -24,6 +24,7 @@ export function goToCard(id) {
   target.scrollIntoView({ block: 'center' });
   target.classList.add('flash');
   setTimeout(() => target.classList.remove('flash'), 1600);
+  target.querySelector('.decision-reply input')?.focus({ preventScroll: true });
   return true;
 }
 

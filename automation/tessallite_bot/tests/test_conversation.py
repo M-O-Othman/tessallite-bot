@@ -638,6 +638,59 @@ class TestRoutineDesign(ConversationCase):
         self.assertIn("loop", [r["id"] for r in building["routines"]])
 
 
+class TestReplyOnACard(ConversationCase):
+    """Owner, 22 Nov 2026: on a card with options A and B there was no way to ask a follow-up
+    question, ask for clarification or give option C."""
+
+    def card(self) -> int:
+        entry = conversation.append(self.db, "default", "decision", "Push L12 now or verify first?", decision={
+            "options": [{"id": "a", "label": "Push now", "action": {"type": "none"}},
+                        {"id": "b", "label": "Verify first", "action": {"type": "none"}}]})
+        self.db.commit()
+        return entry
+
+    def prompt_of(self, ask) -> str:
+        return ask.call_args.args[1]
+
+    def test_a_question_on_the_card_is_answered_with_the_card_in_view_and_the_card_stays_open(self):
+        card = self.card()
+        with self.model_says("Pushing now means the desktop checks run before the merge.") as ask:
+            chief_front.reply_to_card(self.coordinator, card, "What does verify first cost us?", background=False)
+        prompt = self.prompt_of(ask)
+        self.assertIn("Push L12 now or verify first?", prompt)
+        self.assertIn('"label": "Verify first"', prompt)
+        self.assertTrue(prompt.rstrip().endswith("What does verify first cost us?"))
+        owner, reply = self.entries()[-2:]
+        self.assertEqual((owner["kind"], owner["details"]["reply_to"]), ("owner", card))
+        self.assertEqual(reply["kind"], "chief")
+        self.assertIsNone(conversation.get(self.db, card)["decision"]["resolved"], "still waiting for a choice")
+        self.assertFalse(chief_front.pending(self.coordinator, "default"))
+
+    def test_another_option_acted_on_closes_the_card_with_a_note(self):
+        card = self.card()
+        with self.model_says("Doing that.", {"type": "close_card", "card_id": card, "note": "Your option: push to a test branch"}):
+            chief_front.reply_to_card(self.coordinator, card, "Option C: push it to a test branch", background=False)
+        resolved = conversation.get(self.db, card)["decision"]["resolved"]
+        self.assertEqual((resolved["choice"], resolved["note"]), (None, "Your option: push to a test branch"))
+
+    def test_a_newer_question_asked_in_reply_replaces_the_card(self):
+        card = self.card()
+        ask = {"type": "ask_owner", "question": "Push to which branch?",
+               "options": [{"label": "lane/L12-test", "say": "Push to lane/L12-test"},
+                           {"label": "lane/L12-alt", "say": "Push to lane/L12-alt"}]}
+        with self.model_says("One more thing.", ask):
+            chief_front.reply_to_card(self.coordinator, card, "Push it somewhere else", background=False)
+        newer = self.entries()[-1]
+        self.assertEqual(newer["kind"], "decision")
+        self.assertEqual(conversation.get(self.db, card)["decision"]["resolved"]["superseded_by"], newer["id"])
+
+    def test_an_answered_card_takes_no_reply(self):
+        card = self.card()
+        chief_front.decide(self.coordinator, card, "a")
+        with self.assertRaises(ValueError):
+            chief_front.reply_to_card(self.coordinator, card, "wait", background=False)
+
+
 class TestRoutes(ConversationCase):
     def setUp(self):
         super().setUp()

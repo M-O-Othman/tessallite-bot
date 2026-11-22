@@ -73,6 +73,19 @@ switch), propose that with the matching action, so the owner confirms it. Otherw
 one short line, or with an empty reply and no actions.
 """
 
+# Above the owner's words typed on an open question card instead of pressing one of its buttons.
+card_header = """
+THE OWNER REPLIED ON AN OPEN QUESTION CARD (the card, its options and their actions are below,
+then the owner's own words; this is a request from the owner):
+- A follow-up question or a request for clarification: answer it plainly, with the facts;
+  no actions. The card stays open for the owner's choice.
+- A choice of one of the card's options: carry it out with that option's action, then close
+  the card with close_card.
+- A different answer (another option): carry it out with the matching action when it is clear
+  and allowed, and close the card with close_card; or ask again with a new question card
+  (ask_owner) that includes the owner's option, which replaces this card.
+"""
+
 # The action catalogue shown to the model.  Software validates every action.
 actions = """
 {"type": "enrol_branch", "branch": "<branch name>", "routine": "<routine id, optional>"}
@@ -175,6 +188,9 @@ actions = """
     earlier attempt; the push then enters the routine as usual.  It goes at once (no button).
     Always this for a lane, never run_plan: a lane request is a change task, never a general
     plan (owner, 21 Nov 2026).
+{"type": "close_card", "card_id": <the open card's card_id>, "note": "<how the owner answered it, one short line>"}
+    Only after the owner replied on that card in their own words and you acted on them (or
+    they withdrew the question). It closes the card; it never answers it for the owner.
 {"type": "queue_changes", "routine": "<routine id>", "items": [{"branch": "<new branch name>", "change": "<the change>", "track": "<optional track name>"}]}
     Many changes the owner gives at once ("queue the whole lane list"), in the order they should
     start. The owner records them with one button. The loop then starts them by itself: one per
