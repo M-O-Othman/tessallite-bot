@@ -178,6 +178,18 @@ def rows(db: sqlite3.Connection, project: str | None = None, *, limit: int = 500
     return found
 
 
+EVENT_QUESTION_CHARS = 2000   # loop_driver kept the last 2000 characters in the fixer_question event
+CUT_MARK = "(The start of this question was not recorded.)"
+
+
+def cut_start(text: str) -> str:
+    """A question recorded without its start begins at its first whole line, marked as cut."""
+    if len(text) < EVENT_QUESTION_CHARS - 1:
+        return text
+    rest = text.split("\n", 1)[1].lstrip() if "\n" in text else text
+    return f"{CUT_MARK}\n\n{rest}"
+
+
 def backfill(db: sqlite3.Connection) -> int:
     """Fill an empty ledger from the records kept before it existed: decision cards and their
     answers, and the Bots' questions the Chief of Staff answered.  Returns the rows written."""
@@ -207,8 +219,8 @@ def backfill(db: sqlite3.Connection) -> int:
         detail = json.loads(detail or "{}")
         if detail.get("needs_owner"):
             continue   # its card is in the ledger above, with the owner's answer
-        lid = ask(db, project, branch, detail.get("run_id"), operator or "bot", str(detail.get("question") or ""),
-                  utc=utc)
+        lid = ask(db, project, branch, detail.get("run_id"), operator or "bot",
+                  cut_start(str(detail.get("question") or "")), utc=utc)
         answer(db, lid, CHIEF, str(detail.get("answer") or ""), utc=utc)
         written += 1
     return written

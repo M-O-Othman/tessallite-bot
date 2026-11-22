@@ -664,13 +664,19 @@ class TestQuestionLedger(ConversationCase):
             "options": [{"id": "y", "label": "Yes", "action": {"type": "none"}},
                         {"id": "n", "label": "No", "action": {"type": "none"}}]})
         conversation.resolve(self.db, card, "n")
+        # a Bot's question the Chief answered; its event kept only the end of the Bot's message
+        events.record(self.db, "fixer_question", repository="default", branch="lane/L12-x", operator="ada",
+                      question=("x" * 1990 + "rtial word\nShould I widen the scope?")[-2000:],
+                      answer="No.", needs_owner=False)
         self.db.execute("DELETE FROM qa_ledger")   # as before the ledger existed
-        self.assertEqual(qa_ledger.backfill(self.db), 2)
+        self.assertEqual(qa_ledger.backfill(self.db), 3)
         self.assertEqual(qa_ledger.backfill(self.db), 0, "only into an empty ledger")
         self.db.commit()
         body = TestClient(create_app(self.coordinator.config, self.coordinator)).get(
             "/api/questions", params={"project": "default"}).json()
-        second, first = body["questions"]
+        bot, second, first = sorted(body["questions"], key=lambda r: -r["id"])
+        self.assertEqual(bot["question"], qa_ledger.CUT_MARK + "\n\nShould I widen the scope?")
+        self.assertEqual(bot["answered_by"], self.coordinator.config.chief.display_name)
         chief = self.coordinator.config.chief.display_name
         self.assertEqual((first["asked_by"], first["question"], first["state"]),
                          (chief, f"{chief} asks: keep the scope?", "open"))
