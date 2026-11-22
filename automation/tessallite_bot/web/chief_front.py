@@ -354,6 +354,36 @@ def _answer_card(coordinator: "Coordinator", project: str | None, card_id: int, 
         if newer and conversation.close(coordinator.db, card_id, "Replaced by the newer question below",
                                         superseded_by=newer["id"]):
             coordinator.db.commit()
+    _deliver_typed_answer(coordinator, project, card_id, words)
+
+
+# the card actions that answer a paused lane's question; the owner's own words take the place of
+# the option's fixed answer
+LANE_ANSWERS = ("answer_decision", "answer_fixer")
+
+
+def _deliver_typed_answer(coordinator: "Coordinator", project: str | None, card_id: int, words: str) -> None:
+    """The Chief closed a lane's question card on the owner's typed answer without passing it on:
+    the owner's words go to the lane as its answer (22 Nov 2026: two lanes stayed paused for hours
+    behind cards marked answered, because no action carries a typed answer to a loop decision)."""
+    with coordinator._lock:
+        card = conversation.get(coordinator.db, card_id)
+    decision = (card or {}).get("decision") or {}
+    resolved = decision.get("resolved") or {}
+    # still open (a follow-up question), replaced by a newer question, or answered by a button
+    if not resolved or resolved.get("superseded_by") or resolved.get("choice"):
+        return
+    action = next((dict(o.get("action") or {}) for o in decision.get("options", [])
+                   if (o.get("action") or {}).get("type") in LANE_ANSWERS and (o.get("action") or {}).get("run_id")), None)
+    if action is None or scenario_runs.get(coordinator, int(action["run_id"]))["state"] != "PAUSED":
+        return   # not a lane's question, or the Chief already passed the answer on
+    action.update(answer=words[:4000], relayed=True)
+    action.pop("waive", None)
+    action.pop("end", None)
+    try:
+        carry_out(coordinator, project, action)
+    except (ConfigError, ValueError, RuntimeError) as exc:
+        say(coordinator, project, "chief", f"I could not pass your answer on: {exc}.")
 
 
 def decide(coordinator: "Coordinator", entry_id: int, choice: str) -> None:

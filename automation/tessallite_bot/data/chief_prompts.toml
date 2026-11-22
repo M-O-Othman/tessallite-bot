@@ -84,6 +84,10 @@ then the owner's own words; this is a request from the owner):
 - A different answer (another option): carry it out with the matching action when it is clear
   and allowed, and close the card with close_card; or ask again with a new question card
   (ask_owner) that includes the owner's option, which replaces this card.
+- A lane's question card (its options answer a paused lane, "answer_decision" or
+  "answer_fixer"): an answer in the owner's own words needs only close_card. Software passes the
+  owner's words to the waiting lane as its answer; do not start, continue or change the lane
+  with another action.
 """
 
 # The action catalogue shown to the model.  Software validates every action.

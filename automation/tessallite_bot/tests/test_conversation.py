@@ -13,7 +13,8 @@ from unittest import mock
 
 from starlette.testclient import TestClient
 
-from tessallite_bot import conversation, events, harness_limits, narrator, qa_ledger, routines, scenario_runs, team_names
+from tessallite_bot import (conversation, events, harness_limits, loop_questions, narrator, qa_ledger, routines,
+                           scenario_runs, team_names)
 from tessallite_bot.config import load_config
 from tessallite_bot.models import ConfigError
 from tessallite_bot.coordinator import Coordinator
@@ -748,6 +749,45 @@ class TestReplyOnACard(ConversationCase):
         (row,) = qa_ledger.rows(self.db)   # the owner's own words are the answer
         self.assertEqual((row["answered_by"], row["answer"], row["choice"]),
                          ("owner", "Option C: push it to a test branch", None))
+
+    def test_a_typed_answer_on_a_lanes_decision_card_reaches_the_paused_lane(self):
+        # 22 Nov 2026: the Chief closed L46's and L47's cards on the owner's typed answers, and both
+        # lanes stayed paused for hours: no action carries a typed answer to a loop decision
+        options = [{"id": "d1", "label": "Allow a clear error", "action": {
+                       "type": "answer_decision", "run_id": 70, "answer": "Allow a clear error", "report": "r.md"}},
+                   {"id": "d2", "label": "Keep it working", "action": {
+                       "type": "answer_decision", "run_id": 70, "answer": "Keep it working", "report": "r.md"}}]
+        card = conversation.append(self.db, "default", "decision", "May L46 reject the logarithm?",
+                                   decision={"options": options})
+        self.db.commit()
+        words = "Rounding differences are accepted; in tests accept an error below 0.0001."
+        answered = []
+        state = {"value": "PAUSED"}
+        with mock.patch.object(chief_front.scenario_runs, "get",
+                                        lambda coordinator, run_id: {"state": state["value"], "subject": "lane/L46"}), \
+                mock.patch.object(loop_questions, "decision_answer",
+                                           lambda coordinator, run_id, answer, **kw: answered.append((run_id, answer, kw))
+                                           or {"subject": "lane/L46"}):
+            # a follow-up question leaves the card open and the lane waiting
+            with self.model_says("It would refuse LN on two sources."):
+                chief_front.reply_to_card(self.coordinator, card, "Which sources does it affect?", background=False)
+            self.assertEqual(answered, [])
+            with self.model_says("Noted.", {"type": "close_card", "card_id": card, "note": "Keep logarithms working"}):
+                chief_front.reply_to_card(self.coordinator, card, words, background=False)
+        self.assertEqual(answered, [(70, words, {"waive": [], "end": False, "report": "r.md"})])
+
+    def test_a_typed_answer_the_chief_already_passed_on_is_not_sent_twice(self):
+        options = [{"id": "d1", "label": "Go on", "action": {"type": "answer_decision", "run_id": 71, "answer": "Go on"}}]
+        card = conversation.append(self.db, "default", "decision", "Go on with L47?", decision={"options": options})
+        self.db.commit()
+        answered = []
+        with mock.patch.object(chief_front.scenario_runs, "get",
+                                        lambda coordinator, run_id: {"state": "QUEUED", "subject": "lane/L47"}), \
+                mock.patch.object(loop_questions, "decision_answer",
+                                           lambda *a, **kw: answered.append(a) or {"subject": "lane/L47"}):
+            with self.model_says("Done.", {"type": "close_card", "card_id": card, "note": "Go on"}):
+                chief_front.reply_to_card(self.coordinator, card, "Go on, new reports only", background=False)
+        self.assertEqual(answered, [], "the lane was no longer waiting")
 
     def test_a_newer_question_asked_in_reply_replaces_the_card(self):
         card = self.card()

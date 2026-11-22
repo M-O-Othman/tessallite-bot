@@ -931,6 +931,8 @@ answers with the card in front of it, and your message is marked "Reply to: <que
 - When the Chief acts on your own answer, it closes the card with a note saying how you
   answered.
 - When the Chief asks a new question in reply, the new card replaces the old one.
+- On a lane's question card (a Bot's question or a loop decision), an answer in your own words
+  goes to the waiting lane as its answer when the card closes; the lane then continues with it.
 
 Going to a card from the bell or the live panel puts the cursor in its reply box. When the
 server does not accept this browser's access token, a banner says so and links to **Access**.
