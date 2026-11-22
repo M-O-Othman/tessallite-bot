@@ -129,9 +129,12 @@ def work_of(db: sqlite3.Connection, text: str, decision: dict[str, Any]) -> tupl
         branch = decision["work"].strip()[:120]
     if branch is None:
         words = [text or ""] + [_option_words(o) for o in decision.get("options") or []]
-        found = NAMED_BRANCH.search("\n".join(words))
+        named = list(dict.fromkeys(NAMED_BRANCH.findall("\n".join(words))))
         lead = LEADING_BRANCH.match(text or "")
-        branch = found.group(1) if found else (lead.group(1) if lead and "-" in lead.group(1) else None)
+        if len(named) > 1:   # a card about many branches (a queue of changes) is about all of them
+            branch = f"{len(named)} tasks"
+        else:
+            branch = named[0] if named else (lead.group(1) if lead and "-" in lead.group(1) else None)
     return branch, run_id
 
 def card_posted(db: sqlite3.Connection, project: str | None, entry_id: int, text: str,

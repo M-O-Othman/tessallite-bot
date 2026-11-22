@@ -694,6 +694,8 @@ class TestQuestionLedger(ConversationCase):
                          (chief, f"{chief} asks: keep the scope?", "open"))
         self.assertEqual((second["answered_by"], second["choice"], second["branch"]),
                          ("You", "No", "integration-work"))   # the work named at the card's start
+        queue = "Queue these?\nA: lane/L07-roles - Implement\nB: lane/L42-backup - Implement"
+        self.assertEqual(qa_ledger.work_of(self.db, queue, {"options": []}), ("2 tasks", None))
 
 
 class TestReplyOnACard(ConversationCase):
