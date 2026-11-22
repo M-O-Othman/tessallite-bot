@@ -1,7 +1,9 @@
 """A clean stop and resume of the service, instead of killing it.
 
-``drain`` asks the running service to start nothing new (no job is dispatched, no routine step
-starts) while the work already running finishes and is collected.  Then:
+``drain`` asks the running service to hold new work while the work already running finishes and
+is collected.  A pause holds everything (no job is dispatched, no routine step starts); a restart
+holds only routine steps that run in the service (decisions, merges): jobs and the steps that run
+as jobs keep starting, since they outlive the restart (owner, 22 Nov 2026).  Then:
 
 * ``restart``: once no routine step runs in the service (a merge, a decision, reading a result),
   the web service exits with ``RESTART_STATUS``; jobs on the machines run on (they are detached

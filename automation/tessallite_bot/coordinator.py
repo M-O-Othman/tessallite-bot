@@ -1232,8 +1232,8 @@ class Coordinator:
                 self._event("review_artifact_saved", job, plan.id, artifact=str(saved), bytes=saved.stat().st_size)
 
     def _dispatch_ready(self, plan: PlanView) -> int:
-        if service_state.drain_mode(self.config):
-            return 0   # a clean stop or pause: running jobs finish, nothing new starts
+        if service_state.drain_mode(self.config) == "pause":
+            return 0   # a pause: running jobs finish, nothing new starts (jobs outlive a restart)
         changed = 0
         allowed = (self.constraints(plan.id) or {}).get("machines") or None
         for job in plan.jobs:

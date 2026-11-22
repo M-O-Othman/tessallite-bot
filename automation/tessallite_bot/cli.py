@@ -337,8 +337,9 @@ def _service(coordinator: Coordinator, args: argparse.Namespace) -> int:
             return 2
         mode = "restart" if args.restart else "pause"
         service_state.apply(coordinator, "drain", mode, by="command line")
-        print(f"drain requested ({mode}): nothing new starts; running work finishes"
-              + ("; the service then restarts" if mode == "restart" else "; resume to work again"))
+        print(f"drain requested ({mode}): "
+              + ("decisions and merges under way finish and no new one starts (jobs go on); the service then restarts"
+                 if mode == "restart" else "nothing new starts; running work finishes; resume to work again"))
     elif args.action == "resume":
         done = service_state.apply(coordinator, "resume", None, by="command line")
         print("resumed: new work starts again" if done else "the service was not drained or paused")

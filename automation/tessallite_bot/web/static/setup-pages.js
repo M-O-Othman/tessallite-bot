@@ -55,7 +55,7 @@ export async function renderLimits(container) {
 }
 
 // ---------------------------------------------------------------- pause and resume
-const STATE = { restart: 'Draining: nothing new starts; the bot restarts once the running work has finished.',
+const STATE = { restart: 'Restart waiting: decisions and merges under way finish; reviews, fixes and other jobs go on; then the bot restarts.',
   pause: 'Paused: nothing new starts until you resume work.' };
 
 export async function renderService(container) {

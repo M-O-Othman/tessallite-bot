@@ -197,8 +197,8 @@ def service_flag(config: Any) -> dict[str, Any] | None:
         return None
     lines = _templates()["service"]
     key = "restart_pause" if request["mode"] == "restart" and request.get("then") == "pause" else request["mode"]
-    return {**request, "label": lines[f"{key}:label"], "text": lines[key], "bot": lines["bot"],
-            "routine": lines["routine"]}
+    return {**request, "label": lines[f"{key}:label"], "text": lines[key], "bot": lines.get(f"{key}:bot", lines["bot"]),
+            "routine": lines.get(f"{key}:routine", lines["routine"])}
 
 
 def loop_flag(coordinator: "Coordinator", project: str | None) -> dict[str, Any] | None:

@@ -73,10 +73,16 @@ reason_fallback = "no reason was recorded"
 # The drain or pause in force (service_state.py), shown in the top bar, on every Bot, on each
 # routine that is switched on and in the live summary.  A pause also goes under Needs you.
 [service]
+# A restart holds only decisions and merges (reviews, fixes and other jobs go on): no Bot is held;
+# "<mode>:bot" and "<mode>:routine" replace "bot" and "routine" for that mode ("" shows no tag).
 "restart:label" = "Draining"
-"restart" = "Draining: running work finishes and nothing new starts; the service then restarts with the new code"
+"restart" = "Restart waiting: decisions and merges under way finish and no new one starts; reviews, fixes and other jobs go on; the service then restarts with the new code"
+"restart:bot" = ""
+"restart:routine" = "decisions and merges wait for the restart"
 "restart_pause:label" = "Draining"
-"restart_pause" = "Draining: running work finishes and nothing new starts; the service then restarts and stays paused"
+"restart_pause" = "Restart waiting: decisions and merges under way finish and no new one starts; reviews, fixes and other jobs go on; the service then restarts and stays paused"
+"restart_pause:bot" = ""
+"restart_pause:routine" = "decisions and merges wait for the restart"
 "pause:label" = "Paused"
 "pause" = "Paused: running work finishes and nothing new starts until work is resumed (ask the Chief of Staff to resume work)"
 "bot" = "Held: starts nothing new until the drain ends"

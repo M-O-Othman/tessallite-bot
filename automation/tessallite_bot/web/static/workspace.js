@@ -98,7 +98,7 @@ function renderTeam(ops, service) {
     portrait.innerHTML=botAvatarMarkup(bot.id,bot.avatar,bot.name);
     const labels=el('span','member-labels');
     const name=el('strong','member-name',bot.name);
-    if(service){   // every Bot is held while the service drains: nothing new starts
+    if(service?.bot){   // every Bot is held during a pause (a restart holds only decisions and merges)
       const held=el('span','drain-tag',service.label);
       held.title=service.bot;
       name.append(' ',held);

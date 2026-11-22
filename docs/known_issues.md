@@ -1477,3 +1477,13 @@ job had ended on a local commit, and the unchanged branch was enrolled. Test:
 `tests/test_conversation.py:678` and E401 (several imports on one line) in
 `tests/test_conversation.py:783` and `:875`. Style only; no test result depends on them.
 
+## OPEN: intermittent failure of an answer-during-merge test
+
+`tests/test_loop_questions.py::TestParkedIntegrationQuestion::test_an_answer_during_a_merge_waits_for_the_fix_after_it`
+failed once in a full parallel run of the bot suite on 22 Nov 2026 and passed in the next five
+runs of its file, twelve parallel runs with neighbouring files and the following full run. Likely
+cause: `chief_actions.carry_out` (`answer_fixer`) starts the Chief's reply in a background thread
+(`chief_front.respond`) that writes to the same database the test reads right after; the failing
+assertion was not captured. A fix makes the test wait for that thread, or lets the test run the
+reply in the foreground.
+

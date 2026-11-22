@@ -148,3 +148,30 @@ class TestContentPinnedToRunningCode(unittest.TestCase):
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
+
+
+class TestLoopWhileARestartWaits(LoopCase):
+    """Owner, 22 Nov 2026: while a restart waited for a merge's gate, the whole loop stood still.
+    Steps that run as jobs on the machines outlive a restart, so they keep starting; only steps in
+    the service wait.  A pause still starts nothing."""
+
+    def started(self, mode):
+        launched = []
+        loop = loop_driver.LoopDriver(self.coordinator)
+        if mode:
+            service_state.apply(self.coordinator, "drain", mode, by="test")
+        with unittest.mock.patch.object(loop_driver.LoopDriver, "_launch",
+                                        lambda _self, adapter, task: launched.append(adapter)), \
+                unittest.mock.patch.object(loop_driver.LoopDriver, "_merge_allowed", lambda _self, task: True):
+            loop.tick()
+        if mode:
+            service_state.apply(self.coordinator, "resume", None, by="test")
+        return sorted(launched)
+
+    def test_reviews_start_while_a_restart_waits_merges_wait_and_a_pause_holds_both(self):
+        from tessallite_bot import scenario_runs
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "lane/review-me", sha="a" * 40)
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "lane/merge-me", sha="b" * 40, start_event="merge")
+        self.assertEqual(self.started("pause"), [])
+        self.assertEqual(self.started("restart"), ["gpt_bridge"])
+        self.assertIn("chief_merge", self.started(None))         # nothing holds the merge now

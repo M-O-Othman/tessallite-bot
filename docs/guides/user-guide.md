@@ -36,8 +36,12 @@ kept in your browser only.
 
 ### Stop, pause and restart cleanly
 
-Never kill the service to restart it: a drain starts nothing new (no job, no routine step), lets
-the work already running finish and be collected, then restarts or stays paused.
+Never kill the service to restart it. A pause starts nothing new (no job, no routine step), lets
+the work already running finish and be collected, then stays idle. A restart holds only the steps
+that run inside the service (the Chief of Staff's decisions and merges) and restarts once those
+under way have finished; reviews, fixes and other jobs keep starting meanwhile, since they run on
+the machines and outlive the restart (owner, 22 Nov 2026: the loop stood still for a merge's whole
+gate while a restart waited).
 
 ```bash
 ./tessallite_bot/bin/tessallite-bot service status            # drain state, running and checkout code, jobs running
@@ -55,8 +59,8 @@ drain or pause takes the flag's place while it is in force. The workspace shows 
 while it is in force: **Draining** or **Paused** in the top
 bar (its tooltip says what happens next, since when and who asked), the same tag on every Bot
 (each one starts nothing new until the drain ends), "held by the drain" on each routine that is
-switched on, and the same sentence in the live summary. A drain is service-wide: it holds every
-Bot and the loop together. A pause also appears under Needs you, because it lasts until someone
+switched on, and the same sentence in the live summary. A pause is service-wide: it holds every
+Bot and the loop together; a restart holds only decisions and merges. A pause also appears under Needs you, because it lasts until someone
 resumes work (ask the Chief of Staff, or run `service resume`).
 
 In the conversation, ask the Chief of Staff to pause, restart or resume the team; pausing and

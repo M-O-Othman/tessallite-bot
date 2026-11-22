@@ -49,6 +49,8 @@ if TYPE_CHECKING:
     from .coordinator import Coordinator
 
 KNOWN_ADAPTERS = ("gpt_bridge", "fixer_bot", "chief_of_staff", "chief_merge")
+# steps that run as jobs on the machines: they outlive a restart of this service
+JOB_ADAPTERS = frozenset({"gpt_bridge", "fixer_bot"})
 TERMINAL_PLAN_STATES = {"DONE", "FAILED", "BLOCKED", "STOPPED"}
 
 
@@ -86,16 +88,21 @@ class LoopDriver:
                 scenario_runs.adopt_definition(self.coordinator, scenario)
         changed = self._poll()
         self._close_merge_batches()
-        if service_state.drain_mode(self.coordinator.config):
-            return changed   # a clean stop or pause: steps under way finish, none starts
+        drain = service_state.drain_mode(self.coordinator.config)
+        if drain == "restart":
+            # a restart waits only for steps inside this service; steps that run as jobs on the
+            # machines outlive it, so they keep starting (owner, 22 Nov 2026: the loop stood still
+            # for a merge's whole gate while a restart waited)
+            return changed + self._start_new(adapters=JOB_ADAPTERS)
+        if drain:
+            return changed   # a pause: steps under way finish, none starts
         changed += self._start_new()
         return changed
 
     def steps_to_finish(self) -> int:
         """Steps under way in this service that a restart would cut short (a drain waits for them).
-        A step that only waits for its plan's job is not one: a running job is counted by itself,
-        a job not started yet is held by the drain, and after the restart ``_recover`` takes the
-        step up again.  Counting it made a drain wait for a job the drain itself held back."""
+        A step that only waits for its plan's job is not one: its job outlives the restart, and
+        after it ``_recover`` takes the step up again.  Counting it made a drain wait for a job."""
         with self._mutex:
             return sum(1 for t in self._inflight.values() if "future" in t or not t.get("plan_id"))
 
@@ -378,13 +385,14 @@ class LoopDriver:
             and harness_limits.has_free_harness(config, op)
             for op in config.operators.values())
 
-    def _start_new(self) -> int:
+    def _start_new(self, adapters: frozenset[str] | None = None) -> int:
+        """Start the steps their tools can take now (only those of ``adapters`` when given)."""
         started = 0
         config = self.coordinator.config
         tools = {step.tool for s in config.scenarios.values() if s.enabled for step in s.steps.values()}
         for tool in sorted(tools):
             adapter = self._adapter(tool)
-            if adapter not in KNOWN_ADAPTERS:
+            if adapter not in KNOWN_ADAPTERS or (adapters is not None and adapter not in adapters):
                 continue
             while adapter == "fixer_bot" or self._capacity(adapter) > 0:
                 # integration-branch steps come first: scenario_runs.claim orders them first
