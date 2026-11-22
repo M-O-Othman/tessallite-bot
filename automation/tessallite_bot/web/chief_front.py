@@ -252,6 +252,25 @@ def _still_answering(coordinator: "Coordinator", project: str | None) -> bool:
     return age < limit
 
 
+def replies_in_progress(coordinator: "Coordinator") -> int:
+    """Owner messages the Chief of Staff is still answering, in every project.  A restart waits
+    for them: the reply runs in a thread of this process, and a restart that ends it leaves the
+    flag behind, which refuses the owner's next messages (22 Nov 2026: refused for 16 minutes
+    after a restart at 11:29)."""
+    with coordinator._lock:
+        projects = [row["key"].split(":", 1)[1] for row in coordinator.db.execute(
+            "SELECT key FROM conversation_state WHERE key LIKE 'pending:%'")]
+        # _pending_key writes "*" for no project
+        return sum(1 for p in projects if _still_answering(coordinator, None if p == "*" else p))
+
+
+def forget_replies(coordinator: "Coordinator") -> None:
+    """At service start: a reply flag is from a process that has ended, so no reply is under way."""
+    with coordinator._lock:
+        coordinator.db.execute("DELETE FROM conversation_state WHERE key LIKE 'pending:%'")
+        coordinator.db.commit()
+
+
 def submit(coordinator: "Coordinator", project: str | None, message: str, *,
            background: bool = True) -> int:
     """Store the owner's message and start the reply; returns the stored entry id.

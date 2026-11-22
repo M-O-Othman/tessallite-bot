@@ -21,6 +21,7 @@ from ..config import Config
 from ..coordinator import Coordinator
 from .. import config_store, scheduler, service_state
 from ..loop_driver import LoopDriver
+from . import chief_front
 from .routes_bots import harness_router, router as bots_router
 from .routes_chat import router as chat_router
 from .routes_conversation import router as conversation_router
@@ -75,6 +76,7 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
     async def lifespan(application: FastAPI):
         task = None
         service_state.record_running(application.state.coordinator.config)
+        chief_front.forget_replies(application.state.coordinator)   # no reply outlives the process
         problem = config_store.mirror(application.state.coordinator.config)   # the host copy is current
         if problem:
             logging.getLogger(__name__).warning(problem)

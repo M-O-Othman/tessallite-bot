@@ -135,19 +135,23 @@ def running(config: "Config") -> dict[str, Any] | None:
 
 
 def work_in_progress(coordinator: "Coordinator", loop: Any) -> dict[str, int]:
-    """Jobs running on the machines, and routine steps under way in this service."""
+    """Jobs running on the machines, routine steps under way in this service, and owner messages
+    the Chief of Staff is still answering."""
+    from .web import chief_front   # the web layer imports this module
     with coordinator._lock:
         jobs = coordinator.db.execute("SELECT COUNT(*) FROM jobs WHERE state = 'RUNNING'").fetchone()[0]
     steps = loop.steps_to_finish() if loop is not None else 0
-    return {"jobs": int(jobs), "steps": steps}
+    return {"jobs": int(jobs), "steps": steps, "replies": chief_front.replies_in_progress(coordinator)}
 
 
 def ready_to_restart(coordinator: "Coordinator", loop: Any) -> bool:
-    """A restart was asked and no step in this service runs any more: record it and say so.
-    Running jobs do not count: they outlive the restart and are collected after it."""
+    """A restart was asked and no step or Chief of Staff reply in this service runs any more:
+    record it and say so.  Running jobs do not count: they outlive the restart and are collected
+    after it."""
     if drain_mode(coordinator.config) != "restart":
         return False
-    if work_in_progress(coordinator, loop)["steps"]:
+    work = work_in_progress(coordinator, loop)
+    if work["steps"] or work["replies"]:
         return False
     _restarted(coordinator.config)
     with coordinator._lock:

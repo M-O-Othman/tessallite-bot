@@ -11,7 +11,8 @@ from tessallite_bot import cli, content, conversation, loop_driver, service_stat
 from tessallite_bot.coordinator import Coordinator
 from tessallite_bot.tests.test_loop import LoopCase
 from tessallite_bot.tests.test_web import build_test_config
-from tessallite_bot.web import chief_actions
+from tessallite_bot.web import chief_actions, chief_front
+from datetime import datetime, timezone
 
 
 class ServiceCase(unittest.TestCase):
@@ -62,6 +63,19 @@ class TestDrain(ServiceCase):
         self.assertIsNone(service_state.drain_mode(self.config), "the request is fulfilled")
         self.assertFalse(service_state.ready_to_restart(self.coordinator, loop))
         self.assertEqual(self._kinds().count("service_restart"), 1)
+
+    def test_a_restart_waits_for_the_chiefs_reply_and_a_start_clears_a_left_over_flag(self):
+        # 22 Nov 2026: a restart ended the reply thread, its flag stayed, and the owner's next
+        # messages were refused as "still answering" for 16 minutes
+        loop = loop_driver.LoopDriver(self.coordinator)
+        service_state.apply(self.coordinator, "drain", "restart", by="test")
+        conversation.state_set(self.coordinator.db, "pending:tessallite", datetime.now(timezone.utc).isoformat())
+        self.coordinator.db.commit()
+        self.assertEqual(service_state.work_in_progress(self.coordinator, loop)["replies"], 1)
+        self.assertFalse(service_state.ready_to_restart(self.coordinator, loop))
+        chief_front.forget_replies(self.coordinator)      # what the service does when it starts
+        self.assertFalse(chief_front.pending(self.coordinator, "tessallite"))
+        self.assertTrue(service_state.ready_to_restart(self.coordinator, loop))
 
     def test_a_start_fulfils_a_restart_request_but_keeps_a_pause(self):
         service_state.request(self.config, "restart", by="test")

@@ -346,7 +346,7 @@ def _service(coordinator: Coordinator, args: argparse.Namespace) -> int:
     state = service_state.status(coordinator)
     print(f"drain: {state['drain'] or 'none'}; running code {state['running_sha'][:12] or 'unknown'}, "
           f"checkout {state['checkout_sha'][:12] or 'unknown'}{' (new code waiting)' if state['new_code'] else ''}; "
-          f"jobs running: {state['work']['jobs']}")
+          f"jobs running: {state['work']['jobs']}; Chief replies under way: {state['work']['replies']}")
     return 0
 
 

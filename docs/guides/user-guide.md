@@ -44,8 +44,8 @@ the machines and outlive the restart (owner, 22 Nov 2026: the loop stood still f
 gate while a restart waited).
 
 ```bash
-./tessallite_bot/bin/tessallite-bot service status            # drain state, running and checkout code, jobs running
-./tessallite_bot/bin/tessallite-bot service drain --restart   # finish merges and decisions under way (jobs run on), then restart with the code now checked out
+./tessallite_bot/bin/tessallite-bot service status            # drain state, running and checkout code, jobs running, Chief replies under way
+./tessallite_bot/bin/tessallite-bot service drain --restart   # finish merges, decisions and Chief replies under way (jobs run on), then restart with the code now checked out
 ./tessallite_bot/bin/tessallite-bot service drain --pause     # finish running work, then stay idle (also after a restart)
 ./tessallite_bot/bin/tessallite-bot service resume            # take on new work again
 ```
