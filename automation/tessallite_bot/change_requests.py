@@ -115,8 +115,12 @@ def resume_change(coordinator: "Coordinator", project: str, branch: str, instruc
     change = str((task["context"].get("change") or {}).get("change_request") or task.get("instruction") or "")
     change = f"{change}\n\nThe owner adds:\n{instruction}"
     scenario = coordinator.config.scenarios.get(routine) if routine else None
-    return _launch(coordinator, project, scenario, branch, branch, tip, change, task["id"],
-                   prompt="change_continue", saved=_newest_saved(coordinator, branch, tip))
+    # a finished task stays as it is (22 Nov 2026: L12's task was COMPLETED by the old push rule
+    # and could not run again); a new task takes over its place in the queue
+    reopen = "RUNNING" in task_ledger.ALLOWED[task["state"]]
+    return _launch(coordinator, project, scenario, branch, branch, tip, change, task["id"] if reopen else None,
+                   prompt="change_continue", saved=_newest_saved(coordinator, branch, tip),
+                   queue=task["context"].get("queue"))
 
 
 def _newest_saved(coordinator: "Coordinator", branch: str, tip: str) -> dict[str, Any] | None:
@@ -134,8 +138,10 @@ def _newest_saved(coordinator: "Coordinator", branch: str, tip: str) -> dict[str
 
 
 def _launch(coordinator: "Coordinator", project: str, scenario: Any, name: str, source: str, start_sha: str,
-            change: str, task_id: str | None, *, prompt: str, saved: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Give the change on ``name`` to a free fixer Bot and record it in the ledger."""
+            change: str, task_id: str | None, *, prompt: str, saved: dict[str, Any] | None = None,
+            queue: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Give the change on ``name`` to a free fixer Bot and record it in the ledger (a new task
+    takes ``queue``: its track and order)."""
     bot = _bot(coordinator, project)
     operator = coordinator.config.operators[bot]
     rules = coordinator.config.repository(project).instructions.strip() or \
@@ -153,6 +159,8 @@ def _launch(coordinator: "Coordinator", project: str, scenario: Any, name: str, 
     context = {"repository": project, "branch": name, "source": source, "plan": plan_id,
                "commits": {"start_sha": start_sha}, "change": {"change_request": change},
                "routine": scenario.name if scenario else None}
+    if queue:
+        context["queue"] = queue
     with coordinator._lock:
         if task_id:
             task = task_ledger.get(coordinator.db, task_id)

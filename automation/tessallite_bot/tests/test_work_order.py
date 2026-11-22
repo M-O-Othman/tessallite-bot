@@ -158,6 +158,22 @@ class TestChangeRequest(LoopCase):
         self.assertEqual((task["state"], enrolled), ("COMPLETED", [("loop", started["branch"])]))
         self.assertEqual(task["steps"][0]["step"], "apply changes")
 
+        # a lane task that is already COMPLETED (lane/L12, 22 Nov 2026) is not reopened: a new task
+        # takes its place in the queue and gets the instruction; no job starts unseen
+        queue_facts = {"track": "A", "order": 4, "routine": "loop"}
+        task_ledger.set_context(self.coordinator.db, started["task"], {**task["context"], "queue": queue_facts})
+        self.coordinator.db.commit()
+        with mock.patch.object(type(self.coordinator.config), "repository", lambda _self, name: repository), \
+                mock.patch.object(loop_git, "local_checkout", lambda config, project: str(repo)), \
+                mock.patch.object(loop_adapters, "_start_plan",
+                                  lambda coordinator, project, text, job: sent.append(job) or "P-c3"):
+            again = change_requests.resume_change(self.coordinator, "default", started["branch"], "Also add a tooltip.")
+        self.assertNotEqual(again["task"], started["task"])
+        self.assertEqual(task_ledger.get(self.coordinator.db, started["task"])["state"], "COMPLETED")
+        follow_up = task_ledger.get(self.coordinator.db, again["task"])
+        self.assertEqual((follow_up["state"], follow_up["context"]["queue"], follow_up["context"]["plan"]),
+                         ("RUNNING", queue_facts, "P-c3"))
+
     def test_queued_changes_start_in_turn_one_per_track_within_the_cap_from_the_current_integration(self):
         """Owner, 20 Nov 2026: the whole lane list at once; lanes of one track are not fixed at the same time."""
         from tessallite_bot import routines
