@@ -79,6 +79,8 @@ copy() {   # copy DIR rsync-args...: run rsync for DIR under DIR's copy lock
   local dir="$1" rc; shift
   mkdir -p "$QDIR/cleo"
   (
+    exec 5>"$QDIR/cleo/prune.lock"
+    flock -s 5   # copies run together; prune_cleo waits for them
     exec 6>"$QDIR/cleo/copy-$(printf '%s' "$dir" | md5sum | cut -c1-16).lock"
     flock 6
     rsync "$@"; rc=$?
@@ -89,6 +91,25 @@ copy() {   # copy DIR rsync-args...: run rsync for DIR under DIR's copy lock
 to_cleo() {   # to_cleo DIR: mirror DIR to the same path on cleo
   timeout 60 env DOCKER_HOST="unix://$CLEO_SOCK" docker exec "$CLEO_SYNC" mkdir -p "$1" &&
     copy "$1" -a --delete --blocking-io "${EXCLUDES[@]}" -e "$RSH" "$1/" "$CLEO_SYNC:$1/"
+}
+# cleo's copies of folders gone from here (finished jobs' work trees and scratch folders, finished
+# merges) were never removed: by 22 Nov 2026 they filled cleo's disk and every run fell back to the
+# Deploy machine. rsync -d --delete with --existing --ignore-existing transfers nothing; it only
+# removes the entries cleo has and this side no longer has. At most once every 10 minutes.
+prune_cleo() {
+  local stamp="$QDIR/cleo/pruned" parent
+  mkdir -p "$QDIR/cleo"
+  [ -n "$(find "$stamp" -mmin -10 2>/dev/null)" ] && return 0
+  touch "$stamp"
+  (
+    exec 5>"$QDIR/cleo/prune.lock"
+    flock 5   # alone: never while a copy is in progress
+    for parent in "$SHARED/work" "$SHARED"/work/*/worktrees/bots/* "$SHARED"/work/*/worktrees/bots/*/scratch; do
+      [ -d "$parent" ] || continue
+      timeout 120 rsync -d --delete --existing --ignore-existing --blocking-io -e "$RSH" \
+        "$parent/" "$CLEO_SYNC:$parent/" >/dev/null 2>&1 || true
+    done
+  )
 }
 from_cleo() {   # from_cleo DIR: bring back what the run changed; never older or deleted files
   copy "$1" -a --update --blocking-io "${EXCLUDES[@]}" -e "$RSH" "$CLEO_SYNC:$1/" "$1/"
@@ -144,6 +165,7 @@ if [ "$WHERE" = cleo ]; then
   IFS=: read -r -a EXTRA <<< "${TEST_SLOT_MIRROR:-}"; MIRROR+=("${EXTRA[@]}")
   BACK=("${MIRROR[0]}"); [ -n "$SCRATCH" ] && BACK+=("$SCRATCH"); BACK+=("${EXTRA[@]}")
   ok=1; start=$(date +%s)
+  prune_cleo
   for d in "${MIRROR[@]}"; do
     [ -n "$d" ] || continue
     case "$d" in "$SHARED"/*) ;; *) echo "test-slot: $d is not under $SHARED; using the Deploy machine" >&2; ok=0; break ;; esac
@@ -159,17 +181,30 @@ if [ "$WHERE" = cleo ]; then
 fi
 json holding "$HELD"
 set +e
+# The command owns no lock: it does not inherit this script's record and slot files, so a slot is
+# never held after this script ends. Stopping this script stops the command (its whole process
+# tree, not the caller's process group). On 22 Nov 2026 a merge agent ended the wrapper of a
+# running full gate: the gate went on holding both slots with no record, and its result was lost.
+launch() {
+  ( exec 7<&- 8>&-; for i in $(seq 1 "$SLOTS"); do eval "exec $((8 + i))>&-"; done; exec "$@" ) <&0 &
+  CHILD=$!
+}
+stop_tree() { local c; for c in $(ps -o pid= --ppid "$1" 2>/dev/null); do stop_tree "$c"; done; kill -TERM "$1" 2>/dev/null; }
+STOPPED=""
+trap 'STOPPED=1; stop_tree "$CHILD"' TERM INT HUP
 if [ "$WHERE" = cleo ] && [ "${TEST_SLOT_IN_RUNNER:-}" = 1 ]; then
   PASS=(); for name in ${TEST_SLOT_RUNNER_ENV:-}; do PASS+=(-e "$name"); done
-  env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" docker run --rm -i --network host \
+  launch env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" docker run --rm -i --network host \
     --add-host deploy:127.0.0.1 -v "$SHARED:$SHARED" -v "$CLEO_HOST_SOCK:/var/run/docker.sock" \
     -w "$PWD" "${PASS[@]}" -e TESSALLITE_TEST_MACHINE=cleo -e TESSALLITE_CI_MAX_JOBS="$CLEO_CI_JOBS" tessbot-runner "$@"
 elif [ "$WHERE" = cleo ]; then
-  env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" TESSALLITE_TEST_MACHINE=cleo TESSALLITE_CI_MAX_JOBS="$CLEO_CI_JOBS" "$@"
+  launch env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" TESSALLITE_TEST_MACHINE=cleo TESSALLITE_CI_MAX_JOBS="$CLEO_CI_JOBS" "$@"
 else
-  "$@"
+  launch "$@"
 fi
-STATUS=$?
+wait "$CHILD"; STATUS=$?
+while kill -0 "$CHILD" 2>/dev/null; do wait "$CHILD"; STATUS=$?; done   # a signal ended the first wait
+[ -n "$STOPPED" ] && STATUS=143
 if [ "$WHERE" = cleo ]; then
   for d in "${BACK[@]}"; do
     [ -n "$d" ] && { from_cleo "$d" || echo "test-slot: copying $d back from cleo failed" >&2; }

@@ -76,6 +76,31 @@ class TestQueue(unittest.TestCase):
                                timeout=20)
         self.assertEqual(quick.returncode, 0)
 
+    def test_stopping_the_wrapper_stops_its_command_and_frees_the_slot(self):
+        # 22 Nov 2026: a merge agent ended the wrapper of a running full gate; the gate kept both
+        # slots, with no record, until it finished
+        pidfile = self.dir / "command.pid"
+        holder = subprocess.Popen(["bash", str(SCRIPT), "full", "--label", "gate", "--", "bash", "-c",
+                                   f"echo $$ > {pidfile}; while true; do sleep 0.05; done"],
+                                  env=self.env, cwd=self.dir, start_new_session=True)
+        self.procs.append(holder)
+        self.until(lambda: self.labels()[0] == ["gate"] and pidfile.exists() and pidfile.read_text().strip())
+        command = int(pidfile.read_text())
+        holder.send_signal(signal.SIGTERM)   # the wrapper only, not its process group
+        self.assertEqual(holder.wait(10), 143)
+        self.until(lambda: not Path(f"/proc/{command}").exists() or "Z" in Path(f"/proc/{command}/stat").read_text().split()[2])
+        self.until(lambda: self.labels() == ([], []))
+        # a wrapper killed outright (no chance to stop its command) does not leave the slot held
+        holder = subprocess.Popen(["bash", str(SCRIPT), "full", "--label", "gate 2", "--", "bash", "-c",
+                                   f"echo $$ > {pidfile}; while true; do sleep 0.05; done"],
+                                  env=self.env, cwd=self.dir, start_new_session=True)
+        self.procs.append(holder)
+        self.until(lambda: self.labels()[0] == ["gate 2"])
+        holder.kill()
+        holder.wait()
+        quick = subprocess.run(["bash", str(SCRIPT), "full", "--", "true"], env=self.env, cwd=self.dir, timeout=20)
+        self.assertEqual(quick.returncode, 0)
+
     def test_cleo_has_its_own_queue_and_a_run_falls_back_when_it_is_off(self):
         """A full run on the Deploy machine does not hold up a run on cleo (owner, 21 Nov 2026, Q10)."""
         fake = self.dir / "bin"
