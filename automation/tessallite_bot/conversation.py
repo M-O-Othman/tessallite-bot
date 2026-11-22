@@ -70,7 +70,41 @@ def append(db: sqlite3.Connection, project: str | None, kind: str, text: str, *,
          json.dumps({**decision, "resolved": None}, sort_keys=True, default=str) if decision else None,
          source_event),
     )
-    return int(cursor.lastrowid)
+    entry_id = int(cursor.lastrowid)
+    if kind == "decision":
+        _supersede(db, project, entry_id, decision or {})
+    return entry_id
+
+
+def _subjects(decision: dict[str, Any]) -> set[tuple[Any, ...]]:
+    """What a card decides: (action type, branch, run, routine) of each option that acts on a
+    branch, a run or a routine.  Two open cards with a subject in common ask the same thing."""
+    found = set()
+    for option in decision.get("options") or []:
+        action = option.get("action") or {}
+        # names and ids only (a routine design carries the whole definition under "routine")
+        keys = tuple(v if isinstance(v, (str, int)) else None
+                     for v in (action.get("branch"), action.get("run_id"), action.get("routine")))
+        if isinstance(action.get("type"), str) and any(k is not None for k in keys):
+            found.add((action["type"], *keys))
+    return found
+
+
+def _supersede(db: sqlite3.Connection, project: str | None, entry_id: int, decision: dict[str, Any]) -> None:
+    """A question asked again closes its earlier, unanswered cards (owner, 22 Nov 2026: cards
+    answered through a newer copy stayed open and kept counting as waiting for the owner)."""
+    subjects = _subjects(decision)
+    if not subjects:
+        return
+    view, params = _view_where(project)
+    for row in db.execute(f"SELECT id, decision_json FROM conversation_entries WHERE id < ? AND {view} "
+                          f"AND {_OPEN_DECISION}", (entry_id, *params)).fetchall():
+        earlier = json.loads(row[1] or "{}")
+        if _subjects(earlier) & subjects:
+            earlier["resolved"] = {"choice": None, "superseded_by": entry_id, "utc": _utc(),
+                                   "note": "Asked again below; answer the newer question"}
+            db.execute("UPDATE conversation_entries SET decision_json = ? WHERE id = ?",
+                       (json.dumps(earlier, sort_keys=True, default=str), row[0]))
 
 
 def _row(row: sqlite3.Row) -> dict[str, Any]:

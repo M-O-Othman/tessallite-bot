@@ -216,7 +216,7 @@ code, pre, .mono { font-family: var(--font-mono); font-size: 12.5px; }
   height: calc(100vh - var(--topbar-h));
   height: calc(100dvh - var(--topbar-h));
 }
-.chat-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--border); }
+.chat-pane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--border); }
 .chat-pane.empty { justify-content: center; }
 .chat-scroll { flex: 1 1 auto; overflow-y: auto; min-height: 0; }
 .chat-pane.empty .chat-scroll { flex: 0 0 auto; overflow: visible; }
@@ -1428,3 +1428,11 @@ body.is-embedded > .topbar { display: none; }
 .pane-resize::after { content: ""; position: absolute; top: 0; bottom: 0; left: -1.5px; width: 3px; background: transparent; transition: background .15s; }
 .pane-resize:hover::after, .pane-resize:focus-visible::after, .is-resizing .pane-resize::after { background: var(--primary); }
 .shell.is-resizing { cursor: col-resize; user-select: none; }
+
+/* a question waiting for the owner, scrolled out of view: one button leads to it */
+.question-jump {position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:5;padding:6px 14px;
+  border:1px solid var(--accent);border-radius:var(--radius-button);background:var(--surface);color:var(--text);
+  font-size:13px;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.12);}
+.question-jump:hover, .question-jump:focus-visible {background:var(--accent);color:var(--surface);}
+.question-jump[hidden] {display:none;}
+

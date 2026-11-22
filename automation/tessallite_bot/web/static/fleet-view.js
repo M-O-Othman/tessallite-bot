@@ -154,7 +154,7 @@ function testMachine(queue) {
   if (!queue) return '';
   const line = r => `${r.who}: ${r.label || 'tests'} (${r.kind === 'full' ? 'whole machine' : 'slot ' + r.slots}${r.where ? ', on ' + r.where : ''})`;
   const tip = [...queue.holding.map(r => 'Running ' + line(r)), ...queue.waiting.map(r => 'Waiting ' + line(r))].join('\n')
-    || 'No test or stack deploy is running (cleo, or the Deploy machine when cleo is off).';
+    || 'No test or stack deploy is running (on the test machine, or the Deploy machine when it is off).';
   const full = queue.holding.some(r => r.kind === 'full');
   const value = queue.holding.length ? (full ? 'full' : queue.holding.length) : 'free';
   return `<div class="fleet-stat is-tests${full ? ' is-full' : ''}" title="${esc(tip)}"><b>${esc(String(value))}`
@@ -189,7 +189,7 @@ function stackTile(s) {
     : state === 'up' ? 'good' : ['building', 'removing'].includes(state) ? 'busy' : '';
   const tip = state === 'none' ? 'No test stack has been deployed with test-stack up.' : [
     s.branch ? `From ${s.branch} ${s.commit || ''}, by ${s.who || '?'}, started ${at(s.started)}` : '',
-    s.where ? `Runs on ${s.where === 'cleo' ? 'cleo (Deploy relays its ports)' : 'the Deploy machine'}` : '',
+    s.where ? `Runs on ${s.where === 'deploy' ? 'the Deploy machine' : s.where + ' (Deploy relays its ports)'}` : '',
     s.step ? `${state === 'failed' ? 'Failed at' : 'Now'}: ${s.step}` : '',
     s.check ? `Smoke check: ${s.check}` : '',
     state === 'gone' ? 'Recorded as up, but its containers are gone.' : '',
@@ -204,8 +204,8 @@ function windowsTile(w) {
   const signedOut = w.desktop && w.desktop !== 'signed in';
   const value = !w.checked ? 'unknown' : w.run_state === 'running' ? 'running' : offline ? 'offline' : signedOut ? 'sign in' : 'ready';
   const tone = { running: 'busy', offline: 'bad', 'sign in': 'bad', ready: 'good' }[value] || '';
-  const tip = !w.checked ? 'roshmagicbook has not been asked yet (excel-harness status).' : [
-    `roshmagicbook ${w.link === 'answered' ? 'answered' : 'did not answer'} at ${at(w.checked)}`,
+  const tip = !w.checked ? 'The Windows test machine has not been asked yet (excel-harness status).' : [
+    `The Windows test machine ${w.link === 'answered' ? 'answered' : 'did not answer'} at ${at(w.checked)}`,
     w.tunnel ? `Tunnel: ${w.tunnel}; codex desktop session: ${w.desktop}; Excel running: ${w.excel}` : '',
     w.harness ? `Harness: ${w.harness}` : '',
     w.install_state ? `Last install: ${w.install_state} (${w.install_from || '?'} for ${w.install_for || '?'}, by ${w.install_by || '?'}, ${at(w.install_at)})` : '',

@@ -9,8 +9,8 @@ Read only, like test_queue:
   network, ``TESSALLITE_DEPLOY_DOCKER_URL``; GET only);
 * the test stack: ``stack.json``, written by ``/shared/bin/test-stack`` at every step through
   ``infra-note`` (deploy/oracle-vm1), checked against the stack's containers on the machine it
-  names in ``where``: the Deploy machine, or cleo (its Docker socket ``TESSALLITE_CLEO_DOCKER``,
-  deploy/cleo/README.md);
+  names in ``where``: the Deploy machine, or a test machine (its Docker socket as VM 1 sees it,
+  ``TESSALLITE_<MACHINE>_DOCKER``; deploy/oracle-vm1/README.md);
 * Windows testing: ``windows.json``, written by ``/shared/bin/excel-harness`` (link, session,
   harness, last install and run). The link is asked again (``excel-harness status`` on the
   machine with the ``windows-excel`` capability) when the record is older than
@@ -67,7 +67,7 @@ def _age_seconds(stamp: str) -> float | None:
 
 
 class _UnixHTTP(http.client.HTTPConnection):
-    """HTTP over a Docker socket file (cleo's Docker as VM 1 sees it)."""
+    """HTTP over a Docker socket file (a test machine's Docker as VM 1 sees it)."""
 
     def __init__(self, path: str, timeout: float):
         super().__init__("localhost", timeout=timeout)
@@ -80,8 +80,8 @@ class _UnixHTTP(http.client.HTTPConnection):
 
 
 def _list(machine: str) -> bytes | None:
-    if machine == "cleo":
-        path = os.environ.get("TESSALLITE_CLEO_DOCKER", "").strip()
+    if machine != "deploy":
+        path = os.environ.get(f"TESSALLITE_{machine.upper()}_DOCKER", "").strip()
         if not path:
             return None
         conn = _UnixHTTP(path, timeout=3)

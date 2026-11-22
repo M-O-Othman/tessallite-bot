@@ -12,11 +12,28 @@ const list = document.getElementById('attentionList');
 const banner = document.getElementById('tokenBanner');
 const parts = { items: [], decisions: [], token: null };
 
+// The open question card about ``branch``, if the conversation shows one.
+export function cardFor(branch) {
+  return parts.decisions.find((card) => branch && card.branches.includes(branch)) || null;
+}
+
+// Scroll the conversation to a card and mark it; false when it is not on the page.
+export function goToCard(id) {
+  const target = document.querySelector(`[data-entry="${id}"]`);
+  if (!target) return false;
+  target.scrollIntoView({ block: 'center' });
+  target.classList.add('flash');
+  setTimeout(() => target.classList.remove('flash'), 1600);
+  return true;
+}
+
 function render() {
   const all = [
     ...(parts.token ? [{ text: parts.token, href: '/settings#access' }] : []),
-    ...parts.decisions.map((id) => ({ text: 'A decision is waiting for you in the conversation', entry: id })),
-    ...parts.items,
+    ...parts.decisions.map((card) => ({ text: `Question${card.branches[0] ? ' on ' + card.branches[0] : ''}: ${card.text}`,
+                                        entry: card.id })),
+    // a branch that waits on a question leads to the question, not to the live panel
+    ...parts.items.map((item) => ({ ...item, entry: cardFor(item.branch)?.id })),
   ];
   count.textContent = all.length ? String(all.length) : '';
   count.hidden = !all.length;
@@ -30,7 +47,8 @@ function render() {
     list.hidden = true;
     bell.setAttribute('aria-expanded', 'false');
     if (item.href) { window.location.href = item.href; return; }
-    const target = item.entry ? document.querySelector(`[data-entry="${item.entry}"]`) : document.getElementById(item.target);
+    if (item.entry && goToCard(item.entry)) return;
+    const target = document.getElementById(item.target);
     if (target) { target.scrollIntoView({ block: 'center' }); target.classList.add('flash'); setTimeout(() => target.classList.remove('flash'), 1600); }
   }));
 }
@@ -43,7 +61,7 @@ document.addEventListener('click', (e) => {
   if (!list.hidden && !e.target.closest('.attention')) { list.hidden = true; bell.setAttribute('aria-expanded', 'false'); }
 });
 window.addEventListener('attention:items', (e) => { parts.items = e.detail.items || []; render(); });
-window.addEventListener('attention:decisions', (e) => { parts.decisions = e.detail.ids || []; render(); });
+window.addEventListener('attention:decisions', (e) => { parts.decisions = e.detail.cards || []; render(); });
 window.addEventListener('auth:failed', (e) => {
   parts.token = e.detail.hasToken ? 'The access token in this browser is not accepted' : 'This browser has no access token';
   banner.querySelector('[data-token-text]').textContent = parts.token + '. Nothing can be shown or sent until it is set.';

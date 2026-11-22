@@ -4,6 +4,7 @@ import { api, esc } from './common.js';
 import { botAvatarMarkup, hydrateBotAvatars, runtimeLine } from './avatars.js';
 import { openEditor } from './bot-editor.js';
 import { openHistory } from './loop-history.js';
+import { cardFor, goToCard } from './attention.js';
 import { duration, findings, nameParts, openTaskBoard, since } from './task-board.js';
 import { currentProject } from './project-selector.js';
 import { renderMarkdown } from './markdown.js';
@@ -186,6 +187,9 @@ function loopRow(entry, urgent, data=latest) {
     bot:entry.bot?names[entry.bot]||entry.bot:'', since:entry.tone==='done'?'':entry.updated,
     counts:entry.series?.length?entry.series[entry.series.length-1]:null, reviews:entry.reviews, urgent,
     integration:entry.integration});
+  // a branch waiting on the owner's answer leads to the question card first
+  const question=cardFor(entry.branch);
+  if(question) return opens(row, entry.branch+': go to the question waiting for you', ()=>goToCard(question.id)||openHistory(entry));
   return opens(row, entry.branch+': show its history in the loop', ()=>openHistory(entry));
 }
 // a change being made: no routine history yet, so the card opens the task list
@@ -212,7 +216,7 @@ function renderAttention(data) {
   };
   // the bell in the top bar counts the same things
   window.dispatchEvent(new CustomEvent('attention:items',{detail:{items:[
-    ...stuck.map(e=>({text:e.branch+': '+(e.line||'needs attention'),target:'attentionFeed'})),
+    ...stuck.map(e=>({text:e.branch+': '+(e.line||'needs attention'),target:'attentionFeed',branch:e.branch})),
     ...(waiting?[{text:waiting+' task'+(waiting===1?' is':'s are')+' waiting for your approval',target:'attentionFeed'}]:[]),
     ...paused.map(p=>({text:p.text,target:'attentionFeed'})),
     ...machines.map(m=>({text:m.machine+' is not answering; work there waits',target:'attentionFeed'})),

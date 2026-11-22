@@ -865,8 +865,12 @@ browser page shows those sign-in steps instead of the general ones.
 
 On the main page, the bell in the top bar counts what needs you (decisions waiting in the
 conversation, blocked branches, approvals, machines not answering, a missing access token)
-and lists them; selecting one goes to it. When the server does not accept this browser's
-access token, a banner says so and links to **Access**.
+and lists them; selecting one goes to it. A question names its branch and starts with its
+own words; a blocked branch that waits on a question goes to that question card, in the bell and
+in the live panel. While a question card is scrolled out of view, a button at the top of the
+conversation says how many wait and leads to the oldest. A question asked again closes its
+earlier card ("Asked again below"), so only the newest copy waits for your answer. When the
+server does not accept this browser's access token, a banner says so and links to **Access**.
 
 Every save is checked by the same loader the coordinator uses. A rejected save changes nothing
 and shows the reason. A save that sends a setting its page does not list is refused (naming

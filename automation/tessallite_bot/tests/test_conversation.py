@@ -74,6 +74,24 @@ class TestEntries(ConversationCase):
         with self.assertRaises(ValueError):
             conversation.resolve(self.db, entry, "yes")
 
+    def test_a_question_asked_again_closes_its_earlier_card(self):
+        # 22 Nov 2026: "Add lane/bug-15141 to the loop?" was asked twice; the owner answered the
+        # second card and the first kept counting as a decision waiting for them
+        def enrol(branch):
+            return {"options": [{"id": "yes", "label": "Add it", "action": {"type": "enrol_branch", "branch": branch}},
+                                {"id": "no", "label": "Not now", "action": {"type": "none"}}]}
+        first = conversation.append(self.db, "default", "decision", "Add lane/a?", decision=enrol("lane/a"))
+        other = conversation.append(self.db, "default", "decision", "Add lane/b?", decision=enrol("lane/b"))
+        plain = conversation.append(self.db, "default", "decision", "Clear the chat?",
+                                    decision={"options": [{"id": "yes", "label": "Yes", "action": {"type": "none"}}]})
+        again = conversation.append(self.db, "default", "decision", "Add lane/a?", decision=enrol("lane/a"))
+        state = {i: (conversation.get(self.db, i)["decision"]["resolved"] or {}).get("superseded_by")
+                 for i in (first, other, plain, again)}
+        self.assertEqual(state, {first: again, other: None, plain: None, again: None})
+        with self.assertRaises(ValueError):          # the closed card takes no answer
+            conversation.resolve(self.db, first, "yes")
+        self.assertEqual(conversation.resolve(self.db, again, "yes")["label"], "Add it")
+
 
 class TestArchive(ConversationCase):
     """Owner, 20 Nov 2026: archive old chat ("Hide, Elkabeer forgets"); nothing is deleted."""
@@ -372,7 +390,8 @@ class TestFrontDoor(ConversationCase):
         self.assertEqual(self.plans(), 1)
 
     def test_the_fallback_never_starts_work(self):
-        plans = lambda: self.coordinator.db.execute("SELECT COUNT(*) AS n FROM plans").fetchone()["n"]
+        def plans():
+            return self.coordinator.db.execute("SELECT COUNT(*) AS n FROM plans").fetchone()["n"]
         for message in ("read issues on localtest", "run the scheduler now", "help me write a plan"):
             with mock.patch.object(chief_front, "ask_model", return_value=None), \
                     mock.patch.object(self.coordinator, "tick") as tick:

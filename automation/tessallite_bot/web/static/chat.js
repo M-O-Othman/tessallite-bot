@@ -84,6 +84,40 @@ function decisionButtons(entry) {
     `<button class="${i === 0 ? 'primary' : 'ghost'}" data-decision="${entry.id}" data-choice="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`;
 }
 
+// The branches a question is about: its options' actions, its details, or the "**branch: ..."
+// heading the loop writes (so the bell and the live panel can lead to the card).
+function cardBranches(entry) {
+  const found = new Set((entry.decision?.options || []).map(o => o.action?.branch).filter(Boolean));
+  if (entry.details?.branch) found.add(entry.details.branch);
+  const heading = /^\*\*([\w./-]+):/.exec(entry.text || '');
+  if (heading) found.add(heading[1]);
+  return [...found];
+}
+
+function openCards() {
+  return [...log.querySelectorAll('.msg-decision')].filter(n => n.querySelector('.decision-actions [data-decision]'));
+}
+
+// Shown while a question waiting for the owner is scrolled out of view; it leads to the oldest one.
+const jump = document.getElementById('questionJump');
+function updateJump() {
+  if (!jump) return;
+  const view = scroller.getBoundingClientRect();
+  const hidden = openCards().filter(n => {
+    const box = n.getBoundingClientRect();
+    return box.bottom < view.top || box.top > view.bottom;
+  });
+  jump.hidden = !hidden.length;
+  jump.textContent = hidden.length === 1 ? '1 question is waiting for you' : `${hidden.length} questions are waiting for you`;
+  jump.onclick = () => {
+    const card = hidden[0];
+    card.scrollIntoView({ block: 'center', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+    card.classList.add('flash');
+    setTimeout(() => card.classList.remove('flash'), 1600);
+  };
+}
+scroller.addEventListener('scroll', () => requestAnimationFrame(updateJump), { passive: true });
+
 function renderEntry(entry) {
   if (entry.kind === 'owner') return el(`<div class="msg msg-user" data-entry="${entry.id}"><div class="bubble">${esc(entry.text)}</div></div>`);
   if (entry.kind === 'event') {
@@ -94,6 +128,7 @@ function renderEntry(entry) {
   const node = el(`<div class="msg msg-bot ${entry.kind === 'decision' ? 'msg-decision' : ''}" data-entry="${entry.id}">${byline()}
     <div class="text md">${renderMarkdown(entry.text)}</div><div class="cards"></div>
     ${entry.kind === 'decision' ? decisionButtons(entry) : ''}</div>`);
+  if (entry.kind === 'decision') node.dataset.branches = cardBranches(entry).join(' ');
   const cards = node.querySelector('.cards');
   for (const card of entry.cards || []) cards.appendChild(renderCard(card));
   hydrateBotAvatars(node);
@@ -154,8 +189,13 @@ async function poll() {
     }
     showThinking(Boolean(data.pending));
     // the bell in the top bar counts the decisions still waiting here
-    const waiting = [...new Set([...log.querySelectorAll('.decision-actions [data-decision]')].map(b => b.dataset.decision))];
-    window.dispatchEvent(new CustomEvent('attention:decisions', { detail: { ids: waiting } }));
+    const waiting = openCards().map(n => ({
+      id: n.dataset.entry,
+      branches: (n.dataset.branches || '').split(' ').filter(Boolean),
+      text: (n.querySelector('.text')?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 110),
+    }));
+    window.dispatchEvent(new CustomEvent('attention:decisions', { detail: { cards: waiting } }));
+    updateJump();
   } catch (err) {
     if (err.status === 401) showThinking(false);
   }
