@@ -1030,6 +1030,27 @@ before it is committed: {flag}
 
 Nothing is merged until you choose.
 """
+# the branch changes the owner's documents (repository owner_documents): {branch} {target} {chief} {count} {files}
+owner_documents = """
+**{branch}** changes {count} of your documents, which only you may change:
+
+{files}
+
+Nothing is merged into **{target}** until you choose.
+"""
+owner_documents_reason = "the branch changes the owner's documents"
+owner_documents_undo = "Undo these changes on {branch}, keep the rest"
+owner_documents_allow = "Allow these changes and merge {branch}"
+# after "allow": {branch}
+owner_documents_allowed = "Your documents' changes on **{branch}** are allowed; I am merging it now."
+# the change a fixer gets after "undo": {files}
+owner_documents_change = """
+Restore these files to their state on the integration branch; they are the owner's documents and
+change only with the owner's approval.  Keep every other change on the branch.  If the lane cannot
+be delivered without changing one of them, say so in a question instead of changing it.
+
+{files}
+"""
 confirm_accept = "Commit the merge as {chief} left it"
 confirm_fix = "Ask {chief} to change it first"
 # after "commit as it is": {branch} {chief}

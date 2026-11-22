@@ -516,6 +516,15 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
   ask it to change it first, or send the branch back. Its work is saved, so "commit" commits
   exactly that. A mechanical fault (a file still unmerged, a conflict marker) comes as a card
   naming the problem. Nothing is merged until you choose.
+- A branch that changes one of your documents is not merged, and Elkabeer does not start the
+  merge (owner, 22 Nov 2026). Your documents are the path patterns in the project's
+  `owner_documents` setting (Setup, Projects): for the Tessallite project the constitution, the
+  rules of engagement, the agent instructions, recorded decisions and questions, and the plans.
+  Only files the branch itself changed count, never the integration branch's own commits. One
+  card lists the files; choose one of: undo these changes on the branch and keep the rest (a
+  fixer restores the files, then only that change is reviewed), allow them and merge (for that
+  commit only: a later commit on the branch is asked about again), or send the branch back with
+  a change you describe.
 - A deep conflict it reconciles too (owner, 29 Oct): for each deep file it writes a result
   that keeps what both sides meant, and the focused tests of every file it rewrote must pass;
   the same checks apply, and the integration branch's review after the merge checks the

@@ -216,6 +216,7 @@ One section per Git repository the team works on. `main` is always protected.
 | `ci_command`, `deploy_command` | How to run the project's checks and deploy it |
 | `review_repository`, `review_by` | Where the reviewer reads the code: the hosted repository, or the change pasted into the review (`"diff"`) when the reviewer cannot reach the remote |
 | `issue_hub_project`, `issue_hub_repository`, `issue_hub_command` | The issue tracker where every review finding is recorded |
+| `owner_documents` | Path patterns of the owner's documents (`*` also matches `/`); a branch that changes one is not merged until the owner decides |
 
 ```toml
 [repositories.tessallite]

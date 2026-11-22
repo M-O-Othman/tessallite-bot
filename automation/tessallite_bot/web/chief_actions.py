@@ -623,6 +623,10 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
             merge_owner.choose_all(coordinator, int(action["run_id"]), str(action["side"])))
     elif kind == "merge_accept":
         say(coordinator, project, "chief", merge_owner.accept(coordinator, int(action["run_id"])))
+    elif kind == "merge_owner_documents_allow":
+        say(coordinator, project, "chief", merge_owner.allow_owner_documents(coordinator, int(action["run_id"])))
+    elif kind == "merge_owner_documents_undo":
+        say(coordinator, project, "chief", merge_owner.undo_owner_documents(coordinator, int(action["run_id"])))
     elif kind == "merge_reconcile":
         say(coordinator, project, "chief", merge_owner.reconcile(coordinator, int(action["run_id"]),
                                                                   str(action.get("guidance") or "")))

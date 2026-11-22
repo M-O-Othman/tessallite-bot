@@ -16,6 +16,11 @@ problem goes back to the Chief in the same worktree for up to ``merge_repair_rou
 only a problem left after them reaches the owner, named as the problem, not as contradicting
 files.  Prompts: data/loop_prompts.toml [prompts] chief_merge, chief_merge_repair.
 
+A branch that changes one of the owner's documents (``owner_documents`` of the repository) is
+not merged and the Chief is not asked: the owner decides first (merge_owner, 22 Nov 2026).  The
+files counted are the ones the branch itself changed since its merge base, never the
+integration branch's own commits.
+
 Deep files the Chief reconciles too, keeping both intents (owner, 29 Oct 2026;
 ``chief_reconciles_deep``), and the files the owner asks it to reconcile (``merge_reconcile``):
 it may change them even where git merged them without a conflict; the same checks then apply,
@@ -24,6 +29,7 @@ to the owner.
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
 import tempfile
@@ -39,7 +45,7 @@ from .planner import _extract_json
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["attend", "in_progress"]
+__all__ = ["attend", "in_progress", "owner_documents"]
 
 MARKER = re.compile(r"^(<{7}|>{7})( |$)", re.MULTILINE)
 # problems that need judgement, not a mechanical fix: the owner confirms or refuses them
@@ -79,6 +85,11 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
                  "conflicts": merge.conflicted, "overlap": merge.overlap, "decided": decided}
         if merge.already_merged:
             return {**facts, "merged_sha": merge.start, "note": "the integration branch already has this commit"}
+        documents = owner_documents(config.repository(task["project"]).owner_documents, merge.changed)
+        if documents and task["context"].get("owner_documents_allowed") != sha:
+            # the owner's documents change only with the owner's say (owner, 22 Nov 2026: a fixer
+            # rewrote a lane's acceptance in the plan and it merged); nothing merges until they choose
+            return {**facts, "owner_decision": True, "owner_documents": documents, "files": []}
         for path, side in decided.items():
             loop_git.take_side(merge, path, side)
         # what an earlier attempt of this same merge resolved before the owner was asked
@@ -156,6 +167,11 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
                                "owner" if decided else "none"}
     finally:
         loop_git.close_merge(repo, merge, work)
+
+
+def owner_documents(patterns: tuple[str, ...], changed: tuple[str, ...] | list[str]) -> list[str]:
+    """The changed files that are the owner's documents (``owner_documents`` of the repository)."""
+    return [path for path in changed if any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)]
 
 
 def _confirmed_verdict(accepted: dict[str, Any]) -> dict[str, Any]:

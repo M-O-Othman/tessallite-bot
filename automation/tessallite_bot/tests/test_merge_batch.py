@@ -140,6 +140,17 @@ class FlaggedWork(DeepWork):
                 "files": [], "saved": {"source_sha": SHA, "start_sha": self.tip, "files": {}}, "also_changed": []}
 
 
+class OwnerDocumentsWork(DeepWork):
+    """The branch changes one of the owner's documents."""
+
+    def merge(self, coordinator, task):
+        if task["branch"] not in self.asked:
+            self.asked.add(task["branch"])
+            return {"owner_decision": True, "target": "loop-integration", "source_sha": SHA, "start_sha": self.tip,
+                    "owner_documents": ["work/plan-lanes.json"], "files": []}
+        return BatchWork.merge(self, coordinator, task)
+
+
 class TestDeepConflicts(LoopCase):
     run_driver = test_loop.TestDriverFlow.run_driver
     states = test_loop.TestDriverFlow.states
@@ -199,6 +210,32 @@ class TestDeepConflicts(LoopCase):
         run = scenario_runs.get(self.coordinator, self.run["id"])
         self.assertEqual((run["state"], run["context"]["merge_accepted"]["problem"]),
                          ("QUEUED", "the focused tests of the resolved files did not pass: 2 failed"))
+
+    def test_a_change_to_the_owners_documents_is_undone_by_a_fixer_or_merged_once_allowed(self):
+        from tessallite_bot.web import chief_actions
+        fake = OwnerDocumentsWork({"task-a": ["ready"], "loop-integration": ["waived"]})
+        self.run_driver(fake, passes=4)
+        self.assertEqual(self.states()["task-a"], ("PAUSED", "merge"))
+        card = self.cards()[-1]
+        self.assertIn("work/plan-lanes.json", card["text"])
+        self.assertEqual([o["action"]["type"] for o in card["decision"]["options"]],
+                         ["merge_owner_documents_undo", "merge_owner_documents_allow", "merge_change"])
+        with self.assertRaises(ValueError):   # not a confirmation card
+            merge_owner.accept(self.coordinator, self.run["id"])
+        chief_actions.carry_out(self.coordinator, "default", card["decision"]["options"][0]["action"])
+        self.run_driver(fake)
+        self.assertIn("- work/plan-lanes.json", fake.fix_contexts[0]["owner_change"])
+        self.assertIn("Restore these files", fake.fix_contexts[0]["owner_change"])
+        self.assertEqual((fake.merged, self.states()["task-a"]), (["task-a"], ("DONE", "merge")))
+
+    def test_allowing_the_change_to_the_owners_documents_merges_that_commit(self):
+        fake = OwnerDocumentsWork({"loop-integration": ["waived"]})
+        self.run_driver(fake, passes=4)
+        self.assertIn("allowed", merge_owner.allow_owner_documents(self.coordinator, self.run["id"]))
+        run = scenario_runs.get(self.coordinator, self.run["id"])
+        self.assertEqual((run["state"], run["context"]["owner_documents_allowed"]), ("QUEUED", SHA))
+        self.run_driver(fake)
+        self.assertEqual((fake.merged, self.states()["task-a"]), (["task-a"], ("DONE", "merge")))
 
     def test_the_owner_lets_the_chief_reconcile_the_deep_files_in_the_merge(self):
         from tessallite_bot.web import chief_actions

@@ -448,6 +448,9 @@ branch_pattern = "bot/{plan_id}-{task}"
 # the client keeps the Hub address and token in its own configuration.
 # issue_hub_project = "my-workspace"
 # issue_hub_repository = "my-workspace"
+# documents only the owner may change: a branch that changes one is not merged until the owner
+# allows it, has a fixer undo it, or sends the branch back ("*" also matches "/")
+# owner_documents = ["CLAUDE.md", "AGENTS.md", "docs/decisions/*", "work/*-plan.md"]
 # issue_hub_command = ["issue"]
 
 # --------------------------------------------------------------------------

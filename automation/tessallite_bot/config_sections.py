@@ -160,6 +160,9 @@ class RepositoryConfig:
     issue_hub_project: str = ""
     issue_hub_repository: str = ""
     issue_hub_command: tuple[str, ...] = ("issue",)
+    # path patterns (fnmatch; "*" also matches "/") of the owner's documents: a branch that
+    # changes one does not merge until the owner allows it (merge_owner.ask_owner_documents)
+    owner_documents: tuple[str, ...] = ()
 
     @property
     def label(self) -> str:
@@ -304,6 +307,7 @@ def parse_repositories(raw: dict[str, Any]) -> dict[str, RepositoryConfig]:
             issue_hub_project=str(body.get("issue_hub_project", "")).strip(),
             issue_hub_repository=str(body.get("issue_hub_repository", "")).strip(),
             issue_hub_command=_command(body, "issue_hub_command", where, ("issue",)),
+            owner_documents=_strs(body, "owner_documents", where),
         )
     return repositories
 

@@ -78,6 +78,7 @@ intro = "The repositories the team works on: their remote, base and protected br
     { key = "issue_hub_project", type = "text", label = "Issue tracker project", help = "Every finding of a loop review is registered in this Issue Hub project as soon as the review is read. Empty: findings are not registered by the loop." },
     { key = "issue_hub_repository", type = "text", label = "Issue tracker repository", help = "The Issue Hub repository for this project. Empty: the same as the tracker project." },
     { key = "issue_hub_command", type = "list", label = "Issue tracker command", help = "The Issue Hub command-line client, as a full path when it is not on the service's PATH. Default: issue" },
+    { key = "owner_documents", type = "list", label = "Owner documents", help = "Path patterns of documents only you may change (the constitution, rules, agent instructions, decisions, plans); * also matches /. A branch that changes one is not merged until you allow it, have a fixer undo it, or send the branch back. Empty: no check." },
   ]
 
   [[pages.sections]]

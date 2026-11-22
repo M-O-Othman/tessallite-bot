@@ -7,6 +7,10 @@
   once decided it is queued again and the Chief of Staff completes the merge.  ``choose``
   still settles one file (the cards posted before the change).  A change sends it on the merge step's ``change_requested`` outcome
   (a fixer makes only that change; then only the change is reviewed).
+* A branch that changes one of the owner's documents (``owner_documents`` of the repository:
+  the constitution, the rules of engagement, the agent instructions, recorded decisions, plans):
+  nothing merges until the owner allows the change, has a fixer undo it, or sends the branch back
+  for a change they describe (owner, 22 Nov 2026).
 * The integration branch that has not converged in ``max_integration_cycles`` fix rounds: the
   owner trusts it as it is, or gives it another round.
 
@@ -21,7 +25,7 @@ from . import conversation, events, loop_adapters, loop_questions, qa_ledger, sc
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["accept", "ask_files", "choose", "choose_all", "reconcile", "request_change", "change_pending", "waiting", "ask_not_converged",
+__all__ = ["accept", "allow_owner_documents", "ask_files", "undo_owner_documents", "choose", "choose_all", "reconcile", "request_change", "change_pending", "waiting", "ask_not_converged",
            "another_round", "trust_as_is"]
 
 CHANGE_OUTCOME = "change_requested"
@@ -53,6 +57,9 @@ def _note(item: dict[str, Any], chars: int) -> dict[str, str]:
 
 def ask_files(coordinator: "Coordinator", task: dict[str, Any], evidence: dict[str, Any]) -> None:
     """Record the open question on the claimed run, post one card for all its deep files, then wait."""
+    if evidence.get("owner_documents"):
+        _ask_owner_documents(coordinator, task, evidence)
+        return
     texts = _texts()
     target, branch = evidence["target"], task["branch"]
     files = evidence["files"]
@@ -93,6 +100,61 @@ def ask_files(coordinator: "Coordinator", task: dict[str, Any], evidence: dict[s
         events.record(coordinator.db, "merge_owner_asked", repository=task["project"], branch=branch,
                       scenario=task["scenario"], run_id=task["run_id"], files=[f["file"] for f in files])
         coordinator.db.commit()
+
+
+def _ask_owner_documents(coordinator: "Coordinator", task: dict[str, Any], evidence: dict[str, Any]) -> None:
+    """The branch changes the owner's documents: one card, and the run waits at its merge step."""
+    texts = _texts()
+    run_id, branch, documents = task["run_id"], task["branch"], evidence["owner_documents"]
+    scenario_runs.attach(coordinator, run_id, task["claim_token"], {"merge_question": {
+        "files": documents, "reason": texts["owner_documents_reason"], "notes": {}, "confirm": False,
+        "owner_documents": True, "source_sha": evidence.get("source_sha"), "target_sha": evidence.get("start_sha")}})
+    names = {"branch": branch, "target": evidence["target"], "chief": coordinator.config.chief.display_name}
+    shown = int(texts["files_shown"])
+    lines = [f"- `{path}`" for path in documents[:shown]]
+    if len(documents) > shown:
+        lines.append(texts["deep_more"].strip().format(count=len(documents) - shown))
+    _decide(coordinator, task["project"], branch, texts["owner_documents"].strip().format(
+        count=len(documents), files="\n".join(lines), **names),
+        [
+            {"id": "undo", "label": texts["owner_documents_undo"].format(**names)[:200],
+             "action": {"type": "merge_owner_documents_undo", "run_id": run_id}},
+            {"id": "allow", "label": texts["owner_documents_allow"].format(**names)[:200],
+             "action": {"type": "merge_owner_documents_allow", "run_id": run_id}},
+            {"id": "change", "label": texts["send_back"].format(**names)[:200],
+             "action": {"type": "merge_change", "run_id": run_id}},
+        ], {"branch": branch, "files": documents, "run_id": run_id})
+    scenario_runs.pause(coordinator, run_id, task["claim_token"],
+                        "waiting for the owner to decide the change to their documents")
+    with coordinator._lock:
+        events.record(coordinator.db, "merge_owner_asked", repository=task["project"], branch=branch,
+                      scenario=task["scenario"], run_id=run_id, files=documents, owner_documents=True)
+        coordinator.db.commit()
+
+
+def _owner_documents_run(coordinator: "Coordinator", run_id: int) -> tuple[dict[str, Any], dict[str, Any]]:
+    run = _waiting_run(coordinator, run_id)
+    question = run["context"]["merge_question"]
+    if not question.get("owner_documents"):
+        raise ValueError(f"{run['subject']} is not waiting for a decision on the owner's documents")
+    return run, question
+
+
+def allow_owner_documents(coordinator: "Coordinator", run_id: int) -> str:
+    """The owner allowed this commit's changes to their documents: the merge goes ahead.  A later
+    commit on the branch is a new state and is asked about again."""
+    run, question = _owner_documents_run(coordinator, run_id)
+    scenario_runs.requeue(coordinator, run_id, {"owner_documents_allowed": question.get("source_sha"),
+                                                "merge_question": None})
+    _answered(coordinator, run_id, _texts()["owner_documents_allow"].format(branch=run["subject"]))
+    return _texts()["owner_documents_allowed"].format(branch=run["subject"])
+
+
+def undo_owner_documents(coordinator: "Coordinator", run_id: int) -> str:
+    """The owner refused the changes to their documents: a fixer restores them and keeps the rest."""
+    _run, question = _owner_documents_run(coordinator, run_id)
+    files = "\n".join(f"- {path}" for path in question["files"])
+    return request_change(coordinator, run_id, _texts()["owner_documents_change"].strip().format(files=files))
 
 
 def _ask_confirmation(coordinator: "Coordinator", task: dict[str, Any], evidence: dict[str, Any],

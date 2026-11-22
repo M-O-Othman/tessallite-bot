@@ -120,6 +120,8 @@ class OpenMerge:
     conflicted: list[str]
     overlap: list[str]
     already_merged: bool = False
+    # every file the branch itself changed since its merge base with the integration branch
+    changed: tuple[str, ...] = ()
 
 
 def open_merge(config: Config, project: str, repo: str, work_dir: Path,
@@ -156,8 +158,8 @@ def open_merge(config: Config, project: str, repo: str, work_dir: Path,
     opened.conflicted = _names(_git(str(work_dir), "diff", "--name-only", "--diff-filter=U")[1])
     base = _must(str(work_dir), "merge-base", start, source_sha)
     both = set(_names(_must(str(work_dir), "diff", "--name-only", f"{base}..{start}")))
-    opened.overlap = sorted(both & set(_names(_must(str(work_dir), "diff", "--name-only", f"{base}..{source_sha}")))
-                            - set(opened.conflicted))
+    opened.changed = tuple(_names(_must(str(work_dir), "diff", "--name-only", f"{base}..{source_sha}")))
+    opened.overlap = sorted(both & set(opened.changed) - set(opened.conflicted))
     return opened
 
 

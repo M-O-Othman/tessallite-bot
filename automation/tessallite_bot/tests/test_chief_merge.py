@@ -36,8 +36,9 @@ class AttendedMerge(LoopCase):
         return agent, AgentRun([], 0, "", "", json.dumps(self.answers.pop(0)), False)
 
     def attend(self, branch: str = "task-one", sha: str | None = None, context: dict | None = None,
-               claim: str | None = None):
-        repository = SimpleNamespace(protected_branches=("main",), base_branch="main", instructions="")
+               claim: str | None = None, owner_documents: tuple[str, ...] = ()):
+        repository = SimpleNamespace(protected_branches=("main",), base_branch="main", instructions="",
+                                     owner_documents=owner_documents)
         task = {"run_id": 1, "scenario": "loop", "project": "default", "branch": branch,
                 "context": {"head_sha": sha or self.sha, **(context or {})}}
         if claim:
@@ -129,6 +130,27 @@ class TestCleanMerge(AttendedMerge):
         self.assertIn("protected", str(protected.exception))
         self.assertIsNone(self.remote("loop-integration"))
         self.assertEqual(self.prompts, [], "nothing to attend")
+
+
+class TestOwnerDocuments(AttendedMerge):
+    """22 Nov 2026: a fixer rewrote a lane's acceptance in the plan, and the merge took it in."""
+
+    def test_a_branch_that_changes_an_owner_document_waits_for_the_owner_and_merges_once_allowed(self):
+        result = self.attend(owner_documents=("docs/decisions/*", "b.txt"))   # task-one adds b.txt
+        self.assertTrue(result["owner_decision"])
+        self.assertEqual(result["owner_documents"], ["b.txt"])
+        self.assertEqual(self.prompts, [], "the Chief is not asked before the owner decides")
+        self.assertIsNone(self.remote("loop-integration"), "nothing is merged")
+        self.answers = [self.merged()]
+        allowed = self.attend(owner_documents=("b.txt",), context={"owner_documents_allowed": self.sha})
+        self.assertEqual(self.remote("loop-integration"), allowed["merged_sha"])
+
+    def test_owner_documents_changed_only_on_the_integration_branch_do_not_count(self):
+        self.integration_with("CLAUDE.md", "rules\n")
+        self.answers = [self.merged()]
+        result = self.attend(owner_documents=("CLAUDE.md",))
+        self.assertNotIn("owner_decision", result)
+        self.assertEqual(self.remote("loop-integration"), result["merged_sha"])
 
 
 class TestConflicts(AttendedMerge):
@@ -294,7 +316,7 @@ class TestConflicts(AttendedMerge):
         self.edits = resolve
         self.answers = [self.merged(files=[{"file": "b.txt", "kind": "straightforward"}],
                                     tests={"run": "pytest", "passed": True, "summary": "ok"})]
-        repository = SimpleNamespace(protected_branches=("main",), base_branch="main", instructions="")
+        repository = SimpleNamespace(protected_branches=("main",), base_branch="main", instructions="", owner_documents=())
         task = {"run_id": 1, "scenario": "loop", "project": "default", "branch": "task-one",
                 "work_task": work["id"], "context": {"head_sha": self.sha}}
         with mock.patch.object(type(self.config), "repository", lambda _self, name: repository), \
