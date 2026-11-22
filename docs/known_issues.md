@@ -1446,3 +1446,19 @@ timing. Root cause: the thread is not joined or stubbed in tests.
 lane/bug-15159-full-gate-jobs appeared next to "is blocked: no reason was recorded". A pause now uses
 the outcome's own sentence, else "waits for your decision" (`data/narration.toml`). Test:
 `tests/test_loop.py::TestNarration`.
+
+## OPEN (2026-11-22): a question card stays pressable after its run moved on
+
+At 00:38 the owner pressed an option on an earlier card for lane/bug-15159-full-gate-jobs (run 36,
+merged at 22:05); the reply was "I could not do that: run 36 is done, not waiting for an answer".
+A card for a run that is no longer waiting should show as settled instead of offering its buttons
+(`web/chief_actions.py` answer actions, `conversation.resolve`).
+
+## OPEN (2026-11-22): no way to continue a blocked lane change with the owner's instruction
+
+lane/L12-model-catalogue-scope: the change task kept its work local (two compatibility checks
+failed) and its run blocked at 23:13 ("adds nothing"). The owner authorized extending the fix; the
+Chief had no action for "continue this lane change with this instruction" and used `run_plan`, a
+general plan outside the loop (against the lane rule "a lane request is a change task, never a
+general plan"). That plan again kept the work as a patch (P-20261121-097) and its review had nothing
+to review; the lane run is still blocked. `data/chief_prompts.toml` actions, `change_requests.start`.
