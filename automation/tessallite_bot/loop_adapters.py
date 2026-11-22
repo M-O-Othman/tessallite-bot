@@ -39,6 +39,12 @@ def settings() -> dict[str, Any]:
     return load_toml(PROMPTS_FILE)
 
 
+def scope_path(branch: str) -> str:
+    """Where a branch's scope file is: written as its first commit by a change task, named in its
+    review prompt (owner, 22 Nov 2026)."""
+    return settings()["branch_scope"]["path"].format(slug=branch.replace("/", "-"))
+
+
 def _render(name: str, **values: Any) -> str:
     return settings()["prompts"][name].strip().format_map({k: str(v) for k, v in values.items()})
 
@@ -184,6 +190,7 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
         base_args = {"also": integration, "since": None}
     earlier = _earlier_review(task["context"], cfg)
     goal = _goal(coordinator, task)
+    scope = scope_path(task["branch"])
     if (repository.review_by or cfg.get("review_by", "diff")) == "repository":
         # the reviewer reads the exact commit in the hosted repository: no size limit
         base = loop_git.review_base(repo, repository.base_branch, head, **base_args)
@@ -192,13 +199,13 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
                        base_branch=repository.base_branch, head_sha=head, base_sha=base,
                        compared=_compared(repo, base, head, base_args, repository.base_branch),
                        task=task["task"], severities=severities, earlier=earlier, goal=goal,
-                       integration=integration or repository.base_branch)
+                       integration=integration or repository.base_branch, scope_path=scope)
     else:
         base, diff = loop_git.review_diff(repo, repository.base_branch, head, int(cfg["max_diff_chars"]),
                                           **base_args)
         text = _render("review", repository=task["project"], branch=task["branch"], head_sha=head,
                        base_sha=base, task=task["task"], severities=severities, diff=diff, earlier=earlier,
-                       goal=goal, integration=integration or repository.base_branch)
+                       goal=goal, integration=integration or repository.base_branch, scope_path=scope)
     text += "\n" + cfg["prompts"]["steps_report"].strip()
     tool = coordinator.config.tools.get(task["tool"])
     job = {"id": "J1", "machine": "any", "agent": (tool.agent if tool and tool.agent else cfg["review_agent"]),

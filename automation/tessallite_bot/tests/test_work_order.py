@@ -90,12 +90,24 @@ class TestChangeRequest(LoopCase):
                 mock.patch.object(loop_git, "local_checkout", lambda config, project: str(repo)), \
                 mock.patch.object(loop_adapters, "_start_plan",
                                   lambda coordinator, project, text, job: sent.append(job) or "P-c"):
+            head_before = _git("rev-parse", "HEAD", cwd=repo)
             started = change_requests.start(self.coordinator, "default", "Add a button to the toolbar")
             _git("fetch", "origin", cwd=repo)
-            self.assertEqual(loop_git.remote_sha(str(repo), started["branch"]),
-                             loop_git.remote_sha(str(repo), "loop-integration"))
+            tip = loop_git.remote_sha(str(repo), started["branch"])
         self.assertTrue(started["branch"].startswith("change-add-a-button-to-"))
         self.assertEqual((sent[0]["branch"], sent[0]["operator"]), (started["branch"], "ada"))
+        # owner, 22 Nov 2026: the branch's first commit is its scope file, on top of integration:
+        # the request and the Chief of Staff's instructions to the Bot, for the branch's review
+        scope = loop_adapters.scope_path(started["branch"])
+        self.assertEqual(_git("rev-parse", f"{tip}^", cwd=repo),
+                         loop_git.remote_sha(str(repo), "loop-integration"))
+        self.assertEqual(_git("diff", "--name-only", f"{tip}^", tip, cwd=repo).split(), [scope])
+        written = _git("show", f"{tip}:{scope}", cwd=repo)
+        self.assertIn("Add a button to the toolbar", written)
+        self.assertIn(sent[0]["instructions"].strip().splitlines()[0], written)
+        self.assertEqual(_git("rev-parse", "HEAD", cwd=repo), head_before)   # checkout untouched
+        self.assertEqual(_git("status", "--porcelain", cwd=repo), "")
+        self.assertEqual(task_ledger.get(self.coordinator.db, started["task"])["context"]["commits"]["start_sha"], tip)
 
         job = SimpleNamespace(id="P-c:J1", short_id="J1")
         plan = SimpleNamespace(id="P-c", state="DONE", jobs=[job])
@@ -250,8 +262,9 @@ class TestChangeRequest(LoopCase):
             # integration as it is now, while lane/a1 waits for its merge
             self.assertEqual(change_requests.advance(self.coordinator), 1)
             self.assertEqual([task_of(b)["state"] for b in ("lane/a2", "lane/c1")], ["RUNNING", "QUEUED"])
-            self.assertEqual(tip("lane/a2"), tip("loop-integration"))
-            self.assertNotEqual(tip("lane/b1"), tip("loop-integration"))
+            # (each lane's first commit is its scope file: compare the commit it was made from)
+            self.assertEqual(_git("rev-parse", f"{tip('lane/a2')}^", cwd=repo), tip("loop-integration"))
+            self.assertNotEqual(_git("rev-parse", f"{tip('lane/b1')}^", cwd=repo), tip("loop-integration"))
         self.assertEqual([job["branch"] for job in sent], ["lane/a1", "lane/b1", "lane/a2"])
         # a fixer whose job still waits to start is taken: lanes started together go to different Bots
         first, second, third = (job["operator"] for job in sent)

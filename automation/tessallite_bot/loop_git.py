@@ -6,7 +6,9 @@ attends every merge in between (chief_merge.py).  Every function fails closed wi
 """
 from __future__ import annotations
 
+import os
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -232,11 +234,35 @@ def close_merge(repo: str, merge: OpenMerge | None, work_dir: Path) -> None:
     _git(repo, "worktree", "remove", "--force", str(work_dir))
 
 
-def copy_branch(config: Config, project: str, source: str, target: str) -> dict[str, str]:
-    """Create ``target`` on origin as an exact copy of ``source``; never overwrites a branch.
+def _commit_file(repo: str, parent: str, path: str, content: str, message: str, author: tuple[str, str]) -> str:
+    """A commit on ``parent`` that adds ``path`` with ``content``, made with a private index file:
+    the checkout and its worktree are not touched.  Returns the new commit's id."""
+    with tempfile.TemporaryDirectory() as folder:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(folder) / "index"),
+               "GIT_AUTHOR_NAME": author[0], "GIT_AUTHOR_EMAIL": author[1],
+               "GIT_COMMITTER_NAME": author[0], "GIT_COMMITTER_EMAIL": author[1]}
+
+        def run(*args: str, stdin: str | None = None) -> str:
+            done = subprocess.run(["git", "-C", repo, *args], input=stdin, capture_output=True, text=True,
+                                  env=env, check=False)
+            if done.returncode != 0:
+                raise ConfigError(f"git {' '.join(args[:2])} failed: {(done.stderr or done.stdout)[-400:]}")
+            return done.stdout.strip()
+
+        blob = run("hash-object", "-w", "--stdin", stdin=content)
+        run("read-tree", parent)
+        run("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}")
+        return run("commit-tree", run("write-tree"), "-p", parent, "-m", message)
+
+
+def copy_branch(config: Config, project: str, source: str, target: str, *,
+                first_file: tuple[str, str, str, tuple[str, str]] | None = None) -> dict[str, str]:
+    """Create ``target`` on origin as a copy of ``source``; never overwrites a branch.
 
     Used when the owner asks the Chief of Staff to prepare a working branch for a
     routine (for example a copy of the project's working line for a benchmark run).
+    ``first_file`` (path, content, message, (author name, email)) puts one commit adding that
+    file on top of ``source`` (a change task's scope file); ``sha`` is then that commit.
     """
     repository = config.repository(project)
     if sanitize_ref(target) != target:
@@ -251,8 +277,9 @@ def copy_branch(config: Config, project: str, source: str, target: str) -> dict[
     sha = remote_sha(repo, source)
     if sha is None:
         raise ConfigError(f"branch {source!r} is not on origin")
-    _must(repo, "push", "origin", f"{sha}:refs/heads/{target}")
-    return {"branch": target, "source": source, "sha": sha}
+    tip = _commit_file(repo, sha, *first_file) if first_file else sha
+    _must(repo, "push", "origin", f"{tip}:refs/heads/{target}")
+    return {"branch": target, "source": source, "sha": tip, "source_sha": sha}
 
 
 def prune_merge_worktrees(config: Config) -> None:

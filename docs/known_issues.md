@@ -1470,3 +1470,10 @@ commit counts as pushed only when the remote branch is at it (`change_requests._
 job had ended on a local commit, and the unchanged branch was enrolled. Test:
 `tests/test_work_order.py::TestChangeRequest`.
 
+## OPEN: style warnings in older bot test files
+
+`ruff check automation/tessallite_bot/` reports E702 (several statements on one line) in
+`tests/test_chief_merge.py` (lines 262, 266, 327, 332, 364, 369), E731 (a lambda assigned to a name) in
+`tests/test_conversation.py:678` and E401 (several imports on one line) in
+`tests/test_conversation.py:783` and `:875`. Style only; no test result depends on them.
+

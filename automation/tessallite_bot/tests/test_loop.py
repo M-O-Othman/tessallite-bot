@@ -156,8 +156,10 @@ class TestPolicyAndFindings(unittest.TestCase):
             loop_adapters.hosted_name("https://git.example.invalid/o/n.git")
         prompt = loop_adapters._render("review_repository", hosted="o/n", branch="b", base_branch="main",
                                        head_sha="h" * 40, base_sha="a" * 40, task="t", severities="HIGH",
-                                       earlier="", compared="compared with x", goal="g", integration="i")
+                                       earlier="", compared="compared with x", goal="g", integration="i",
+                                       scope_path=loop_adapters.scope_path("lane/b"))
         self.assertIn("REVIEW_SHA: " + "h" * 40, prompt)
+        self.assertIn("work/branch-scopes/lane-b.md", prompt)   # the reviewer reads the branch's scope file
 
     def test_a_report_counts_only_with_its_stated_totals_and_the_reviewed_commit(self):
         sha = "abc1234def5678"

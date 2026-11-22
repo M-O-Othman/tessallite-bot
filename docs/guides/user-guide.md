@@ -285,6 +285,15 @@ like any other. Commands to the Chief of Staff (stop the loop, retry, assign a B
 routine) are not tasks. The new branch is named by `change_branch` in
 `data/loop_prompts.toml`.
 
+The new branch starts with one commit: its scope file, `work/branch-scopes/<branch>.md` (the
+branch name with `/` as `-`). It records what the branch is for (your request, word for word),
+where it was made from, the Bot, the routine, and the Chief of Staff's full instructions to the
+Bot. Every review of the branch is told to read it first, so the reviewer knows the feature or
+fix the branch is meant to deliver. The Bot's own commits follow it; a Bot that pushes nothing
+still counts as not done. The path, the commit author and the file's wording are in
+`[branch_scope]` of `data/loop_prompts.toml`. Continuing a change on an existing branch adds
+no second scope file; your later instructions stay with the branch's task and review history.
+
 **Many changes at once: the queue.** Give the Chief of Staff the whole list ("queue lanes L05 to
 L43 of the plan, by track"): it shows them as one card (**Queue**, **Discard**), each with its
 branch and track. After **Queue**, each change waits in the Tasks list as QUEUED and the loop

@@ -82,9 +82,38 @@ def start(coordinator: "Coordinator", project: str, change: str, *, branch: str 
     source = (scenario.integration_branch if scenario and scenario.integration_branch
               else coordinator.config.repository(project).base_branch)
     name = (branch or "").strip() or _branch_name(change)
-    created = loop_git.copy_branch(coordinator.config, project, source, name)
+    bot, text = _instructions(coordinator, project, "change_request", name, source, change)
+    created = loop_git.copy_branch(coordinator.config, project, source, name,
+                                   first_file=_scope_file(coordinator, project, name, source, bot, scenario,
+                                                          change, text))
     return _launch(coordinator, project, scenario, name, source, created["sha"], change, task_id,
-                   prompt="change_request")
+                   prompt="change_request", prepared=(bot, text))
+
+
+def _scope_file(coordinator: "Coordinator", project: str, branch: str, source: str, bot: str, scenario: Any,
+                change: str, instructions: str) -> tuple[str, str, str, tuple[str, str]]:
+    """The first file of a change task's branch: what the branch is for and the Chief of Staff's
+    instructions to its Bot, so its review knows the intended feature or fix (owner, 22 Nov 2026)."""
+    cfg = loop_adapters.settings()["branch_scope"]
+    repo = loop_git.local_checkout(coordinator.config, project)
+    content = cfg["template"].strip().format(
+        branch=branch, repository=project, source=source, source_sha=loop_git.remote_sha(repo, source) or "?",
+        created=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
+        bot=coordinator.config.operators[bot].display_name,
+        routine=scenario.name.replace("_", " ") if scenario else "none", change=change, instructions=instructions)
+    return (loop_adapters.scope_path(branch), content + "\n", cfg["message"].format(branch=branch),
+            (cfg["author_name"], cfg["author_email"]))
+
+
+def _instructions(coordinator: "Coordinator", project: str, prompt: str, name: str, source: str,
+                  change: str) -> tuple[str, str]:
+    """(the free fixer Bot that takes the change, its instructions)."""
+    bot = _bot(coordinator, project)
+    rules = coordinator.config.repository(project).instructions.strip() or \
+        "None beyond the repository's own instructions."
+    text = loop_adapters._render(prompt, bot=coordinator.config.operators[bot].display_name, branch=name,
+                                 repository=project, source=source, change=change, project_rules=rules)
+    return bot, text + "\n" + loop_adapters.settings()["prompts"]["steps_report"].strip()
 
 
 def resume_change(coordinator: "Coordinator", project: str, branch: str, instruction: str) -> dict[str, Any]:
@@ -139,17 +168,12 @@ def _newest_saved(coordinator: "Coordinator", branch: str, tip: str) -> dict[str
 
 def _launch(coordinator: "Coordinator", project: str, scenario: Any, name: str, source: str, start_sha: str,
             change: str, task_id: str | None, *, prompt: str, saved: dict[str, Any] | None = None,
-            queue: dict[str, Any] | None = None) -> dict[str, Any]:
+            queue: dict[str, Any] | None = None, prepared: tuple[str, str] | None = None) -> dict[str, Any]:
     """Give the change on ``name`` to a free fixer Bot and record it in the ledger (a new task
-    takes ``queue``: its track and order)."""
-    bot = _bot(coordinator, project)
+    takes ``queue``: its track and order; ``prepared`` is the Bot and instructions already chosen)."""
+    bot, text = prepared or _instructions(coordinator, project, prompt, name, source, change)
     operator = coordinator.config.operators[bot]
-    rules = coordinator.config.repository(project).instructions.strip() or \
-        "None beyond the repository's own instructions."
     cfg = loop_adapters.settings()
-    text = loop_adapters._render(prompt, bot=operator.display_name, branch=name, repository=project,
-                                 source=source, change=change, project_rules=rules)
-    text += "\n" + cfg["prompts"]["steps_report"].strip()
     job = {"id": "J1", "operator": bot, "mode": cfg["fix_mode"], "branch": name,
            "branch_rule": "fixed", "repository": project, "instructions": text, "purpose": "implement",
            "agent": harness_limits.bot_harness(coordinator.config, operator)}

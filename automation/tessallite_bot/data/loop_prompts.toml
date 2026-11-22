@@ -6,6 +6,7 @@
 #   {report} {severities} {blocking} {outcomes} {rules} {bot}
 #   {integration_note} {hub_records} {earlier} {previous_sha}
 #   {goal} (what the branch is meant to do: task_ledger.goal) {integration}
+#   {scope_path} (the branch's scope file: loop_adapters.scope_path)
 # Which outcomes are allowed, and the rules a decision must keep, come from the
 # scenario's own [scenarios.<id>.policy] table, never from this file.
 
@@ -332,6 +333,8 @@ What this branch is meant to do:
 <<<
 {goal}
 >>>
+When the branch has the file {scope_path}, it records the owner's request and the Chief of
+Staff's instructions to its Bot; read it first.
 
 Review the whole change against that goal and the repository's governing instructions (its
 CLAUDE.md or AGENTS.md, constitution, architecture and decision documents):
@@ -388,6 +391,8 @@ What this branch is meant to do:
 <<<
 {goal}
 >>>
+When the branch has the file {scope_path}, it records the owner's request and the Chief of
+Staff's instructions to its Bot; read it first.
 
 Review the whole change against that goal and the repository's governing instructions (its
 CLAUDE.md or AGENTS.md, constitution, architecture and decision documents):
@@ -991,3 +996,42 @@ text = """
 """
 option = "- **{label}**: {impact}"
 history = "The full notes are in the branch's history."
+
+# Every branch made for a new change task starts with one commit: its scope file (owner, 22 Nov
+# 2026: "every newly created branch from a new task [has] a work file created as first file in the
+# branch [with] the plan and instructions ... this will help the review of the branch know what
+# feature or fix the branch is intended to do").  {slug} is the branch name with "/" as "-".
+# Template placeholders: {branch} {repository} {source} {source_sha} {created} {bot} {routine}
+# {change} {instructions}
+[branch_scope]
+path = "work/branch-scopes/{slug}.md"
+author_name = "Chief of Staff"
+author_email = "chief-of-staff@bot.invalid"
+message = "[scope] {branch}: what this branch is for"
+template = """
+# Branch scope: {branch}
+
+| | |
+|---|---|
+| Repository | {repository} |
+| Made from | {source} at {source_sha} |
+| Created | {created} UTC, by the Chief of Staff |
+| Bot | {bot} |
+| Routine | {routine} |
+
+## What this branch is for
+
+This is the owner's request; it is the whole of the branch's intended work.
+
+{change}
+
+## Instructions from the Chief of Staff to the Bot
+
+{instructions}
+
+## For the review
+
+Review the branch against this scope: it should do what the request asks, completely, and
+nothing the request does not ask for. Later instructions from the owner on this branch are in
+the branch's task in the bot and in its review history.
+"""
