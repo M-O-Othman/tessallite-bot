@@ -337,16 +337,27 @@ def carried_records(coordinator: "Coordinator", task: dict[str, Any]) -> list[di
     return [r for r in found if r["issue_id"] not in parked]
 
 
-def _hand_on(coordinator: "Coordinator", plan_id: str, saved: dict[str, Any] | None, cfg: dict[str, Any]) -> None:
-    """Give the new fix job the unfinished work an earlier attempt saved (see wip_carry)."""
+def saved_work(coordinator: "Coordinator", plan_id: str, job: Any, result: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The unfinished work ``job`` saved (wip_carry), as handed to a later attempt, or None."""
+    wip = (result or {}).get("wip") or {}
+    saved = coordinator.plan_dir(plan_id) / job.short_id / str(wip.get("patch") or "-")
+    if not saved.is_file():
+        return None
+    return {"plan_id": plan_id, "patch": str(saved), "base_sha": wip.get("base_sha"), "files": wip.get("files") or []}
+
+
+def _hand_on(coordinator: "Coordinator", plan_id: str, saved: dict[str, Any] | None, cfg: dict[str, Any],
+             notes: str = "fix_resume") -> None:
+    """Give the new job the unfinished work an earlier attempt saved (see wip_carry); ``notes``
+    names the prompts that tell the job about it (``<notes>_applied``, ``<notes>_unapplied``)."""
     patch = Path(str((saved or {}).get("patch") or ""))
     if not saved or not patch.is_file():
         return
     resume = {"from_plan": saved.get("plan_id"), "base_sha": saved.get("base_sha"),
               "files": list(saved.get("files") or []),
               "patch_b64": base64.b64encode(patch.read_bytes()).decode("ascii"),
-              "note_applied": cfg["prompts"]["fix_resume_applied"].strip(),
-              "note_unapplied": cfg["prompts"]["fix_resume_unapplied"].strip()}
+              "note_applied": cfg["prompts"][f"{notes}_applied"].strip(),
+              "note_unapplied": cfg["prompts"][f"{notes}_unapplied"].strip()}
     folder = coordinator.plan_dir(plan_id) / "J1"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "resume.json").write_text(json.dumps(resume), encoding="utf-8")
@@ -453,11 +464,8 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
             evidence.update(transient=machine_error(evidence["error"]), machine_fault=True)
         if (result or {}).get("error") == "agent timed out":
             evidence["timed_out"] = True   # a normal attempt, but its work is carried on
-        wip = (result or {}).get("wip") or {}
-        saved = coordinator.plan_dir(plan_id) / job.short_id / str(wip.get("patch") or "-") if job else None
-        if saved and saved.is_file():
-            evidence["wip"] = {"plan_id": plan_id, "patch": str(saved), "base_sha": wip.get("base_sha"),
-                               "files": wip.get("files") or []}
+        if job and (saved := saved_work(coordinator, plan_id, job, result)):
+            evidence["wip"] = saved
         return False, evidence, {}
     repo = loop_git.local_checkout(coordinator.config, task["project"])
     loop_git.fetch(repo)
@@ -467,11 +475,8 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
         evidence["error"] = "the fixer finished without pushing a new commit to the branch"
         # it finished but held its fix: its final message goes to the Chief of Staff as a question
         evidence["question"] = (result or {}).get("agent_message") and _question(result)
-        wip = (result or {}).get("wip") or {}
-        saved = coordinator.plan_dir(plan_id) / job.short_id / str(wip.get("patch") or "-")
-        if saved.is_file():
-            evidence["wip"] = {"plan_id": plan_id, "patch": str(saved), "base_sha": wip.get("base_sha"),
-                               "files": wip.get("files") or []}
+        if saved := saved_work(coordinator, plan_id, job, result):
+            evidence["wip"] = saved
         return False, evidence, {}
     if reviewed and not loop_git.is_ancestor(repo, reviewed, pushed):
         evidence["error"] = ("the branch was rewritten (the reviewed commit is no longer in its history); "

@@ -390,6 +390,8 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
             _held_card(coordinator, project, action)
         elif kind == "answer_fixer_question":
             _fixer_answer_card(coordinator, project, action)
+        elif kind == "continue_change":
+            _continue_change(coordinator, project, action)
 
 
 def _change_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
@@ -430,6 +432,20 @@ def _fixer_answer_card(coordinator: "Coordinator", project: str | None, action: 
         return
     _relay(coordinator, project, f"Sent your answer to the Bot on **{branch}**:", answer,
            {"type": "answer_fixer", "run_id": waiting[branch]["run_id"], "answer": answer[:4000], "relayed": True})
+
+
+def _continue_change(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """The owner said how a stopped lane change goes on: it starts again at once, on its branch."""
+    branch, instruction = str(action.get("branch") or "").strip(), str(action.get("instruction") or "").strip()
+    try:
+        began = change_requests.resume_change(coordinator, project or "", branch, instruction)
+    except ConfigError as exc:
+        say(coordinator, project, "chief", f"I could not go on with **{branch}**: {exc}.")
+        return
+    carried = " with the work the earlier attempt saved" if began["carried"] else ""
+    say(coordinator, project, "chief",
+        f"{began['bot']} goes on with **{branch}**{carried}, following your instruction:\n\n> "
+        + instruction[:3000].replace(chr(10), chr(10) + "> "))
 
 
 def _relay(coordinator: "Coordinator", project: str | None, said: str, words: str, action: dict[str, Any]) -> None:

@@ -168,6 +168,13 @@ actions = """
     branch), tests it by the project rules and pushes it; the branch then enters the routine.
     The owner starts it with a button. Not for commands to you (stop, retry, assign) and not for
     changes to the bot itself.
+{"type": "continue_change", "branch": "<branch of a stopped lane change>", "instruction": "<the owner's instruction, complete, in their words>"}
+    A lane change that stopped (its change was not pushed, or its routine run is blocked) and
+    the owner says how it should go on ("fix report compatibility on L12"): the lane's own change
+    task starts again on its own branch, with the owner's instruction and the work saved by the
+    earlier attempt; the push then enters the routine as usual.  It goes at once (no button).
+    Always this for a lane, never run_plan: a lane request is a change task, never a general
+    plan (owner, 21 Nov 2026).
 {"type": "queue_changes", "routine": "<routine id>", "items": [{"branch": "<new branch name>", "change": "<the change>", "track": "<optional track name>"}]}
     Many changes the owner gives at once ("queue the whole lane list"), in the order they should
     start. The owner records them with one button. The loop then starts them by itself: one per

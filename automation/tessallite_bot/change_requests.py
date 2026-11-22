@@ -28,7 +28,7 @@ from .models import ConfigError
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["start", "follow", "queue", "advance"]
+__all__ = ["start", "resume_change", "follow", "queue", "advance"]
 
 SOURCE = "change"
 FINISHED = {"DONE", "FAILED", "BLOCKED", "STOPPED"}
@@ -83,26 +83,82 @@ def start(coordinator: "Coordinator", project: str, change: str, *, branch: str 
               else coordinator.config.repository(project).base_branch)
     name = (branch or "").strip() or _branch_name(change)
     created = loop_git.copy_branch(coordinator.config, project, source, name)
+    return _launch(coordinator, project, scenario, name, source, created["sha"], change, task_id,
+                   prompt="change_request")
+
+
+def resume_change(coordinator: "Coordinator", project: str, branch: str, instruction: str) -> dict[str, Any]:
+    """Go on with a lane change that stopped, on its own branch, with the owner's instruction
+    (owner, 22 Nov 2026: lane/L12 kept its work local after two checks failed; the owner's "fix
+    report compatibility" had no way back into the lane).
+
+    The lane's change task starts again (it keeps its track), a fixer gets the change with the
+    owner's instruction added and the newest work saved on this branch, and a push enters the
+    routine as before.  Refused while the task or the branch's routine run is still active."""
+    instruction = instruction.strip()
+    if not instruction:
+        raise ConfigError("say how the change should go on")
+    tasks = [t for t in _change_tasks(coordinator, project) if t["branch"] == branch]
+    if not tasks:
+        raise ConfigError(f"{branch} has no change task to go on with")
+    task = tasks[-1]
+    if task["state"] in {"QUEUED", "RUNNING", "ASSIGNED"}:
+        raise ConfigError(f"the change on {branch} is still {task['state'].lower()}")
+    routine = task["context"].get("routine")
+    if routine and branch in scenario_runs.active_subjects(coordinator, routine, project):
+        raise ConfigError(f"{branch} is still in the {routine.replace('_', ' ')}; it is not stopped")
+    repo = loop_git.local_checkout(coordinator.config, project)
+    loop_git.fetch(repo)
+    tip = loop_git.remote_sha(repo, branch)
+    if tip is None:
+        raise ConfigError(f"{branch} is not on the remote")
+    change = str((task["context"].get("change") or {}).get("change_request") or task.get("instruction") or "")
+    change = f"{change}\n\nThe owner adds:\n{instruction}"
+    scenario = coordinator.config.scenarios.get(routine) if routine else None
+    return _launch(coordinator, project, scenario, branch, branch, tip, change, task["id"],
+                   prompt="change_continue", saved=_newest_saved(coordinator, branch, tip))
+
+
+def _newest_saved(coordinator: "Coordinator", branch: str, tip: str) -> dict[str, Any] | None:
+    """The newest unfinished work a job saved on ``branch`` from its current commit, if any."""
+    with coordinator._lock:
+        rows = coordinator.db.execute("SELECT plan_id FROM jobs WHERE branch = ? ORDER BY rowid DESC LIMIT 20",
+                                      (branch,)).fetchall()
+    for (plan_id,) in rows:
+        plan = coordinator.plan(plan_id)
+        job = plan.jobs[0] if plan and plan.jobs else None
+        saved = loop_adapters.saved_work(coordinator, plan_id, job, coordinator.job_result(job)) if job else None
+        if saved and saved.get("base_sha") == tip:
+            return saved
+    return None
+
+
+def _launch(coordinator: "Coordinator", project: str, scenario: Any, name: str, source: str, start_sha: str,
+            change: str, task_id: str | None, *, prompt: str, saved: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Give the change on ``name`` to a free fixer Bot and record it in the ledger."""
     bot = _bot(coordinator, project)
     operator = coordinator.config.operators[bot]
     rules = coordinator.config.repository(project).instructions.strip() or \
         "None beyond the repository's own instructions."
-    text = loop_adapters._render("change_request", bot=operator.display_name, branch=name, repository=project,
+    cfg = loop_adapters.settings()
+    text = loop_adapters._render(prompt, bot=operator.display_name, branch=name, repository=project,
                                  source=source, change=change, project_rules=rules)
-    text += "\n" + loop_adapters.settings()["prompts"]["steps_report"].strip()
-    job = {"id": "J1", "operator": bot, "mode": loop_adapters.settings()["fix_mode"], "branch": name,
+    text += "\n" + cfg["prompts"]["steps_report"].strip()
+    job = {"id": "J1", "operator": bot, "mode": cfg["fix_mode"], "branch": name,
            "branch_rule": "fixed", "repository": project, "instructions": text, "purpose": "implement",
            "agent": harness_limits.bot_harness(coordinator.config, operator)}
-    plan_id = loop_adapters._start_plan(coordinator, project, text, job)
+    with coordinator._lock:   # held across both steps: the job cannot start before its resume file exists
+        plan_id = loop_adapters._start_plan(coordinator, project, text, job)
+        loop_adapters._hand_on(coordinator, plan_id, saved, cfg, notes="change_resume")
     context = {"repository": project, "branch": name, "source": source, "plan": plan_id,
-               "commits": {"start_sha": created["sha"]}, "change": {"change_request": change},
+               "commits": {"start_sha": start_sha}, "change": {"change_request": change},
                "routine": scenario.name if scenario else None}
     with coordinator._lock:
         if task_id:
             task = task_ledger.get(coordinator.db, task_id)
             task_ledger.set_context(coordinator.db, task_id, {**context, "queue": task["context"].get("queue")})
             task_ledger.change(coordinator.db, task_id, state="RUNNING", executor=operator.display_name,
-                               progress=f"{operator.display_name} is on it",
+                               blocker=None, progress=f"{operator.display_name} is on it",
                                next_action="Waiting for the change to be pushed", actor="Chief of Staff")
         else:
             task = task_ledger.create(
@@ -114,7 +170,7 @@ def start(coordinator: "Coordinator", project: str, change: str, *, branch: str 
                                progress=f"{operator.display_name} is on it", actor="Chief of Staff")
         coordinator.db.commit()
     return {"task": task["id"], "branch": name, "source": source, "bot": operator.display_name,
-            "plan": plan_id, "routine": context["routine"]}
+            "plan": plan_id, "routine": context["routine"], "carried": bool(saved)}
 
 
 def follow(coordinator: "Coordinator") -> int:
@@ -132,7 +188,8 @@ def follow(coordinator: "Coordinator") -> int:
             continue
         result = (coordinator.job_result(plan.jobs[0]) if plan and plan.jobs else None) or {}
         pushed = plan is not None and plan.state == "DONE" and result.get("end_sha") \
-            and result.get("end_sha") != (context.get("commits") or {}).get("start_sha")
+            and result.get("end_sha") != (context.get("commits") or {}).get("start_sha") \
+            and _on_remote(coordinator, task["project"], task["branch"], result["end_sha"])
         steps = loop_adapters.reported_steps(coordinator, plan.id) if plan else []
         text, enrolled = "", None
         if pushed and context.get("routine"):
@@ -159,6 +216,15 @@ def follow(coordinator: "Coordinator") -> int:
             coordinator.db.commit()
         closed += 1
     return closed
+
+
+def _on_remote(coordinator: "Coordinator", project: str, branch: str, sha: str) -> bool:
+    """The remote branch is at ``sha``: a job's last commit counts as pushed only then (22 Nov
+    2026: lane/L12's job ended on a local commit it kept unpushed, and the unchanged branch was
+    enrolled and blocked as "adds nothing")."""
+    repo = loop_git.local_checkout(coordinator.config, project)
+    loop_git.fetch(repo)
+    return loop_git.remote_sha(repo, branch) == sha
 
 
 # -- the queue: many changes given at once, started in turn ------------------------------------

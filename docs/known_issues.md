@@ -1454,7 +1454,7 @@ merged at 22:05); the reply was "I could not do that: run 36 is done, not waitin
 A card for a run that is no longer waiting should show as settled instead of offering its buttons
 (`web/chief_actions.py` answer actions, `conversation.resolve`).
 
-## OPEN (2026-11-22): no way to continue a blocked lane change with the owner's instruction
+## FIXED (2026-11-22): no way to continue a blocked lane change with the owner's instruction
 
 lane/L12-model-catalogue-scope: the change task kept its work local (two compatibility checks
 failed) and its run blocked at 23:13 ("adds nothing"). The owner authorized extending the fix; the
@@ -1462,3 +1462,11 @@ Chief had no action for "continue this lane change with this instruction" and us
 general plan outside the loop (against the lane rule "a lane request is a change task, never a
 general plan"). That plan again kept the work as a patch (P-20261121-097) and its review had nothing
 to review; the lane run is still blocked. `data/chief_prompts.toml` actions, `change_requests.start`.
+
+Fixed: the Chief's `continue_change` action (`change_requests.resume_change`) starts the lane's own
+change task again on its branch with the owner's instruction and the newest work saved there, at
+once; a push enters the routine as usual. The underlying cause is fixed too: a change job's last
+commit counts as pushed only when the remote branch is at it (`change_requests._on_remote`); L12's
+job had ended on a local commit, and the unchanged branch was enrolled. Test:
+`tests/test_work_order.py::TestChangeRequest`.
+

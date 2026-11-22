@@ -302,6 +302,13 @@ starts them by itself (`change_requests.queue` and `advance`):
   includes everything merged before it;
 - only while the routine is switched on: switch it off to stop new starts.
 
+A change counts as pushed only when its branch on the remote is at the Bot's last commit; a Bot
+that keeps its work local (for example because its checks fail) leaves the change stopped, and its
+work is saved. When a lane change stopped, tell the Chief of Staff how it should go on ("fix report
+compatibility on L12, keep the access restrictions"): the lane's own change starts again at once on
+its branch, with your instruction and the saved work, and keeps its track. A lane request never
+becomes a general plan.
+
 A branch already started by hand can be listed with its track; it keeps its task and holds the
 track. A change that fails, or whose run is blocked, keeps holding its track, so the later
 changes of that track wait until it is dealt with. A change that could not start (for example
