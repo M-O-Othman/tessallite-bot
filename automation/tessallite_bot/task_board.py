@@ -107,8 +107,10 @@ def _run_stages(coordinator: "Coordinator", run: dict[str, Any] | None, history:
 
 
 def _status(task: dict[str, Any] | None, run: dict[str, Any] | None, stages: dict[str, Any], position: int | None,
-            bot: str | None) -> tuple[str, str]:
-    """(state for the filters: planned, active, done or attention; one short line)."""
+            bot: str | None, reason: str = "") -> tuple[str, str]:
+    """(state for the filters: planned, active, done or attention; one short line).  ``reason`` is
+    why a stopped or waiting run stopped (its last step's error), so a row that needs the owner
+    says what it needs."""
     if task and task["state"] == "QUEUED":
         track = (task["context"].get("queue") or {}).get("track")
         return "planned", f"queued, #{position} in track {track}" if track and position else "queued"
@@ -121,8 +123,11 @@ def _status(task: dict[str, Any] | None, run: dict[str, Any] | None, stages: dic
     if run["state"] == "DONE":
         merged = stages["merge"].get("utc")
         return "done", f"merged {merged[11:16]} UTC" if merged else "done"
-    if run["state"] in ("BLOCKED", "PAUSED"):
-        return "attention", f"{'blocked' if run['state'] == 'BLOCKED' else 'waiting for you'} at {run['event'].replace('_', ' ')}"
+    if run["state"] == "BLOCKED":
+        return "attention", f"stopped at {run['event'].replace('_', ' ')}: {reason or 'no reason recorded'}; ask the Chief of Staff to retry it"
+    if run["state"] == "PAUSED":
+        return "attention", (f"waiting for your answer at {run['event'].replace('_', ' ')}"
+                             + (f": {reason}" if reason else "") + "; the question is in the conversation")
     if run["state"] == "QUEUED":
         return "active", "waiting for its review" if not stages["review"].get("count") else "waiting for its next step"
     for kind, line in (("review", "in review"), ("fix", f"{bot or 'a Bot'} is fixing")):
@@ -133,6 +138,12 @@ def _status(task: dict[str, Any] | None, run: dict[str, Any] | None, stages: dic
     if stages["merge"]["state"] == "running":
         return "active", "merging"
     return "active", run["event"].replace("_", " ")
+
+
+def _stop_reason(steps: list[dict[str, Any]]) -> str:
+    """Why the branch's last step stopped or waits, from its recorded evidence."""
+    evidence = steps[-1]["evidence"] if steps else {}
+    return str(evidence.get("error") or evidence.get("reason") or "")[:200]
 
 
 def rows(coordinator: "Coordinator", project: str | None = None) -> dict[str, Any]:
@@ -171,9 +182,14 @@ def rows(coordinator: "Coordinator", project: str | None = None) -> dict[str, An
         if task["state"] == "QUEUED" and track:
             queued_in.setdefault(track, []).append(task["id"])
 
+    # one row per branch: its newest change task speaks for it (an earlier task on the branch,
+    # finished or failed, is its history; owner, 22 Nov 2026: an old L12 row said "needs you")
+    newest = {(t["project"], t["branch"]): t for t in tasks}
     out, made = [], set()
     for task in tasks:
         key = (task["project"], task["branch"])
+        if newest[key] is not task:
+            continue
         made.add(key)
         run = latest.get(key)
         steps = [s for rid in all_runs.get(key, []) for s in history.get(rid, [])]
@@ -196,7 +212,8 @@ def rows(coordinator: "Coordinator", project: str | None = None) -> dict[str, An
         track = queue.get("track")
         position = queued_in.get(track, []).index(task["id"]) + 1 if task["id"] in queued_in.get(track, []) else None
         fixer = team_names.bot_name(config, (run or {}).get("context", {}).get("loop_bot") or "", gone) if run else None
-        tone, line = _status(task, run, stages, position, fixer if stages["fix"]["state"] == "running" else bot)
+        tone, line = _status(task, run, stages, position, fixer if stages["fix"]["state"] == "running" else bot,
+                             _stop_reason(steps))
         out.append({"branch": task["branch"], "project": task["project"], "title": task.get("instruction") or task["title"],
                     "track": track, "order": queue.get("order"), "routine": task["context"].get("routine"),
                     "state": tone, "status": line, "stages": {"make": make, **stages},
@@ -207,7 +224,7 @@ def rows(coordinator: "Coordinator", project: str | None = None) -> dict[str, An
         steps = [s for rid in all_runs.get(key, []) for s in history.get(rid, [])]
         stages = _run_stages(coordinator, run, steps, times)
         fixer = team_names.bot_name(config, run["context"].get("loop_bot") or "", gone) if run["context"].get("loop_bot") else None
-        tone, line = _status(None, run, stages, None, fixer)
+        tone, line = _status(None, run, stages, None, fixer, _stop_reason(steps))
         out.append({"branch": run["subject"], "project": run["project"], "title": "", "track": None, "order": None,
                     "routine": run["scenario"], "state": tone, "status": line,
                     "stages": {"make": _stage("none"), **stages}, "in_routine": True, "updated": run["updated_utc"]})

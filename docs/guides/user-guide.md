@@ -298,6 +298,11 @@ still counts as not done. The path, the commit author and the file's wording are
 `[branch_scope]` of `data/loop_prompts.toml`. Continuing a change on an existing branch adds
 no second scope file; your later instructions stay with the branch's task and review history.
 
+The task list shows one row per branch, from its newest task; an earlier task on the branch is
+its history. A row under **Needs you** says why the branch stopped (the step and its recorded reason)
+and what to do. A stopped branch whose change a Bot is continuing is shown as active, in the task list
+and the live panel ("<Bot> is continuing the change").
+
 **Many changes at once: the queue.** Give the Chief of Staff the whole list ("queue lanes L05 to
 L43 of the plan, by track"): it shows them as one card (**Queue**, **Discard**), each with its
 branch and track. After **Queue**, each change waits in the Tasks list as QUEUED and the loop

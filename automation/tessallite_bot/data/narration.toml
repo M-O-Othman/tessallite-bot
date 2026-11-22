@@ -109,6 +109,8 @@ text = "Loop off: {routines} switched off; running steps finish and nothing new 
 "RUNNING:chief_merge" = "{chief} is merging it into {integration}"
 "PAUSED:chief_merge" = "Waiting for your decision on a merge conflict"
 "BLOCKED" = "Stopped: {reason}. Ask {chief} to retry it."
+# a stopped or waiting branch whose change a Bot is continuing (a newer change task runs on it)
+"CHANGING" = "{maker} is continuing the change; it re-enters the loop when pushed"
 "PAUSED" = "Waiting for your decision"
 "DONE:chief_merge" = "Completed and merged into {integration}"
 "DONE" = "Completed"

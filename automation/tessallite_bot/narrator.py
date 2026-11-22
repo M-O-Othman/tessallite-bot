@@ -247,6 +247,11 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
     cleared: dict[str, str] = {}
     seen: set[tuple[str, str]] = set()
     board = []
+    # branches whose change a Bot is making now: a stopped run there is being dealt with
+    making = {(r["project"], r["branch"]): r["executor"] or _bot(coordinator, r["assignee"]) or words["bot_fallback"]
+              for r in coordinator.db.execute(
+                  "SELECT project, branch, executor, assignee FROM work_tasks WHERE source_key LIKE 'change:%' "
+                  "AND state IN ('RUNNING', 'ASSIGNED')").fetchall()}
     for run in runs:
         key = (run["scenario"], run["subject"])
         if key in seen:
@@ -277,7 +282,11 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
         # takes one branch at a time), not being worked on
         plan = coordinator.plan(context["loop_plan"]) if state == "RUNNING" and context.get("loop_plan") else None
         waiting = bool(plan and plan.jobs and all(j.state == "QUEUED" for j in plan.jobs))
-        if state == "QUEUED" and not switched_on[run["scenario"]]:
+        maker = making.get((run["project"], run["subject"])) if state in {"BLOCKED", "PAUSED"} else None
+        values["maker"] = maker or words["bot_fallback"]
+        if maker:
+            template = lines["CHANGING"]
+        elif state == "QUEUED" and not switched_on[run["scenario"]]:
             template = lines["paused_routine"]
         elif waiting:
             template = lines.get(f"WAITING:{adapter}") or lines["WAITING"]
@@ -293,7 +302,7 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
             "series": [item["counts"] for item in series.get(key, [])],
             "waiting": waiting,
             "merged": state == "DONE" and adapter == "chief_merge",
-            "tone": ("attention" if state in {"BLOCKED", "PAUSED"} else
+            "tone": ("active" if maker else "attention" if state in {"BLOCKED", "PAUSED"} else
                      "active" if state == "RUNNING" and not waiting else "done" if state == "DONE" else "waiting"),
         })
     return board

@@ -209,7 +209,7 @@ def create(db: sqlite3.Connection, *, title: str, project: str | None,
 
 
 def change(db: sqlite3.Connection, task_id: str, *, state: str | None = None,
-           owner: str | None = None, executor: str | None = None,
+           owner: str | None = None, executor: str | None = None, assignee: str | None = None,
            machine: str | None = None, progress: str | None = None,
            blocker: str | None = None, completion: str | None = None,
            outcome: str | None = None, next_action: str | None = None,
@@ -227,7 +227,7 @@ def change(db: sqlite3.Connection, task_id: str, *, state: str | None = None,
         raise ConfigError(f"task cannot change from {prior} to {desired}")
     fields: dict[str, Any] = {"state": desired}
     for key, value, limit in (
-        ("owner", owner, 100), ("executor", executor, 100),
+        ("owner", owner, 100), ("executor", executor, 100), ("assignee", assignee, 100),
         ("machine", machine, 100), ("progress", progress, 1500),
         ("blocker", blocker, 1500), ("completion", completion, 200),
         ("outcome", outcome, 150), ("next_action", next_action, 250),

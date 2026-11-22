@@ -190,7 +190,7 @@ def _launch(coordinator: "Coordinator", project: str, scenario: Any, name: str, 
             task = task_ledger.get(coordinator.db, task_id)
             task_ledger.set_context(coordinator.db, task_id, {**context, "queue": task["context"].get("queue")})
             task_ledger.change(coordinator.db, task_id, state="RUNNING", executor=operator.display_name,
-                               blocker=None, progress=f"{operator.display_name} is on it",
+                               assignee=bot, blocker=None, progress=f"{operator.display_name} is on it",
                                next_action="Waiting for the change to be pushed", actor="Chief of Staff")
         else:
             task = task_ledger.create(

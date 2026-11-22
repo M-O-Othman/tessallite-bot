@@ -18,9 +18,9 @@ class TestTaskBoard(LoopCase):
             "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
             "VALUES (?, ?, ?, ?, ?, '$next', ?)", (run_id, utc, event, tool, outcome, json.dumps(evidence)))
 
-    def change(self, branch: str, state: str, order: int, plan: str | None = None):
+    def change(self, branch: str, state: str, order: int, plan: str | None = None, key: str = "queue"):
         task = task_ledger.create(self.coordinator.db, title=f"Make {branch}", project="default", owner="Chief",
-                                  source_type="bot", source_key=f"change:queue:{branch}", branch=branch,
+                                  source_type="bot", source_key=f"change:{key}:{branch}", branch=branch,
                                   instruction=f"Make {branch}", assignee="ada",
                                   context={"plan": plan, "routine": "loop",
                                            "queue": {"track": "A", "order": order, "routine": "loop"}})
@@ -73,3 +73,31 @@ class TestTaskBoard(LoopCase):
         self.assertEqual((three["state"], three["stages"]["make"]["state"]), ("active", "running"))
         self.assertEqual(three["stages"]["make"]["since"], "2026-11-20T11:00:00+00:00")
         self.assertEqual(board["totals"], {"planned": 1, "active": 1, "done": 1, "attention": 0})
+
+    def test_a_stopped_lane_says_why_and_a_lane_being_continued_does_not_need_the_owner(self):
+        # 22 Nov 2026: an old L12 task row sat under "needs you" saying only "blocked at branch
+        # queued", while a newer task on the branch was already continuing the change
+        from tessallite_bot import narrator
+        db = self.coordinator.db
+        self.change("lane/twelve", "COMPLETED", 4, plan="P-1")
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "lane/twelve", sha="a" * 40)
+        self.step(run["id"], "2026-11-21T23:13:00+00:00", "queued", "review", "failed",
+                  error="commit 0a3561ae adds nothing relative to main")
+        db.execute("UPDATE scenario_runs SET state = 'BLOCKED' WHERE id = ?", (run["id"],))
+        db.commit()
+        rows = task_board.rows(self.coordinator, "default")["tasks"]
+        self.assertEqual([(r["state"], r["status"]) for r in rows], [(
+            "attention", "stopped at queued: commit 0a3561ae adds nothing relative to main; "
+                         "ask the Chief of Staff to retry it")])
+
+        self.change("lane/twelve", "RUNNING", 4, plan="P-2", key="P-2")   # the owner's continue
+        db.commit()
+        rows = task_board.rows(self.coordinator, "default")["tasks"]
+        self.assertEqual([(r["branch"], r["state"]) for r in rows], [("lane/twelve", "active")], "one row per branch")
+        runs = [dict(r) for r in db.execute("SELECT * FROM scenario_runs")]
+        for r in runs:
+            r["context"], r["adapter"] = {}, "gpt_bridge"
+        card = narrator.loop_board(self.coordinator, runs)[0]
+        self.assertEqual(card["tone"], "active")
+        self.assertIn("is continuing the change", card["line"])
+
