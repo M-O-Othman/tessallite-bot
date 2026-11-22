@@ -145,11 +145,23 @@ def card_posted(db: sqlite3.Connection, project: str | None, entry_id: int, text
     branch, run_id = work_of(db, text, decision)
     linked = decision.get("ledger")
     if isinstance(linked, int):
-        db.execute("UPDATE qa_ledger SET entry_id = ?, options_json = ? WHERE id = ?",
-                   (entry_id, json.dumps(labels), linked))
+        link_card(db, linked, entry_id, text, labels)
         return
     lid = ask(db, project, branch, run_id, CHIEF, text, options=labels)
     db.execute("UPDATE qa_ledger SET entry_id = ? WHERE id = ?", (entry_id, lid))
+
+
+def link_card(db: sqlite3.Connection, ledger_id: int, entry_id: int, text: str, labels: list[str]) -> None:
+    """A Bot's question sent to the owner: the entry shows the card the owner was asked, and the
+    Bot's own message becomes the first follow-up, before the Chief's reason for sending it on."""
+    row = db.execute("SELECT asked_by, asked_utc, question, thread_json FROM qa_ledger WHERE id = ?",
+                     (ledger_id,)).fetchone()
+    if row is None:
+        return
+    asker, asked, message, thread = tuple(row)
+    thread = [{"by": asker, "text": message, "utc": asked}] + json.loads(thread or "[]")
+    db.execute("UPDATE qa_ledger SET entry_id = ?, options_json = ?, question = ?, thread_json = ? WHERE id = ?",
+               (entry_id, json.dumps(labels), (text or "").strip()[:MAX_TEXT], json.dumps(thread), ledger_id))
 
 
 def _option_words(option: dict[str, Any]) -> str:
@@ -226,12 +238,12 @@ def digest(db: sqlite3.Connection, project: str | None, *, entries: int, questio
         where += " AND (project = ? OR project IS NULL)"
         params.append(project)
     lines = []
-    for row in db.execute(f"SELECT id, asked_utc, branch, state, answered_utc, question, answer, choice, asked_by "
+    for row in db.execute(f"SELECT id, asked_utc, branch, state, answered_utc, question, answer, choice, asked_by, entry_id "
                           f"FROM qa_ledger WHERE {where} ORDER BY asked_utc DESC, id DESC LIMIT ?",
                           (*params, entries)).fetchall():
-        lid, asked, branch, state, answered, question, words, choice, asker = tuple(row)
+        lid, asked, branch, state, answered, question, words, choice, asker, card = tuple(row)
         head = f"#{lid} ({(answered or asked or '')[:10]}, {branch or 'no task named'})"
-        q = _first_line(question, asked_by=asker)[:question_chars]
+        q = _first_line(question, asked_by=CHIEF if card else asker)[:question_chars]   # a card: its question
         if state == OPEN:
             lines.append(f"{head} WAITING for the owner: {q}")
         else:

@@ -69,7 +69,9 @@ class TestFixerQuestions(QuestionCase):
         (row,) = qa_ledger.rows(self.coordinator.db)
         self.assertEqual((row["asked_by"], row["entry_id"], row["options"], row["answered_by"], row["answer"]),
                          ("ada", card["id"], ["Widen the scope", "Keep the scope"], "owner", "Keep the scope"))
-        self.assertEqual([(t["by"], t["text"]) for t in row["thread"]], [("chief", "No rule covers it.")])
+        self.assertEqual(row["question"], card["text"])   # what the owner was asked
+        self.assertEqual([(t["by"], t["text"]) for t in row["thread"]],
+                         [("ada", QUESTION), ("chief", "No rule covers it.")])
 
     def test_the_owner_reads_a_plain_stand_alone_card_not_the_bots_notes(self):
         # owner 30 Oct: "plain stand alone question with so what and user impact"
