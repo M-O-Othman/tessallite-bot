@@ -13,7 +13,7 @@ import json
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, events, harness_limits, loop_adapters, loop_git, loop_parking, scenario_runs
+from . import conversation, events, harness_limits, loop_adapters, loop_git, loop_parking, qa_ledger, scenario_runs
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
 
@@ -179,7 +179,7 @@ def ask_owner(coordinator: "Coordinator", task: dict[str, Any], bot_name: str,
     if card:
         with coordinator._lock:
             conversation.append(coordinator.db, task["project"], "decision", render_card(task["branch"], card),
-                                decision={"options": [
+                                decision={"ledger": verdict.get("ledger"), "options": [
                 {"id": f"a{i}", "label": o["label"],
                  "action": {"type": "answer_fixer", "run_id": task["run_id"], "answer": o["answer"]}}
                 for i, o in enumerate(card["options"], 1)]})
@@ -196,7 +196,8 @@ def ask_owner(coordinator: "Coordinator", task: dict[str, Any], bot_name: str,
     text = (f"**{bot_name}** stopped on **{task['branch']}** before pushing and asks:\n\n"
             f"> {shown.replace(chr(10), chr(10) + '> ')}\n\n{why}\n\nWhich answer should it follow?")
     with coordinator._lock:
-        conversation.append(coordinator.db, task["project"], "decision", text, decision={"options": [
+        conversation.append(coordinator.db, task["project"], "decision", text, decision={
+            "ledger": verdict.get("ledger"), "options": [
             {"id": f"a{i}", "label": option[:200],
              "action": {"type": "answer_fixer", "run_id": task["run_id"], "answer": option}}
             for i, option in enumerate(options, 1)
@@ -219,6 +220,7 @@ def owner_answer(coordinator: "Coordinator", run_id: int, answer: str) -> dict[s
     with coordinator._lock:
         events.record(coordinator.db, "fixer_answered", repository=run["project"], branch=run["subject"],
                       scenario=run["scenario"], run_id=run_id, answer=answer, by="owner")
+        qa_ledger.answer_run(coordinator.db, run_id, qa_ledger.OWNER, answer)   # answered in words
         coordinator.db.commit()
     return queued
 
@@ -255,5 +257,6 @@ def decision_answer(coordinator: "Coordinator", run_id: int, answer: str, *, wai
         events.record(coordinator.db, "owner_case_answer", repository=run["project"], branch=run["subject"],
                       scenario=run["scenario"], run_id=run_id, answer=answer, waive=list(waive or []),
                       end=end, by="owner")
+        qa_ledger.answer_run(coordinator.db, run_id, qa_ledger.OWNER, answer)
         coordinator.db.commit()
     return done

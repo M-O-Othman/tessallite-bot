@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from .. import conversation, harness_defaults, loop_history, narrator, routines, team_names
+from .. import conversation, harness_defaults, loop_history, narrator, qa_ledger, routines, team_names
 from .. import operations
 from ..operations import running_model
 from ..config import ConfigError
@@ -67,6 +67,32 @@ def get_conversation(request: Request, project: str | None = None, after: int = 
         return {"entries": items, "answered": answered,
                 "archived_upto": conversation.archived_upto(coordinator.db, project or None),
                 "pending": chief_front.pending(coordinator, project or None)}
+
+
+@router.get("/questions")
+def get_questions(request: Request, project: str | None = None) -> dict[str, Any]:
+    """The question ledger (owner, 22 Nov 2026): every question a Bot or the Chief of Staff asked,
+    newest first, with who answered it, the answer and the option the owner chose."""
+    coordinator = _coordinator(request)
+    config = coordinator.config
+    with coordinator._lock:
+        rows = qa_ledger.rows(coordinator.db, project or None)
+        gone = team_names.retired(coordinator.db)
+
+    def who(value: str | None) -> str | None:
+        if value == qa_ledger.CHIEF:
+            return config.chief.display_name
+        if value == qa_ledger.OWNER:
+            return "You"
+        return team_names.bot_name(config, value, gone) if value and value != "bot" else ("A Bot" if value else None)
+
+    for row in rows:
+        row["asked_by"], row["answered_by"] = who(row["asked_by"]), who(row["answered_by"])
+        row["question"] = team_names.render(config, row["question"], gone)
+        row["answer"] = team_names.render(config, row["answer"] or "", gone)
+        for item in row["thread"]:
+            item["by"], item["text"] = who(item["by"]), team_names.render(config, item["text"], gone)
+    return {"questions": rows}
 
 
 def _instant(text: str | None) -> str | None:

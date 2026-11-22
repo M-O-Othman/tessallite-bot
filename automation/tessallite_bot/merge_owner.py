@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, events, loop_adapters, loop_questions, scenario_runs
+from . import conversation, events, loop_adapters, loop_questions, qa_ledger, scenario_runs
 
 if TYPE_CHECKING:
     from .coordinator import Coordinator
@@ -178,7 +178,15 @@ def reconcile(coordinator: "Coordinator", run_id: int, guidance: str = "") -> st
                                                 "merge_flag": None, "merge_accepted": None,
                                                 "merge_fix": flag.get("problem") or None,
                                                 "merge_guidance": guidance.strip()[:4000] or None})
+    _answered(coordinator, run_id, guidance.strip() or "Reconcile the files, keeping both intents.")
     return _texts()["reconciling"].format(branch=run["subject"], chief=coordinator.config.chief.display_name)
+
+
+def _answered(coordinator: "Coordinator", run_id: int, words: str) -> None:
+    """The owner's words for a waiting merge answer its open question in the ledger."""
+    with coordinator._lock:
+        if qa_ledger.answer_run(coordinator.db, run_id, qa_ledger.OWNER, words):
+            coordinator.db.commit()
 
 
 def change_pending(coordinator: "Coordinator", run_id: int) -> str:
@@ -202,6 +210,7 @@ def request_change(coordinator: "Coordinator", run_id: int, change: str) -> str:
         "merge_flag": None, "merge_accepted": None, "merge_fix": None,
         "merge_guidance": None},
         event=target, outcome=CHANGE_OUTCOME)
+    _answered(coordinator, run_id, change)
     return _texts()["change_sent"].format(branch=run["subject"])
 
 

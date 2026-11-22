@@ -926,6 +926,21 @@ answers with the card in front of it, and your message is marked "Reply to: <que
 Going to a card from the bell or the live panel puts the cursor in its reply box. When the
 server does not accept this browser's access token, a banner says so and links to **Access**.
 
+**Questions** (in the live panel, next to **All tasks**) opens the question ledger. It lists every
+question raised by a Bot or by the Chief of Staff, newest first. Each entry shows:
+- the task, who asked and when;
+- the question and its options, with the option you chose marked "Chosen";
+- the answer, who gave it (you or the Chief of Staff) and when;
+- any follow-up typed on the card and the Chief's replies.
+
+A Bot's question that the Chief of Staff answered from the project's documents is listed with
+that answer. A Bot's question sent to you also shows why the Chief sent it on. A question asked
+again is marked "Replaced by a newer question", with that question's number. An answer you gave
+in your own words, not with a button, is listed in those words. Filter by Waiting, Answered by
+you, Answered by the Chief of Staff or Replaced, or search the questions, answers and task names.
+A waiting question has **Go to its card**, so you can answer it there. The ledger starts with the
+cards and the Bots' questions recorded before it existed.
+
 Every save is checked by the same loader the coordinator uses. A rejected save changes nothing
 and shows the reason. A save that sends a setting its page does not list is refused (naming
 the setting) rather than reported as saved; edit such settings on **Advanced**. The project

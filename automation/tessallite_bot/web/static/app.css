@@ -1443,3 +1443,28 @@ body.is-embedded > .topbar { display: none; }
 .decision-reply input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .reply-about { font-size: 12px; opacity: .75; margin-bottom: 4px; }
 
+
+/* Question ledger: one entry per question and its answer (question-ledger.js) */
+.qa-ledger { width: min(920px, 96vw); }
+.qa-search { flex: 1 1 220px; min-width: 160px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--bg); color: var(--text); font: inherit; font-size: 12px; }
+.qa-list { max-height: 68vh; overflow: auto; }
+.qa-entry { border: 1px solid var(--border); border-left-width: 3px; border-radius: 6px; padding: 8px 10px;
+  margin-bottom: 8px; background: var(--surface); font-size: 13px; }
+.qa-open { border-left-color: var(--accent); }
+.qa-answered { border-left-color: var(--border); }
+.qa-replaced { opacity: .75; }
+.qa-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 6px; }
+.qa-num { font-size: 11px; color: var(--muted); }
+.qa-meta { font-size: 11px; color: var(--muted); }
+.qa-state { font-size: 11px; font-weight: 600; color: var(--text-2); margin-left: auto; }
+.qa-go { font-size: 11px; padding: 1px 8px; }
+.qa-clamp { max-height: 7.5em; overflow: hidden; }
+.qa-more { font-size: 11px; margin: 2px 0 4px; }
+.qa-label { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 8px 0 2px; }
+.qa-options { margin: 0; padding-left: 20px; }
+.qa-options li { margin: 1px 0; }
+.qa-chosen { font-weight: 600; }
+.qa-tag { font-size: 10px; font-weight: 600; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+.qa-thread { margin: 0; padding-left: 20px; }
+.qa-thread li { margin: 4px 0; }

@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from unittest import mock
 
-from tessallite_bot import conversation, harness_limits, issue_hub, loop_adapters, loop_questions, scenario_runs
+from tessallite_bot import conversation, harness_limits, issue_hub, loop_adapters, loop_questions, qa_ledger, scenario_runs
 from tessallite_bot.agents import AgentRun
 from tessallite_bot.loop_driver import LoopDriver
 from tessallite_bot.tests.test_loop import LoopCase
@@ -44,6 +44,9 @@ class TestFixerQuestions(QuestionCase):
         self.assertEqual(run["context"]["fixer_answer"]["answer"], "Push: the failures are on base.")
         self.assertEqual(run["context"]["resume_from"]["patch"], "/x/wip.patch")
         self.assertNotIn("attempts:fix", run["context"])          # an answered question is not a failure
+        (row,) = qa_ledger.rows(self.coordinator.db)               # the question ledger (22 Nov 2026)
+        self.assertEqual((row["asked_by"], row["branch"], row["question"], row["answered_by"], row["answer"]),
+                         ("ada", "demo", QUESTION, "chief", "Push: the failures are on base."))
 
     def test_an_unsure_answer_asks_the_owner_and_the_owners_choice_continues_the_run(self):
         run = self.answer({"answer": "Widen the scope", "confidence": "low", "change": "process",
@@ -62,6 +65,11 @@ class TestFixerQuestions(QuestionCase):
         self.assertEqual(run["state"], "QUEUED")
         self.assertEqual(run["context"]["fixer_answer"], {"question": QUESTION, "answer": "Keep the scope",
                                                           "by": "the owner"})
+        # one ledger entry: the Bot's question, why the Chief sent it on, the owner's answer
+        (row,) = qa_ledger.rows(self.coordinator.db)
+        self.assertEqual((row["asked_by"], row["entry_id"], row["options"], row["answered_by"], row["answer"]),
+                         ("ada", card["id"], ["Widen the scope", "Keep the scope"], "owner", "Keep the scope"))
+        self.assertEqual([(t["by"], t["text"]) for t in row["thread"]], [("chief", "No rule covers it.")])
 
     def test_the_owner_reads_a_plain_stand_alone_card_not_the_bots_notes(self):
         # owner 30 Oct: "plain stand alone question with so what and user impact"
@@ -125,6 +133,9 @@ class TestFixerQuestions(QuestionCase):
         run = scenario_runs.get(self.coordinator, self.task["run_id"])
         self.assertEqual((run["state"], run["context"]["fixer_answer"]["answer"]),
                          ("QUEUED", "Union the candidates up to the row limit."))
+        (row,) = qa_ledger.rows(self.coordinator.db)   # answered in words, without the card's buttons
+        self.assertEqual((row["state"], row["answered_by"], row["answer"], row["choice"]),
+                         ("answered", "owner", "Union the candidates up to the row limit.", None))
 
     def test_the_owner_and_the_chief_see_the_question_not_the_step_lines_after_it(self):
         from tessallite_bot.web import chief_front

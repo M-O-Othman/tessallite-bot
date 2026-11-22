@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import (change_requests, chief_merge, conversation, events, fleet, harness_limits, issue_hub, loop_adapters, loop_git,
                loop_parking,
-               loop_questions, merge_batch, merge_owner, roles, scenario_runs, service_state, task_ledger, team_names)
+               loop_questions, merge_batch, merge_owner, qa_ledger, roles, scenario_runs, service_state, task_ledger, team_names)
 from .models import ConfigError
 from .tool_registry import ADAPTER_OUTCOMES
 
@@ -553,6 +553,15 @@ class LoopDriver:
                               answer=verdict.get("answer", ""), confidence=verdict.get("confidence", ""),
                               change=verdict.get("change", ""), reason=verdict.get("reason", ""),
                               needs_owner=verdict["needs_owner"], options=verdict.get("options", []))
+                # the question ledger (owner, 22 Nov 2026): the Bot's question and who answers it
+                ledger = qa_ledger.ask(self.coordinator.db, task["project"], task["branch"], task["run_id"],
+                                       evidence.get("bot") or "bot", loop_questions.asked(question))
+                if verdict["needs_owner"]:
+                    qa_ledger.note(self.coordinator.db, ledger, qa_ledger.CHIEF,
+                                   verdict.get("reason") or "Sent to the owner.")
+                    verdict = {**verdict, "ledger": ledger}   # the card carries it (ask_owner)
+                else:
+                    qa_ledger.answer(self.coordinator.db, ledger, qa_ledger.CHIEF, verdict["answer"])
                 self.coordinator.db.commit()
             if not verdict["needs_owner"]:
                 facts["fixer_answer"] = {"question": question, "answer": verdict["answer"],

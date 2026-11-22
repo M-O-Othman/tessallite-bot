@@ -13,7 +13,7 @@ from unittest import mock
 
 from starlette.testclient import TestClient
 
-from tessallite_bot import conversation, events, harness_limits, narrator, routines, scenario_runs, team_names
+from tessallite_bot import conversation, events, harness_limits, narrator, qa_ledger, routines, scenario_runs, team_names
 from tessallite_bot.config import load_config
 from tessallite_bot.models import ConfigError
 from tessallite_bot.coordinator import Coordinator
@@ -638,6 +638,45 @@ class TestRoutineDesign(ConversationCase):
         self.assertIn("loop", [r["id"] for r in building["routines"]])
 
 
+class TestQuestionLedger(ConversationCase):
+    """Owner, 22 Nov 2026: a ledger of the questions the Bots and the Chief of Staff raised and how
+    the Chief of Staff or the owner answered them, with the option the owner chose."""
+
+    def test_the_option_the_owner_presses_is_recorded_with_its_instruction(self):
+        card = conversation.append(self.db, "default", "decision", "Merge L22 now?", decision={"options": [
+            {"id": "a", "label": "Merge now", "action": {"type": "none"}},
+            {"id": "b", "label": "Wait for the review", "action": {"type": "answer_decision", "run_id": 99,
+                                                                    "answer": "Hold the merge until the review."}}]})
+        self.db.commit()
+        with mock.patch.object(chief_front, "carry_out"):   # the routine run is not under test
+            chief_front.decide(self.coordinator, card, "b")
+        (row,) = qa_ledger.rows(self.db)
+        self.assertEqual((row["asked_by"], row["question"], row["options"]),
+                         ("chief", "Merge L22 now?", ["Merge now", "Wait for the review"]))
+        self.assertEqual((row["state"], row["answered_by"], row["choice"], row["answer"]),
+                         ("answered", "owner", "Wait for the review", "Hold the merge until the review."))
+
+    def test_the_page_reads_the_ledger_with_names_and_earlier_questions_are_filled_in_once(self):
+        conversation.append(self.db, "default", "decision", "[[chief]] asks: keep the scope?", decision={
+            "options": [{"id": "y", "label": "Keep it", "action": {"type": "none"}},
+                        {"id": "n", "label": "Widen it", "action": {"type": "none"}}]})
+        card = conversation.append(self.db, "default", "decision", "Second question", decision={
+            "options": [{"id": "y", "label": "Yes", "action": {"type": "none"}},
+                        {"id": "n", "label": "No", "action": {"type": "none"}}]})
+        conversation.resolve(self.db, card, "n")
+        self.db.execute("DELETE FROM qa_ledger")   # as before the ledger existed
+        self.assertEqual(qa_ledger.backfill(self.db), 2)
+        self.assertEqual(qa_ledger.backfill(self.db), 0, "only into an empty ledger")
+        self.db.commit()
+        body = TestClient(create_app(self.coordinator.config, self.coordinator)).get(
+            "/api/questions", params={"project": "default"}).json()
+        second, first = body["questions"]
+        chief = self.coordinator.config.chief.display_name
+        self.assertEqual((first["asked_by"], first["question"], first["state"]),
+                         (chief, f"{chief} asks: keep the scope?", "open"))
+        self.assertEqual((second["answered_by"], second["choice"]), ("You", "No"))
+
+
 class TestReplyOnACard(ConversationCase):
     """Owner, 22 Nov 2026: on a card with options A and B there was no way to ask a follow-up
     question, ask for clarification or give option C."""
@@ -665,6 +704,11 @@ class TestReplyOnACard(ConversationCase):
         self.assertEqual(reply["kind"], "chief")
         self.assertIsNone(conversation.get(self.db, card)["decision"]["resolved"], "still waiting for a choice")
         self.assertFalse(chief_front.pending(self.coordinator, "default"))
+        (row,) = qa_ledger.rows(self.db)   # the follow-up is on the question's ledger entry
+        self.assertEqual(row["state"], "open")
+        self.assertEqual([(t["by"], t["text"]) for t in row["thread"]],
+                         [("owner", "What does verify first cost us?"),
+                          ("chief", "Pushing now means the desktop checks run before the merge.")])
 
     def test_another_option_acted_on_closes_the_card_with_a_note(self):
         card = self.card()
@@ -672,6 +716,9 @@ class TestReplyOnACard(ConversationCase):
             chief_front.reply_to_card(self.coordinator, card, "Option C: push it to a test branch", background=False)
         resolved = conversation.get(self.db, card)["decision"]["resolved"]
         self.assertEqual((resolved["choice"], resolved["note"]), (None, "Your option: push to a test branch"))
+        (row,) = qa_ledger.rows(self.db)   # the owner's own words are the answer
+        self.assertEqual((row["answered_by"], row["answer"], row["choice"]),
+                         ("owner", "Option C: push it to a test branch", None))
 
     def test_a_newer_question_asked_in_reply_replaces_the_card(self):
         card = self.card()
@@ -683,6 +730,9 @@ class TestReplyOnACard(ConversationCase):
         newer = self.entries()[-1]
         self.assertEqual(newer["kind"], "decision")
         self.assertEqual(conversation.get(self.db, card)["decision"]["resolved"]["superseded_by"], newer["id"])
+        latest, first = qa_ledger.rows(self.db)
+        self.assertEqual((first["state"], latest["state"], latest["entry_id"]), ("replaced", "open", newer["id"]))
+        self.assertIn(f"question #{latest['id']}", first["answer"])
 
     def test_an_answered_card_takes_no_reply(self):
         card = self.card()

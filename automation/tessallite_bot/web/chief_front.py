@@ -41,7 +41,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import (chief_merge, config_watch, conversation, loop_questions, merge_owner, roles, routine_design,
+from .. import (chief_merge, config_watch, conversation, loop_questions, merge_owner, qa_ledger, roles, routine_design,
                routines, scenario_runs, settings_change, team_names)
 from ..config import ConfigError
 from ..loop_adapters import ProviderError, retry_at
@@ -303,6 +303,7 @@ def reply_to_card(coordinator: "Coordinator", entry_id: int, message: str, *, ba
             raise ValueError("I am still answering your last message; send this one when I reply")
         entry = conversation.append(coordinator.db, project, "owner", text,
                                     details={"reply_to": entry_id, "card": card["text"][:160]})
+        qa_ledger.card_thread(coordinator.db, entry_id, qa_ledger.OWNER, text)
         conversation.state_set(coordinator.db, _pending_key(project), datetime.now(timezone.utc).isoformat())
         coordinator.db.commit()
     options = [{"id": o.get("id"), "label": o.get("label"), "action": o.get("action")}
@@ -321,6 +322,12 @@ def _answer_card(coordinator: "Coordinator", project: str | None, card_id: int, 
                  framed: str, words: str) -> None:
     respond(coordinator, project, framed, source="card", words=words)
     with coordinator._lock:   # a newer question asked in reply replaces the card
+        reply = coordinator.db.execute(
+            "SELECT text FROM conversation_entries WHERE id > ? AND kind = 'chief' "
+            "AND (project IS ? OR project IS NULL) ORDER BY id LIMIT 1", (reply_id, project)).fetchone()
+        if reply:   # the Chief's answer goes on the question's ledger entry
+            qa_ledger.card_thread(coordinator.db, card_id, qa_ledger.CHIEF, reply["text"])
+            coordinator.db.commit()
         newer = coordinator.db.execute(
             "SELECT id FROM conversation_entries WHERE id > ? AND kind = 'decision' "
             "AND (project IS ? OR project IS NULL) ORDER BY id LIMIT 1", (reply_id, project)).fetchone()

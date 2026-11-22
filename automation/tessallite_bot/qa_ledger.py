@@ -1,0 +1,214 @@
+"""The question ledger (owner, 22 Nov 2026): every question a Bot or the Chief of Staff raised and
+how it was answered, by the Chief of Staff or the owner, with the option the owner chose.
+
+"I want the loop to keep a ledger of questions and answers raised from bots or chief of staff and
+answered by chief of staff or owner, including owner selection of option."  Rows are written where
+questions happen: a Bot's question in the loop (loop_driver), every decision card
+(conversation.append, resolve, close and the superseding of a card), and the owner's answers given
+in words through the Chief of Staff (loop_questions, merge_owner).  Only ``backfill`` reads older
+records, once, for the questions asked before the ledger existed.
+
+Who asked and who answered are stored as ids ("chief", "owner" or a Bot's operator id); the
+reader turns them into names.  The caller commits.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timezone
+from typing import Any
+
+__all__ = ["QA_SCHEMA", "CHIEF", "OWNER", "ask", "answer", "answer_run", "note", "card_posted", "card_resolved",
+           "card_closed", "card_thread", "rows", "backfill"]
+
+CHIEF, OWNER = "chief", "owner"
+OPEN, ANSWERED, REPLACED = "open", "answered", "replaced"
+
+QA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS qa_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project TEXT,
+    branch TEXT,
+    run_id INTEGER,
+    asked_utc TEXT NOT NULL,
+    asked_by TEXT NOT NULL,
+    question TEXT NOT NULL,
+    options_json TEXT NOT NULL DEFAULT '[]',
+    entry_id INTEGER UNIQUE,
+    state TEXT NOT NULL DEFAULT 'open',
+    answered_utc TEXT,
+    answered_by TEXT,
+    answer TEXT,
+    choice TEXT,
+    thread_json TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS qa_ledger_asked ON qa_ledger(asked_utc);
+"""
+
+MAX_TEXT = 8000
+
+
+def _utc() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def ask(db: sqlite3.Connection, project: str | None, branch: str | None, run_id: int | None,
+        asked_by: str, question: str, *, options: list[str] | None = None, utc: str | None = None) -> int:
+    """Record a question; returns its ledger id."""
+    cursor = db.execute(
+        "INSERT INTO qa_ledger (project, branch, run_id, asked_utc, asked_by, question, options_json) "
+        "VALUES (?,?,?,?,?,?,?)",
+        (project or None, branch or None, run_id, utc or _utc(), asked_by or CHIEF,
+         (question or "").strip()[:MAX_TEXT], json.dumps(list(options or []))))
+    return int(cursor.lastrowid)
+
+
+def answer(db: sqlite3.Connection, ledger_id: int, by: str, text: str, *, choice: str | None = None,
+           state: str = ANSWERED, utc: str | None = None) -> bool:
+    """Record the answer of a question still open; False when it was answered already."""
+    cursor = db.execute(
+        "UPDATE qa_ledger SET state = ?, answered_utc = ?, answered_by = ?, answer = ?, choice = ? "
+        "WHERE id = ? AND state = ?",
+        (state, utc or _utc(), by, (text or "").strip()[:MAX_TEXT], choice, ledger_id, OPEN))
+    return cursor.rowcount > 0
+
+
+def answer_run(db: sqlite3.Connection, run_id: int, by: str, text: str) -> bool:
+    """The answer to a routine run's newest open question, given in words rather than with one of
+    its card's buttons (the owner's words passed on by the Chief of Staff)."""
+    row = db.execute("SELECT id FROM qa_ledger WHERE run_id = ? AND state = ? ORDER BY id DESC LIMIT 1",
+                     (run_id, OPEN)).fetchone()
+    return bool(row) and answer(db, row[0], by, text)
+
+
+def note(db: sqlite3.Connection, ledger_id: int, by: str, text: str) -> None:
+    """A follow-up on a question: the owner's words typed on its card, the Chief of Staff's reply,
+    or why the Chief of Staff sent a Bot's question to the owner."""
+    row = db.execute("SELECT thread_json FROM qa_ledger WHERE id = ?", (ledger_id,)).fetchone()
+    if row is None:
+        return
+    thread = json.loads(row[0] or "[]")
+    thread.append({"by": by, "text": (text or "").strip()[:MAX_TEXT], "utc": _utc()})
+    db.execute("UPDATE qa_ledger SET thread_json = ? WHERE id = ?", (json.dumps(thread), ledger_id))
+
+
+def _by_card(db: sqlite3.Connection, entry_id: int) -> int | None:
+    row = db.execute("SELECT id FROM qa_ledger WHERE entry_id = ?", (entry_id,)).fetchone()
+    return row[0] if row else None
+
+
+def _about(decision: dict[str, Any]) -> tuple[str | None, int | None]:
+    """The branch and run a card's options act on, when they name one."""
+    for option in decision.get("options") or []:
+        action = option.get("action") or {}
+        branch, run_id = action.get("branch"), action.get("run_id")
+        if isinstance(branch, str) or isinstance(run_id, int):
+            return (branch if isinstance(branch, str) else None), (run_id if isinstance(run_id, int) else None)
+    return None, None
+
+
+def card_posted(db: sqlite3.Connection, project: str | None, entry_id: int, text: str,
+                decision: dict[str, Any]) -> None:
+    """A decision card: it carries a Bot's question already in the ledger ("ledger" in the
+    decision), or it is the Chief of Staff's own question."""
+    labels = [str(o.get("label") or "") for o in decision.get("options") or []]
+    branch, run_id = _about(decision)
+    if run_id is not None and branch is None:
+        try:
+            row = db.execute("SELECT subject FROM scenario_runs WHERE id = ?", (run_id,)).fetchone()
+        except sqlite3.OperationalError:   # a store without routine runs
+            row = None
+        branch = row[0] if row else None
+    linked = decision.get("ledger")
+    if isinstance(linked, int):
+        db.execute("UPDATE qa_ledger SET entry_id = ?, options_json = ? WHERE id = ?",
+                   (entry_id, json.dumps(labels), linked))
+        return
+    lid = ask(db, project, branch, run_id, CHIEF, text, options=labels)
+    db.execute("UPDATE qa_ledger SET entry_id = ? WHERE id = ?", (entry_id, lid))
+
+
+def _option_words(option: dict[str, Any]) -> str:
+    action = option.get("action") or {}
+    for key in ("answer", "text", "guidance", "change", "instruction"):
+        if isinstance(action.get(key), str) and action[key].strip():
+            return action[key]
+    return str(option.get("label") or "")
+
+
+def card_resolved(db: sqlite3.Connection, entry_id: int, option: dict[str, Any]) -> None:
+    """The owner pressed one of a card's options."""
+    lid = _by_card(db, entry_id)
+    if lid:
+        answer(db, lid, OWNER, _option_words(option), choice=str(option.get("label") or ""))
+
+
+def card_closed(db: sqlite3.Connection, entry_id: int, why: str, superseded_by: int | None = None) -> None:
+    """A card closed without its buttons: replaced by a newer card (whose row then carries the
+    answer), or answered in the owner's own words (the last words typed on it)."""
+    lid = _by_card(db, entry_id)
+    if not lid:
+        return
+    if superseded_by:
+        newer = _by_card(db, superseded_by)
+        answer(db, lid, CHIEF, why + (f" (question #{newer})" if newer else ""), state=REPLACED)
+        return
+    thread = json.loads(db.execute("SELECT thread_json FROM qa_ledger WHERE id = ?", (lid,)).fetchone()[0] or "[]")
+    words = next((t["text"] for t in reversed(thread) if t.get("by") == OWNER), "")
+    answer(db, lid, OWNER, words or why)
+
+
+def card_thread(db: sqlite3.Connection, entry_id: int, by: str, text: str) -> None:
+    """A follow-up typed on a card, or the Chief of Staff's reply to it."""
+    lid = _by_card(db, entry_id)
+    if lid:
+        note(db, lid, by, text)
+
+
+def rows(db: sqlite3.Connection, project: str | None = None, *, limit: int = 500) -> list[dict[str, Any]]:
+    """The ledger, newest question first; a project's own rows and those of no project."""
+    where, params = ("WHERE project = ? OR project IS NULL", [project]) if project else ("", [])
+    found = []
+    for row in db.execute(f"SELECT * FROM qa_ledger {where} ORDER BY asked_utc DESC, id DESC LIMIT ?",
+                          (*params, limit)).fetchall():
+        item = dict(zip(row.keys(), tuple(row))) if hasattr(row, "keys") else dict(row)
+        item["options"] = json.loads(item.pop("options_json") or "[]")
+        item["thread"] = json.loads(item.pop("thread_json") or "[]")
+        found.append(item)
+    return found
+
+
+def backfill(db: sqlite3.Connection) -> int:
+    """Fill an empty ledger from the records kept before it existed: decision cards and their
+    answers, and the Bots' questions the Chief of Staff answered.  Returns the rows written."""
+    if db.execute("SELECT COUNT(*) FROM qa_ledger").fetchone()[0]:
+        return 0
+    written = 0
+    for entry_id, utc, project, text, raw in db.execute(
+            "SELECT id, utc, project, text, decision_json FROM conversation_entries "
+            "WHERE kind = 'decision' AND decision_json IS NOT NULL ORDER BY id").fetchall():
+        decision = json.loads(raw or "{}")
+        labels = [str(o.get("label") or "") for o in decision.get("options") or []]
+        branch, run_id = _about(decision)
+        lid = ask(db, project, branch, run_id, CHIEF, text, options=labels, utc=utc)
+        db.execute("UPDATE qa_ledger SET entry_id = ? WHERE id = ?", (entry_id, lid))
+        resolved = decision.get("resolved") or {}
+        if resolved.get("choice"):
+            option = next((o for o in decision.get("options") or [] if o.get("id") == resolved["choice"]), {})
+            answer(db, lid, OWNER, _option_words(option), choice=str(option.get("label") or ""),
+                   utc=resolved.get("utc"))
+        elif resolved:
+            answer(db, lid, CHIEF if resolved.get("superseded_by") else OWNER, str(resolved.get("note") or ""),
+                   state=REPLACED if resolved.get("superseded_by") else ANSWERED, utc=resolved.get("utc"))
+        written += 1
+    for utc, project, branch, operator, detail in db.execute(
+            "SELECT utc, repository, branch, operator, detail_json FROM events WHERE kind = 'fixer_question' "
+            "ORDER BY id").fetchall():
+        detail = json.loads(detail or "{}")
+        if detail.get("needs_owner"):
+            continue   # its card is in the ledger above, with the owner's answer
+        lid = ask(db, project, branch, detail.get("run_id"), operator or "bot", str(detail.get("question") or ""),
+                  utc=utc)
+        answer(db, lid, CHIEF, str(detail.get("answer") or ""), utc=utc)
+        written += 1
+    return written

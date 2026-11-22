@@ -11,6 +11,7 @@ import { renderMarkdown } from './markdown.js';
 import { renderFleet } from './fleet-view.js';
 import { initPaneResize } from './pane-resize.js';
 import { openLoopFlow, updateLoopFlow } from './loop-flow.js';
+import { openQuestionLedger } from './question-ledger.js';
 
 const $ = (id) => document.getElementById(id);
 let latest = null;
@@ -388,6 +389,7 @@ $('loopClear').addEventListener('click',async()=>{
 });
 $('chiefEdit').addEventListener('click',()=>openEditor({chief:true,onSaved:edited}));
 $('tasksOpen').addEventListener('click',openTaskBoard);
+$('questionsOpen').addEventListener('click',openQuestionLedger);
 $('flowOpen').addEventListener('click',()=>openLoopFlow(latest||{}));
 $('botAdd').addEventListener('click',()=>openEditor({onSaved:edited}));
 // the live network, enlarged in a dialog; it follows the same refreshes while open

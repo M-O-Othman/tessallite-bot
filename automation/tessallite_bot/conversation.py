@@ -24,6 +24,8 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
+from . import qa_ledger
+
 __all__ = ["CONVERSATION_SCHEMA", "KINDS", "append", "archive", "archived_upto", "entries", "get", "resolve",
            "restore", "state_get", "state_set"]
 
@@ -44,7 +46,7 @@ CREATE TABLE IF NOT EXISTS conversation_state (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
-"""
+""" + qa_ledger.QA_SCHEMA   # every card is in the question ledger
 
 KINDS = ("owner", "chief", "event", "decision")
 
@@ -72,6 +74,7 @@ def append(db: sqlite3.Connection, project: str | None, kind: str, text: str, *,
     )
     entry_id = int(cursor.lastrowid)
     if kind == "decision":
+        qa_ledger.card_posted(db, project, entry_id, text, decision or {})
         _supersede(db, project, entry_id, decision or {})
     return entry_id
 
@@ -105,6 +108,7 @@ def _supersede(db: sqlite3.Connection, project: str | None, entry_id: int, decis
                                    "note": "Asked again below; answer the newer question"}
             db.execute("UPDATE conversation_entries SET decision_json = ? WHERE id = ?",
                        (json.dumps(earlier, sort_keys=True, default=str), row[0]))
+            qa_ledger.card_closed(db, row[0], earlier["resolved"]["note"], superseded_by=entry_id)
 
 
 def _row(row: sqlite3.Row) -> dict[str, Any]:
@@ -210,6 +214,7 @@ def resolve(db: sqlite3.Connection, entry_id: int, choice: str) -> dict[str, Any
     decision["resolved"] = {"choice": choice, "utc": _utc()}
     db.execute("UPDATE conversation_entries SET decision_json = ? WHERE id = ?",
                (json.dumps(decision, sort_keys=True, default=str), entry_id))
+    qa_ledger.card_resolved(db, entry_id, option)
     return option
 
 
@@ -224,6 +229,7 @@ def close(db: sqlite3.Connection, entry_id: int, note: str, superseded_by: int |
                             **({"superseded_by": superseded_by} if superseded_by else {})}
     db.execute("UPDATE conversation_entries SET decision_json = ? WHERE id = ?",
                (json.dumps(decision, sort_keys=True, default=str), entry_id))
+    qa_ledger.card_closed(db, entry_id, note, superseded_by)
     return True
 
 

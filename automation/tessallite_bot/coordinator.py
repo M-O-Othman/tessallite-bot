@@ -25,7 +25,7 @@ from typing import Any, Iterable
 
 import fcntl
 
-from . import config_watch, service_state, conversation, watch, events, fleet, issue_hub, notify, roles, routines, saved_plans, schedules, scenario_runs, task_ledger
+from . import config_watch, service_state, conversation, watch, events, fleet, issue_hub, notify, qa_ledger, roles, routines, saved_plans, schedules, scenario_runs, task_ledger
 from .agents import args_with_model
 from .branches import protected_set, protected_write_allowed, render_branch_name
 from .config import Config, ConfigError, MachineConfig
@@ -232,6 +232,7 @@ class Coordinator:
                 if column not in present:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         task_ledger.reconcile_jobs(self)  # idempotent backfill after migrations
+        qa_ledger.backfill(self.db)       # once: the questions asked before the ledger existed
         self.db.commit()
 
     def close(self) -> None:
