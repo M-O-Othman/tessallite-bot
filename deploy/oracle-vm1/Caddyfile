@@ -8,6 +8,12 @@ automation.tessallite.io {
 		reverse_proxy browser:3000
 	}
 	handle {
-		reverse_proxy 127.0.0.1:8123
+		# a restart of the bot (service drain --restart) leaves the port closed for a few
+		# seconds: wait for it instead of answering 502 (owner, 22 Nov 2026).  Only a refused
+		# connection is retried, so a request the bot received is never sent twice.
+		reverse_proxy 127.0.0.1:8123 {
+			lb_try_duration 30s
+			lb_try_interval 250ms
+		}
 	}
 }
