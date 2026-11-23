@@ -973,7 +973,9 @@ and shows the reason. A save that sends a setting its page does not list is refu
 the setting) rather than reported as saved; edit such settings on **Advanced**. The project
 page lists the project rules every fixer receives, the hosted copy reviewers read and how
 reviews reach the code. The previous file is backed up first. Comments outside the table you
-edit are kept. With `[paths] config_backup_mirror`, every backup and the settings in use are also
+edit are kept. `[paths] merge_work_dir` sets where merges into the integration branch are
+worked (empty: `<local_work_dir>/merges`); with it and the local machine's checkout under the
+test queue's shared root, a merge's full gate runs on the faster test machine. With `[paths] config_backup_mirror`, every backup and the settings in use are also
 copied to that folder (for example on the host of a container), so they survive the loss of the
 state folder.
 

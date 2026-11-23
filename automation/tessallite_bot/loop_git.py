@@ -287,7 +287,7 @@ def copy_branch(config: Config, project: str, source: str, target: str, *,
 def prune_merge_worktrees(config: Config) -> None:
     """Remove merge worktrees a crash left behind, on every local checkout."""
     import shutil
-    folder = config.paths.local_work_dir / "merges"
+    folder = config.paths.merges
     for project in config.repositories:
         try:
             repo = local_checkout(config, project)

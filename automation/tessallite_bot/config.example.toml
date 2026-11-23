@@ -18,6 +18,10 @@ state_root    = "~/.local/share/tessallite-bot"
 database      = "~/.local/share/tessallite-bot/state.sqlite3"
 plans_dir     = "~/.local/share/tessallite-bot/plans"
 local_work_dir = "~/.local/share/tessallite-bot/work"
+# merges into the integration branch; empty: <local_work_dir>/merges.  Put it (and the local
+# machine's checkout) under the test queue's shared root so a merge's tests can run on the
+# faster test machine.
+# merge_work_dir = "/shared/work/<machine>/merges"
 
 # --------------------------------------------------------------------------
 # [git] — the shared code authority

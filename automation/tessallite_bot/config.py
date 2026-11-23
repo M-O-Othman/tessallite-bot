@@ -205,6 +205,14 @@ class PathsConfig:
     # a second folder (on the host, outside the container) that keeps every settings backup
     # and the settings in use (config_store.mirror); None: backups stay in the state folder
     config_backup_mirror: Path | None = None
+    # where merges into the integration branch are worked; empty: <local_work_dir>/merges.  A
+    # folder under the test queue's shared root lets a merge's tests run on the faster test
+    # machine (22 Nov 2026: merges outside it ran their full gate on the Deploy fallback)
+    merge_work_dir: Path | None = None
+
+    @property
+    def merges(self) -> Path:
+        return self.merge_work_dir or self.local_work_dir / "merges"
 
 
 @dataclass(frozen=True)
@@ -593,6 +601,7 @@ def _parse_paths(raw: dict[str, Any]) -> PathsConfig:
         plans_dir=_expand(_str(raw, "plans_dir", "paths", str(state_root / "plans"))),
         local_work_dir=_expand(_str(raw, "local_work_dir", "paths", str(state_root / "work"))),
         config_backup_mirror=_expand(mirror) if (mirror := _str(raw, "config_backup_mirror", "paths", "")) else None,
+        merge_work_dir=_expand(merges) if (merges := _str(raw, "merge_work_dir", "paths", "")) else None,
     )
 
 

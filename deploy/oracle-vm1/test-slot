@@ -104,7 +104,9 @@ prune_cleo() {
   (
     exec 5>"$QDIR/cleo/prune.lock"
     flock 5   # alone: never while a copy is in progress
-    for parent in "$SHARED/work" "$SHARED"/work/*/worktrees/bots/* "$SHARED"/work/*/worktrees/bots/*/scratch; do
+    # merges: the Chief of Staff's merge worktrees (paths.merge_work_dir, one folder per merge)
+    for parent in "$SHARED/work" "$SHARED"/work/*/worktrees/bots/* "$SHARED"/work/*/worktrees/bots/*/scratch \
+                  "$SHARED"/work/*/merges; do
       [ -d "$parent" ] || continue
       timeout 120 rsync -d --delete --existing --ignore-existing --blocking-io -e "$RSH" \
         "$parent/" "$CLEO_SYNC:$parent/" >/dev/null 2>&1 || true

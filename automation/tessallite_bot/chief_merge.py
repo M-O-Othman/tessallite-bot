@@ -76,7 +76,7 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
     saved = task["context"].get("merge_saved") or {}
     accepted = task["context"].get("merge_accepted") or {}
     repo = loop_git.local_checkout(config, task["project"])
-    work = config.paths.local_work_dir / "merges" / f"{task['run_id']}-{uuid.uuid4().hex[:8]}"
+    work = config.paths.merges / f"{task['run_id']}-{uuid.uuid4().hex[:8]}"
     merge = None
     try:
         merge = loop_git.open_merge(config, task["project"], repo, work, source_branch=task["branch"],

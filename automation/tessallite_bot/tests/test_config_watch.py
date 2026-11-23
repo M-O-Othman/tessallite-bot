@@ -95,6 +95,16 @@ class TestBackupMirror(unittest.TestCase):
         self.assertIn("timeout_seconds = 33", current.read_text())
         self.assertEqual(current.stat().st_mode & 0o777, 0o600)
 
+    def test_merges_are_worked_in_the_merge_folder_when_one_is_set(self):
+        # 22 Nov 2026: merges under the state folder ran their full gate on the slower Deploy
+        # machine, because the test queue copies only folders under its shared root to cleo
+        paths = self.coordinator.config.paths
+        self.assertEqual(paths.merges, paths.local_work_dir / "merges")
+        folder = self.tmp / "shared" / "work" / "Elkabeer" / "merges"
+        self._edit("[paths]\n", f'[paths]\nmerge_work_dir = "{folder}"\n')
+        self.assertEqual(config_watch.refresh(self.coordinator), "reloaded")
+        self.assertEqual(self.coordinator.config.paths.merges, folder)
+
     def test_without_a_second_folder_nothing_is_copied(self):
         self.assertIsNone(self.coordinator.config.paths.config_backup_mirror)
         self.assertIsNone(config_store.mirror(self.coordinator.config))

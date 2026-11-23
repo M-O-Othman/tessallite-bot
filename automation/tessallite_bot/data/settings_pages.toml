@@ -472,6 +472,7 @@ intro = "Plan validation, worker safeguards, the chat page, the web server and t
     { key = "database", type = "text", label = "Database file" },
     { key = "plans_dir", type = "text", label = "Plans folder" },
     { key = "local_work_dir", type = "text", label = "Work folder" },
+    { key = "merge_work_dir", type = "text", label = "Merge folder", help = "Where the Chief of Staff works merges into the integration branch. A folder under the test queue's shared root (with this machine's checkout there too) lets a merge's tests run on the faster test machine. Empty: the merges folder inside the work folder." },
     { key = "config_backup_mirror", type = "text", label = "Second copy of settings backups", help = "A folder outside this machine's state (for example on the host of a container): every settings backup and the settings in use are copied there. Empty: backups stay in the state folder only." },
   ]
 

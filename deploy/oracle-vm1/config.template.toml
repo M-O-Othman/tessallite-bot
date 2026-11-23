@@ -6,6 +6,8 @@
 # (TESSALLITE_BOT_WEB_TOKEN); Git and harness sign-ins stay in each container.
 #
 # Layout: Elkabeer           /root/work/checkouts/<repository>      the bot's clones
+#                            /shared/work/Elkabeer/checkouts/tessallite-workspace and
+#                            /shared/work/Elkabeer/merges           the product's clone and merges
 #                            /root/work/worktrees                   one worktree per job
 #         team container <N> /shared/work/<N>/checkouts/<repository>, /shared/work/<N>/worktrees
 #                            (under /shared so the Deploy container's Docker sees them)
@@ -16,6 +18,9 @@ state_root     = "/root/.local/share/tessallite-bot"
 database       = "/root/.local/share/tessallite-bot/state.sqlite3"
 plans_dir      = "/root/.local/share/tessallite-bot/plans"
 local_work_dir = "/root/.local/share/tessallite-bot/work"
+# merges and the tessallite checkout are under /shared, so the merge's full gate runs on cleo
+# (test-slot copies only folders under /shared there; 22 Nov 2026)
+merge_work_dir = "/shared/work/Elkabeer/merges"
 # every settings backup, and the settings in use, also on the VM: /opt/agents/elkabeer-config
 config_backup_mirror = "/root/config-host"
 
@@ -246,7 +251,7 @@ max_jobs = 1
 
 [machines.elkabeer.checkouts]
 sample = "/root/work/checkouts/File-Commander"
-tessallite = "/root/work/checkouts/tessallite-workspace"
+tessallite = "/shared/work/Elkabeer/checkouts/tessallite-workspace"
 tessallite_bot = "/root/work/checkouts/tessallite-bot"
 
 [machines.faza3]

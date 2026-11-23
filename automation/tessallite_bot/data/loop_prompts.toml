@@ -833,9 +833,14 @@ Change nothing else.  Run the focused tests of every file you changed (read {gov
 for how this project runs its tests); they must pass, except a failure that also happens on
 {target} without the merge.  Prove each such failure by running the same test on the {target}
 commit you merge into and comparing the failing test and its error; keep it in the issue
-tracker; do not fix it in the merge.  Report "passed": true when no failure is caused by the
-merge, and name the proven older failures in the summary (owner, 30 Oct: merges were repeated
-to repair failures the merge had already proved were older).
+tracker; do not fix it in the merge.  Do not prove again what is already proven (owner, 22 Nov
+2026: each merge spent most of its hour re-running the same three older failures): when the
+issue tracker already holds that proof for the same test with the same error on an earlier
+{target} commit, and the merge changes no file that test or the code it tests depends on, cite
+that issue and its proof instead of running the test again on {target}; run it again only
+when the merge changes something it depends on.  Report "passed": true when no failure is
+caused by the merge, and name the proven older failures in the summary (owner, 30 Oct: merges
+were repeated to repair failures the merge had already proved were older).
 Before you report, assess the kind of work {branch} did: its goal, its review and the files it
 changed.  When it can affect other areas (a shared contract or schema, security, persistence or
 migrations, a core engine, more than one service), run the project's full gate on the merged
