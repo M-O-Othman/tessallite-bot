@@ -200,6 +200,19 @@ fix_records = """
 Issue Hub records for the findings in the report (already registered; update these records
 with your fix and evidence, and do not register these findings again):
 {records}
+
+{status_rule}
+"""
+# Added to every fix prompt with a tracker: how a fixer marks what it fixed, so the merge closes it
+# (owner, 22 Nov 2026; on 23 Nov 55 merged lanes had left every record open, because fixers only
+# appended notes and the merge closes records marked pending verification).  {pending}
+fix_status_rule = """
+When the fix of a record is committed and its evidence holds, set that record's status to
+{pending} in the same update ("--set status={pending}").  Do the same for this branch's own
+open records that its task was opened for (the records its goal names, tagged with this
+branch) once your work or the branch's earlier work fixes them.  The loop closes these records
+when the branch merges and the merge gate passes: never set them CLOSED yourself.  Leave
+records that are not yet fixed, or that are outside this branch's work, open.
 """
 # Other open records near the fix: this branch's, and other branches' in the folders its findings
 # touch (owner: fixers attend to issues in the proximity of their work, before or after a merge).
@@ -209,10 +222,15 @@ open_records_scan = 500
 fix_nearby = """
 Other open tracker records near your work (earlier reviews of this branch, and branches already
 merged).  Address those within your task the way you would an issue you find while working, and
-update their records with the fix and evidence; leave the others as they are:
+update their records with the fix and evidence (marked as above when fixed); leave the others
+as they are:
 {records}
 """
-fix_no_records = "None of the findings has a tracker record yet; register them as the project's rules require."
+fix_no_records = """
+None of the findings has a tracker record yet; register them as the project's rules require.
+
+{status_rule}
+"""
 # The integration branch's fixer: every carried record must be fixed and closed before the
 # integration branch is trusted.  Placeholder {records}, one "- Bug-N [SEVERITY] file:line: title (from branch)" a line.
 fix_carried = """

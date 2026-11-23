@@ -136,10 +136,15 @@ class TestRegistration(HubCase):
 
 
 class TestFixerAndSync(HubCase):
-    def test_the_fixer_is_given_the_record_ids(self):
+    def test_the_fixer_is_given_the_record_ids_and_marks_what_it_fixed(self):
+        # owner, 22 Nov 2026: a merge closes only records marked pending verification, so the
+        # fixer must be told to mark them, with or without the review's records
         task = {"project": "default", "branch": "task-a", "context": {"hub_records": {"F2": "Bug-9", "F10": "Bug-12"}}}
         note = loop_adapters._records_note(self.coordinator, task)
         self.assertIn("- F2: Bug-9\n- F10: Bug-12", note)
+        self.assertIn("--set status=FIXED-PENDING-VERIFICATION", note)
+        bare = loop_adapters._records_note(self.coordinator, {**task, "context": {}})
+        self.assertIn("--set status=FIXED-PENDING-VERIFICATION", bare)
 
     def test_sync_registers_the_reports_of_open_runs(self):
         run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha=SHA)

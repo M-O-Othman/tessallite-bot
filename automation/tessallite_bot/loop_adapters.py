@@ -316,11 +316,12 @@ def _records_note(coordinator: "Coordinator", task: dict[str, Any]) -> str:
         return ""
     cfg = settings()["issue_hub"]
     records = task["context"].get("hub_records") or {}
+    status_rule = cfg["fix_status_rule"].strip().format(pending=cfg["pending_status"])
     if not records:
-        note = cfg["fix_no_records"].strip()
+        note = cfg["fix_no_records"].strip().format(status_rule=status_rule)
     else:
         lines = "\n".join(f"- {number}: {issue}" for number, issue in sorted(records.items(), key=lambda r: int(r[0][1:])))
-        note = cfg["fix_records"].strip().format(records=lines)
+        note = cfg["fix_records"].strip().format(records=lines, status_rule=status_rule)
     report_path = task["context"].get("report_path")
     report = Path(report_path).read_text(encoding="utf-8", errors="replace") if report_path and Path(report_path).is_file() else ""
     carried = [r for r in carried_records(coordinator, task) or [] if r["issue_id"] not in set(records.values())]
