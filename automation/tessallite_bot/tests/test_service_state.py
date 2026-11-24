@@ -94,6 +94,19 @@ class TestDrain(ServiceCase):
         service_state.record_running(self.config)
         self.assertEqual(service_state.drain_mode(self.config), "pause")
 
+    def test_a_resume_never_cancels_a_restart_waiting_to_happen(self):
+        service_state.apply(self.coordinator, "drain", "restart", by="deployment")
+        self.assertFalse(service_state.apply(self.coordinator, "resume", None, by="owner"))
+        self.assertEqual(service_state.drain_mode(self.config), "restart")
+        # asked during a pause: the resume ends the pause, the restart still loads the new code
+        service_state.apply(self.coordinator, "drain", "pause", by="owner")
+        service_state.apply(self.coordinator, "drain", "restart", by="deployment")
+        self.assertTrue(service_state.apply(self.coordinator, "resume", None, by="owner"))
+        self.assertEqual(service_state.drain_request(self.config)["mode"], "restart")
+        self.assertIsNone(service_state.drain_request(self.config)["then"])
+        service_state.record_running(self.config)
+        self.assertIsNone(service_state.drain_mode(self.config), "after the restart the service works normally")
+
     def test_an_unknown_mode_is_refused(self):
         with self.assertRaises(ValueError):
             service_state.apply(self.coordinator, "drain", "kill", by="test")
@@ -113,6 +126,13 @@ class TestDrain(ServiceCase):
         button = card["decision"]["options"][0]["action"]
         chief_actions.carry_out(self.coordinator, None, button)
         self.assertEqual(service_state.drain_mode(self.config), "restart")
+        # resume ends a pause only: the restart the owner asked for still happens (owner, 24 Nov 2026)
+        chief_actions.apply(self.coordinator, None, [{"type": "resume_work"}], "")
+        self.assertEqual(service_state.drain_mode(self.config), "restart")
+        chief_actions.apply(self.coordinator, None, [{"type": "pause_work"}], "")
+        chief_actions.carry_out(self.coordinator, None,
+                                conversation.entries(self.coordinator.db, None)[-1]["decision"]["options"][0]["action"])
+        self.assertEqual(service_state.drain_mode(self.config), "pause")
         chief_actions.apply(self.coordinator, None, [{"type": "resume_work"}], "")
         self.assertIsNone(service_state.drain_mode(self.config))
 
@@ -179,7 +199,7 @@ class TestLoopWhileARestartWaits(LoopCase):
                 unittest.mock.patch.object(loop_driver.LoopDriver, "_merge_allowed", lambda _self, task: True):
             loop.tick()
         if mode:
-            service_state.apply(self.coordinator, "resume", None, by="test")
+            service_state.resume(self.coordinator.config)   # clear the request for the next case
         return sorted(launched)
 
     def test_reviews_start_while_a_restart_waits_merges_wait_and_a_pause_holds_both(self):

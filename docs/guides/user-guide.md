@@ -51,7 +51,9 @@ gate while a restart waited).
 ```
 
 A restart asked while the service is paused (for example by `setup.sh` after new code) restarts
-it and leaves it paused until `service resume`.
+it and leaves it paused until `service resume`. Resume ends only a pause: a restart waiting to
+happen always goes ahead, so code already checked out is never left unloaded (owner, 24 Nov
+2026). Resumed during such a pause, the service restarts and then works normally.
 
 When every routine of the project is switched off, the top bar shows **Loop off** (its tooltip
 names the routines, since when and who switched them off); it goes when one is switched on. A

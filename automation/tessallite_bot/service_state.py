@@ -93,6 +93,22 @@ def resume(config: "Config") -> bool:
     return True
 
 
+def lift_pause(config: "Config") -> bool:
+    """The owner's resume: end a pause; True when there was one.  A restart waiting to happen is
+    kept, so the code already checked out still loads (owner, 24 Nov 2026: the restart wins); a
+    restart asked during a pause only loses the pause it would have returned to.  Resume used to
+    delete the request whatever it held, so a resume while a restart waited cancelled it and the
+    service went on with the old code."""
+    data = _read(_drain_file(config)) or {}
+    if data.get("mode") == "restart":
+        if data.get("then") != "pause":
+            return False
+        data.pop("then")
+        _write(_drain_file(config), data)
+        return True
+    return resume(config)
+
+
 def drain_request(config: "Config") -> dict[str, Any] | None:
     """The drain or pause in force, {"mode", "since", "by", "then"}, or None."""
     data = _read(_drain_file(config)) or {}
@@ -167,7 +183,7 @@ def apply(coordinator: "Coordinator", action: str, mode: str | None, by: str) ->
         request(coordinator.config, mode or "", by=by)
         kind, detail = "service_drain", {"mode": mode, "by": by}
     elif action == "resume":
-        if not resume(coordinator.config):
+        if not lift_pause(coordinator.config):
             return False
         kind, detail = "service_resumed", {"by": by}
     else:

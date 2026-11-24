@@ -304,5 +304,5 @@ button_restart = "Restart when idle"
 done_pause = "Paused: nothing new starts, and the running work finishes. Say resume when the team should carry on."
 done_restart = "Nothing new starts now. The service restarts as soon as the running work has finished, and carries on where it was."
 resumed = "Resumed: the team takes on new work again."
-not_paused = "The team was not paused; it is working normally."
+not_paused = "The team was not paused, so there is nothing to resume. A restart already asked for still happens."
 

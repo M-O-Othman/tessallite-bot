@@ -1515,15 +1515,15 @@ test-container and deferred-checks rules (a fixer cannot reach another machine's
 as real Excel). Guard: `test_loop.py::test_a_step_that_succeeds_has_all_its_attempts_and_questions_the_next_time`,
 `test_loop_questions.py::test_the_chief_knows_the_attempt_and_past_the_limit_the_owner_decides`.
 
-## OPEN (owner decision): "Resume work" cancels a restart waiting to happen
+## FIXED (2026-11-24): "Resume work" cancelled a restart waiting to happen
 
-`service_state.apply("resume")` deletes the drain request whatever it holds, so a resume while a
-restart waits (for example after `setup.sh` or `drain --restart` loaded new code) cancels the
-restart and the service keeps the old code. Two tests assert this as intended
-(`test_service_state.py::test_the_chief_asks_before_pausing_and_resumes_at_once` and the
-`started()` helper of `TestLoopWhileARestartWaits`): Resume is also the only way to call a restart
-off. Changing it changes what the owner's Resume button does, so it waits for the owner: keep it,
-or make Resume end only a pause and add a separate way to cancel a restart.
+`service_state.apply("resume")` deleted the drain request whatever it held, so a resume while a
+restart waited (after `setup.sh` or `drain --restart` loaded new code) cancelled the restart and
+the service kept the old code. Owner decision (24 Nov 2026): the restart wins. Resume now ends only
+a pause (`service_state.lift_pause`); a restart asked during a pause keeps its restart and loses
+only the pause it would return to. No separate control calls a restart off. Guard:
+`test_service_state.py::test_a_resume_never_cancels_a_restart_waiting_to_happen` and the updated
+`test_the_chief_asks_before_pausing_and_resumes_at_once`.
 
 ## FIXED (2026-11-24): the Chief of Staff read rules eight days older than the loop's
 

@@ -342,7 +342,7 @@ def _service(coordinator: Coordinator, args: argparse.Namespace) -> int:
                  if mode == "restart" else "nothing new starts; running work finishes; resume to work again"))
     elif args.action == "resume":
         done = service_state.apply(coordinator, "resume", None, by="command line")
-        print("resumed: new work starts again" if done else "the service was not drained or paused")
+        print("resumed: new work starts again" if done else "the service was not paused (a restart waiting to happen is kept)")
     state = service_state.status(coordinator)
     print(f"drain: {state['drain'] or 'none'}; running code {state['running_sha'][:12] or 'unknown'}, "
           f"checkout {state['checkout_sha'][:12] or 'unknown'}{' (new code waiting)' if state['new_code'] else ''}; "
