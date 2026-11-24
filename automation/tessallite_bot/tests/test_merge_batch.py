@@ -199,6 +199,30 @@ class TestBatchBranchGit(LoopCase):
         with self.assertRaises(loop_git.BranchMoved):
             chief_merge._fast_forward(str(self.repo), BATCH, "e" * 40, "loop-integration")
 
+    def test_a_lane_updated_from_the_integration_branch_brings_only_its_own_changes_to_the_batch(self):
+        """24 Nov 2026: L96 was updated from integration-work after the batch was cut; its merge
+        into the batch counted integration-work's own rules edit as the lane's and asked the owner."""
+        _git("checkout", "-b", "integ", "origin/loop-integration", cwd=self.repo)
+        (self.repo / "rules.md").write_text("an approved rules edit on the integration branch\n")
+        _git("add", ".", cwd=self.repo)
+        _git("commit", "-m", "integration fix", cwd=self.repo)
+        _git("push", "origin", "integ:loop-integration", cwd=self.repo)
+        _git("checkout", "-b", "task-two", cwd=self.repo)   # the lane, updated from the integration branch
+        (self.repo / "c.txt").write_text("the lane's own work\n")
+        _git("add", ".", cwd=self.repo)
+        _git("commit", "-m", "lane", cwd=self.repo)
+        _git("push", "origin", "task-two", cwd=self.repo)
+        lane = _git("rev-parse", "HEAD", cwd=self.repo)
+        work = self.tmp / "wt"
+        merge = loop_git.open_merge(self.coordinator.config, "default", str(self.repo), work,
+                                    source_branch="task-two", source_sha=lane, target=BATCH,
+                                    start_from="loop-integration")
+        try:
+            self.assertEqual(merge.changed, ("c.txt",))
+            self.assertEqual((merge.conflicted, merge.overlap), ([], []))
+        finally:
+            loop_git.close_merge(str(self.repo), merge, work)
+
 
 class DeepWork(BatchWork):
     """The first attended merge of each branch finds a deep conflict in app/models.py."""

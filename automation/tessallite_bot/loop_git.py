@@ -177,7 +177,8 @@ def open_merge(config: Config, project: str, repo: str, work_dir: Path,
     """Start merging exactly ``source_sha`` into ``target`` in ``work_dir``, without committing.
 
     ``target`` is created from ``start_from`` (a branch) when it does not exist yet, or from the
-    project's base branch without one.  The
+    project's base branch without one.  With ``start_from``, ``changed`` lists only the source's
+    own changes beyond ``start_from``.  The
     source branch must still point at ``source_sha``, the state the run last recorded: a push
     since then (another lane) would bring in work the run has not seen.  ``close_merge`` must
     follow, whatever happens.
@@ -207,8 +208,15 @@ def open_merge(config: Config, project: str, repo: str, work_dir: Path,
     _git(str(work_dir), "merge", "--no-ff", "--no-commit", source_sha)
     opened.conflicted = _names(_git(str(work_dir), "diff", "--name-only", "--diff-filter=U")[1])
     base = _must(str(work_dir), "merge-base", start, source_sha)
+    # Into a batch branch (``start_from`` is the integration branch): what the source carries from
+    # the integration branch is not its own change; it is in the integration branch already.  A
+    # lane updated from the integration branch after the batch was cut would otherwise count the
+    # integration fixes (an owner document among them) as its own (24 Nov 2026, L96).
+    own = base
+    if start_from and (integration := remote_sha(repo, start_from)):
+        own = _must(str(work_dir), "merge-base", integration, source_sha)
+    opened.changed = tuple(_names(_must(str(work_dir), "diff", "--name-only", f"{own}..{source_sha}")))
     both = set(_names(_must(str(work_dir), "diff", "--name-only", f"{base}..{start}")))
-    opened.changed = tuple(_names(_must(str(work_dir), "diff", "--name-only", f"{base}..{source_sha}")))
     opened.overlap = sorted(both & set(opened.changed) - set(opened.conflicted))
     return opened
 

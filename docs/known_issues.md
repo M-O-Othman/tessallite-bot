@@ -1,3 +1,16 @@
+## FIXED (2026-11-24): a lane merging into the batch branch was charged with the integration branch's own changes
+
+- The batch branch is cut from the integration branch and not refreshed. L96 was updated from
+  integration-work after the cut; its merge into `integration-work-batch` listed integration-work's
+  own approved rules-of-engagement edit (#96, #99) as L96's change, and the owner-document check
+  asked the owner a false question (run 95, 06:23).
+- Root cause: `loop_git.open_merge` measured the source's changes from its merge base with the
+  target (the batch), which is the integration branch as it was at the cut.
+- Fix: with `start_from` (a merge into the batch branch), the source's own changes are measured
+  from its merge base with the integration branch. Guard: `test_merge_batch.py::
+  test_a_lane_updated_from_the_integration_branch_brings_only_its_own_changes_to_the_batch`
+  (fails without the fix with `('c.txt', 'rules.md')`).
+
 ## OPEN (2026-11-24): a planned job that fails on a provider usage limit is never retried
 
 - 23 Nov 2026, 04:08-04:21: the first implementation job of 33 lanes (L56 to L105 and L120, plans
