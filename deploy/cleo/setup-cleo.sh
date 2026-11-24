@@ -75,8 +75,9 @@ table inet tessbot {
     ip6 daddr fe80::1 udp dport 53 accept
     ip6 daddr fe80::1 tcp dport 53 accept
     ip daddr 127.0.0.0/8 tcp dport { 22, 3000, 3443, 8080, 5433 } accept   # SSH, test stack's ports
-    ip daddr $CLEO_IP tcp dport { 88, 389, 464, 636 } accept   # identity rig: Samba AD in oz's Docker
-    ip daddr $CLEO_IP udp dport { 88, 464 } accept
+    # identity rig: Samba AD in oz's Docker. Docker's NAT has already rewritten the destination to
+    # the container when this chain runs, so match the connection's original destination.
+    ct original ip daddr $CLEO_IP ct original proto-dst { 88, 389, 464, 636 } accept
     ip daddr { 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10, 224.0.0.0/4, 255.255.255.255 } drop
     ip6 daddr { ::1, fe80::/10, fc00::/7, ff00::/8 } drop
   }
