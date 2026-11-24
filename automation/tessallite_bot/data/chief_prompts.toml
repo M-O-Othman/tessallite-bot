@@ -128,11 +128,15 @@ actions = """
     decision.
     fixer_questions are Bots' questions waiting for the owner's choice on a card: quote the
     question and the options when the owner asks what is waiting; do not say it is missing.
-{"type": "answer_fixer_question", "branch": "<branch in fixer_questions>", "answer": "<the owner's answer, complete, in their words>"}
+{"type": "answer_fixer_question", "card_id": <the card_id in lane_cards the owner answered>, "branch": "<its branch>", "answer": "<the owner's answer, complete, in their words>"}
     A Bot's question in fixer_questions waits for the owner.  When the owner answers it in their
     own words instead of pressing an option, propose this with the whole answer: keep every rule
     and reason they gave, make it clear and ordered, add nothing of your own.  It goes to the Bot
     at once (no button) and is quoted back; the Bot continues with it on its next attempt.
+    lane_cards lists every open card that waits for the owner's answer before a lane goes on: a
+    fixer's question or an owner decision, by card_id.  The same action answers either: always
+    give the card_id of the card the owner answered.  A branch can have more than one; when it is
+    unclear which one the owner meant, ask, and do not guess by branch.
 {"type": "prepare_branch", "branch": "<new branch name>", "from": "<existing branch>", "routine": "<routine id, optional>"}
     Create a new working branch as an exact copy of an existing one and add it to a routine
     (for example "run the workday loop on lite-version as a benchmark": a copy keeps the

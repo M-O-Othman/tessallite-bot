@@ -117,6 +117,47 @@ def waiting(coordinator: "Coordinator", project: str | None) -> list[dict[str, A
 CARD_FIELDS = ("question", "what", "so_what", "users", "recommended")
 
 
+# the card actions that answer a paused lane's question; the owner's own words take the place of
+# the option's fixed answer
+LANE_ANSWERS = ("answer_decision", "answer_fixer")
+
+
+def lane_action(card: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The action that answers the lane behind a decision card (``answer_decision`` for an owner
+    case, ``answer_fixer`` for a fixer's question), with its run id; None for any other card."""
+    for option in ((card or {}).get("decision") or {}).get("options", []):
+        action = option.get("action") or {}
+        if action.get("type") in LANE_ANSWERS and action.get("run_id"):
+            return dict(action)
+    return None
+
+
+def lane_cards(coordinator: "Coordinator", project: str | None, limit: int = 300) -> list[dict[str, Any]]:
+    """Open cards whose answer goes to a waiting lane: {card_id, branch, run_id, kind, question}.
+    A branch can have more than one (24 Nov 2026: integration-work had a parked fixer question
+    and an owner decision at once, and an answer named by branch went to the wrong one)."""
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT id FROM conversation_entries WHERE kind = 'decision' "
+            + ("AND project = ? " if project else "") + "ORDER BY id DESC LIMIT ?",
+            ((project, limit) if project else (limit,))).fetchall()
+        cards = [conversation.get(coordinator.db, row["id"]) for row in rows]
+    found = []
+    for card in cards:
+        action = lane_action(card)
+        if action is None or (card["decision"] or {}).get("resolved"):
+            continue
+        run_id = int(action["run_id"])
+        try:
+            run = scenario_runs.get(coordinator, run_id)
+        except ConfigError:   # the run was removed: its card answers nothing
+            continue
+        found.append({"card_id": card["id"], "branch": run["subject"], "run_id": run_id,
+                      "kind": "owner decision" if action["type"] == "answer_decision" else "fixer question",
+                      "question": card["text"].split("\n", 1)[0][:300]})
+    return found
+
+
 def owner_card_from(raw: Any) -> dict[str, Any] | None:
     """The Chief's plain card for the owner, or None when it is incomplete (then the old card)."""
     if not isinstance(raw, dict):

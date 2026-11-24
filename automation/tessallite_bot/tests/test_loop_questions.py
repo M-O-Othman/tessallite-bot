@@ -274,6 +274,38 @@ class TestParkedIntegrationQuestion(LoopCase):
         self.assertEqual([r["issue_id"] for r in loop_adapters.carried_records(self.coordinator, self.task)], ["Bug-1"])
         self.assertEqual(loop_questions.waiting(self.coordinator, "default"), [])
 
+    def test_an_answer_in_the_owners_words_reaches_the_card_named_not_an_older_parked_question(self):
+        # 24 Nov 2026: a parked question and an owner decision waited on the same branch; the
+        # owner's answer to the decision, named by branch, went to the parked question
+        self.ask()
+        decision_run = scenario_runs.enqueue(self.coordinator, "loop", "default", "loop-integration", sha=SHA,
+                                             start_event="integration_review")
+        with self.coordinator._lock:
+            self.coordinator.db.execute("UPDATE scenario_runs SET state = 'PAUSED' WHERE id = ?", (decision_run["id"],))
+            self.coordinator.db.commit()
+        card = {"question": "How should the rules describe the check?", "what": "w", "so_what": "s", "users": "u",
+                "recommended": "r", "options": [{"label": "Coordinator", "impact": "i", "answer": "a"},
+                                                {"label": "Both", "impact": "i", "answer": "b"}]}
+        loop_questions.ask_decision(self.coordinator, {"run_id": decision_run["id"], "project": "default",
+                                                       "branch": "loop-integration", "scenario": "loop",
+                                                       "event": "integration_review"}, card, None)
+        decision_card = self.card()
+        cards = loop_questions.lane_cards(self.coordinator, "default")
+        self.assertEqual(sorted(c["kind"] for c in cards), ["fixer question", "owner decision"])
+        words = "Classify the cloud check as coordinator-run."
+        # named by branch alone: two questions wait there, so the Chief asks which
+        chief_actions.apply(self.coordinator, "default", [{"type": "answer_fixer_question",
+                                                           "branch": "loop-integration", "answer": words}], "")
+        self.assertEqual(scenario_runs.get(self.coordinator, decision_run["id"])["state"], "PAUSED")
+        self.assertEqual([w["parked"] for w in loop_questions.waiting(self.coordinator, "default")], [["Bug-1"]])
+        # named by card: the decision runs again with the owner's words; the parked question still waits
+        chief_actions.apply(self.coordinator, "default", [{"type": "answer_fixer_question", "card_id": decision_card["id"],
+                                                           "branch": "loop-integration", "answer": words}], "")
+        run = scenario_runs.get(self.coordinator, decision_run["id"])
+        self.assertEqual((run["state"], run["context"]["owner_answer"]["answer"]), ("QUEUED", words))
+        self.assertEqual([w["parked"] for w in loop_questions.waiting(self.coordinator, "default")], [["Bug-1"]])
+        self.assertTrue(conversation.get(self.coordinator.db, decision_card["id"])["decision"]["resolved"])
+
     def test_an_answer_while_the_branch_is_in_review_reaches_its_next_fix_once(self):
         self.ask()
         scenario_runs.enqueue(self.coordinator, "loop", "default", "loop-integration", sha=SHA,

@@ -90,6 +90,7 @@ def _facts(coordinator: "Coordinator", project: str | None) -> dict[str, Any]:
     # what waits for the owner comes first: the prompt cuts the facts at a length
     facts = {"merge_decisions": merge_owner.waiting(coordinator, project),
              "fixer_questions": loop_questions.waiting(coordinator, project),
+             "lane_cards": loop_questions.lane_cards(coordinator, project),
              "held_runs": scenario_runs.held(coordinator, project),
              "merges_in_progress": chief_merge.in_progress(coordinator, project)}
     facts.update(_snapshot(coordinator, project))
@@ -357,11 +358,6 @@ def _answer_card(coordinator: "Coordinator", project: str | None, card_id: int, 
     _deliver_typed_answer(coordinator, project, card_id, words)
 
 
-# the card actions that answer a paused lane's question; the owner's own words take the place of
-# the option's fixed answer
-LANE_ANSWERS = ("answer_decision", "answer_fixer")
-
-
 def _deliver_typed_answer(coordinator: "Coordinator", project: str | None, card_id: int, words: str) -> None:
     """The Chief closed a lane's question card on the owner's typed answer without passing it on:
     the owner's words go to the lane as its answer (22 Nov 2026: two lanes stayed paused for hours
@@ -373,8 +369,7 @@ def _deliver_typed_answer(coordinator: "Coordinator", project: str | None, card_
     # still open (a follow-up question), replaced by a newer question, or answered by a button
     if not resolved or resolved.get("superseded_by") or resolved.get("choice"):
         return
-    action = next((dict(o.get("action") or {}) for o in decision.get("options", [])
-                   if (o.get("action") or {}).get("type") in LANE_ANSWERS and (o.get("action") or {}).get("run_id")), None)
+    action = loop_questions.lane_action(card)
     if action is None or scenario_runs.get(coordinator, int(action["run_id"]))["state"] != "PAUSED":
         return   # not a lane's question, or the Chief already passed the answer on
     action.update(answer=words[:4000], relayed=True)

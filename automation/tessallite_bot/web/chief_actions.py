@@ -424,9 +424,26 @@ def _reconcile_card(coordinator: "Coordinator", project: str | None, action: dic
 
 
 def _fixer_answer_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
-    """The owner answered a Bot's waiting question in their own words: it goes to the Bot."""
+    """The owner answered a lane's waiting question in their own words: it goes to that lane.
+
+    With ``card_id`` the card names the lane and how it is answered (a fixer's question or an
+    owner decision); the card then closes.  By branch alone only when the branch has one waiting
+    question: an answer named by branch once went to an older parked question of the same
+    branch instead of the decision the owner was answering (24 Nov 2026)."""
     branch, answer = str(action.get("branch") or "").strip(), str(action.get("answer") or "").strip()
+    if action.get("card_id") not in (None, "") and answer:
+        _answer_lane_card(coordinator, project, action, answer)
+        return
+    cards = [c for c in loop_questions.lane_cards(coordinator, project) if c["branch"] == branch]
+    if len(cards) > 1:
+        listed = "; ".join(f"card {c['card_id']}, {c['kind']}: {c['question']}" for c in cards)
+        say(coordinator, project, "chief", f"More than one question waits on **{branch}** ({listed}). "
+            "Tell me which one your answer is for.")
+        return
     waiting = {w["branch"]: w for w in loop_questions.waiting(coordinator, project)}
+    if len(cards) == 1 and (branch not in waiting or waiting[branch]["run_id"] != cards[0]["run_id"]):
+        _answer_lane_card(coordinator, project, {**action, "card_id": cards[0]["card_id"]}, answer)
+        return
     if branch not in waiting or not answer:
         names = ", ".join(waiting) or "none"
         say(coordinator, project, "chief", f"No Bot's question waits on a branch with that name (waiting: {names}). "
@@ -434,6 +451,30 @@ def _fixer_answer_card(coordinator: "Coordinator", project: str | None, action: 
         return
     _relay(coordinator, project, f"Sent your answer to the Bot on **{branch}**:", answer,
            {"type": "answer_fixer", "run_id": waiting[branch]["run_id"], "answer": answer[:4000], "relayed": True})
+
+
+def _answer_lane_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any], answer: str) -> None:
+    """The owner's words answer the lane behind one open card, the way its own buttons would."""
+    try:
+        card_id = int(action["card_id"])
+    except (TypeError, ValueError):
+        say(coordinator, project, "chief", "I could not tell which card your answer is for. Tell me the question.")
+        return
+    with coordinator._lock:
+        card = conversation.get(coordinator.db, card_id)
+    lane = loop_questions.lane_action(card)
+    if lane is None or (card["decision"] or {}).get("resolved"):
+        say(coordinator, project, "chief", "That card no longer waits for an answer.")
+        return
+    branch = scenario_runs.get(coordinator, int(lane["run_id"]))["subject"]
+    lane.update(answer=answer[:4000], relayed=True)
+    lane.pop("waive", None)
+    lane.pop("end", None)
+    if not _relay(coordinator, project, f"Sent your answer to **{branch}**:", answer, lane):
+        return
+    with coordinator._lock:
+        if conversation.close(coordinator.db, card_id, "Answered in your own words"):
+            coordinator.db.commit()
 
 
 def _close_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
@@ -463,15 +504,17 @@ def _continue_change(coordinator: "Coordinator", project: str | None, action: di
         + instruction[:3000].replace(chr(10), chr(10) + "> "))
 
 
-def _relay(coordinator: "Coordinator", project: str | None, said: str, words: str, action: dict[str, Any]) -> None:
+def _relay(coordinator: "Coordinator", project: str | None, said: str, words: str, action: dict[str, Any]) -> bool:
     """The owner's own words go where they were meant at once, quoted back (owner, 21 Nov 2026: a
-    card asking to send the owner's answer to the Bot "is a waste of time")."""
+    card asking to send the owner's answer to the Bot "is a waste of time"); False when they
+    could not be passed on."""
     try:
         carry_out(coordinator, project, action)
     except (ConfigError, ValueError, RuntimeError) as exc:
         say(coordinator, project, "chief", f"I could not pass that on: {exc}.")
-        return
+        return False
     say(coordinator, project, "chief", f"{said}\n\n> {words[:3000].replace(chr(10), chr(10) + '> ')}")
+    return True
 
 
 def _held_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:

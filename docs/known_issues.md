@@ -1536,3 +1536,18 @@ gives these three readers one detached worktree per project at the integration b
 tip (`<local_work_dir>/rules/<project>`, moved to each new tip; one copy, as a workspace copy is
 about 450 MB). Merges already worked on the integration branch; decisions read no files. Guard:
 `test_loop.py::test_the_chief_reads_the_integration_branchs_current_rules_not_the_checkouts`.
+
+## FIXED (2026-11-24): an owner's answer went to an older question on the same branch
+
+On 24 Nov 2026 the owner answered the integration branch's decision card #96 (run 94, an owner
+decision) in the chat. The Chief passed it on with `answer_fixer_question`, which names only a
+branch. `chief_actions._fixer_answer_card` looked the branch up in `loop_questions.waiting()`,
+which lists fixer questions and parked integration questions but not owner decisions. That
+branch still had a parked question from 23 Nov (run 72, card #77), so the answer unparked that
+question, and run 94 and the merge queue behind it stayed held. Fix: `loop_questions.lane_cards`
+lists every open card that waits for an answer before a lane goes on (a fixer question or an owner
+decision) by card id. The Chief gets that list and names the card it answers. An answer by branch
+alone is used only when one question waits there; with more than one, the Chief asks which.
+`chief_front._deliver_typed_answer` uses the same card lookup (`loop_questions.lane_action`). The
+misrouted answer was undone on VM1 (card #77 waits again) and given to run 94. Guard:
+`test_loop_questions.py::test_an_answer_in_the_owners_words_reaches_the_card_named_not_an_older_parked_question`.
