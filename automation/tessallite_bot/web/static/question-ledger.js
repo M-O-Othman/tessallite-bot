@@ -42,10 +42,23 @@ function options(row) {
   return `<div class="qa-label">Options</div><ul class="qa-options">${items}</ul>`;
 }
 
-function thread(row) {
-  if (!row.thread.length) return '';
-  return '<div class="qa-label">Follow-up</div><ol class="qa-thread">' + row.thread.map((t) =>
+// The question stands on its own (owner, 24 Nov 2026): a Bot's own message, its working notes
+// with file names and earlier work, folds away under the card; the owner's and the Chief's
+// follow-ups stay in view.
+const PLAIN_VOICES = ['owner', 'chief'];
+
+function threadItems(items) {
+  return '<ol class="qa-thread">' + items.map((t) =>
     `<li><span class="qa-meta">${esc(t.by || '')}, ${esc(when(t.utc))}</span><div class="md">${renderMarkdown(t.text)}</div></li>`).join('') + '</ol>';
+}
+
+function thread(row) {
+  const plain = row.thread.filter((t) => PLAIN_VOICES.includes(t.by));
+  const notes = row.thread.filter((t) => !PLAIN_VOICES.includes(t.by));
+  const shown = plain.length ? '<div class="qa-label">Follow-up</div>' + threadItems(plain) : '';
+  const folded = notes.length
+    ? `<details class="qa-notes"><summary>Technical notes (${notes.length})</summary>${threadItems(notes)}</details>` : '';
+  return shown + folded;
 }
 
 function entry(row, expanded) {

@@ -608,11 +608,11 @@ def _question_card(coordinator: "Coordinator", project: str | None, action: dict
     options = [(label, words) for label, words in options if label and words]
     if not question or not 2 <= len(options) <= int(limits["max_options"]):
         return   # the reply already says it in words; a malformed card is left out
-    earlier = loop_questions.earlier_numbers(action.get("earlier"))
-    text = question + (f"\n\nEarlier answers: {', '.join(f'#{n}' for n in earlier)}" if earlier else "")
+    earlier = loop_questions.earlier_numbers(action.get("earlier"))   # the record; not in the card's words
+    text = question
     work = str(action.get("work") or "").strip()[:120]   # the ledger names the work (owner, 22 Nov 2026)
     say(coordinator, project, "decision", text,
-        decision={"work": work or None,
+        decision={"work": work or None, "earlier": earlier,
                   "options": [{"id": f"o{n}", "label": label, "action": {"type": "owner_says", "text": words}}
                               for n, (label, words) in enumerate(options, 1)]},
         details={"asked": question})

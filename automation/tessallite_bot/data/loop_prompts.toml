@@ -270,7 +270,14 @@ Read them before you ask the owner anything:
   number (#n) in your reason.
 - Do not ask what a WAITING question already asks.
 - When you do ask, list the numbers of the earlier answers the question builds on or would
-  change in the card's "earlier" list, and say in "what" what is new since them.
+  change in the card's "earlier" list.  Those numbers are kept for the record and are not shown
+  on the card.
+- The card's words never point back (owner, 24 Nov 2026: questions "that do not reference
+  thought process or previous work"): no earlier, previous or approved answers, decisions,
+  approvals, questions, cards, rounds, attempts, reviews or Bots, and no #n numbers.  The owner
+  reads the card as if nothing came before it.  Whatever still holds from an earlier answer is
+  stated as a plain fact about the product as it is now ("Tessallite checks a new summary before
+  it removes the old ones", never "the earlier approval required ...").
 - When an option needs work that does not exist yet (a hosting or infrastructure change, a new
   service or component, another lane), its impact says so and names that work; the recommended
   option is never one whose missing work the card leaves out.
@@ -652,7 +659,8 @@ decision_owner_kinds = """
   means for users", "recommended": "which option and why", "options": [{"label": "short",
   "impact": "what follows", "answer": "the instruction the loop follows", "waive": ["F2"],
   "end": false}], "earlier": [42]}. Two to four options; "earlier" lists the numbers of the
-  earlier owner answers the question builds on or would change. "waive" lists findings the option waives (the owner's
+  earlier owner answers the question builds on or would change (kept for the record, not shown;
+  the card's words never refer back to earlier answers or work). "waive" lists findings the option waives (the owner's
   choice); "end": true ends the lane.
 """
 
@@ -1160,8 +1168,6 @@ text = """
 **Recommended:** {recommended}
 """
 option = "- **{label}**: {impact}"
-earlier = "**Earlier answers:** {numbers}"
-history = "The full notes are in the branch's history."
 
 # Every branch made for a new change task starts with one commit: its scope file (owner, 22 Nov
 # 2026: "every newly created branch from a new task [has] a work file created as first file in the

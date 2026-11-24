@@ -664,7 +664,10 @@ class TestQuestionLedger(ConversationCase):
                                             {"label": "Wait", "say": "Wait for the hosting change"}]}], "")
         (row,) = qa_ledger.rows(self.db)
         self.assertEqual(row["branch"], "lane/L43-password-guessing-limits")
-        self.assertIn("Earlier answers: #49", row["question"])
+        # the card stands on its own (owner, 24 Nov 2026): the earlier answer is in its record only
+        self.assertEqual(row["question"], "Fix hosting now or wait?")
+        (card,) = [e for e in conversation.entries(self.db, "default") if e.get("decision")]
+        self.assertEqual(card["decision"]["earlier"], [49])
         prompt = chief_front._prompt(self.coordinator, "default", "hello")
         self.assertIn(f"#{row['id']} (", prompt)
         self.assertIn("WAITING for the owner: Fix hosting now or wait?", prompt)

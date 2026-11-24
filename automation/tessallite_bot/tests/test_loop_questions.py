@@ -141,7 +141,10 @@ class TestFixerQuestions(QuestionCase):
             "earlier": [f"#{number}", number, "x"],
             "options": [{"label": "A", "impact": "i", "answer": "a"}, {"label": "B", "impact": "i", "answer": "b"}]})
         self.assertEqual(card["earlier"], [number])
-        self.assertIn(f"**Earlier answers:** #{number}", loop_questions.render_card("demo", card))
+        # the card stands on its own (owner, 24 Nov 2026): no earlier-answer numbers or pointers
+        shown = loop_questions.render_card("demo", card)
+        self.assertNotIn(f"#{number}", shown)
+        self.assertNotIn("history", shown)
 
     def test_an_incomplete_card_falls_back_to_the_old_one(self):
         self.assertIsNone(loop_questions.owner_card_from({"question": "Which?", "options": []}))

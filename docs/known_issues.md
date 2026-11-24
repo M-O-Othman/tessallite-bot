@@ -1,3 +1,24 @@
+## FIXED (2026-11-24): owner cards referred back to earlier answers and earlier work
+
+The owner asked on 30 Oct for plain stand-alone questions, and again on 24 Nov ("questions that do
+not reference thought process or previous work"). Cards still opened with lines such as "The
+earlier approval required ...", ended with "Earlier answers: #115, #118" and "The full notes are in
+the branch's history.", and the Questions page showed the Bot's own message, with bug ids, file
+names and test recipes, as the first follow-up under the question.
+
+Root cause: the prompts contradicted themselves. `prompts.earlier_answers`, included in every card
+prompt, told the Chief to "say in 'what' what is new since" the earlier answers, so it wrote the
+card as a sequel. `render_card` and the chat card (`chief_actions._question_card`) printed the
+earlier answer numbers and a pointer to the branch history into the card's words.
+
+Fix: `earlier_answers` now forbids any reference back (earlier answers, approvals, rounds, Bots,
+#n) and asks for what still holds as a plain fact about the product now; the numbers are kept in
+the card's decision record (`decision.earlier`) and no longer printed (`automation/tessallite_bot/
+loop_questions.py`, `web/chief_actions.py`, `data/loop_prompts.toml`). The Questions page folds a
+Bot's message under **Technical notes** (`web/static/question-ledger.js`). Tests:
+`test_loop_questions` and `test_conversation` assert that the card's words carry no earlier-answer
+numbers and that the record keeps them.
+
 ## FIXED (2026-11-24): a lane merging into the batch branch was charged with the integration branch's own changes
 
 - The batch branch is cut from the integration branch and not refreshed. L96 was updated from

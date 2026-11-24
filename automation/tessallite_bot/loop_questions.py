@@ -184,13 +184,12 @@ def earlier_numbers(raw: Any) -> list[int]:
 
 
 def render_card(branch: str, card: dict[str, Any]) -> str:
-    """The owner's decision card in plain words (data/loop_prompts.toml [owner_card])."""
+    """The owner's decision card in plain words (data/loop_prompts.toml [owner_card]).  It stands
+    on its own (owner, 24 Nov 2026): the earlier answers it builds on stay in the card's decision
+    record, not in its words."""
     texts = loop_adapters.settings()["owner_card"]
     options = "\n".join(texts["option"].format(label=o["label"], impact=o["impact"]) for o in card["options"])
-    earlier = (texts["earlier"].format(numbers=", ".join(f"#{n}" for n in card["earlier"])) + "\n\n"
-               if card.get("earlier") else "")
-    return (texts["text"].strip().format(branch=branch, options=options, **{k: card[k] for k in CARD_FIELDS})
-            + "\n\n" + earlier + texts["history"])
+    return texts["text"].strip().format(branch=branch, options=options, **{k: card[k] for k in CARD_FIELDS})
 
 
 def plain_card(coordinator: "Coordinator", project: str, branch: str, situation: str,
@@ -238,7 +237,7 @@ def ask_owner(coordinator: "Coordinator", task: dict[str, Any], bot_name: str,
     if card:
         with coordinator._lock:
             conversation.append(coordinator.db, task["project"], "decision", render_card(task["branch"], card),
-                                decision={"ledger": verdict.get("ledger"), "options": [
+                                decision={"ledger": verdict.get("ledger"), "earlier": card.get("earlier") or [], "options": [
                 {"id": f"a{i}", "label": o["label"],
                  "action": {"type": "answer_fixer", "run_id": task["run_id"], "answer": o["answer"]}}
                 for i, o in enumerate(card["options"], 1)]})
@@ -293,7 +292,7 @@ def ask_decision(coordinator: "Coordinator", task: dict[str, Any], card: dict[st
                for i, o in enumerate(card["options"], 1)]
     with coordinator._lock:
         conversation.append(coordinator.db, task["project"], "decision", render_card(task["branch"], card),
-                            decision={"options": actions})
+                            decision={"options": actions, "earlier": card.get("earlier") or []})
         events.record(coordinator.db, "owner_case_asked", repository=task["project"], branch=task["branch"],
                       scenario=task["scenario"], run_id=task["run_id"], event=task["event"],
                       reason=card.get("kind"), question=card.get("question", "")[:300])

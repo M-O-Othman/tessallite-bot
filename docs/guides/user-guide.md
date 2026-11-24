@@ -518,8 +518,9 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
   choice with its impact and cost, and the Chief's recommendation. A Bot's question is written
   by the Chief from the Bot's message; a card the software builds (a merge to confirm, files that
   contradict, a branch that did not converge) is rewritten by the Chief with the same buttons.
-  No file names, ids, links or the Bot's own reasoning; the full notes stay in the branch's
-  history. When the Chief cannot write it, the earlier card is shown (`[owner_card]` and
+  No file names, ids, links or the Bot's own reasoning, and no reference to earlier answers or
+  earlier work (owner, 24 Nov 2026): what still holds is stated as a fact about the product now.
+  The full notes stay in the branch's history. When the Chief cannot write it, the earlier card is shown (`[owner_card]` and
   `owner_card_writer` in `data/loop_prompts.toml`).
 - A merge waiting for you can also be decided in the chat in your own words ("for group 34, use
   integration-work's statistics source and keep the rest"). The merge resumes at once (no
@@ -977,7 +978,8 @@ question raised by a Bot or by the Chief of Staff, newest first. Each entry show
 - the task, who asked and when;
 - the question and its options, with the option you chose marked "Chosen";
 - the answer, who gave it (you or the Chief of Staff) and when;
-- any follow-up typed on the card and the Chief's replies.
+- any follow-up typed on the card and the Chief's replies;
+- under **Technical notes** (folded), the Bot's own message with its working notes.
 
 A Bot's question that the Chief of Staff answered from the project's documents is listed with
 that answer. A Bot's question sent to you also shows why the Chief sent it on. A question asked
@@ -993,7 +995,8 @@ still waiting in the ledger.
 - When an earlier answer already settles the question, it follows that answer and says which
   one (its number in the ledger) instead of asking again.
 - It does not ask what a waiting question already asks.
-- A card that builds on earlier answers lists them as "Earlier answers: #40, #42".
+- A card never refers to earlier answers or numbers. The answers it builds on are kept in the
+  card's record, not shown in its words.
 - An option that needs work that does not exist yet (a hosting change, a new component, another
   lane) says so and names that work.
 - A change that users would notice, such as a query refused or a sign-in behaving differently,
