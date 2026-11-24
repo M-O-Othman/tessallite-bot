@@ -38,7 +38,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import harness_limits, job_sweep, loop_adapters, loop_git, scenario_runs, task_ledger
+from . import batch_branch, harness_limits, job_sweep, loop_adapters, loop_git, scenario_runs, task_ledger
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
 
@@ -76,16 +76,25 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
     saved = task["context"].get("merge_saved") or {}
     accepted = task["context"].get("merge_accepted") or {}
     repo = loop_git.local_checkout(config, task["project"])
+    # merge_in_batches: a lane merges into the batch branch; the batch's landing run merges it into
+    # the integration branch (owner, 24 Nov 2026, batch_branch.py)
+    target, start_from, landing = batch_branch.merge_target(scenario, task["branch"])
+    if landing:
+        landed = _fast_forward(repo, task["branch"], sha, target)
+        if landed:
+            return landed
     work = config.paths.merges / f"{task['run_id']}-{uuid.uuid4().hex[:8]}"
     merge = None
     try:
         merge = loop_git.open_merge(config, task["project"], repo, work, source_branch=task["branch"],
-                                    source_sha=sha, target=scenario.integration_branch)
+                                    source_sha=sha, target=target, start_from=start_from)
         facts = {"target": merge.target, "source_sha": sha, "start_sha": merge.start, "created": merge.created,
                  "conflicts": merge.conflicted, "overlap": merge.overlap, "decided": decided}
         if merge.already_merged:
             return {**facts, "merged_sha": merge.start, "note": "the integration branch already has this commit"}
-        documents = owner_documents(config.repository(task["project"]).owner_documents, merge.changed)
+        # a batch's lanes passed the owner-documents check when each merged into the batch
+        documents = [] if landing else owner_documents(config.repository(task["project"]).owner_documents,
+                                                       merge.changed)
         if documents and task["context"].get("owner_documents_allowed") != sha:
             # the owner's documents change only with the owner's say (owner, 22 Nov 2026: a fixer
             # rewrote a lane's acceptance in the plan and it merged); nothing merges until they choose
@@ -167,6 +176,25 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
                                "owner" if decided else "none"}
     finally:
         loop_git.close_merge(repo, merge, work)
+
+
+def _fast_forward(repo: str, batch: str, sha: str, target: str) -> dict[str, Any] | None:
+    """The batch lands without a merge job when the integration branch did not move since the
+    batch was cut from it: the batch's tip then contains the integration tip."""
+    loop_git.fetch(repo)
+    current = loop_git.remote_sha(repo, batch)
+    if current != sha:
+        raise loop_git.BranchMoved(f"branch {batch} moved since the landing was queued "
+                                   f"({sha[:12]} recorded, {(current or 'missing')[:12]} now)")
+    tip = loop_git.remote_sha(repo, target)
+    if tip is None or not loop_git.is_ancestor(repo, tip, sha):
+        return None
+    if tip == sha:
+        return {"target": target, "source_sha": sha, "start_sha": tip, "merged_sha": tip,
+                "note": "the integration branch already has this commit"}
+    return {"target": target, "source_sha": sha, "start_sha": tip, "conflicts": [], "overlap": [],
+            "merged_sha": loop_git.fast_forward(repo, target, tip, sha), "fast_forward": True,
+            "resolved_by": "none"}
 
 
 def owner_documents(patterns: tuple[str, ...], changed: tuple[str, ...] | list[str]) -> list[str]:

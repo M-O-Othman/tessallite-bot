@@ -39,9 +39,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from . import (change_requests, chief_merge, conversation, events, fleet, harness_limits, issue_hub, loop_adapters, loop_git,
+from . import (batch_branch, change_requests, chief_merge, conversation, events, fleet, harness_limits, issue_hub, loop_adapters, loop_git,
                loop_parking,
-               loop_questions, merge_batch, merge_owner, qa_ledger, roles, scenario_runs, service_state, task_ledger, team_names)
+               loop_questions, merge_owner, qa_ledger, roles, scenario_runs, service_state, task_ledger, team_names)
 from .models import ConfigError
 from .tool_registry import ADAPTER_OUTCOMES
 
@@ -87,7 +87,7 @@ class LoopDriver:
             for scenario in self.coordinator.config.scenarios.values():
                 scenario_runs.adopt_definition(self.coordinator, scenario)
         changed = self._poll()
-        self._close_merge_batches()
+        self._land_batches()
         drain = service_state.drain_mode(self.coordinator.config)
         if drain == "restart":
             # a restart waits only for steps inside this service; steps that run as jobs on the
@@ -173,26 +173,34 @@ class LoopDriver:
             self._close_fixed(task, target, "closed_trust", branch=target,
                               sha=str(task["context"].get("head_sha") or ""))
         if self._adapter(task["tool"]) == "chief_merge" and "merged_sha" in evidence:
-            self._close_fixed(task, task["branch"], "closed_merge", target=target, sha=str(evidence["merged_sha"]))
-            scenario_runs.set_trust(self.coordinator, scenario.name, task["project"], target,
-                                    trusted=False, sha=str(evidence["merged_sha"]),
-                                    reason=f"{task['branch']} merged; waiting for review")
+            merged_sha, merged_into = str(evidence["merged_sha"]), str(evidence.get("target") or target)
             self._fetched.pop(task["project"], None)   # the next check reads the new tip
-            if policy.merge_in_batches and policy.integration_start_event:
-                merge_batch.note_merge(self.coordinator, scenario, task["project"], branch=task["branch"],
-                                       merged_sha=str(evidence["merged_sha"]),
-                                       start_sha=evidence.get("start_sha"))
-            elif policy.integration_start_event and target not in scenario_runs.active_subjects(
+            batch = batch_branch.enabled(scenario)
+            if batch and merged_into != target:
+                # the lane joined the batch branch; the integration branch is untouched, and the
+                # lane's records close when the batch lands
+                batch_branch.note_lane(self.coordinator, scenario, task["project"], branch=task["branch"],
+                                       merged_sha=merged_sha)
+                return
+            landing = batch and task["branch"] == batch_branch.name(scenario)
+            lanes = batch_branch.landed(self.coordinator, scenario, task["project"]) if landing else [task["branch"]]
+            for lane in lanes:
+                self._close_fixed(task, lane, "closed_merge", target=target, sha=merged_sha)
+            if merged_sha == evidence.get("start_sha"):
+                return   # the integration branch already had it: nothing new to review
+            scenario_runs.set_trust(self.coordinator, scenario.name, task["project"], target,
+                                    trusted=False, sha=merged_sha,
+                                    reason=f"{', '.join(lanes)} merged; waiting for review")
+            if policy.integration_start_event and target not in scenario_runs.active_subjects(
                 self.coordinator, scenario.name, task["project"]
             ):
                 scenario_runs.enqueue(self.coordinator, scenario.name, task["project"], target,
-                                      sha=str(evidence["merged_sha"]),
-                                      start_event=policy.integration_start_event,
+                                      sha=merged_sha, start_event=policy.integration_start_event,
                                       context={"enrolled_by": "loop driver after merge",
                                                # review only what this merge brought in
                                                "review_base": evidence.get("start_sha"),
-                                               # its open findings follow it to the integration fixer
-                                               "batch_branches": [task["branch"]]})
+                                               # their open findings follow them to the integration fixer
+                                               "batch_branches": lanes})
 
     # -- resume after a restart ---------------------------------------------
     def _recover(self) -> None:
@@ -283,10 +291,12 @@ class LoopDriver:
         if scenario.policy and not scenario.policy.merge_requires_trusted_integration:
             return True
         project, target = candidate["project"], scenario.integration_branch
+        if batch_branch.enabled(scenario) and candidate["branch"] != batch_branch.name(scenario):
+            # a lane merges into the batch branch whatever the integration branch's state, but not
+            # while the batch is landing: its tip must not move under the landing merge
+            return batch_branch.landing_run(self.coordinator, scenario, project) is None
         if target in scenario_runs.active_subjects(self.coordinator, scenario.name, project):
-            # only to join an open batch, while nothing else has moved the integration branch
-            return bool(scenario.policy and scenario.policy.merge_in_batches) and merge_batch.may_merge(
-                self.coordinator, scenario, project, self._integration_tip(project, target))
+            return False
         tip = self._integration_tip(project, target)
         trust = scenario_runs.trust(self.coordinator, scenario.name, project, target)
         missing_key = f"integration_missing:{scenario.name}:{project}"
@@ -417,11 +427,6 @@ class LoopDriver:
                 return self._merge_allowed(candidate)
             if adapter == "fixer_bot":
                 return self._free_bot(candidate["project"], candidate.get("scenario")) is not None
-            if adapter == "gpt_bridge":
-                # the integration review waits while its merge batch is open
-                scenario = self.coordinator.config.scenarios.get(candidate["scenario"])
-                batch = merge_batch.open_batch(self.coordinator, scenario, candidate["project"]) if scenario else None
-                return batch is None or batch["run_id"] != candidate["run_id"]
             return True
         return accept
 
@@ -470,38 +475,38 @@ class LoopDriver:
                         f"({str(evidence.get('transient') or '')[:200]}). I am giving its Bots no fixes for "
                         f"{int(seconds // 60)} minutes; their work goes to the other machines.")
 
-    def _close_merge_batches(self) -> None:
-        """A batch ends when no merge runs and no ready branch could still join it."""
+    def _land_batches(self) -> None:
+        """A merge batch lands when the integration branch is trusted at its tip and no lane merge
+        into the batch is queued, running or waiting for the owner (batch_branch.py)."""
         config = self.coordinator.config
         for scenario in config.scenarios.values():
-            if not (scenario.enabled and scenario.integration_branch and scenario.policy
-                    and scenario.policy.merge_in_batches):
+            if not (scenario.enabled and batch_branch.enabled(scenario)):
                 continue
+            merge_steps = {e for e, st in scenario.steps.items() if self._adapter(st.tool) == "chief_merge"}
+            # a lane being decided with an outcome that goes straight to a merge joins first
+            deciding = {e for e, st in scenario.steps.items()
+                        if self._adapter(st.tool) == "chief_of_staff" and merge_steps & set(st.outcomes.values())}
             for project in scenario.projects:
-                with self._mutex:
-                    merging = any(self._adapter(t["tool"]) == "chief_merge" and t["scenario"] == scenario.name
-                                  and t["project"] == project for t in self._inflight.values())
-                with self.coordinator._lock:
-                    open_runs = self.coordinator.db.execute(
-                        "SELECT id, event, state FROM scenario_runs WHERE state IN ('QUEUED','RUNNING') "
-                        "AND scenario = ? AND project = ?", (scenario.name, project)).fetchall()
-                merge_steps = {e for e, st in scenario.steps.items() if self._adapter(st.tool) == "chief_merge"}
-                waiting = any(
-                    # ready to merge now
-                    (run["state"] == "QUEUED" and run["event"] in merge_steps
-                     and self._cooldown.get(run["id"], 0) <= time.monotonic())
-                    # or being decided, with an outcome that goes straight to a merge (seconds away)
-                    or (self._adapter(scenario.steps[run["event"]].tool) == "chief_of_staff"
-                        and merge_steps & set(scenario.steps[run["event"]].outcomes.values()))
-                    for run in open_runs if run["event"] in scenario.steps)
-                if waiting:
-                    tip = self._integration_tip(project, scenario.integration_branch)
-                    waiting = merge_batch.may_merge(self.coordinator, scenario, project, tip)
-                if merge_batch.close_if_done(self.coordinator, scenario, project, merging=merging, waiting=waiting):
-                    self._activity({"project": project, "branch": scenario.integration_branch,
-                                    "scenario": scenario.name, "run_id": None, "event": "merge_batch",
-                                    "tool": "chief_merge"},
-                                   "the merge batch is complete; one review covers it")
+                if not batch_branch.lanes(self.coordinator, scenario, project):
+                    continue
+                target = scenario.integration_branch
+                tip = self._integration_tip(project, target)
+                trust = scenario_runs.trust(self.coordinator, scenario.name, project, target)
+                trusted = (bool(trust["trusted"]) and tip is not None and trust["sha"] == tip
+                           and target not in scenario_runs.active_subjects(self.coordinator, scenario.name, project))
+                if not batch_branch.should_land(self.coordinator, scenario, project, trusted_at_tip=trusted,
+                                                merge_steps=merge_steps, deciding_steps=deciding):
+                    continue
+                try:
+                    run = batch_branch.enqueue_landing(self.coordinator, scenario, project, sorted(merge_steps)[0])
+                except ConfigError as exc:
+                    logging.getLogger(__name__).warning("the merge batch of %s could not land: %s", scenario.name, exc)
+                    continue
+                self._activity({"project": project, "branch": batch_branch.name(scenario),
+                                "scenario": scenario.name, "run_id": run["id"], "event": "merge_batch",
+                                "tool": "chief_merge"},
+                               f"the merge batch lands in {target}: "
+                               f"{', '.join(batch_branch.lanes(self.coordinator, scenario, project))}")
 
     def _retry_or_fail(self, task: dict[str, Any], reason: str, evidence: dict[str, Any] | None = None) -> None:
         """A passing failure is retried after the pause; after max_attempts the step fails."""

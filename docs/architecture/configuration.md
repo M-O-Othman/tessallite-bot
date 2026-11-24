@@ -381,7 +381,7 @@ Staff's decision cannot override them.
 | `trust_outcomes` | Decisions that mark the integration branch trusted |
 | `integration_start_event` | The step where the integration branch's own review starts |
 | `merge_requires_trusted_integration` | Merge only while the integration branch is trusted |
-| `merge_in_batches` | Merge every ready branch together and review them once |
+| `merge_in_batches` | Merge converged branches into the batch branch, then land the batch in the integration branch at once under one review |
 
 **Example: the review, fix and merge routine.** The picture shows its steps; each arrow is
 an outcome, labelled with its name. `failed` leads to `$blocked` and `unclear` to `$pause` at

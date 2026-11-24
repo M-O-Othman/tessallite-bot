@@ -134,6 +134,9 @@ chief_reconciles_deep = true
 # marker or an unstaged change left, failing tests), the Chief gets the problem back in the same
 # worktree and fixes it, up to this many times, before the owner is asked
 merge_repair_rounds = 2
+# merge_in_batches: converged lanes merge into this branch (the integration branch's name plus
+# this suffix) and land in the integration branch together (owner, 24 Nov 2026, batch_branch.py)
+batch_branch_suffix = "-batch"
 
 # The project's issue tracker (repository issue_hub_project): every finding of a loop review is
 # registered when the review is read (issue_hub.py).  The record is written from this template;

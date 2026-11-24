@@ -19,7 +19,7 @@ from .models import ConfigError
 
 __all__ = ["BranchMoved", "local_checkout", "rules_checkout", "fetch", "remote_sha", "is_ancestor", "review_base", "review_diff", "OpenMerge",
            "open_merge", "take_side", "index_entries", "blob", "unstaged", "commit_and_push", "close_merge",
-           "copy_branch", "prune_merge_worktrees"]
+           "copy_branch", "prune_merge_worktrees", "fast_forward", "delete_branch"]
 
 
 def _git(repo: str, *args: str) -> tuple[int, str]:
@@ -173,10 +173,11 @@ class OpenMerge:
 
 
 def open_merge(config: Config, project: str, repo: str, work_dir: Path,
-               *, source_branch: str, source_sha: str, target: str) -> OpenMerge:
+               *, source_branch: str, source_sha: str, target: str, start_from: str | None = None) -> OpenMerge:
     """Start merging exactly ``source_sha`` into ``target`` in ``work_dir``, without committing.
 
-    ``target`` is created from the project's base branch when it does not exist yet.  The
+    ``target`` is created from ``start_from`` (a branch) when it does not exist yet, or from the
+    project's base branch without one.  The
     source branch must still point at ``source_sha``, the state the run last recorded: a push
     since then (another lane) would bring in work the run has not seen.  ``close_merge`` must
     follow, whatever happens.
@@ -193,9 +194,10 @@ def open_merge(config: Config, project: str, repo: str, work_dir: Path,
             f"{(current or 'missing')[:12]} now); refusing to merge work the run has not seen"
         )
     existing = remote_sha(repo, target)
-    start = existing or remote_sha(repo, repository.base_branch)
+    origin = start_from or repository.base_branch
+    start = existing or remote_sha(repo, origin)
     if start is None:
-        raise ConfigError(f"neither origin/{target} nor origin/{repository.base_branch} exists")
+        raise ConfigError(f"neither origin/{target} nor origin/{origin} exists")
     work_dir.parent.mkdir(parents=True, exist_ok=True)
     _must(repo, "worktree", "add", "--detach", str(work_dir), start)
     opened = OpenMerge(work_dir, target, source_sha, start, existing is None, [], [])
@@ -275,6 +277,25 @@ def commit_and_push(merge: OpenMerge, message: str) -> str:
     if code != 0:
         raise ConfigError(f"{merge.target} changed during the merge or refused the push: {out[-400:]}")
     return merged
+
+
+def fast_forward(repo: str, target: str, start: str, sha: str) -> str:
+    """Move ``target`` from exactly ``start`` to ``sha``, a commit that contains it; refused when
+    ``target`` moved meanwhile or ``sha`` does not contain ``start``."""
+    if not is_ancestor(repo, start, sha):
+        raise ConfigError(f"{sha[:12]} is not a fast-forward of {target} at {start[:12]}")
+    code, out = _git(repo, "push", f"--force-with-lease=refs/heads/{target}:{start}",
+                     "origin", f"{sha}:refs/heads/{target}")
+    if code != 0:
+        raise ConfigError(f"{target} changed or refused the push: {out[-400:]}")
+    return sha
+
+
+def delete_branch(repo: str, branch: str, sha: str) -> bool:
+    """Delete ``branch`` on the remote only while it is still at ``sha``; False when it moved or
+    was already gone."""
+    code, _ = _git(repo, "push", f"--force-with-lease=refs/heads/{branch}:{sha}", "origin", f":refs/heads/{branch}")
+    return code == 0
 
 
 def close_merge(repo: str, merge: OpenMerge | None, work_dir: Path) -> None:

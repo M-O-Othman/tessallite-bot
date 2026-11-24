@@ -677,6 +677,8 @@ waiver_outcomes = []
 trust_outcomes = ["trusted"]
 fallback_outcome = "needs_fix"
 integration_start_event = "integration_review"
+# converged branches merge into the batch branch, which lands at once; one integration review covers it
+merge_in_batches = true
 merge_requires_trusted_integration = true
 
 [scenarios.tessallite_loop.steps.branch_queued]
@@ -705,7 +707,7 @@ pushed = "branch_queued"
 failed = "$blocked"
 
 [scenarios.tessallite_loop.steps.merge_into_integration]
-task = "The Chief of Staff merges the exact converged SHA into the integration branch, only while it is trusted: a straightforward conflict it resolves without a review; a deep one goes to the owner, who keeps a side or sends the branch back for a change. The integration branch then gets its own review run"
+task = "The Chief of Staff merges the exact converged SHA into the batch branch, whatever the integration branch's state; the batch lands in the integration branch at once when it is trusted (merge_in_batches): a straightforward conflict it resolves without a review; a deep one goes to the owner, who keeps a side or sends the branch back for a change. The integration branch then gets one review run for the batch"
 tool = "integration_merge"
 
 [scenarios.tessallite_loop.steps.merge_into_integration.outcomes]
@@ -806,7 +808,7 @@ start_event = "branch_queued"
 integration_branch = "bot-integration"
 
 [scenarios.tessallite_bot_loop.policy]
-# every ready branch merges together; one integration review covers the batch
+# converged branches merge into the batch branch, which lands at once; one integration review covers it
 merge_in_batches = true
 blocking_severities = ["CRITICAL", "HIGH"]
 minor_severities = ["MEDIUM", "LOW"]
@@ -845,7 +847,7 @@ pushed = "branch_queued"
 failed = "$blocked"
 
 [scenarios.tessallite_bot_loop.steps.merge_into_integration]
-task = "The Chief of Staff merges the exact converged SHA into the integration branch, only while it is trusted: a straightforward conflict it resolves without a review; a deep one goes to the owner, who keeps a side or sends the branch back for a change. The integration branch then gets its own review run"
+task = "The Chief of Staff merges the exact converged SHA into the batch branch, whatever the integration branch's state; the batch lands in the integration branch at once when it is trusted (merge_in_batches): a straightforward conflict it resolves without a review; a deep one goes to the owner, who keeps a side or sends the branch back for a change. The integration branch then gets one review run for the batch"
 tool = "integration_merge"
 
 [scenarios.tessallite_bot_loop.steps.merge_into_integration.outcomes]

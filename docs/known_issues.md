@@ -1551,3 +1551,19 @@ alone is used only when one question waits there; with more than one, the Chief 
 `chief_front._deliver_typed_answer` uses the same card lookup (`loop_questions.lane_action`). The
 misrouted answer was undone on VM1 (card #77 waits again) and given to run 94. Guard:
 `test_loop_questions.py::test_an_answer_in_the_owners_words_reaches_the_card_named_not_an_older_parked_question`.
+
+## FIXED (2026-11-24): batch merging merged the lanes into the integration branch one at a time
+
+`merge_in_batches` saved only the integration review between merges. Each converged lane still
+merged straight into the integration branch as its own Chief of Staff merge job of about 30
+minutes, and only while the integration branch was trusted. On 23-24 Nov 11 lanes merged one
+after another over 5 hours; L114, L52 and L26, ready at 20:43-21:19, waited behind them and then
+behind the integration branch's fix cycle. Owner, 24 Nov 2026: the batch was meant to merge the
+queued lanes together before they reach the integration branch
+(`docs/decisions/questions/questions_batch-merge.md`, Q1 = B, the whole batch waits). Fix:
+`batch_branch.py`. A lane merges into the batch branch (`<integration>-batch`) whatever the
+integration branch's state; the batch lands in one step (a fast-forward when the integration
+branch did not move, otherwise one attended merge) when the integration branch is trusted and no
+lane is about to join; the batch branch is then deleted, the lanes' records close, and one review
+covers the batch. `merge_batch.py` (the open-review batch) is removed. Guard:
+`test_merge_batch.py` (`TestMergeBatches`, `TestBatchLanding`, `TestBatchBranchGit`).

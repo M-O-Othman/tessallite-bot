@@ -1,32 +1,56 @@
-"""Every ready branch merges at once, and one integration review covers the batch."""
+"""Converged lanes merge together on a batch branch and land in the integration branch at once
+(owner, 24 Nov 2026, batch_branch.py)."""
 from __future__ import annotations
 
 import hashlib
+from unittest import mock
 
-from tessallite_bot import merge_batch, merge_owner, scenario_runs
+from tessallite_bot import batch_branch, chief_merge, issue_hub, loop_driver, loop_git, merge_owner, scenario_runs
 from tessallite_bot.config import load_config
 from tessallite_bot.tests import test_loop
-from tessallite_bot.tests.test_loop import SHA, FakeWork, LoopCase
+from tessallite_bot.tests.test_loop import SHA, FakeWork, LoopCase, _git, git_origin
 
 TRUSTED = "c" * 40
+BATCH = "loop-integration-batch"
 
 
 class BatchWork(FakeWork):
-    """Each merge moves the integration branch to a new commit; reviews are counted per branch."""
+    """Each merge moves its target to a new commit, where batch_branch.merge_target sends it;
+    reviews are counted per branch with their base and lanes."""
 
     def __init__(self, decisions):
         super().__init__(decisions)
         self.reviewed: list[tuple[str, str | None]] = []
-        self.tip = TRUSTED
+        self.review_lanes: list[list[str]] = []
+        self.tips = {"loop-integration": TRUSTED}
+
+    @property
+    def tip(self):
+        return self.tips["loop-integration"]
 
     def start_review(self, coordinator, task):
         self.reviewed.append((task["branch"], task["context"].get("review_base")))
+        if task["branch"] == "loop-integration":
+            self.review_lanes.append(list(task["context"].get("batch_branches") or []))
         return super().start_review(coordinator, task)
 
     def merge(self, coordinator, task):
         self.merged.append(task["branch"])
-        start, self.tip = self.tip, hashlib.sha1(task["branch"].encode()).hexdigest()
-        return {"merged_sha": self.tip, "start_sha": start}
+        scenario = coordinator.config.scenarios[task["scenario"]]
+        target, start_from, landing = batch_branch.merge_target(scenario, task["branch"])
+        start = self.tips.get(target) or self.tips[start_from]
+        self.tips[target] = hashlib.sha1(f"{task['branch']}{start}".encode()).hexdigest()
+        if landing:
+            self.tips.pop(task["branch"], None)
+        return {"target": target, "merged_sha": self.tips[target], "start_sha": start}
+
+
+def batches_on(case: LoopCase) -> None:
+    source = case.coordinator.config.source
+    source.write_text(source.read_text().replace(
+        'integration_start_event = "integration_review"',
+        'integration_start_event = "integration_review"\nmerge_in_batches = true', 1))
+    case.coordinator.config = load_config(source)
 
 
 class TestMergeBatches(LoopCase):
@@ -36,62 +60,144 @@ class TestMergeBatches(LoopCase):
 
     def setUp(self):
         super().setUp()
-        source = self.coordinator.config.source
-        source.write_text(source.read_text().replace(
-            'integration_start_event = "integration_review"',
-            'integration_start_event = "integration_review"\nmerge_in_batches = true', 1))
-        self.coordinator.config = load_config(source)
+        batches_on(self)
+        self.scenario = self.coordinator.config.scenarios["loop"]
         scenario_runs.set_trust(self.coordinator, "loop", "default", "loop-integration",
                                 trusted=True, sha=TRUSTED, reason="test")
+        self.deleted: list[tuple[str, str]] = []
+        self.closed: list[tuple[str, str]] = []   # (branch, evidence) of records closed after a merge
+        for patcher in (mock.patch.object(batch_branch.loop_git, "local_checkout", lambda config, project: "/repo"),
+                        mock.patch.object(issue_hub, "close_fixed_later",
+                                          lambda coordinator, project, subject, evidence:
+                                          self.closed.append((subject, evidence))),
+                        mock.patch.object(batch_branch.loop_git, "delete_branch",
+                                          lambda repo, branch, sha: self.deleted.append((branch, sha)) or True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
-    def test_all_ready_branches_merge_and_one_review_covers_them(self):
-        branches = ["task-a", "task-b", "task-c"]
+    def ready(self, *branches):
         for branch in branches:   # reviewed and approved: waiting to merge
             scenario_runs.enqueue(self.coordinator, "loop", "default", branch, sha=SHA, start_event="merge",
                                   context={"head_sha": SHA})
+
+    def test_ready_lanes_merge_into_the_batch_and_land_together_under_one_review(self):
+        lanes = ["task-a", "task-b", "task-c"]
+        self.ready(*lanes)
         fake = BatchWork({"loop-integration": ["waived"]})
         self.run_driver(fake)
-        self.assertEqual(sorted(fake.merged), branches)
-        integration = [r for r in fake.reviewed if r[0] == "loop-integration"]
-        self.assertEqual(integration, [("loop-integration", TRUSTED)], "one review, from the trusted commit")
+        self.assertEqual(sorted(fake.merged[:3]), lanes)
+        self.assertEqual(fake.merged[3:], [BATCH], "the batch lands once, after every lane joined it")
+        self.assertEqual([r for r in fake.reviewed if r[0] == "loop-integration"], [("loop-integration", TRUSTED)])
+        self.assertEqual(sorted(fake.review_lanes[0]), lanes, "every lane's findings follow it to the review")
+        self.assertEqual(len(self.deleted), 1)
+        self.assertEqual(self.deleted[0][0], BATCH)
+        self.assertEqual(batch_branch.lanes(self.coordinator, self.scenario, "default"), [])
+        merged = [(b, e) for b, e in self.closed if b in lanes]
+        self.assertEqual(sorted(b for b, _ in merged), lanes, "each lane's records close once, at landing")
+        self.assertTrue(all("loop-integration" in e and BATCH not in e for _, e in merged))
         self.assertEqual(self.states()["loop-integration"], ("DONE", "integration_assess"))
-        trust = scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")
-        self.assertEqual((trust["trusted"], trust["sha"]), (True, SHA))
+        self.assertTrue(scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")["trusted"])
 
-    def test_a_merge_untrusts_the_integration_branch_once(self):
-        scenario_runs.enqueue(self.coordinator, "loop", "default", "task-a", sha=SHA, start_event="merge",
-                              context={"head_sha": SHA})
-        self.run_driver(BatchWork({"loop-integration": ["waived"]}))
-        reasons = [row["detail_json"] for row in self.coordinator.db.execute(
-            "SELECT detail_json FROM events WHERE kind = 'integration_trust' ORDER BY id")]
-        self.assertEqual(sum("task-a merged; waiting for review" in r for r in reasons), 1)
-
-    def test_a_branch_ready_after_the_batch_closed_waits_for_the_review(self):
-        scenario_runs.enqueue(self.coordinator, "loop", "default", "task-a", sha=SHA)
-        fake = BatchWork({"task-a": ["ready"], "loop-integration": ["needs_fix"]})
-        self.run_driver(fake, passes=8)
-        self.assertEqual(fake.merged, ["task-a"])
-        scenario = self.coordinator.config.scenarios["loop"]
-        self.assertIsNone(merge_batch.open_batch(self.coordinator, scenario, "default"))   # closed
-        scenario_runs.enqueue(self.coordinator, "loop", "default", "task-late", sha=SHA)
-        fake.decisions["task-late"] = ["ready"]
+    def test_lanes_join_the_batch_while_the_integration_branch_is_under_review_and_land_after(self):
+        scenario_runs.set_trust(self.coordinator, "loop", "default", "loop-integration",
+                                trusted=False, sha=TRUSTED, reason="test")
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "loop-integration", sha=TRUSTED,
+                              start_event="integration_review", context={"review_base": "a" * 40})
+        self.ready("task-a", "task-b")
+        fake = BatchWork({"loop-integration": ["needs_fix"] * 3})
         self.run_driver(fake, passes=6)
-        self.assertEqual(fake.merged, ["task-a"], "no merge into an integration branch under review")
+        self.assertEqual(sorted(fake.merged), ["task-a", "task-b"], "both joined; nothing landed yet")
+        self.assertEqual(sorted(batch_branch.lanes(self.coordinator, self.scenario, "default")), ["task-a", "task-b"])
+        self.assertEqual(fake.tips["loop-integration"], TRUSTED, "the integration branch is untouched")
 
-    def test_a_batch_does_not_take_a_branch_once_something_else_moved_the_integration_branch(self):
-        scenario = self.coordinator.config.scenarios["loop"]
-        merge_batch.note_merge(self.coordinator, scenario, "default", branch="task-a",
-                               merged_sha="d" * 40, start_sha=TRUSTED)
-        self.assertTrue(merge_batch.may_merge(self.coordinator, scenario, "default", "d" * 40))
-        self.assertFalse(merge_batch.may_merge(self.coordinator, scenario, "default", "e" * 40))
-        merge_batch.note_merge(self.coordinator, scenario, "default", branch="task-b",
-                               merged_sha="e" * 40, start_sha="d" * 40)
-        batch = merge_batch.open_batch(self.coordinator, scenario, "default")
-        self.assertEqual((batch["context"]["batch_branches"], batch["context"]["review_base"]),
-                         (["task-a", "task-b"], TRUSTED))
-        self.assertTrue(merge_batch.close_if_done(self.coordinator, scenario, "default",
-                                                  merging=False, waiting=False))
-        self.assertIsNone(merge_batch.open_batch(self.coordinator, scenario, "default"))
+    def test_a_lane_joining_the_batch_leaves_the_integration_branchs_trust_alone(self):
+        self.ready("task-a")
+        fake = BatchWork({"loop-integration": ["waived"]})
+        with mock.patch.object(loop_driver.LoopDriver, "_land_batches", lambda driver: None):
+            self.run_driver(fake, passes=3)
+        trust = scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")
+        self.assertEqual((bool(trust["trusted"]), trust["sha"]), (True, TRUSTED))
+        self.assertEqual(batch_branch.lanes(self.coordinator, self.scenario, "default"), ["task-a"])
+        self.assertEqual([b for b, _ in self.closed if b == "task-a"], [], "its records wait for the landing")
+
+
+class TestBatchLanding(LoopCase):
+    def setUp(self):
+        super().setUp()
+        batches_on(self)
+        self.scenario = self.coordinator.config.scenarios["loop"]
+        batch_branch.note_lane(self.coordinator, self.scenario, "default", branch="task-a", merged_sha="d" * 40)
+
+    def land(self, trusted=True):
+        return batch_branch.should_land(self.coordinator, self.scenario, "default", trusted_at_tip=trusted,
+                                        merge_steps={"merge"}, deciding_steps={"assess"})
+
+    def test_the_batch_lands_only_on_a_trusted_integration_branch(self):
+        self.assertFalse(self.land(trusted=False))
+        self.assertTrue(self.land())
+
+    def test_the_whole_batch_waits_for_a_lane_merge_that_waits_for_the_owner(self):
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "task-b", sha=SHA, start_event="merge")
+        self.assertFalse(self.land(), "a queued merge joins first")
+        self._pause(run["id"])
+        self.assertFalse(self.land(), "a merge waiting for the owner holds the whole batch")
+        self._finish(run["id"])
+        self.assertTrue(self.land())
+
+    def test_a_lane_being_decided_joins_first_but_one_paused_for_the_owner_does_not_hold_the_batch(self):
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "task-b", sha=SHA, start_event="assess")
+        self.assertFalse(self.land())
+        self._pause(run["id"])
+        self.assertTrue(self.land())
+
+    def test_no_lane_merges_into_the_batch_while_it_lands(self):
+        driver = loop_driver.LoopDriver(self.coordinator)
+        lane = {"scenario": "loop", "project": "default", "branch": "task-b", "run_id": 0}
+        self.assertTrue(driver._merge_allowed(lane), "a lane merges whatever the integration branch's trust")
+        batch_branch.enqueue_landing(self.coordinator, self.scenario, "default", "merge")
+        self.assertFalse(driver._merge_allowed(lane))
+        self.assertFalse(self.land(), "one landing at a time")
+
+    def _pause(self, run_id):
+        with self.coordinator._lock:
+            self.coordinator.db.execute("UPDATE scenario_runs SET state = 'PAUSED' WHERE id = ?", (run_id,))
+            self.coordinator.db.commit()
+
+    def _finish(self, run_id):
+        with self.coordinator._lock:
+            self.coordinator.db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (run_id,))
+            self.coordinator.db.commit()
+
+
+class TestBatchBranchGit(LoopCase):
+    """The landing and the branch delete on a real origin."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo, self.sha = git_origin(self.tmp)   # main, and task-one one commit ahead of it
+        _git("push", "origin", "origin/main:refs/heads/loop-integration", cwd=self.repo)
+        _git("push", "origin", f"{self.sha}:refs/heads/{BATCH}", cwd=self.repo)
+        _git("fetch", "origin", cwd=self.repo)
+
+    def test_a_batch_cut_from_an_unmoved_integration_branch_lands_as_a_fast_forward(self):
+        landed = chief_merge._fast_forward(str(self.repo), BATCH, self.sha, "loop-integration")
+        _git("fetch", "origin", cwd=self.repo)
+        self.assertEqual((landed["merged_sha"], landed.get("fast_forward")), (self.sha, True))
+        self.assertEqual(_git("rev-parse", "origin/loop-integration", cwd=self.repo), self.sha)
+        self.assertFalse(loop_git.delete_branch(str(self.repo), BATCH, "e" * 40), "only at the landed tip")
+        self.assertTrue(loop_git.delete_branch(str(self.repo), BATCH, self.sha))
+        _git("fetch", "--prune", "origin", cwd=self.repo)
+        self.assertIsNone(loop_git.remote_sha(str(self.repo), BATCH))
+
+    def test_a_moved_integration_branch_needs_a_merge_and_a_moved_batch_is_refused(self):
+        _git("checkout", "-b", "integ", "origin/loop-integration", cwd=self.repo)
+        (self.repo / "fix.txt").write_text("an integration fix\n")
+        _git("add", ".", cwd=self.repo)
+        _git("commit", "-m", "integration fix", cwd=self.repo)
+        _git("push", "origin", "integ:loop-integration", cwd=self.repo)
+        self.assertIsNone(chief_merge._fast_forward(str(self.repo), BATCH, self.sha, "loop-integration"))
+        with self.assertRaises(loop_git.BranchMoved):
+            chief_merge._fast_forward(str(self.repo), BATCH, "e" * 40, "loop-integration")
 
 
 class DeepWork(BatchWork):
@@ -333,37 +439,6 @@ class TestRoutineChangesReachOpenRuns(LoopCase):
         self.assertEqual(scenario_runs.adopt_definition(self.coordinator, self.coordinator.config.scenarios["loop"]), 0)
 
 
-class TestLateBranchesJoin(LoopCase):
-    def setUp(self):
-        super().setUp()
-        self.scenario = self.coordinator.config.scenarios["loop"]
-
-    def test_a_branch_ready_before_the_review_starts_joins_the_batch(self):
-        merge_batch.note_merge(self.coordinator, self.scenario, "default", branch="task-a",
-                               merged_sha="d" * 40, start_sha=TRUSTED)
-        merge_batch.note_merge(self.coordinator, self.scenario, "default", branch="task-a",
-                               merged_sha="d" * 40, start_sha=TRUSTED)   # the same merge, recorded again
-        self.assertTrue(merge_batch.close_if_done(self.coordinator, self.scenario, "default",
-                                                  merging=False, waiting=False))
-        # the review waits (a provider error); another branch becomes ready and may still join
-        self.assertTrue(merge_batch.may_merge(self.coordinator, self.scenario, "default", "d" * 40))
-        self.assertFalse(merge_batch.close_if_done(self.coordinator, self.scenario, "default",
-                                                   merging=False, waiting=True))
-        self.assertIsNotNone(merge_batch.open_batch(self.coordinator, self.scenario, "default"))   # open again
-        merge_batch.note_merge(self.coordinator, self.scenario, "default", branch="task-b",
-                               merged_sha="e" * 40, start_sha="d" * 40)
-        batch = merge_batch.open_batch(self.coordinator, self.scenario, "default")
-        self.assertEqual((batch["context"]["batch_branches"], batch["context"]["review_base"]),
-                         (["task-a", "task-b"], TRUSTED))
-
-    def test_no_branch_joins_once_the_review_has_started(self):
-        merge_batch.note_merge(self.coordinator, self.scenario, "default", branch="task-a",
-                               merged_sha="d" * 40, start_sha=TRUSTED)
-        merge_batch.close_if_done(self.coordinator, self.scenario, "default", merging=False, waiting=False)
-        scenario_runs.claim(self.coordinator, "review")   # the integration review starts
-        self.assertFalse(merge_batch.may_merge(self.coordinator, self.scenario, "default", "d" * 40))
-
-
 class TestQueueFairness(LoopCase):
     def test_a_branch_waiting_past_the_limit_goes_before_branches_with_more_cycles(self):
         old = scenario_runs.enqueue(self.coordinator, "loop", "default", "new-branch", sha=SHA)
@@ -387,30 +462,6 @@ class TestQueueFairness(LoopCase):
         # not waiting long: the branch with more cycles goes first, as before
         self.assertEqual(scenario_runs.claim(self.coordinator, "review", priority=cycles,
                                              max_wait_seconds=90 * 60)["branch"], "busy-branch")
-
-
-class TestBatchWaitsForADecision(LoopCase):
-    def test_the_batch_stays_open_while_a_branch_is_being_decided(self):
-        from unittest import mock
-        from tessallite_bot import loop_driver
-        source = self.coordinator.config.source
-        source.write_text(source.read_text().replace(
-            'integration_start_event = "integration_review"',
-            'integration_start_event = "integration_review"\nmerge_in_batches = true', 1))
-        self.coordinator.config = load_config(source)
-        scenario = self.coordinator.config.scenarios["loop"]
-        merge_batch.note_merge(self.coordinator, scenario, "default", branch="task-a",
-                               merged_sha="d" * 40, start_sha=TRUSTED)
-        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "task-b", sha=SHA, start_event="assess")
-        driver = loop_driver.LoopDriver(self.coordinator)
-        with mock.patch.object(loop_driver.LoopDriver, "_integration_tip", lambda d, p, b: "d" * 40):
-            driver._close_merge_batches()
-            self.assertIsNotNone(merge_batch.open_batch(self.coordinator, scenario, "default"))   # held open
-            with self.coordinator._lock:   # decided: it needs a fix, so nothing can join any more
-                self.coordinator.db.execute("UPDATE scenario_runs SET event = 'fix' WHERE id = ?", (run["id"],))
-                self.coordinator.db.commit()
-            driver._close_merge_batches()
-        self.assertIsNone(merge_batch.open_batch(self.coordinator, scenario, "default"))
 
 
 class TestIntegrationConverges(LoopCase):

@@ -448,19 +448,25 @@ three reviews in a row (`backstop_reviews` in `[case_file]`) and the Chief decid
 without a new note, you get the card instead: fix again, waive those findings, or end the lane.
 Wording and sizes: `[case_file]` and `decision` in `data/loop_prompts.toml`.
 
-**Merging every ready branch at once.** With `merge_in_batches = true` in a routine's policy
-(the Tessallite loop has it: the owner's standing instruction), every branch that is ready to
-merge merges as soon as the integration branch is trusted, one after another, and one
-integration review then covers all of them, from the last trusted commit. A branch joins the
-batch only while the integration branch is exactly where the loop's last merge left it. The
-batch closes when no merge is running and no ready branch waits; a branch that becomes ready
-after that waits until the integration branch is trusted again, and then merges with the others
-ready by then. Until the batch review has actually started (it may wait for the reviewer or for
-a retry after a provider error), a branch that becomes ready still joins the batch, so the one
-review covers it too. The batch also stays open while the Chief of Staff is deciding on a branch
-whose decision can send it straight to merge, which takes seconds. A finding of the batch review
-may come from any branch in it; the review's run
-lists them (`batch_branches`). Without the setting, each merge is reviewed before the next.
+**Merging ready branches together.** With `merge_in_batches = true` in a routine's policy (the
+Tessallite loop has it: owner, 24 Nov 2026), a converged branch does not merge straight into the
+integration branch. Its merge step merges it into the batch branch, named after the integration
+branch with `-batch` added (`batch_branch_suffix` in `data/loop_prompts.toml`), for example
+`integration-work-batch`. This happens whatever state the integration branch is in, so branches
+keep joining while the integration branch is still under review or fix. The batch branch is
+created from the integration branch's tip, and the Chief of Staff attends each merge into it as
+before (conflicts, your decisions, focused tests).
+
+The batch lands when the integration branch is trusted at its tip and no branch is about to join
+it: none waiting at the merge step, none being merged, none whose merge waits for you, and none
+being decided with an outcome that goes straight to the merge step. A merge that waits for you
+holds the whole batch; a branch paused at a decision for your answer does not. Landing is one
+step: a fast-forward of the integration branch when it did not move since the batch was cut, or
+otherwise one merge the Chief attends (only conflicts with the integration fixes made meanwhile).
+The batch branch is then deleted and one integration review covers every branch of the batch,
+from the last trusted commit; their open findings follow them (`batch_branches`). While a batch
+lands no branch merges into the batch branch; the next ones start a new batch. Without the
+setting, each branch merges into the integration branch and is reviewed before the next.
 
 **Changing a routine reaches its open runs.** When a routine's saved definition changes, the
 branches already in it follow the new steps and outcomes from their next step on. A branch

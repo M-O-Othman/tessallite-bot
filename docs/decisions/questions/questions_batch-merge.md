@@ -1,4 +1,7 @@
-# Batch merge — questions (OPEN, 2026-11-24)
+# Batch merge — questions (ANSWERED 2026-11-24)
+
+Owner, 24 Nov 2026: Q1 = B (a batch branch prepared while integration-work converges);
+Q2 and Q3 = the whole batch waits (no lane is dropped from a batch).
 
 ## What the owner asked for
 

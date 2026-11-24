@@ -353,8 +353,8 @@ the bot's own code. `main` is protected: the owner promotes `bot-integration`. R
 private GitHub mirror `M-O-Othman/tessallite-bot` (`review_by = "repository"`), so a review has
 no size limit. The routine follows the linuxOX Tessallite loop:
 
-- every ready branch merges into `bot-integration` together, and one review covers the batch
-  (`merge_in_batches`);
+- converged branches merge into `bot-integration-batch`, which lands in `bot-integration` at
+  once when it is trusted, and one review covers the batch (`merge_in_batches`);
 - the Chief of Staff attends every merge: it resolves a straightforward conflict without a new
   review of the branch, and a deep one goes to the owner, who keeps a side per file or sends the
   branch back for a change (`change_requested`);
