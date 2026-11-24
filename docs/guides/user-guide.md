@@ -652,6 +652,17 @@ product, the architecture or the ways of work, a decision card in the conversati
 the branch waits for your choice (`fixer_question_chars`, `max_fixer_questions` in
 `data/loop_prompts.toml`).
 
+After `max_fixer_questions` questions in one pass through the fix step, every further question
+of that pass comes to you. The count starts again when the step completes, so each later
+review-and-fix cycle has its questions for the Chief of Staff again. The Chief of Staff knows how
+many attempts of the pass have already ended without a push. When a fixer reports that it cannot
+meet a condition an earlier answer set (an input it cannot get, evidence that does not exist),
+the Chief of Staff does not repeat that answer: its card says the condition cannot be met and
+offers ways to end the hold. When a fixer needs a live system it cannot reach, the Chief of Staff
+first looks for a test container in the project's governing files. Without one, or when only the
+coordinator can run the check (real Excel and Power BI run on another machine), the check goes in
+the fixer's DEFERRED-CHECKS line and does not hold the branch.
+
 A question on the integration branch does not hold the merges (owner, 21 Nov 2026,
 `park_integration_questions`). Its open findings are parked: the Chief of Staff says which
 tracker records, the integration branch is trusted at its current commit with them carried, and

@@ -537,7 +537,7 @@ class LoopDriver:
             key = f"questions:{task['event']}"
             asked = int((task.get("context") or {}).get(key, 0)) + 1
             try:
-                verdict = loop_questions.ask_chief(self.coordinator, task, bot_name, question)
+                verdict = loop_questions.ask_chief(self.coordinator, task, bot_name, question, attempt=asked)
             except ConfigError as exc:
                 verdict = {"answer": "", "options": [], "needs_owner": True,
                            "reason": f"The Chief of Staff could not answer: {exc}."}

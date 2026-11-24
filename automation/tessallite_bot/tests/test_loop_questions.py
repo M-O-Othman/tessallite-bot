@@ -48,6 +48,21 @@ class TestFixerQuestions(QuestionCase):
         self.assertEqual((row["asked_by"], row["branch"], row["question"], row["answered_by"], row["answer"]),
                          ("ada", "demo", QUESTION, "chief", "Push: the failures are on base."))
 
+    def test_the_chief_knows_the_attempt_and_past_the_limit_the_owner_decides(self):
+        confident = {"answer": "Push.", "confidence": "high", "change": "none", "options": [],
+                     "reason": "CLAUDE.md", "needs_owner": False}
+        with self.coordinator._lock:
+            self.coordinator.db.execute("UPDATE scenario_runs SET context_json = ? WHERE id = ?",
+                                        (json.dumps({"questions:fix": 3}), self.task["run_id"]))
+            self.coordinator.db.commit()
+        self.task = {**self.task, "context": {"questions:fix": 3}}
+        with mock.patch.object(loop_questions, "ask_chief", return_value=confident) as chief:
+            self.driver._answer_question(self.task, {"question": QUESTION, "bot": "ada", "plan_id": "P-1"})
+        self.assertEqual(chief.call_args.kwargs["attempt"], 4)
+        run = scenario_runs.get(self.coordinator, self.task["run_id"])
+        self.assertEqual((run["state"], run["context"]["questions:fix"]), ("PAUSED", 4),
+                         "a fourth question in one pass goes to the owner even when the Chief is sure")
+
     def test_an_unsure_answer_asks_the_owner_and_the_owners_choice_continues_the_run(self):
         run = self.answer({"answer": "Widen the scope", "confidence": "low", "change": "process",
                            "options": ["Widen the scope", "Keep the scope"], "reason": "No rule covers it.",
@@ -114,8 +129,10 @@ class TestFixerQuestions(QuestionCase):
                                                              "change": "none", "reason": "#%d settles it." % number}), False)
         with mock.patch.object(harness_limits, "run_chief", chief), \
                 mock.patch.object(loop_questions.loop_git, "local_checkout", lambda config, project: str(self.tmp)):
-            verdict = loop_questions.ask_chief(self.coordinator, self.task, "ada", "Run four checks at once?")
+            verdict = loop_questions.ask_chief(self.coordinator, self.task, "ada", "Run four checks at once?",
+                                               attempt=2)
         self.assertIn(f'#{number} (', seen["prompt"])
+        self.assertIn("question number 2 in this pass", seen["prompt"])
         self.assertIn('Run four release checks at once? -> the owner chose "Service checks only": Four service checks.',
                       seen["prompt"])
         self.assertFalse(verdict["needs_owner"], "an earlier owner answer settles it")

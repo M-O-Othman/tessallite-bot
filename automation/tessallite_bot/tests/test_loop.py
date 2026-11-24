@@ -245,16 +245,21 @@ class TestConfiguration(LoopCase):
         driver._inflight[1] = {"bot": "bo", "scenario": "loop"}
         self.assertIsNone(driver._free_bot("default", "loop"), "a reviewer never takes a fix")
 
-    def test_a_step_that_succeeds_has_all_its_attempts_the_next_time(self):
+    def test_a_step_that_succeeds_has_all_its_attempts_and_questions_the_next_time(self):
         run = scenario_runs.enqueue(self.coordinator, "loop", "default", "task-attempts", sha=SHA)
         event = run["event"]
         self.coordinator.db.execute("UPDATE scenario_runs SET context_json = ? WHERE id = ?",
-                                    (json.dumps({f"attempts:{event}": 2}), run["id"]))
+                                    (json.dumps({f"attempts:{event}": 2, f"questions:{event}": 5,
+                                                 "questions:other-step": 1}), run["id"]))
         self.coordinator.db.commit()
         task = scenario_runs.claim(self.coordinator, "review")
         scenario_runs.complete(self.coordinator, task["run_id"], task["claim_token"], "reported",
                                {"plan_id": "P-1", "report": "r", "counts": {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 0, "LOW": 0}})
-        self.assertNotIn(f"attempts:{event}", scenario_runs.get(self.coordinator, run["id"])["context"])
+        context = scenario_runs.get(self.coordinator, run["id"])["context"]
+        self.assertNotIn(f"attempts:{event}", context)
+        # the next pass through the step has its questions for the Chief of Staff again
+        self.assertNotIn(f"questions:{event}", context)
+        self.assertEqual(context["questions:other-step"], 1, "another step's count is its own")
 
     def test_a_step_must_declare_the_outcomes_its_adapter_reports(self):
         text = self.coordinator.config.source.read_text().replace('reported = "assess"\n', "", 1)

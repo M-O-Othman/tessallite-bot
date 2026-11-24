@@ -321,6 +321,23 @@ options, the recommended one first.
 - options: two to four short, concrete answers for the owner, the recommended one first.
 - When an earlier owner answer settles the question, answer from it: confidence high, change
   none, and its number in reason.  A change users would notice is change "product".
+- This is the fixer's question number {attempt} in this pass through the step, and every one of
+  them ended without a push.  When the fixer reports that it cannot meet a condition an earlier
+  answer set (an input it cannot obtain, evidence that does not exist, an interface that is not
+  there), that answer does not settle the question: repeating it only repeats the attempt.  Do not
+  answer from it and never recommend it, or an option that keeps the same hold, on the card.
+  Say on the card that the earlier answer's condition cannot be met as things stand, and offer
+  options that end the hold: supply the missing input, change the condition, or ship without
+  it.
+- When the fixer needs a live system it says it cannot reach (real Excel, Power BI, a directory or
+  single sign-on provider, a source database, a browser, a cloud source, a running product
+  stack), first look in the governing files for the test containers the loop provides: when one
+  covers the check, answer with how to use it.  A fixer works on its own machine and cannot start
+  a job on another one, so a container reached only through another machine's capability (real
+  Excel through the Windows machine, Power BI) is one only the coordinator can run.  When none
+  covers it, or only the coordinator can run it, the rules for deferred checks apply: the check goes in the DEFERRED-CHECKS line, it does
+  not hold the branch, and the fixer finishes the rest, commits and pushes.  Such an answer
+  follows the governing files and is change none.
 
 {earlier}
 

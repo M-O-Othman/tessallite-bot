@@ -1496,3 +1496,31 @@ would fail on cleo. Rebuilt with `deploy/cleo/setup-tessbot.sh` step 5. Cause no
 most likely an image prune on cleo (a lane's cleanup or a disk-space prune) removed it while no
 container used it. Guard: none yet; a prune on cleo should keep `tessbot-runner` and
 `tessbot-sync`, or `test-slot` should rebuild the runner when it is missing.
+
+## FIXED (2026-11-24): a lane asked the owner the same question every round
+
+L119 and L57 held for hours: each fixer round checked, changed nothing, pushed nothing and asked
+again; the Chief of Staff answered from the owner's earlier answer ("hold until ...") whose
+condition the fixer could not meet, and its card recommended the same hold. Three causes:
+- `questions:<step>` in the run context was never reset (`scenario_runs.complete` reset only
+  `attempts:<step>`), so once a lane had asked `max_fixer_questions` times, every question in every
+  later cycle went to the owner.
+- The Chief of Staff did not know that the previous attempts of the pass had ended without a push.
+- `prompts.fixer_question` told it to answer from an earlier owner answer that settles the
+  question, but said nothing about a condition the fixer reports it cannot meet, nor about the
+  loop's test containers and the deferred-checks rule for live systems a fixer cannot reach.
+Fix: the count resets when the step completes; `ask_chief(..., attempt=)` puts the number of the
+question in the prompt; the prompt forbids repeating or recommending an unmet hold and applies the
+test-container and deferred-checks rules (a fixer cannot reach another machine's capability, such
+as real Excel). Guard: `test_loop.py::test_a_step_that_succeeds_has_all_its_attempts_and_questions_the_next_time`,
+`test_loop_questions.py::test_the_chief_knows_the_attempt_and_past_the_limit_the_owner_decides`.
+
+## OPEN (owner decision): "Resume work" cancels a restart waiting to happen
+
+`service_state.apply("resume")` deletes the drain request whatever it holds, so a resume while a
+restart waits (for example after `setup.sh` or `drain --restart` loaded new code) cancels the
+restart and the service keeps the old code. Two tests assert this as intended
+(`test_service_state.py::test_the_chief_asks_before_pausing_and_resumes_at_once` and the
+`started()` helper of `TestLoopWhileARestartWaits`): Resume is also the only way to call a restart
+off. Changing it changes what the owner's Resume button does, so it waits for the owner: keep it,
+or make Resume end only a pause and add a separate way to cancel a restart.

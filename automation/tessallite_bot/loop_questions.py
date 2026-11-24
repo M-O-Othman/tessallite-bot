@@ -27,15 +27,19 @@ CONFIDENT = "high"
 NO_CHANGE = "none"
 
 
-def ask_chief(coordinator: "Coordinator", task: dict[str, Any], bot_name: str, question: str) -> dict[str, Any]:
-    """The Chief of Staff's verdict: answer, confidence, change, options, reason, needs_owner."""
+def ask_chief(coordinator: "Coordinator", task: dict[str, Any], bot_name: str, question: str,
+              attempt: int = 1) -> dict[str, Any]:
+    """The Chief of Staff's verdict: answer, confidence, change, options, reason, needs_owner.
+    ``attempt`` is the number of this question in the current pass through the step: every
+    question means the fixer's attempt ended without a push, so a second one under the same
+    answer shows that answer is not working (prompts.fixer_question)."""
     config = coordinator.config
     repo = loop_git.local_checkout(config, task["project"])
     report = (loop_adapters._report_text(task["context"]) if task["context"].get("report_path")
               else "(no saved report)")
     prompt = loop_adapters._render(
         "fixer_question", bot=bot_name, branch=task["branch"], repository=task["project"],
-        question=question, report=report,
+        question=question, report=report, attempt=attempt,
         project_rules=config.repository(task["project"]).instructions.strip() or "None.",
         earlier=loop_adapters.earlier_answers(coordinator, task["project"]),
         governing_files=", ".join(config.worker.governing_files) or "the repository's governing files",

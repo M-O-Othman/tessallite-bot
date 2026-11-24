@@ -342,8 +342,12 @@ def complete(
                 )
         merged_context = json.loads(run["context_json"])
         # the step is done: its passing failures are spent, so the next time the run reaches it
-        # (the next cycle) it has all its attempts; a failure that ends the step re-records them
+        # (the next cycle) it has all its attempts; a failure that ends the step re-records them.
+        # Its fixer questions are spent the same way: max_fixer_questions counts the questions of
+        # one pass through the step, not of the branch's whole life (it never reset, so every
+        # question of a lane past its third went to the owner in every later cycle).
         merged_context.pop(f"attempts:{run['event']}", None)
+        merged_context.pop(f"questions:{run['event']}", None)
         merged_context.update(context_patch or {})
         if len(json.dumps(merged_context)) > 64_000:
             raise ConfigError("scenario context must stay smaller than 64 KB")
