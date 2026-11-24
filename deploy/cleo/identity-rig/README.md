@@ -32,6 +32,11 @@ Why two Dockers:
 
 Every user has the mail address `<user>@tessallite.local`.
 
+Keycloak leaves the `groups` claim out (rather than sending `[]`) for a user in no group, such as
+`sso.nogroups1`. Tessallite reads a missing claim as "the provider sent no group information" and
+keeps the user's roles. So test a revocation over OIDC by removing one of several groups; removing
+the last group only tests the keep-roles path.
+
 Service accounts:
 - `svc-ldap` is the bind account, for Tessallite and Keycloak;
 - `svc-xmla` holds the service principal `HTTP/gw.tessallite.local`, for XMLA Windows sign-in.
