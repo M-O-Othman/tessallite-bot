@@ -11,6 +11,20 @@
   test_a_lane_updated_from_the_integration_branch_brings_only_its_own_changes_to_the_batch`
   (fails without the fix with `('c.txt', 'rules.md')`).
 
+## OPEN (2026-11-24): a GPT review whose findings were lost was passed to the fixers
+
+- 24 Nov 2026, 15:04: the web GPT review of L98 at `1a5b00e` (plan P-20261124-058) came back as a
+  code block holding only `build_limiter()`, then `REVIEW_SEVERITIES: ... HIGH=1` and the step
+  lines. The finding line itself (path, cause, fix) was not in the captured answer
+  (`local-jobs/jobs/P-20261124-058/J1/agent-message.txt`). Whether ChatGPT left it out or the page
+  reader in `/shared/repos/chatgpt-cli` dropped it is not yet known.
+- The loop accepted the review: the counts said one HIGH, so the run went to `fix_branch`. Three
+  fixers in a row (#112, #113, #114) stopped to ask for the full finding, and the run paused for
+  the owner (#116).
+- Expected: a review whose severity counts name more findings than its `- [SEVERITY]` lines list
+  is treated as a failed review and run again, not handed to a fixer (`loop_adapters.py`, the
+  `gpt_bridge` review outcome).
+
 ## OPEN (2026-11-24): a planned job that fails on a provider usage limit is never retried
 
 - 23 Nov 2026, 04:08-04:21: the first implementation job of 33 lanes (L56 to L105 and L120, plans

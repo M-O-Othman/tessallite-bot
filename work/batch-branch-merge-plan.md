@@ -37,7 +37,7 @@ lanes queued for merging together before merging them into integration work".
 | 3 chief_merge target | DONE | lane run merges into the batch branch; landing run merges into the integration branch, fast-forward without the Chief | test_merge_batch rewritten |
 | 4 loop_driver wiring | DONE | post-merge handling per target; landing enqueue; lane merges held during landing; old batch code removed | test_merge_batch, test_loop |
 | 5 docs | DONE | user guide, configuration, known issues, deploy README | read-through |
-| 6 deploy | IN_PROGRESS | drain pause, jobs 0, pull, restart, resume; first batch observed live | live events |
+| 6 deploy | DONE | drain pause, jobs 0, pull, restart, resume; first batch observed live | live events |
 
 Lane 6 evidence: VM1 restarted on 4af8916 (02:3x, 24 Nov). 02:38: run 88 (L114) claimed the merge
 step while integration-work was under fix (run 94, fix_integration); the old code held every merge
@@ -52,6 +52,15 @@ owner about a rules-of-engagement change that was integration-work's own commit 
 not refreshed; L96 had been updated from the newer integration-work). Fixed in ecd572b
 (`open_merge` measures a lane's own changes from the integration branch); the false card was
 withdrawn as the coordinator and run 95 requeued; 06:51 L96 merged into the batch with no question.
+
+Landing, 24 Nov 14:24-14:25 (code ecd572b): the owner answered integration-work's PostgreSQL
+question at 14:09 (#105, coordinator coverage). 14:24:57 integration-work trusted at f97e1cd (its
+open findings parked for the owner's #111). 14:25:00 run 97 (subject `integration-work-batch`)
+landed the batch: merged SHA = batch tip f1efa34 (fast-forward, no Chief job, 7 s). The batch
+branch is gone from the remote (`git ls-remote` lists only integration-work), batch state cleared,
+lane records closed for all six lanes (L96 1, L114 2, L26 13, L46 24, L57 35, L52 38) and the
+integration branch's own 23. 14:25:07 one integration review queued (run 98) with
+`batch_branches` = the six lanes; integration-work untrusted until it passes. Lane 6 DONE.
 
 d8b85ce live on VM1 from 03:29 (restart drain waited for the L114 merge). Close route check
 against the live service: a running job refused (409), an unknown job 404; nothing closed.
