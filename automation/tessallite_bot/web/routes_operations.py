@@ -1,4 +1,4 @@
-"""Live Operations: one read-only summary for the side panel."""
+"""Live Operations: the summary for the side panel, and closing a failure in Needs you."""
 
 from __future__ import annotations
 
@@ -24,3 +24,15 @@ def get_operations(
         return operations.summary(coordinator, project or None, events)
     except ConfigError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
+
+
+@router.post("/operations/close/{job_id}")
+def close_failure(job_id: str, request: Request) -> dict[str, Any]:
+    """The owner closes a failed or blocked job from Needs you."""
+    coordinator: Coordinator = request.app.state.coordinator
+    try:
+        return {"closed": operations.close_failure(coordinator, job_id)}
+    except ConfigError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None

@@ -66,6 +66,7 @@ EVENT_KINDS = (
     "service_drain",
     "service_resumed",
     "loop_board_cleared",
+    "needs_you_closed",
 )
 
 
@@ -129,8 +130,9 @@ def last_for_machine(db: sqlite3.Connection, machine: str) -> str | None:
 
 def settled(db: sqlite3.Connection, branch: str | None, purpose: str | None, after_utc: str) -> bool:
     """A failed or blocked job is settled once a later job of the same kind (purpose) on the same
-    branch has finished: the loop's retry, or the owner's rerun, did the work.  The one rule for
-    the watch and for Needs you."""
+    branch has finished (the loop's retry, or the owner's rerun, did the work), or once the owner
+    closed it from Needs you.  A later failure of that kind shows again.  The one rule for the
+    watch and for Needs you."""
     return db.execute(
-        "SELECT 1 FROM events e JOIN jobs j ON j.id = e.job_id WHERE e.kind = 'job_finished' "
+        "SELECT 1 FROM events e JOIN jobs j ON j.id = e.job_id WHERE e.kind IN ('job_finished', 'needs_you_closed') "
         "AND j.branch IS ? AND j.purpose IS ? AND e.utc > ? LIMIT 1", (branch, purpose, after_utc or "")).fetchone() is not None

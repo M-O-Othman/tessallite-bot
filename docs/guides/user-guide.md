@@ -179,7 +179,10 @@ adds and updates; it never deletes anything, and running work is unaffected.
   Needs you lists what waits for you: a branch blocked or paused for your answer, a job waiting for
   approval, the service paused, a machine not answering, and a job that failed or was blocked (who, what, on which
   branch, the tool's own reason, how long ago) until a later job of the same kind on that branch
-  finishes. The bell counts the same items.
+  finishes. **Close** on a failed or blocked job removes it from Needs you, and **Close all** removes
+  every one listed; the job and its task keep their state and history, the Chief of Staff's watch
+  stops reporting it, and a later failure of the same kind on that branch shows again. Closing does
+  not re-run the work. The bell counts the same items.
   Each task is a compact card: its id and name on one line (for example **L05** query log
   access) with its track and its stage (Making, Review, Fix, Merge, Queued, Blocked, Merged), the
   narrator's line beneath it (in full on hover), then the Bot, the time at this stage, the number

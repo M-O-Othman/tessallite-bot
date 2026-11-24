@@ -82,9 +82,11 @@ def _job_rows(coordinator: "Coordinator", project: str | None) -> list[dict[str,
 
 
 def _event_index(coordinator: "Coordinator") -> dict[str, dict[str, Any]]:
-    """Per job: start time, last event, observed commit, saved review."""
+    """Per job: start time, last event, observed commit, saved review.  The owner closing a job in
+    Needs you is not job activity: it is left out, so the failure keeps its own time."""
     index: dict[str, dict[str, Any]] = {}
-    for row in coordinator.db.execute("SELECT * FROM events WHERE job_id IS NOT NULL ORDER BY id"):
+    for row in coordinator.db.execute(
+            "SELECT * FROM events WHERE job_id IS NOT NULL AND kind != 'needs_you_closed' ORDER BY id"):
         item = index.setdefault(row["job_id"], {})
         item["last_event"] = {"kind": row["kind"], "utc": row["utc"]}
         if row["kind"] == "job_started":
@@ -180,6 +182,23 @@ def clear_completed(coordinator: "Coordinator", project: str | None) -> int:
         events.record(coordinator.db, "loop_board_cleared", repository=project, runs=hidden)
         coordinator.db.commit()
     return int(hidden)
+
+
+def close_failure(coordinator: "Coordinator", job_id: str) -> str:
+    """The owner closes a failed or blocked job from Needs you: it counts as settled
+    (events.settled), so Needs you and the watch leave it out.  Nothing else changes: the job and
+    its task keep their state and history.  A later failure of the same kind shows again."""
+    with coordinator._lock:
+        row = coordinator.db.execute(
+            "SELECT plan_id, repository, branch, state FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if row is None:
+            raise ConfigError(f"there is no job {job_id}")
+        if row["state"] not in {"FAILED", "BLOCKED"}:
+            raise ValueError(f"{job_id} is {row['state'].lower()}; only a failed or blocked job can be closed")
+        events.record(coordinator.db, "needs_you_closed", plan_id=row["plan_id"], job_id=job_id,
+                      repository=row["repository"], branch=row["branch"])
+        coordinator.db.commit()
+    return job_id
 
 
 def _scenario_run(coordinator: "Coordinator", run: dict[str, Any]) -> dict[str, Any]:

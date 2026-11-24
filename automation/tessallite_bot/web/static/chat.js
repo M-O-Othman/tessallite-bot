@@ -114,6 +114,8 @@ function updateJump() {
     return box.bottom < view.top || box.top > view.bottom;
   });
   jump.hidden = !hidden.length;
+  const head = document.querySelector('#chatPane .conversation-top');
+  if (head) jump.style.top = `${head.offsetHeight + 8}px`;   // under the header, never over the Chief's name
   jump.textContent = hidden.length === 1 ? '1 question is waiting for you' : `${hidden.length} questions are waiting for you`;
   jump.onclick = () => {
     const card = hidden[0];

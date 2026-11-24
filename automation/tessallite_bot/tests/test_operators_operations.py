@@ -173,6 +173,23 @@ class TestCounters(OperationsCase):
         self.seed("test", "DONE")
         self.assertNotIn("failed", {a["kind"] for a in self.ops()["attention"]})
 
+    def test_the_owner_closes_a_failure_until_the_same_kind_fails_again(self):
+        failed = self.seed("implement", "FAILED")
+        self.assertIn(failed, [a["job"]["id"] for a in self.ops()["attention"] if a["kind"] == "failed"])
+        running = self.seed("review", "RUNNING")
+        self.assertEqual(self.client.post(f"/api/operations/close/{running}").status_code, 409)
+        self.assertEqual(self.client.post("/api/operations/close/P-nope:J1").status_code, 404)
+        resp = self.client.post(f"/api/operations/close/{failed}")
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = self.ops()
+        self.assertNotIn("failed", {a["kind"] for a in data["attention"]})
+        self.assertEqual(data["counts"]["blocked"], 0)
+        state = self.coordinator.db.execute("SELECT state FROM jobs WHERE id = ?", (failed,)).fetchone()[0]
+        self.assertEqual(state, "FAILED", "closing leaves the job and its history as they were")
+        time.sleep(0.01)   # event times are ISO strings; the next failure must come later
+        again = self.seed("implement", "FAILED")
+        self.assertEqual([a["job"]["id"] for a in self.ops()["attention"] if a["kind"] == "failed"], [again])
+
     def test_a_drain_or_pause_is_flagged_and_only_a_pause_needs_the_owner(self):
         self.assertIsNone(self.ops()["service"])
         config = self.coordinator.config

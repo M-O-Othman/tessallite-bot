@@ -835,8 +835,8 @@ button.flow-box:hover {border-color:var(--primary);}
   background:var(--bg);border-right:1px solid var(--border);
 }
 .team-workspace .chat-pane.empty {justify-content:initial;}
-.conversation-top {
-  display:flex;align-items:center;min-height:76px;
+.conversation-top {   /* flex:none: the conversation below must not squeeze the header under its content */
+  display:flex;flex:none;align-items:center;min-height:76px;
   border-bottom:1px solid var(--border);padding:12px clamp(18px,4vw,44px);
 }
 .conversation-identity {display:flex;align-items:center;gap:10px;max-width:700px;width:100%;margin:auto;}
@@ -1318,7 +1318,8 @@ body.is-embedded > .topbar { display: none; }
 .fleet-crew { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; margin-top: 44px; }
 .fleet-crew-member { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; min-width: 0; }
 .fleet-crew-member strong { font-size: 12.5px; font-weight: 650; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fleet-doing { font-size: 11px; color: var(--text-2); white-space: nowrap; }
+.fleet-doing { font-size: 11px; color: var(--text-2); white-space: nowrap; min-width: 0; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; }
 .fleet-doing b { font-family: var(--font-mono); color: var(--tone); }
 .fleet-timer { display: inline-block; font-size: 10px; line-height: 15px; color: var(--text-2); font-variant-numeric: tabular-nums;
   white-space: nowrap; padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); }
@@ -1430,7 +1431,8 @@ body.is-embedded > .topbar { display: none; }
 .shell.is-resizing { cursor: col-resize; user-select: none; }
 
 /* a question waiting for the owner, scrolled out of view: one button leads to it */
-.question-jump {position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:5;padding:6px 14px;
+/* floats over the top of the conversation, under the header (chat.js sets top from the header's height) */
+.question-jump {position:absolute;top:84px;left:50%;transform:translateX(-50%);z-index:5;padding:6px 14px;
   border:1px solid var(--accent);border-radius:var(--radius-button);background:var(--surface);color:var(--text);
   font-size:13px;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.12);}
 .question-jump:hover, .question-jump:focus-visible {background:var(--accent);color:var(--surface);}

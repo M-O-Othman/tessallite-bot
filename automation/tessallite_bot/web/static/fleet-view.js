@@ -112,7 +112,7 @@ function crewMember(member, now) {
       title="${esc((member.label || member.name) + ' · ' + runtime)}">
     ${portrait(member)}
     <strong>${esc(member.label || member.name)}</strong>
-    <span class="fleet-doing">${esc(now.verb)}${lane ? ` <b>${esc(lane)}</b>` : ''}</span>
+    <span class="fleet-doing" title="${esc(now.verb + (lane ? ' ' + lane : ''))}">${esc(now.verb)}${lane ? ` <b>${esc(lane)}</b>` : ''}</span>
     ${now.since ? timer(now.since) : ''}
   </div>`;
 }

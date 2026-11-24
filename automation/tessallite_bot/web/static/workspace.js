@@ -209,7 +209,8 @@ function renderAttention(data) {
   const paused=(data.attention||[]).filter(a=>a.kind==='paused');
   // a job that failed or was blocked and has not been done since: who, what, and the tool's reason
   const names=Object.fromEntries((data.bots||[]).map(b=>[b.id,b.name]));
-  const failed=(data.attention||[]).filter(a=>a.kind==='failed'||a.kind==='blocked').slice(-4).reverse();
+  const failures=(data.attention||[]).filter(a=>a.kind==='failed'||a.kind==='blocked');
+  const failed=failures.slice(-4).reverse();
   const failLine=a=>{
     const j=a.job||{};
     const who=names[j.operator]||j.operator||((j.harness||'a tool')+' on '+(j.machine||'?'));
@@ -243,6 +244,13 @@ function renderAttention(data) {
     why.title=a.reason||'';
     row.appendChild(why);
     if(a.job?.last_event?.utc) row.appendChild(el('span','live-item-meta','last activity, elapsed: '+duration(since(a.job.last_event.utc))));
+    row.appendChild(closeButton('Close',[a],'Remove from Needs you. The task keeps its state and history.'));
+    box.appendChild(row);
+  }
+  if(failures.length>1){
+    const row=el('div','live-item');
+    row.appendChild(el('span','live-item-meta',failures.length+' failed or blocked jobs'+(failures.length>failed.length?', the latest '+failed.length+' shown':'')));
+    row.appendChild(closeButton('Close all '+failures.length,failures,'Remove every failed or blocked job from Needs you. The tasks keep their state and history.'));
     box.appendChild(row);
   }
   for(const item of machines.slice(0,3)){
@@ -250,6 +258,19 @@ function renderAttention(data) {
     row.appendChild(el('strong','',item.machine+' is not answering; work there waits'));
     box.appendChild(row);
   }
+}
+// The owner closes failed or blocked jobs: they leave Needs you (and the watch) until the same
+// kind of job on the branch fails again.
+function closeButton(label,items,title) {
+  const button=el('button','link-button',label);
+  button.type='button';button.title=title;
+  button.addEventListener('click',async()=>{
+    button.disabled=true;
+    try{ for(const a of items) await api('/api/operations/close/'+encodeURIComponent(a.job.id),{method:'POST'}); }
+    catch(e){ button.disabled=false; button.textContent='Could not close: '+e.message; return; }
+    refresh();
+  });
+  return button;
 }
 function renderRunning(data) {
   const box=$('runningFeed');box.replaceChildren();

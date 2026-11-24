@@ -1,3 +1,34 @@
+## OPEN (2026-11-24): a planned job that fails on a provider usage limit is never retried
+
+- 23 Nov 2026, 04:08-04:21: the first implementation job of 33 lanes (L56 to L105 and L120, plans
+  P-20261123-040 to -083) failed with "You've hit your usage limit". No branch was pushed and no
+  job ran for those lanes again; their tasks stay FAILED. Loop steps retry a provider limit at the
+  stated time (`loop_adapters.py`, `transient_error` and `retry_at`), and the watch skips such an
+  error as "retried by the loop" (`watch.py`, `_failures`), but a planned job (coordinator jobs
+  table) has no retry. Expected: a planned job stopped by a provider limit waits and runs again,
+  as a loop step does. The re-run of the 33 lanes is the owner's decision.
+
+## FIXED (2026-11-24): failed jobs stayed under Needs you with no way to remove them
+
+- A failed or blocked job stays under Needs you until a later job of the same kind on its branch
+  finishes (`events.settled`). When nothing re-runs the job (the 33 lanes above), it stayed until
+  the 24-hour window passed, and the owner could not close it.
+- Fix: **Close** and **Close all** in Needs you (`POST /api/operations/close/{job_id}`,
+  `operations.close_failure`) record `needs_you_closed`, which `events.settled` treats like a later
+  finished job, so Needs you and the watch use the one rule. The close event is not job activity
+  (`operations._event_index` leaves it out). Guard:
+  `test_operators_operations.py::test_the_owner_closes_a_failure_until_the_same_kind_fails_again`.
+
+## FIXED (2026-11-24): conversation header and fleet board captions drew over other content
+
+- The conversation header (`.conversation-top`) shrank under the growing conversation (flex item
+  with the default shrink), so the Chief's portrait and wrapped text spilled over the messages;
+  the "question is waiting" button sat over the Chief's name. The fleet board caption under each
+  portrait (`.fleet-doing`, for example "Fixing integration-work") ran past its column.
+- Fix: the header does not shrink; the button floats under the header (`chat.js` sets its top
+  from the header's height); the caption ends with an ellipsis and shows in full on hover.
+  Guard: NONE, a layout change checked on the live page.
+
 ## OPEN (2026-11-21): a Bot whose machine is disabled still shows as idle and reachable
 
 - After `[machines.hagras] enabled = false` (container stopped, owner 21 Nov 2026), `/api/operations`
