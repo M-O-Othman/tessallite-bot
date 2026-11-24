@@ -28,7 +28,12 @@ Why two Dockers:
 - `sso.user1` in `tessallite-users`;
 - `sso.admin1` in `tessallite-users` and `tessallite-admins`;
 - `sso.analyst1` in `tessallite-users` and `tessallite-analysts`;
+- `sso.modeller1` in `tessallite-users` and `tessallite-modellers`;
+- `sso.technical1` in `tessallite-users`, `tessallite-analysts` and `tessallite-technical`;
 - `sso.nogroups1` in no group.
+
+The access each account gets, and the group mappings a new stack needs for it, are in the
+workspace's `docs/architecture/rules-of-engagement.md`, "Identity test accounts".
 
 Every user has the mail address `<user>@tessallite.local`.
 

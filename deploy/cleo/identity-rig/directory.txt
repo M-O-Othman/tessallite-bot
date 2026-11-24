@@ -4,4 +4,6 @@
 sso.user1    | SSO | User1    | tessallite-users
 sso.admin1   | SSO | Admin1   | tessallite-users,tessallite-admins
 sso.analyst1 | SSO | Analyst1 | tessallite-users,tessallite-analysts
+sso.modeller1| SSO | Modeller1| tessallite-users,tessallite-modellers
+sso.technical1| SSO | Technical1| tessallite-users,tessallite-analysts,tessallite-technical
 sso.nogroups1| SSO | NoGroups1|
