@@ -663,6 +663,13 @@ first looks for a test container in the project's governing files. Without one, 
 coordinator can run the check (real Excel and Power BI run on another machine), the check goes in
 the fixer's DEFERRED-CHECKS line and does not hold the branch.
 
+The Chief of Staff reads the project's rules and code at the current tip of the routine's
+integration branch (for Tessallite, `integration-work`), in a copy kept in
+`<local_work_dir>/rules/<project>` and moved to each new tip. This applies to its answers to
+fixers, the owner cards it writes and the conversation. A rule merged or pushed to the
+integration branch reaches the Chief at once, also for lanes cut before it; the lane branches
+need no copy of it.
+
 A question on the integration branch does not hold the merges (owner, 21 Nov 2026,
 `park_integration_questions`). Its open findings are parked: the Chief of Staff says which
 tracker records, the integration branch is trusted at its current commit with them carried, and

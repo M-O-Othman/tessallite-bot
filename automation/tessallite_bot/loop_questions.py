@@ -34,7 +34,7 @@ def ask_chief(coordinator: "Coordinator", task: dict[str, Any], bot_name: str, q
     question means the fixer's attempt ended without a push, so a second one under the same
     answer shows that answer is not working (prompts.fixer_question)."""
     config = coordinator.config
-    repo = loop_git.local_checkout(config, task["project"])
+    repo = loop_git.rules_checkout(config, task["project"], task.get("scenario"))
     report = (loop_adapters._report_text(task["context"]) if task["context"].get("report_path")
               else "(no saved report)")
     prompt = loop_adapters._render(
@@ -163,7 +163,7 @@ def plain_card(coordinator: "Coordinator", project: str, branch: str, situation:
                                    situation=situation[:6000], choices=choices,
                                    earlier=loop_adapters.earlier_answers(coordinator, project))
     try:
-        repo = loop_git.local_checkout(config, project)
+        repo = loop_git.rules_checkout(config, project)
         folder = config.paths.local_work_dir / "owner-cards" / uuid.uuid4().hex
         folder.mkdir(parents=True, mode=0o700)
         (folder / "prompt.txt").write_text(prompt, encoding="utf-8")

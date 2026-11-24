@@ -1524,3 +1524,15 @@ restart and the service keeps the old code. Two tests assert this as intended
 `started()` helper of `TestLoopWhileARestartWaits`): Resume is also the only way to call a restart
 off. Changing it changes what the owner's Resume button does, so it waits for the owner: keep it,
 or make Resume end only a pause and add a separate way to cancel a restart.
+
+## FIXED (2026-11-24): the Chief of Staff read rules eight days older than the loop's
+
+The Chief of Staff answered fixers' questions, wrote owner cards and chatted in the controller's
+checkout (`loop_git.local_checkout`), which stays on the repository's base branch: for Tessallite,
+`main` at 16 Nov 2026. Only the checkout's remote refs were fetched, never its files. So it never
+saw rules added to `integration-work` since then, among them the owner's 22 Nov deferred-checks
+rule, and kept recommending holds that rule ends (L26, L57, L119). Fix: `loop_git.rules_checkout`
+gives these three readers one detached worktree per project at the integration branch's current
+tip (`<local_work_dir>/rules/<project>`, moved to each new tip; one copy, as a workspace copy is
+about 450 MB). Merges already worked on the integration branch; decisions read no files. Guard:
+`test_loop.py::test_the_chief_reads_the_integration_branchs_current_rules_not_the_checkouts`.

@@ -130,12 +130,13 @@ def _saved_findings(coordinator: "Coordinator", job, result: dict) -> dict:
 
 
 def _checkout(config: Any, project: str | None) -> str | None:
-    """The project's local checkout, which the Chief reads; None when there is none."""
+    """Where the Chief reads the project: its integration branch's current tip
+    (loop_git.rules_checkout); None when there is no local checkout."""
     if not project:
         return None
-    from ..loop_git import local_checkout
+    from ..loop_git import rules_checkout
     try:
-        return local_checkout(config, project)
+        return rules_checkout(config, project)
     except ConfigError:
         return None
 

@@ -428,6 +428,31 @@ class TestGitFacts(LoopCase):
                 mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)):
             return loop_git.copy_branch(self.config, "default", source, target)
 
+    def test_the_chief_reads_the_integration_branchs_current_rules_not_the_checkouts(self):
+        self.assertEqual(self.config.scenarios["loop"].integration_branch, "loop-integration")
+        _git("checkout", "-b", "loop-integration", "origin/main", cwd=self.repo)
+        (self.repo / "RULES.md").write_text("rule one\n")
+        _git("add", ".", cwd=self.repo)
+        _git("commit", "-m", "rule one", cwd=self.repo)
+        _git("push", "origin", "loop-integration", cwd=self.repo)
+        _git("checkout", "main", cwd=self.repo)   # the controller's checkout stays on its base branch
+        with mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)):
+            first = Path(loop_git.rules_checkout(self.config, "default", "loop"))
+            self.assertNotEqual(first, self.repo)
+            self.assertEqual((first / "RULES.md").read_text(), "rule one\n")
+            # a rule added on the integration branch reaches the next read, in the same copy
+            other = self.tmp / "other"
+            _git("clone", "-b", "loop-integration", str(self.tmp / "origin.git"), str(other))
+            for key, value in (("user.email", "t@example.invalid"), ("user.name", "Test")):
+                _git("config", key, value, cwd=other)
+            (other / "RULES.md").write_text("rule one\nrule two\n")
+            _git("commit", "-am", "rule two", cwd=other)
+            _git("push", "origin", "loop-integration", cwd=other)
+            second = Path(loop_git.rules_checkout(self.config, "default", "loop"))
+        self.assertEqual(second, first)
+        self.assertEqual((second / "RULES.md").read_text(), "rule one\nrule two\n")
+        self.assertFalse((self.repo / "RULES.md").exists(), "the checkout itself is left as it was")
+
     def test_a_branch_copy_is_exact_and_never_overwrites_or_touches_protected_names(self):
         result = self.copy("task-one", "loop-task-one")
         _git("fetch", "origin", cwd=self.repo)

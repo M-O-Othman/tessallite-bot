@@ -1105,7 +1105,8 @@ class TestChiefReadsTheProject(unittest.TestCase):
         from tessallite_bot.web import chief_chat
         seen = {}
         with tempfile.TemporaryDirectory() as checkout, tempfile.TemporaryDirectory() as work:
-            config = SimpleNamespace(paths=SimpleNamespace(local_work_dir=Path(work)))
+            # no routine with an integration branch: the Chief reads the checkout itself
+            config = SimpleNamespace(paths=SimpleNamespace(local_work_dir=Path(work)), scenarios={})
             coordinator = SimpleNamespace(config=config)
 
             def run_chief(cfg, context_for, cwd):

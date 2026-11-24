@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from .branches import is_protected, protected_set, sanitize_ref
 from .config import Config
 from .models import ConfigError
 
-__all__ = ["BranchMoved", "local_checkout", "fetch", "remote_sha", "is_ancestor", "review_base", "review_diff", "OpenMerge",
+__all__ = ["BranchMoved", "local_checkout", "rules_checkout", "fetch", "remote_sha", "is_ancestor", "review_base", "review_diff", "OpenMerge",
            "open_merge", "take_side", "index_entries", "blob", "unstaged", "commit_and_push", "close_merge",
            "copy_branch", "prune_merge_worktrees"]
 
@@ -41,6 +42,53 @@ def local_checkout(config: Config, project: str) -> str:
         if path and Path(path).expanduser().is_dir():
             return str(Path(path).expanduser())
     raise ConfigError(f"no enabled local machine has a checkout of project {project!r}")
+
+
+_RULES_LOCK = threading.Lock()
+
+
+def rules_branch(config: Config, project: str, scenario: str | None = None) -> str | None:
+    """The branch whose rules the Chief of Staff follows for ``project``: the integration branch
+    of ``scenario``, or of the project's enabled routine with one; None when there is none."""
+    named = config.scenarios.get(scenario) if scenario else None
+    candidates = [named] if named else [s for s in config.scenarios.values() if s.enabled]
+    for candidate in candidates:
+        if candidate and candidate.integration_branch and project in candidate.projects:
+            return candidate.integration_branch
+    return None
+
+
+def rules_checkout(config: Config, project: str, scenario: str | None = None) -> str:
+    """Where the Chief of Staff reads the project's rules and code: a detached worktree at the
+    integration branch's current tip, kept in ``<local_work_dir>/rules/<project>`` and moved to
+    each new tip (only changed files are written; one copy, not one per tip, since a copy of the
+    workspace is about 450 MB).
+
+    The local checkout itself stays on the repository's base branch and only its remote refs are
+    fetched, so a Chief working there read rules days older than the integration branch the
+    loop works on (24 Nov 2026: the 22 Nov deferred-checks rule was missing, and the Chief kept
+    recommending holds the rule ends).  Without an integration branch, or when the worktree
+    cannot be made, the local checkout is returned as before."""
+    repo = local_checkout(config, project)
+    branch = rules_branch(config, project, scenario)
+    if not branch:
+        return repo
+    tree = config.paths.local_work_dir / "rules" / project
+    with _RULES_LOCK:
+        try:
+            fetch(repo)
+            tip = remote_sha(repo, branch)
+            if tip is None:
+                return repo
+            if not (tree / ".git").exists():
+                _git(repo, "worktree", "prune")
+                tree.parent.mkdir(parents=True, exist_ok=True)
+                _must(repo, "worktree", "add", "--detach", str(tree), tip)
+            elif _git(str(tree), "rev-parse", "HEAD")[1] != tip:
+                _must(str(tree), "checkout", "--detach", "--force", tip)
+        except ConfigError:
+            return repo
+    return str(tree)
 
 
 def fetch(repo: str) -> None:
