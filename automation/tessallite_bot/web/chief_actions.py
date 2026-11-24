@@ -11,7 +11,7 @@ import re
 import threading
 from typing import TYPE_CHECKING, Any
 
-from .. import (change_requests, config_store, config_watch, conversation, loop_adapters, loop_enrol, loop_git, loop_questions,
+from .. import (change_requests, config_store, config_watch, conversation, harness_limits, loop_adapters, loop_enrol, loop_git, loop_questions,
                merge_owner, routine_design, routines, scenario_runs, service_state, settings_change, team_names)
 from ..config import ConfigError
 from ..config_sections import model_value
@@ -521,13 +521,21 @@ def _held_card(coordinator: "Coordinator", project: str | None, action: dict[str
     """The owner says a provider limit has ended: offer the held branches again."""
     branch = str(action.get("branch") or "").strip() or None
     held = [h for h in scenario_runs.held(coordinator, project) if not branch or h["branch"] == branch]
-    if not held:
+    limits = [] if branch else harness_limits.in_force(coordinator.config)
+    if not held and not limits:
         say(coordinator, project, "chief", "No branch is held by a provider limit.")
         return
-    names = ", ".join(f"**{h['branch']}**" for h in held)
+    if held:
+        names = ", ".join(f"**{h['branch']}**" for h in held)
+        text = (f"{names} {'is' if len(held) == 1 else 'are'} held by a provider limit until "
+                f"{held[0]['held_until'][:16].replace('T', ' ')} UTC.")
+    else:
+        text = f"No branch is held, but {len(limits)} fixer harness{'es are' if len(limits) > 1 else ' is'} " \
+               "still marked as limited, so queued lanes do not start."
+    if limits:
+        text += " Retrying lifts the limit for every fixer, and queued lanes start in turn."
     say(coordinator, project, "decision",
-         f"{names} {'is' if len(held) == 1 else 'are'} held by a provider limit until "
-         f"{held[0]['held_until'][:16].replace('T', ' ')} UTC. Retry {'it' if len(held) == 1 else 'them'} now?",
+         f"{text} Retry now?",
          decision={"options": [
              {"id": "yes", "label": "Retry now", "action": {"type": "retry_held", "branch": branch}},
              {"id": "no", "label": "Not now", "action": {"type": "none"}},
@@ -692,9 +700,13 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
         say(coordinator, project, "chief", f"**{run['subject']}** is trusted as it is; merges continue.")
     elif kind == "retry_held":
         released = scenario_runs.clear_holds(coordinator, project, action.get("branch") or None)
-        say(coordinator, project, "chief",
-            ("Released " + ", ".join(f"**{b}**" for b in released) + "; each starts at its next turn.")
-            if released else "No branch was held any more.")
+        # the limit has ended for every harness, so queued lane changes stopped by it start too
+        lifted = [] if action.get("branch") else harness_limits.clear(coordinator.config)
+        text = ("Released " + ", ".join(f"**{b}**" for b in released) + "; each starts at its next turn."
+                if released else "No branch was held any more.")
+        if lifted:
+            text += " The provider limit is lifted for every fixer; queued lanes start in turn."
+        say(coordinator, project, "chief", text)
     elif kind == "archive_chat":
         from .chief_front import _prompts   # data/chief_prompts.toml [archive]
 

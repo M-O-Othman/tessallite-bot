@@ -44,6 +44,10 @@
   naming the limit; `_free_fixers` leaves out fixers with no free harness, so nothing starts while
   the limit holds; a real failure says the later changes of its track wait; `queue` takes a FAILED
   change again, and `start` makes its untouched branch again from the current integration branch.
+  When the owner says the limit has ended ("retry held", the Chief's card), the harness limits are
+  cleared too (`harness_limits.clear`): on 23 Nov the owner reset the Codex limit, the Chief
+  released the 12 held loop runs, and the limits noted "until 27 Nov" stayed in
+  `harness-limits.json`. Guard: `test_loop_resilience.py::test_a_held_review_waits_and_the_owner_can_release_it`.
   Guard: `test_work_order.py::test_a_queued_lane_stopped_by_a_provider_limit_starts_again_once_the_limit_ends`
   (without the fix: the lane is FAILED, not QUEUED).
 

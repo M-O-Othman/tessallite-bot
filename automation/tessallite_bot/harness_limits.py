@@ -78,6 +78,24 @@ def note(config: "Config", machine: str, harness: str, line: str,
     return until
 
 
+def in_force(config: "Config") -> list[str]:
+    """The machine/harness pairs whose limit is still in force."""
+    now = datetime.now(timezone.utc)
+    return [k for k, v in _load(config).items() if datetime.fromisoformat(v["until"]) > now]
+
+
+def clear(config: "Config") -> list[str]:
+    """The owner says the provider limit has ended: forget every limit in force; returns the
+    machine/harness pairs that were limited (23 Nov 2026: the owner reset the Codex limit, and
+    the limits noted until 27 Nov stayed)."""
+    with _LOCK:
+        lifted = in_force(config)
+        path = _file(config)
+        if path.exists():
+            path.unlink()
+    return lifted
+
+
 def limited(config: "Config", machine: str, harness: str) -> dict[str, Any] | None:
     """The limit still in force for ``harness`` on ``machine`` ({"until", "line"}), or None."""
     entry = _load(config).get(_key(machine, harness))

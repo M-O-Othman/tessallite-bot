@@ -34,11 +34,16 @@ class TestHeldRuns(LoopCase):
         driver = LoopDriver(self.coordinator)
         self.assertIsNone(scenario_runs.claim(self.coordinator, "review", accept=driver._acceptor("gpt_bridge")))
         self.assertEqual([h["branch"] for h in scenario_runs.held(self.coordinator, "default")], ["task-a"])
+        # the limit noted for a fixer's harness ends with it, so queued lane changes start too
+        # (23 Nov 2026: the owner reset the Codex limit; the limits noted until 27 Nov stayed)
+        machine = self.coordinator.config.operators["ada"].machine
+        harness_limits.note(self.coordinator.config, machine, "fakeagent", USAGE_LIMIT, loop_adapters.retry_at(USAGE_LIMIT))
         chief_actions.apply(self.coordinator, "default", [{"type": "retry_held"}], "the limit has reset, retry")
         card = [e for e in conversation_entries(self.coordinator) if e["kind"] == "decision"][-1]
         self.assertIn("task-a", card["text"])
         chief_actions.carry_out(self.coordinator, "default", card["decision"]["options"][0]["action"])
         self.assertEqual(scenario_runs.held(self.coordinator, "default"), [])
+        self.assertIsNone(harness_limits.limited(self.coordinator.config, machine, "fakeagent"))
         self.assertEqual(scenario_runs.claim(self.coordinator, "review",
                                              accept=driver._acceptor("gpt_bridge"))["branch"], "task-a")
 
