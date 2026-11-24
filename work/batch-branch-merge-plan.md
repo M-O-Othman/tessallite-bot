@@ -46,6 +46,13 @@ at a time). 03:29: L114 merged into the batch branch (batch state: lanes [L114],
 integration-work trust unchanged); L52 started its merge into the batch. Still to observe: the
 landing once integration-work is trusted, and the one review over the batch.
 
+By 06:21 the batch held L114, L52, L26, L46 and L57 (merged 02:38-06:21 while integration-work
+was under fix and then paused on an owner question). 06:23: L96's merge into the batch asked the
+owner about a rules-of-engagement change that was integration-work's own commit (the batch is
+not refreshed; L96 had been updated from the newer integration-work). Fixed in ecd572b
+(`open_merge` measures a lane's own changes from the integration branch); the false card was
+withdrawn as the coordinator and run 95 requeued; 06:51 L96 merged into the batch with no question.
+
 d8b85ce live on VM1 from 03:29 (restart drain waited for the L114 merge). Close route check
 against the live service: a running job refused (409), an unknown job 404; nothing closed.
 
