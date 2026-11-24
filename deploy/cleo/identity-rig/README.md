@@ -32,6 +32,11 @@ Why two Dockers:
 - `sso.technical1` in `tessallite-users`, `tessallite-analysts` and `tessallite-technical`;
 - `sso.nogroups1` in no group.
 
+`oidc.*` and `saml.*` are the same six accounts with the same groups (`oidc.admin1`,
+`saml.analyst1` and so on). An account signs in through one provider only: the first provider to
+sign it in creates it, and Tessallite refuses that account from any other provider. So use
+`sso.*` for LDAP, `oidc.*` for OIDC and `saml.*` for SAML, all in one test tenant.
+
 The access each account gets, and the group mappings a new stack needs for it, are in the
 workspace's `docs/architecture/rules-of-engagement.md`, "Identity test accounts".
 

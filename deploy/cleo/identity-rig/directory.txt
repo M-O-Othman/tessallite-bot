@@ -1,9 +1,23 @@
 # Test directory for the identity rig: one account per line.
 # user | given name | surname | groups (comma-separated; created when missing)
 # Every test user signs in with TEST_USER_PASSWORD from secrets/credentials.env.
+# An account signs in through one provider only (Tessallite refuses a second provider for an
+# account the first one created): sso.* for LDAP, oidc.* for OIDC, saml.* for SAML.
 sso.user1    | SSO | User1    | tessallite-users
 sso.admin1   | SSO | Admin1   | tessallite-users,tessallite-admins
 sso.analyst1 | SSO | Analyst1 | tessallite-users,tessallite-analysts
 sso.modeller1| SSO | Modeller1| tessallite-users,tessallite-modellers
 sso.technical1| SSO | Technical1| tessallite-users,tessallite-analysts,tessallite-technical
 sso.nogroups1| SSO | NoGroups1|
+oidc.user1| OIDC | User1| tessallite-users
+oidc.admin1| OIDC | Admin1| tessallite-users,tessallite-admins
+oidc.analyst1| OIDC | Analyst1| tessallite-users,tessallite-analysts
+oidc.modeller1| OIDC | Modeller1| tessallite-users,tessallite-modellers
+oidc.technical1| OIDC | Technical1| tessallite-users,tessallite-analysts,tessallite-technical
+oidc.nogroups1| OIDC | NoGroups1|
+saml.user1| SAML | User1| tessallite-users
+saml.admin1| SAML | Admin1| tessallite-users,tessallite-admins
+saml.analyst1| SAML | Analyst1| tessallite-users,tessallite-analysts
+saml.modeller1| SAML | Modeller1| tessallite-users,tessallite-modellers
+saml.technical1| SAML | Technical1| tessallite-users,tessallite-analysts,tessallite-technical
+saml.nogroups1| SAML | NoGroups1|
