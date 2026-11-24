@@ -7,6 +7,12 @@
 #   test-stack check   the post-deploy smoke check, against the stack where it runs
 #   test-stack down    remove the stack: containers and volumes (images stay for the next deploy)
 #
+# TEST_STACK_IDENTITY=1 test-stack up: a stack that signs in through the identity rig on cleo
+# (deploy/cleo/identity-rig: Samba AD for LDAP and Kerberos, Keycloak for OIDC and SAML).  Adds the
+# rig's settings (/shared/identity-rig/tessallite-sso.env) and joins Core to the rig's network; the
+# tenant's OIDC and SAML settings are /shared/identity-rig/tenant-sso-config.json, for
+# PUT /api/v1/auth/sso-config.  Cleo only.
+#
 # Run from a tessallite checkout. The deploy, seed and smoke check are the product's own
 # (deploy/fast-rebuild-deploy, deploy/demo-tenant/seed_demo_tenant.sh); this script only
 # supplies VM 1's settings (test-stack.env beside it, secrets from /shared/test-stack-secrets.env)
@@ -25,6 +31,7 @@ set -euo pipefail
 here="$(dirname "$(readlink -f "$0")")"
 SETTINGS="${TEST_STACK_SETTINGS:-$here/test-stack.env}"
 SECRETS="${TEST_STACK_SECRETS:-/shared/test-stack-secrets.env}"
+IDENTITY="${TEST_STACK_IDENTITY_SETTINGS:-/shared/identity-rig/tessallite-sso.env}"
 usage() { echo "usage: test-stack up|seed|check|down   (from a tessallite checkout)" >&2; exit 2; }
 [ $# -eq 1 ] || usage
 
@@ -38,10 +45,16 @@ where() { local b; b="$(git rev-parse --abbrev-ref HEAD)"; [ "$b" != HEAD ] && e
 
 write_env() {
   [ -r "$SECRETS" ] || { echo "test-stack: $SECRETS is missing (deploy/oracle-vm1/README.md)" >&2; exit 2; }
-  local keys
+  local keys idkeys=NONE
   keys="$(grep -oE '^[A-Z_][A-Z0-9_]*=' "$SETTINGS" | tr -d '=' | paste -sd'|')"
+  if [ "${TEST_STACK_IDENTITY:-0}" = 1 ]; then   # the rig's settings win over both files
+    [ -r "$IDENTITY" ] || { echo "test-stack: $IDENTITY is missing (bot repo deploy/cleo/identity-rig)" >&2; exit 2; }
+    idkeys="$(grep -oE '^[A-Z_][A-Z0-9_]*=' "$IDENTITY" | tr -d '=' | paste -sd'|')"
+    keys="$keys|$idkeys"
+  fi
   umask 077
-  { grep -vE "^(${keys})=" "$SECRETS"; echo; cat "$SETTINGS"; } > tessallite/.env
+  { grep -vE "^(${keys})=" "$SECRETS"; echo; grep -vE "^(${idkeys})=" "$SETTINGS"
+    if [ "$idkeys" != NONE ]; then echo; cat "$IDENTITY"; fi; } > tessallite/.env
 }
 
 # the values the deploy script reads from the shell as well as from the file
@@ -101,10 +114,17 @@ step() {   # step STATE STEP -- command...
 case "$1" in
   up)
     write_env; export_settings; use_machine "$(pick_machine)"
+    identity="${TEST_STACK_IDENTITY:-0}"
+    if [ "$identity" = 1 ] && [ "$STACK_ON" != cleo ]; then
+      echo "test-stack: the identity rig runs on cleo, and cleo does not answer (TEST_STACK_IDENTITY=1)" >&2; exit 1
+    fi
     note state=building step=deploy check= branch="${label#stack }" commit="$(git rev-parse --short HEAD)" \
-      who="$(hostname)" started="$(date -u +%Y-%m-%dT%H:%M:%SZ)" where="$STACK_ON"
+      who="$(hostname)" started="$(date -u +%Y-%m-%dT%H:%M:%SZ)" where="$STACK_ON" identity="$identity"
     step building deploy -- slot full deploy bash deploy/fast-rebuild-deploy/fast-deploy.sh --skip-smoke-check
     if [ "$STACK_ON" = cleo ]; then step building relay -- relay up; fi
+    if [ "$identity" = 1 ]; then
+      step building "identity rig" -- slot narrow "identity rig" docker network connect tessallite_identity infra-core-1
+    fi
     step building "demo tenant" -- seed
     note step="smoke check"
     if check; then note state=up step= check=passed; else note state=failed step="smoke check" check=failed; exit 1; fi ;;

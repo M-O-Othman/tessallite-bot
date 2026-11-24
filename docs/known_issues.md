@@ -1487,3 +1487,12 @@ cause: `chief_actions.carry_out` (`answer_fixer`) starts the Chief's reply in a 
 assertion was not captured. A fix makes the test wait for that thread, or lets the test run the
 reply in the foreground.
 
+
+## FIXED: the runner image tessbot-runner was missing on cleo
+
+Found on 24 Nov 2026: `tessbot-runner` was absent from tessbot's Docker on cleo, so every
+`test-stack up|seed|check|down` step that runs in it (`test-slot` with `TEST_SLOT_IN_RUNNER=1`)
+would fail on cleo. Rebuilt with `deploy/cleo/setup-tessbot.sh` step 5. Cause not established:
+most likely an image prune on cleo (a lane's cleanup or a disk-space prune) removed it while no
+container used it. Guard: none yet; a prune on cleo should keep `tessbot-runner` and
+`tessbot-sync`, or `test-slot` should rebuild the runner when it is missing.

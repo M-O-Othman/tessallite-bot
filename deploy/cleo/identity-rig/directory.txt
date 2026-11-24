@@ -1,0 +1,7 @@
+# Test directory for the identity rig: one account per line.
+# user | given name | surname | groups (comma-separated; created when missing)
+# Every test user signs in with TEST_USER_PASSWORD from secrets/credentials.env.
+sso.user1    | SSO | User1    | tessallite-users
+sso.admin1   | SSO | Admin1   | tessallite-users,tessallite-admins
+sso.analyst1 | SSO | Analyst1 | tessallite-users,tessallite-analysts
+sso.nogroups1| SSO | NoGroups1|

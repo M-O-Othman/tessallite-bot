@@ -1,0 +1,42 @@
+# Identity test rig, directory half: a Samba 4 Active Directory domain controller (LDAP, LDAPS,
+# Kerberos).  Runs in the oz account's Docker on cleo, because Samba cannot provision in rootless
+# Docker (its security-context switches panic under a user namespace).  It listens on cleo's
+# home-network address; the tessbot firewall lets the Bots' containers reach these ports.
+# Started by ad-up.sh; see README.md.
+name: tessallite-identity-ad
+
+services:
+  ad-dc:
+    image: nowsci/samba-domain@sha256:1332280d188fa374afa26a7858706032c7e938b19ce16da4c443181bc396a83c
+    container_name: tessallite-ad-dc
+    hostname: dc1
+    privileged: true
+    restart: unless-stopped
+    environment:
+      DOMAIN: TESSALLITE.LOCAL
+      DOMAIN_DC: dc=tessallite,dc=local
+      DOMAINPASS: ${AD_ADMIN_PASSWORD:?run up.sh}
+      HOSTIP: ${CLEO_IP:?run up.sh}
+      INSECURELDAP: "true"
+      NOCOMPLEXITY: "true"
+      JOIN: "false"
+    ports:
+      - "${CLEO_IP}:88:88/tcp"
+      - "${CLEO_IP}:88:88/udp"
+      - "${CLEO_IP}:389:389/tcp"
+      - "${CLEO_IP}:464:464/tcp"
+      - "${CLEO_IP}:464:464/udp"
+      - "${CLEO_IP}:636:636/tcp"
+    volumes:
+      - ad-data:/var/lib/samba
+      - ad-config:/etc/samba/external
+    healthcheck:
+      test: ["CMD-SHELL", "samba-tool domain info 127.0.0.1 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 90s
+
+volumes:
+  ad-data:
+  ad-config:

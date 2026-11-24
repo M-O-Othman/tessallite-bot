@@ -134,6 +134,10 @@ b) the stack goes to cleo when cleo answers: each step runs there in the `tessbo
 container, and the relay `stack-relay` on Deploy keeps `deploy:<port>` (Bots' checks, Excel
 through Jonny) pointing at it. `TEST_STACK_TARGET=deploy` keeps a stack on Deploy, for arm64
 checks. Details: `deploy/cleo/README.md`, "Test stacks on cleo".
+`TEST_STACK_IDENTITY=1 test-stack up` (cleo only) gives a stack that signs in through the identity
+rig: Samba AD for LDAP and Kerberos, Keycloak for OIDC and SAML. It adds the rig's settings from
+`/srv/agents-shared/identity-rig/` (0600, copied from cleo by the rig's `up.sh`, never in git) and
+joins Core to the rig's network. Details: `deploy/cleo/identity-rig/README.md`.
 
 **On the fleet board.** `test-stack` and `excel-harness` record each step with `infra-note` in
 `/shared/test-infra` (`stack.json`, `windows.json`). Elkabeer's `.env` sets

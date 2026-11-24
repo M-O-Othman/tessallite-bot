@@ -47,6 +47,14 @@ answers, and records `where=cleo`; `seed`, `check` and `down` follow the record.
   every address, whatever `"ip"` in Docker's settings says; checked 21 Nov 2026: closed from the
   dev PC, open to the link).
 
+## Identity test rig
+
+A Samba AD domain controller (LDAP, LDAPS and Kerberos, in oz's Docker on cleo's address) and
+Keycloak (OIDC and SAML, in tessbot's Docker on network `tessallite_identity`) serve the Bots'
+sign-in tests; `TEST_STACK_IDENTITY=1 test-stack up` gives a stack wired to them. The tessbot
+firewall allows the directory's ports 88, 389, 464 and 636 on cleo's address for this. Set-up,
+accounts and use: `identity-rig/README.md`.
+
 ## Containment
 
 The tests are Bot-written code, so they run under their own account:
@@ -55,7 +63,7 @@ The tests are Bot-written code, so they run under their own account:
   so a container's root is `tessbot`, not cleo's root.
 - Firewall table `inet tessbot` (`/etc/tessbot-firewall.nft`, loaded at boot by
   `tessbot-firewall.service`): `tessbot`'s processes, its containers included, reach the
-  internet and the router's DNS, and on cleo only SSH and the test stack's ports. Nothing else on
+  internet and the router's DNS, and on cleo only SSH, the test stack's ports and the identity rig's directory ports. Nothing else on
   the home network. Checked 21 Nov 2026: from a container the internet and DNS work, the router
   and roshmagicbook do not.
 - The link is one outbound SSH connection from `tessbot` to `opc` on VM 1, with a key limited to

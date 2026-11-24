@@ -27,6 +27,7 @@ set -euo pipefail
 U=tessbot
 SHARED_REAL=/work/tessbot/shared
 ROUTER=192.168.1.1
+CLEO_IP=192.168.1.188   # cleo on the home network: the identity rig's domain controller listens here
 
 echo "1/6 packages"
 apt-get update -qq
@@ -60,7 +61,8 @@ echo "5/6 firewall for $U"
 UID_T="$(id -u "$U")"
 cat > /etc/tessbot-firewall.nft <<EOF
 # tessbot (Bot test code) may reach the internet, the router's DNS, and on cleo itself only SSH and
-# the test stack's ports (the tunnel forwards them); nothing else on the home network or on cleo. Installed by setup-cleo.sh (owner, 21 Nov 2026).
+# the test stack's ports (the tunnel forwards them), and the identity rig's directory ports on cleo's
+# address (deploy/cleo/identity-rig); nothing else on the home network or on cleo. Installed by setup-cleo.sh (owner, 21 Nov 2026).
 table inet tessbot
 delete table inet tessbot
 table inet tessbot {
@@ -73,6 +75,8 @@ table inet tessbot {
     ip6 daddr fe80::1 udp dport 53 accept
     ip6 daddr fe80::1 tcp dport 53 accept
     ip daddr 127.0.0.0/8 tcp dport { 22, 3000, 3443, 8080, 5433 } accept   # SSH, test stack's ports
+    ip daddr $CLEO_IP tcp dport { 88, 389, 464, 636 } accept   # identity rig: Samba AD in oz's Docker
+    ip daddr $CLEO_IP udp dport { 88, 464 } accept
     ip daddr { 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10, 224.0.0.0/4, 255.255.255.255 } drop
     ip6 daddr { ::1, fe80::/10, fc00::/7, ff00::/8 } drop
   }

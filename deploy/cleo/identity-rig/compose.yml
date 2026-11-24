@@ -1,0 +1,44 @@
+# Identity test rig, provider half: Keycloak (OIDC and SAML), whose users and groups come from the
+# Samba directory (compose-ad.yml).  Runs in tessbot's rootless Docker, beside the test stacks, so
+# a stack's Core container can join its network.  Started by idp-up.sh; see README.md.
+#
+# The network uses 11.0.8.0/24 because Tessallite fetches identity-provider documents only from
+# globally routable addresses (SSRF guard); the webhook test receiver uses 11.0.0.0/24-11.0.3.0/24
+# for the same reason.  The traffic stays inside Docker.
+name: tessallite-identity
+
+services:
+  idp:
+    image: quay.io/keycloak/keycloak:26.0.7
+    container_name: tessallite-idp
+    command: ["start-dev"]
+    restart: unless-stopped
+    environment:
+      KC_HOSTNAME: http://tessallite-idp:8080
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:?run up.sh}
+      JAVA_OPTS_KC_HEAP: "-Xms64m -Xmx512m"
+    extra_hosts:
+      - "tessallite-ad-dc:${CLEO_IP:?run up.sh}"
+    volumes:
+      - idp-data:/opt/keycloak/data
+    networks:
+      identity:
+        ipv4_address: 11.0.8.20
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+
+networks:
+  identity:
+    name: tessallite_identity
+    ipam:
+      config:
+        - subnet: 11.0.8.0/24
+
+volumes:
+  idp-data:
