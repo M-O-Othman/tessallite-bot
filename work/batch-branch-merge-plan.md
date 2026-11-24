@@ -37,7 +37,17 @@ lanes queued for merging together before merging them into integration work".
 | 3 chief_merge target | DONE | lane run merges into the batch branch; landing run merges into the integration branch, fast-forward without the Chief | test_merge_batch rewritten |
 | 4 loop_driver wiring | DONE | post-merge handling per target; landing enqueue; lane merges held during landing; old batch code removed | test_merge_batch, test_loop |
 | 5 docs | DONE | user guide, configuration, known issues, deploy README | read-through |
-| 6 deploy | TODO | drain pause, jobs 0, pull, restart, resume; first batch observed live | live events |
+| 6 deploy | IN_PROGRESS | drain pause, jobs 0, pull, restart, resume; first batch observed live | live events |
+
+Lane 6 evidence: VM1 restarted on 4af8916 (02:3x, 24 Nov). 02:38: run 88 (L114) claimed the merge
+step while integration-work was under fix (run 94, fix_integration); the old code held every merge
+while the integration branch was untrusted. L26, L46 and L52 are queued behind it (one Chief merge
+at a time). 03:29: L114 merged into the batch branch (batch state: lanes [L114], tip 2477e67;
+integration-work trust unchanged); L52 started its merge into the batch. Still to observe: the
+landing once integration-work is trusted, and the one review over the batch.
+
+d8b85ce live on VM1 from 03:29 (restart drain waited for the L114 merge). Close route check
+against the live service: a running job refused (409), an unknown job 404; nothing closed.
 
 ## Test log
 
@@ -49,10 +59,19 @@ lanes queued for merging together before merging them into integration work".
   test_loop.py test_issue_hub.py test_config_watch.py`: 78 passed, 20 s.
 - After the template change: `pytest test_setup.py`: 9 passed, 10 s.
 
-## Next task (owner, 24 Nov 2026, after this plan)
+## Interface fixes (owner, 24 Nov 2026, after this plan) — DONE in d8b85ce
 
-"one gap in the interface, stale needs you items stay forever with no way to close or remove
-them." Sources: the live panel's "Needs you" group (`web/static/workspace.js`,
-`web/static/attention.js`, `web/static/task-board.js`). To do: find why items go stale (the
-underlying run, card or question already settled) and give the owner a way to close or remove
-one. Root cause first; not part of the batch merge lanes.
+Owner's words: "stale needs you items stay forever with no way to close or remove them"; "middle
+panel header leak conetents"; "fleat board bottom tasks (below the avater ) leak contents with
+long task names".
+
+- Needs you: the 33 items were the first implementation jobs of L56 to L105 and L120, failed on
+  the Codex usage limit on 23 Nov 04:08-04:21 and never re-run (no retry for planned jobs: known
+  issue). Close and Close all record `needs_you_closed`, settled like a later finished job.
+- Header: `.conversation-top` shrank in the chat pane's flex column; now `flex:none`. The question
+  button floats under the header.
+- Fleet board: `.fleet-doing` had `nowrap` without overflow; now ellipsis with the full text on hover.
+- Tests: `pytest test_operators_operations.py test_watch.py`: 1 failed (the close event became
+  the job's last event), fixed in `_event_index`; then the same two plus `test_task_board.py
+  test_conversation.py`: 119 passed, 19 s. `node --check` on the three changed scripts.
+- Open for the owner: re-running the 33 lanes.
