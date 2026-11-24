@@ -25,15 +25,27 @@
   is treated as a failed review and run again, not handed to a fixer (`loop_adapters.py`, the
   `gpt_bridge` review outcome).
 
-## OPEN (2026-11-24): a planned job that fails on a provider usage limit is never retried
+## FIXED (2026-11-24): a queued lane that stopped on a provider usage limit was never started again
 
 - 23 Nov 2026, 04:08-04:21: the first implementation job of 33 lanes (L56 to L105 and L120, plans
-  P-20261123-040 to -083) failed with "You've hit your usage limit". No branch was pushed and no
-  job ran for those lanes again; their tasks stay FAILED. Loop steps retry a provider limit at the
-  stated time (`loop_adapters.py`, `transient_error` and `retry_at`), and the watch skips such an
-  error as "retried by the loop" (`watch.py`, `_failures`), but a planned job (coordinator jobs
-  table) has no retry. Expected: a planned job stopped by a provider limit waits and runs again,
-  as a loop step does. The re-run of the 33 lanes is the owner's decision.
+  P-20261123-040 to -083) failed with "You've hit your usage limit". Each pushed only its scope
+  commit, and no job ran for those lanes again; their tasks stayed FAILED and held their tracks,
+  so 15 later lanes (L61, L68, L70, ...) never started either. The owner reset the Codex limit
+  when told of it, and nothing ran.
+- The owner was not told the lanes had stopped: the chat showed 33 plain lines ("The change on
+  ... did not finish: agent exited with code 1 (its last message: ...)") among 172 entries in 13
+  minutes, without the limit or the held tracks. Loop steps retry a provider limit
+  (`loop_adapters.collect_fix`, `harness_limits.note`), and the watch skips such an error as
+  "retried by the loop" (`watch.py`, `_failures`), but a change task did neither.
+- Root cause: `change_requests.follow` marked any unpushed change FAILED; `advance` started the next
+  queued lane at once on a fixer whose harness had just been refused, so the queue ran through
+  in minutes; and `queue` could not queue a FAILED lane again (its branch also blocked `start`).
+- Fix: `follow` notes the harness limit and puts a queued change back to QUEUED, with a chat line
+  naming the limit; `_free_fixers` leaves out fixers with no free harness, so nothing starts while
+  the limit holds; a real failure says the later changes of its track wait; `queue` takes a FAILED
+  change again, and `start` makes its untouched branch again from the current integration branch.
+  Guard: `test_work_order.py::test_a_queued_lane_stopped_by_a_provider_limit_starts_again_once_the_limit_ends`
+  (without the fix: the lane is FAILED, not QUEUED).
 
 ## FIXED (2026-11-24): failed jobs stayed under Needs you with no way to remove them
 

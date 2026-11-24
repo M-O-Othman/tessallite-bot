@@ -333,9 +333,13 @@ its branch, with your instruction and the saved work, and keeps its track. A lan
 becomes a general plan.
 
 A branch already started by hand can be listed with its track; it keeps its task and holds the
-track. A change that fails, or whose run is blocked, keeps holding its track, so the later
-changes of that track wait until it is dealt with. A change that could not start (for example
-its branch already exists) is marked blocked with the reason; queue it again to retry it.
+track. A change whose fixer stops on a provider limit (a usage or rate limit) goes back to the
+queue with its place and track: no queued change starts while every fixer's harness is limited,
+and it starts again once the limit ends, on a branch made again from the integration branch as it
+is then. A change that fails for any other reason, or whose run is blocked, keeps holding its
+track, and the Chief of Staff says that the later changes of that track wait. A change that
+failed or could not start (for example its branch already exists) can be queued again: list it
+again in a lane queue, and it starts on a fresh branch when its first attempt pushed nothing.
 
 ## 1c. The automation loop (scenarios)
 

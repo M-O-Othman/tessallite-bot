@@ -59,9 +59,12 @@ def _fixers(coordinator: "Coordinator", project: str) -> list[str]:
 
 
 def _free_fixers(coordinator: "Coordinator", fixers: list[str]) -> list[str]:
+    """Fixers with no work now and a harness whose provider limit is not in force."""
+    config = coordinator.config
     with coordinator._lock:
         taken = fleet.operators_with_work(coordinator.db)
-    return [name for name in fixers if name not in taken]
+    return [name for name in fixers
+            if name not in taken and harness_limits.has_free_harness(config, config.operators[name])]
 
 
 def _bot(coordinator: "Coordinator", project: str) -> str:
@@ -83,11 +86,29 @@ def start(coordinator: "Coordinator", project: str, change: str, *, branch: str 
               else coordinator.config.repository(project).base_branch)
     name = (branch or "").strip() or _branch_name(change)
     bot, text = _instructions(coordinator, project, "change_request", name, source, change)
+    if task_id:
+        _drop_unworked_branch(coordinator, project, name, task_id)
     created = loop_git.copy_branch(coordinator.config, project, source, name,
                                    first_file=_scope_file(coordinator, project, name, source, bot, scenario,
                                                           change, text))
     return _launch(coordinator, project, scenario, name, source, created["sha"], change, task_id,
                    prompt="change_request", prepared=(bot, text))
+
+
+def _drop_unworked_branch(coordinator: "Coordinator", project: str, branch: str, task_id: str) -> None:
+    """A queued change starting again after an attempt that pushed nothing: its branch still
+    holds only the scope commit, cut from an older integration branch, and is made again from
+    the current one (24 Nov 2026: 33 lanes stopped on a provider limit before any work).  A
+    branch that moved past that commit is left alone, and ``copy_branch`` refuses it."""
+    with coordinator._lock:
+        task = task_ledger.get(coordinator.db, task_id)
+    start_sha = ((task or {}).get("context", {}).get("commits") or {}).get("start_sha")
+    if not start_sha:
+        return
+    repo = loop_git.local_checkout(coordinator.config, project)
+    loop_git.fetch(repo)
+    if loop_git.remote_sha(repo, branch) == start_sha:
+        loop_git.delete_branch(repo, branch, start_sha)
 
 
 def _scope_file(coordinator: "Coordinator", project: str, branch: str, source: str, bot: str, scenario: Any,
@@ -223,6 +244,14 @@ def follow(coordinator: "Coordinator") -> int:
             and result.get("end_sha") != (context.get("commits") or {}).get("start_sha") \
             and _on_remote(coordinator, task["project"], task["branch"], result["end_sha"])
         steps = loop_adapters.reported_steps(coordinator, plan.id) if plan else []
+        # a provider limit is not the change's fault (24 Nov 2026: 33 lanes failed on the Codex
+        # usage limit and were never started again): the harness waits out the limit on that
+        # machine, and a queued change goes back to the queue, keeping its place and its track
+        provider = "" if pushed else loop_adapters.transient_error(result)
+        if provider and plan and plan.jobs:
+            harness_limits.note(coordinator.config, plan.jobs[0].machine, plan.jobs[0].agent, provider,
+                                loop_adapters.retry_at(provider))
+        requeue = bool(provider and context.get("queue"))
         text, enrolled = "", None
         if pushed and context.get("routine"):
             try:
@@ -240,11 +269,20 @@ def follow(coordinator: "Coordinator") -> int:
                 conversation.append(coordinator.db, task["project"], "chief",
                                     f"The change is on **{task['branch']}**."
                                     + (f" It is in the {enrolled.replace('_', ' ')} now." if enrolled else "") + text)
-            else:
-                reason = str(result.get("error") or "the change was not pushed")[:400]
-                task_ledger.change(coordinator.db, task_id, state="FAILED", blocker=reason, actor="Chief of Staff")
+            elif requeue:
+                task_ledger.change(coordinator.db, task_id, state="QUEUED", blocker=None,
+                                   progress=f"Stopped by a provider limit: {provider}"[:400],
+                                   next_action="Starts again when a fixer's harness is free", actor="Chief of Staff")
                 conversation.append(coordinator.db, task["project"], "chief",
-                                    f"The change on **{task['branch']}** did not finish: {reason}.")
+                                    f"The change on **{task['branch']}** stopped on a provider limit ({provider}). "
+                                    "It is queued again and starts once the limit ends.")
+            else:
+                reason = str(provider or result.get("error") or "the change was not pushed")[:400]
+                task_ledger.change(coordinator.db, task_id, state="FAILED", blocker=reason, actor="Chief of Staff")
+                held = (" Later changes of its track wait until it is queued again."
+                        if context.get("queue") else "")
+                conversation.append(coordinator.db, task["project"], "chief",
+                                    f"The change on **{task['branch']}** did not finish: {reason}.{held}")
             coordinator.db.commit()
         closed += 1
     return closed
@@ -305,7 +343,11 @@ def queue(coordinator: "Coordinator", project: str, items: list[dict[str, Any]],
         for order, branch, change, track in entries:
             facts = {"track": track, "order": order, "routine": scenario.name}
             task = existing.get(branch)
-            if task and not (task["state"] == "BLOCKED" and not task["context"].get("plan")):
+            # a FAILED change task pushed nothing (``follow``): like one blocked before it began,
+            # it is queued again, and its untouched branch is made again when it starts
+            restart = task and (task["state"] == "FAILED"
+                                or (task["state"] == "BLOCKED" and not task["context"].get("plan")))
+            if task and not restart:
                 task_ledger.set_context(coordinator.db, task["id"], {**task["context"], "queue": facts})
                 (queued if task["state"] == "QUEUED" else attached).append(branch)
                 continue

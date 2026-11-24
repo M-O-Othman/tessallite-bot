@@ -270,3 +270,84 @@ class TestChangeRequest(LoopCase):
         first, second, third = (job["operator"] for job in sent)
         self.assertNotEqual(first, second)
         self.assertEqual(third, first)       # lane/a1's Bot finished; lane/b1's is still on its job
+
+    def test_a_queued_lane_stopped_by_a_provider_limit_starts_again_once_the_limit_ends(self):
+        """24 Nov 2026: 33 lanes failed on the Codex usage limit, were never started again and held
+        their tracks; the owner reset the limit and nothing ran."""
+        from tessallite_bot import conversation, harness_limits
+
+        repo, _ = git_origin(self.tmp)
+        _git("checkout", "-B", "loop-integration", "main", cwd=repo)
+        _git("push", "origin", "loop-integration", cwd=repo)
+        real = self.coordinator.config.repository("default")
+        repository = SimpleNamespace(name=real.name, protected_branches=("main",), base_branch="main", instructions="")
+        db, config, sent, results = self.coordinator.db, self.coordinator.config, [], {}
+
+        def start_plan(coordinator, project, text, job):
+            sent.append(job)
+            return f"P-{len(sent)}"
+
+        def plan_of(plan_id):
+            job = sent[int(plan_id.split("-")[1]) - 1]
+            machine = config.operators[job["operator"]].machine
+            return SimpleNamespace(id=plan_id, state="FAILED", jobs=[SimpleNamespace(
+                id=f"{plan_id}:J1", short_id="J1", machine=machine, agent=job["agent"], plan_id=plan_id)])
+
+        def task_of(branch):
+            return next(t for t in change_requests._change_tasks(self.coordinator, "default") if t["branch"] == branch)
+
+        def tip(branch):
+            _git("fetch", "origin", cwd=repo)
+            return loop_git.remote_sha(str(repo), branch)
+
+        def chief_said():
+            return [e["text"] for e in conversation.entries(db, "default") if e["kind"] == "chief"][-1]
+
+        limit = "ERROR: You've hit your usage limit. Upgrade to Pro or try again at Nov 30th, 2099 4:13 AM."
+        with mock.patch.object(type(config), "repository", lambda _self, name: repository), \
+                mock.patch.object(loop_git, "local_checkout", lambda config, project: str(repo)), \
+                mock.patch.object(loop_adapters, "_start_plan", start_plan), \
+                mock.patch.object(self.coordinator, "plan", plan_of), \
+                mock.patch.object(self.coordinator, "job_result", lambda job: results[job.plan_id]):
+            change_requests.queue(self.coordinator, "default", [
+                {"branch": "lane/a1", "change": "Lane one", "track": "A"},
+                {"branch": "lane/a2", "change": "Lane two", "track": "A"}], routine="loop")
+            self.assertEqual(change_requests.advance(self.coordinator), 1)
+            first_branch_tip = tip("lane/a1")
+            results["P-1"] = {"error": "agent exited with code 1",
+                              "commands": [{"argv": ["<agent>"], "output": f"working\n{limit}\n149,813"}]}
+            self.assertEqual(change_requests.follow(self.coordinator), 1)
+
+            # back in the queue with its place and track; the harness waits out the limit
+            task = task_of("lane/a1")
+            self.assertEqual((task["state"], task["context"]["queue"]["track"]), ("QUEUED", "A"))
+            self.assertIn("provider limit", chief_said())
+            job = sent[0]
+            self.assertIsNotNone(harness_limits.limited(config, config.operators[job["operator"]].machine, job["agent"]))
+            self.assertEqual(change_requests.advance(self.coordinator), 0)   # no lane burns through the limit
+
+            # the limit ends and integration has moved on: the lane starts again, before lane/a2,
+            # on a branch made again from integration as it is now
+            harness_limits._file(config).unlink()
+            (repo / "merged.txt").write_text("later work\n")
+            _git("add", ".", cwd=repo)
+            _git("commit", "-m", "later work", cwd=repo)
+            _git("push", "origin", "HEAD:loop-integration", cwd=repo)
+            self.assertEqual(change_requests.advance(self.coordinator), 1)
+            self.assertEqual([task_of(b)["state"] for b in ("lane/a1", "lane/a2")], ["RUNNING", "QUEUED"])
+            self.assertNotEqual(tip("lane/a1"), first_branch_tip)
+            self.assertEqual(_git("rev-parse", f"{tip('lane/a1')}^", cwd=repo), tip("loop-integration"))
+
+            # a failure that is not a provider limit stops the lane and says its track waits;
+            # queuing it again starts it once more
+            results["P-2"] = {"error": "agent exited with code 1",
+                              "commands": [{"argv": ["<agent>"], "output": "tests failed"}]}
+            self.assertEqual(change_requests.follow(self.coordinator), 1)
+            self.assertEqual(task_of("lane/a1")["state"], "FAILED")
+            self.assertIn("Later changes of its track wait", chief_said())
+            again = change_requests.queue(self.coordinator, "default", [
+                {"branch": "lane/a1", "change": "Lane one", "track": "A"}], routine="loop")
+            self.assertEqual(again["queued"], ["lane/a1"])
+            self.assertEqual(change_requests.advance(self.coordinator), 1)
+            self.assertEqual(task_of("lane/a1")["state"], "RUNNING")
+        self.assertEqual([j["branch"] for j in sent], ["lane/a1", "lane/a1", "lane/a1"])
