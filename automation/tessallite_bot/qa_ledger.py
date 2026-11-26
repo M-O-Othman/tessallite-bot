@@ -74,12 +74,14 @@ def answer(db: sqlite3.Connection, ledger_id: int, by: str, text: str, *, choice
     return cursor.rowcount > 0
 
 
-def answer_run(db: sqlite3.Connection, run_id: int, by: str, text: str) -> bool:
+def answer_run(db: sqlite3.Connection, run_id: int, by: str, text: str) -> tuple[int, int | None] | None:
     """The answer to a routine run's newest open question, given in words rather than with one of
-    its card's buttons (the owner's words passed on by the Chief of Staff)."""
-    row = db.execute("SELECT id FROM qa_ledger WHERE run_id = ? AND state = ? ORDER BY id DESC LIMIT 1",
+    its card's buttons (the owner's words passed on by the Chief of Staff): the answered row's id
+    and its card's entry id, or None when no question of the run was open.  Callers go through
+    ``conversation.answer_run``, which also closes the card."""
+    row = db.execute("SELECT id, entry_id FROM qa_ledger WHERE run_id = ? AND state = ? ORDER BY id DESC LIMIT 1",
                      (run_id, OPEN)).fetchone()
-    return bool(row) and answer(db, row[0], by, text)
+    return (row[0], row[1]) if row and answer(db, row[0], by, text) else None
 
 
 def note(db: sqlite3.Connection, ledger_id: int, by: str, text: str) -> None:

@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tessallite_bot import conversation, harness_limits, loop_adapters, loop_questions, scenario_runs
+from tessallite_bot import conversation, harness_limits, loop_adapters, loop_questions, qa_ledger, scenario_runs
 from tessallite_bot.config import load_config
 from tessallite_bot.coordinator import Coordinator
 from tessallite_bot.tests.helpers import switch_on_routines
@@ -137,6 +137,10 @@ class TestOwnerQuestion(ChiefCase):
         self.assertEqual(actions[0]["waive"], ["F1"])
 
         loop_questions.decision_answer(self.coordinator, task["run_id"], "Keep it", waive=["F1"], report=latest)
+        closed = conversation.get(self.coordinator.db, card["id"])["decision"]["resolved"]
+        self.assertEqual(closed["note"], "Keep it", "an answer in words closes the card it answers")
+        question = [r for r in qa_ledger.rows(self.coordinator.db) if r["entry_id"] == card["id"]][0]
+        self.assertEqual((question["state"], question["answer"]), ("answered", "Keep it"))
         run = scenario_runs.get(self.coordinator, task["run_id"])
         self.assertEqual((run["state"], run["event"]), ("QUEUED", "assess"))
         self.assertEqual(run["context"]["owner_waived"], {"report": latest, "ids": ["F1"], "reason": "Keep it"})

@@ -233,6 +233,19 @@ def close(db: sqlite3.Connection, entry_id: int, note: str, superseded_by: int |
     return True
 
 
+def answer_run(db: sqlite3.Connection, run_id: int, by: str, text: str) -> bool:
+    """A routine run's open question answered in words (the owner's words passed on by the Chief
+    of Staff): the ledger records them and the question's card closes, so it no longer waits for
+    the owner (24 Nov 2026: the L26 card answered in words on 23 Nov still showed as open).
+    False when no question of the run was open.  The caller commits."""
+    answered = qa_ledger.answer_run(db, run_id, by, text)
+    if answered is None:
+        return False
+    if answered[1] is not None:
+        close(db, answered[1], text)   # its ledger row is answered already, so it keeps these words
+    return True
+
+
 def state_get(db: sqlite3.Connection, key: str) -> str | None:
     row = db.execute("SELECT value FROM conversation_state WHERE key = ?", (key,)).fetchone()
     return row["value"] if row else None

@@ -247,7 +247,7 @@ def reconcile(coordinator: "Coordinator", run_id: int, guidance: str = "") -> st
 def _answered(coordinator: "Coordinator", run_id: int, words: str) -> None:
     """The owner's words for a waiting merge answer its open question in the ledger."""
     with coordinator._lock:
-        if qa_ledger.answer_run(coordinator.db, run_id, qa_ledger.OWNER, words):
+        if conversation.answer_run(coordinator.db, run_id, qa_ledger.OWNER, words):
             coordinator.db.commit()
 
 

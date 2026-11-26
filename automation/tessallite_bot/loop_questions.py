@@ -278,7 +278,7 @@ def owner_answer(coordinator: "Coordinator", run_id: int, answer: str) -> dict[s
     with coordinator._lock:
         events.record(coordinator.db, "fixer_answered", repository=run["project"], branch=run["subject"],
                       scenario=run["scenario"], run_id=run_id, answer=answer, by="owner")
-        qa_ledger.answer_run(coordinator.db, run_id, qa_ledger.OWNER, answer)   # answered in words
+        conversation.answer_run(coordinator.db, run_id, qa_ledger.OWNER, answer)   # answered in words
         coordinator.db.commit()
     return queued
 
@@ -315,6 +315,6 @@ def decision_answer(coordinator: "Coordinator", run_id: int, answer: str, *, wai
         events.record(coordinator.db, "owner_case_answer", repository=run["project"], branch=run["subject"],
                       scenario=run["scenario"], run_id=run_id, answer=answer, waive=list(waive or []),
                       end=end, by="owner")
-        qa_ledger.answer_run(coordinator.db, run_id, qa_ledger.OWNER, answer)
+        conversation.answer_run(coordinator.db, run_id, qa_ledger.OWNER, answer)
         coordinator.db.commit()
     return done

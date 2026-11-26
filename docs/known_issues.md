@@ -1,3 +1,13 @@
+## FIXED (2026-11-26): a card answered in the owner's own words stayed open on the page
+
+When the owner answered a loop question in words rather than with a button, the Chief of Staff
+passed the words on (`loop_questions.owner_answer`, `decision_answer`, `merge_owner._answered`).
+Only the question ledger recorded the answer (`qa_ledger.answer_run`); the card on the page kept
+its buttons and still counted as waiting. The L26 card answered on 23 Nov 2026 was still open on
+26 Nov. Fix: `conversation.answer_run` records the words in the ledger and closes that question's
+card; the three callers use it. Guard: `test_chief_case.py`
+(`TestOwnerQuestion.test_the_chief_asks_the_owner_and_the_choice_goes_back_to_the_decision`).
+
 ## FIXED (2026-11-24): owner cards referred back to earlier answers and earlier work
 
 The owner asked on 30 Oct for plain stand-alone questions, and again on 24 Nov ("questions that do
