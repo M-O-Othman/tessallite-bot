@@ -126,6 +126,18 @@ class TestArchive(ConversationCase):
         self.assertEqual(conversation.restore(self.db, "default"), 3)
         self.assertEqual(len(self.entries()), 5)   # the three archived back, the open question, the new start
 
+    def test_a_waiting_question_older_than_the_first_page_still_shows(self):
+        waiting = conversation.append(self.db, "default", "decision", "Restore old versions?",
+                                      decision={"options": [{"id": "yes", "label": "Verified only"}]})
+        answered = conversation.append(self.db, "default", "decision", "Switch on?",
+                                       decision={"options": [{"id": "yes", "label": "Yes"}]})
+        conversation.resolve(self.db, answered, "yes")
+        for i in range(5):
+            conversation.append(self.db, "default", "chief", f"update {i}")
+        shown = conversation.entries(self.db, "default", limit=3)
+        self.assertEqual([e["text"] for e in shown], ["Restore old versions?", "update 2", "update 3", "update 4"])
+        self.assertEqual(shown[0]["id"], waiting)
+
     def test_clear_chat_asks_first_and_archives_on_the_button(self):
         conversation.append(self.db, "default", "owner", "an old request")
         self.db.commit()

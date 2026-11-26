@@ -1,3 +1,13 @@
+## FIXED (2026-11-26): a waiting question older than the newest 200 chat entries disappeared
+
+The page's first load (`conversation.entries`, `after == 0`) returned only the newest 200
+entries. A card still waiting for the owner but older than that was not loaded, so the chat, the
+attention list and "Go to its card" could not show it. On 26 Nov 2026 the L61 card (405 entries
+older) and the L119 card (265 entries older) were invisible. Archived chat already kept waiting
+cards in view; the plain first page did not. Fix: the first page also returns every older card
+still waiting for an answer, oldest first, ahead of the newest entries. Guard:
+`test_conversation.py` (`test_a_waiting_question_older_than_the_first_page_still_shows`).
+
 ## FIXED (2026-11-26): a card answered in the owner's own words stayed open on the page
 
 When the owner answered a loop question in words rather than with a button, the Chief of Staff

@@ -165,7 +165,18 @@ def entries(db: sqlite3.Connection, project: str | None, after: int = 0,
         f"SELECT * FROM conversation_entries {where} ORDER BY id {order} LIMIT ?", (*params, limit)
     ).fetchall()
     items = [_row(r) for r in rows]
-    return items if after else list(reversed(items))
+    if after:
+        return items
+    items.reverse()
+    if not archived and len(items) == limit:
+        # a question still waiting for an answer stays in view however much was written after it
+        # (owner, 26 Nov 2026: the L61 and L119 cards were older than the newest 200 entries, so
+        # neither the chat nor the attention list showed them)
+        view, view_params = _view_where(project)
+        older = db.execute(f"SELECT * FROM conversation_entries WHERE id < ? AND {view} AND {_OPEN_DECISION} "
+                           "ORDER BY id", (items[0]["id"], *view_params)).fetchall()
+        items = [_row(r) for r in older] + items
+    return items
 
 
 def archive(db: sqlite3.Connection, project: str | None, before_utc: str | None = None) -> int:
