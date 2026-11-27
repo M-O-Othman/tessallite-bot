@@ -83,7 +83,7 @@ def rules_checkout(config: Config, project: str, scenario: str | None = None) ->
             if not (tree / ".git").exists():
                 _git(repo, "worktree", "prune")
                 tree.parent.mkdir(parents=True, exist_ok=True)
-                _must(repo, "worktree", "add", "--detach", str(tree), tip)
+                _must(repo, "worktree", "add", "--quiet", "--detach", str(tree), tip)
             elif _git(str(tree), "rev-parse", "HEAD")[1] != tip:
                 _must(str(tree), "checkout", "--detach", "--force", tip)
         except ConfigError:
@@ -200,7 +200,7 @@ def open_merge(config: Config, project: str, repo: str, work_dir: Path,
     if start is None:
         raise ConfigError(f"neither origin/{target} nor origin/{origin} exists")
     work_dir.parent.mkdir(parents=True, exist_ok=True)
-    _must(repo, "worktree", "add", "--detach", str(work_dir), start)
+    _must(repo, "worktree", "add", "--quiet", "--detach", str(work_dir), start)
     opened = OpenMerge(work_dir, target, source_sha, start, existing is None, [], [])
     if is_ancestor(repo, source_sha, start):
         opened.already_merged = True   # nothing to merge: the integration branch has it already

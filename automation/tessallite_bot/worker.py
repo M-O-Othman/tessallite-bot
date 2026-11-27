@@ -434,7 +434,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             if create_branch:
                 # a new branch, started from the configured base (or the current commit)
                 base = branch_policy.get("base_ref") or sha
-                wt_args = ["worktree", "add", "-b", wanted_branch, workdir, base]
+                wt_args = ["worktree", "add", "--quiet", "-b", wanted_branch, workdir, base]
             elif wanted_branch:
                 # attached, so the agent's commits move the named branch; start from the
                 # remote tip (fetched now), never from a stale local copy
@@ -450,9 +450,9 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
                     result["state"] = "BLOCKED"
                     result["error"] = why
                     return result
-                wt_args = ["worktree", "add", "-B", wanted_branch, workdir, f"origin/{wanted_branch}"]
+                wt_args = ["worktree", "add", "--quiet", "-B", wanted_branch, workdir, f"origin/{wanted_branch}"]
             else:
-                wt_args = ["worktree", "add", "--detach", workdir, sha]
+                wt_args = ["worktree", "add", "--quiet", "--detach", workdir, sha]
             code, wt_out = _git(repo, *wt_args)
             record(["git", "-C", repo, *wt_args], code, wt_out)
             if code != 0:

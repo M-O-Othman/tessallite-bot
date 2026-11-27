@@ -1,3 +1,14 @@
+## FIXED (2026-11-27): a failed worktree kept git's progress output instead of the error
+
+On 27 Nov 2026 a fixer step on `integration-work` (Hazal2om) stopped with "cannot create the
+dedicated worktree", but the recorded reason held only git's "Updating files: n%" progress lines:
+the checkout of 20,047 files printed them first, and the reason is cut at 1,500 characters, so
+git's actual error was lost. The cause was VM 1's disk at 98% (1.7 GB free; the Deploy daemon's
+unused images and build cache were pruned, 3.6 GB). Fix: every `git worktree add` in
+`worker.py` and `loop_git.py` runs with `--quiet`, so its output is git's error alone. Guard: NONE
+- git's progress output depends on the checkout size and cannot be produced in a unit test;
+the existing worktree tests (`test_loop.py`, `test_job_carry.py`) pass with the flag.
+
 ## FIXED (2026-11-26): a waiting question older than the newest 200 chat entries disappeared
 
 The page's first load (`conversation.entries`, `after == 0`) returned only the newest 200
