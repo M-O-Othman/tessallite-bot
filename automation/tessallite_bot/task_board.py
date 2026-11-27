@@ -111,11 +111,14 @@ def _status(task: dict[str, Any] | None, run: dict[str, Any] | None, stages: dic
     """(state for the filters: planned, active, done or attention; one short line).  ``reason`` is
     why a stopped or waiting run stopped (its last step's error), so a row that needs the owner
     says what it needs."""
+    review = bool(task and task["context"].get("kind") == "review")   # queue_review.REVIEW
     if task and task["state"] == "QUEUED":
-        track = (task["context"].get("queue") or {}).get("track")
-        return "planned", f"queued, #{position} in track {track}" if track and position else "queued"
+        queue = task["context"].get("queue") or {}
+        track = queue.get("track")
+        line = f"queued, #{position} in track {track}" if track and position else "queued"
+        return "planned", line + (f", stage {queue['stage']}" if queue.get("stage") else "")
     if task and task["state"] in ("RUNNING", "ASSIGNED"):
-        return "active", f"{bot or 'a Bot'} is making the change"
+        return "active", "full review of the whole branch" if review else f"{bot or 'a Bot'} is making the change"
     if task and task["state"] in ("BLOCKED", "FAILED") and not run:
         return "attention", (task.get("blocker") or "the change did not finish")[:120]
     if run is None:

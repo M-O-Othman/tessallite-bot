@@ -307,8 +307,13 @@ def _queue_card(coordinator: "Coordinator", project: str | None, action: dict[st
     if not project or not items:
         say(coordinator, project, "chief", "Which project, and which changes should be queued?")
         return
-    lines = "\n".join(f"- {str(i.get('track') or '-')}: **{i.get('branch')}** - {str(i.get('change') or '')[:90]}"
-                      for i in items)
+    def line(item: dict[str, Any]) -> str:
+        after = "after everything queued before it; " if item.get("after_queue") is True else ""
+        what = (f"full review of the whole branch {str(item.get('change') or '')[:70]}".rstrip()
+                if item.get("kind") == "review" else str(item.get("change") or "")[:90])
+        return f"- {str(item.get('track') or '-')}: **{item.get('branch')}** - {after}{what}"
+
+    lines = "\n".join(line(i) for i in items)
     say(coordinator, project, "decision",
         f"Queue these {len(items)} changes? They start in this order, one per track at a time and "
         f"never more at once than the routine's fixer limit; each branch is made from the "

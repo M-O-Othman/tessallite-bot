@@ -351,3 +351,91 @@ class TestChangeRequest(LoopCase):
             self.assertEqual(change_requests.advance(self.coordinator), 1)
             self.assertEqual(task_of("lane/a1")["state"], "RUNNING")
         self.assertEqual([j["branch"] for j in sent], ["lane/a1", "lane/a1", "lane/a1"])
+
+    def test_a_full_review_queued_after_the_queue_waits_for_every_merge_and_the_next_stage_waits_for_it(self):
+        """Owner, 27 Nov 2026: "queue a task for full review of integration-work at the end of the
+        current loop, and add phase 3 to the queue to run after it"."""
+        repo, _ = git_origin(self.tmp)
+        _git("checkout", "-B", "loop-integration", "main", cwd=repo)
+        (repo / "lane-one.txt").write_text("lane one\n")
+        _git("add", ".", cwd=repo)
+        _git("commit", "-m", "merge lane one", cwd=repo)
+        _git("push", "origin", "HEAD:loop-integration", cwd=repo)
+        fork = _git("rev-parse", "main", cwd=repo)
+        real = self.coordinator.config.repository("default")
+        repository = SimpleNamespace(name=real.name, protected_branches=("main",), base_branch="main",
+                                     instructions="", review_by="diff", remote_url=None)
+        db, sent = self.coordinator.db, []
+
+        def start_plan(coordinator, project, text, job):
+            sent.append(job)
+            return f"P-{len(sent)}"
+
+        def task_of(branch):
+            return [t for t in change_requests._change_tasks(self.coordinator, "default") if t["branch"] == branch][-1]
+
+        def merged(branch):   # its change pushed and its run DONE
+            task_ledger.change(db, task_of(branch)["id"], state="COMPLETED", outcome="pushed", completion="Pushed",
+                               evidence={"plan": "P-x"})
+            run = scenario_runs.enqueue(self.coordinator, "loop", "default", branch, sha="a" * 40)
+            db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (run["id"],))
+            db.commit()
+
+        with mock.patch.object(type(self.coordinator.config), "repository", lambda _self, name: repository), \
+                mock.patch.object(loop_git, "local_checkout", lambda config, project: str(repo)), \
+                mock.patch.object(loop_adapters, "_start_plan", start_plan):
+            change_requests.queue(self.coordinator, "default", [
+                {"branch": "lane/a1", "change": "Lane one", "track": "A"},
+                {"branch": "lane/b1", "change": "Lane two", "track": "B"}], routine="loop")
+            with self.assertRaises(ConfigError):   # a review item reviews only the integration branch
+                change_requests.queue(self.coordinator, "default", [
+                    {"branch": "lane/a1", "kind": "review", "change": "", "after_queue": True}], routine="loop")
+            change_requests.queue(self.coordinator, "default", [
+                {"branch": "loop-integration", "kind": "review", "change": "security first", "after_queue": True},
+                {"branch": "lane/m1", "change": "Phase 3 lane one", "track": "M", "after_queue": True},
+                {"branch": "lane/m2", "change": "Phase 3 lane two", "track": "N"}], routine="loop")
+
+            # the first stage starts; the review and the next stage wait
+            self.assertEqual(change_requests.advance(self.coordinator), 2)
+            self.assertEqual([j["branch"] for j in sent], ["lane/a1", "lane/b1"])
+            merged("lane/a1")
+            self.assertEqual(change_requests.advance(self.coordinator), 0)   # lane/b1 is not merged yet
+            self.assertEqual(task_of("loop-integration")["state"], "QUEUED")
+
+            # every lane merged, but the integration branch's own review of the merge runs first
+            merged("lane/b1")
+            busy = scenario_runs.enqueue(self.coordinator, "loop", "default", "loop-integration",
+                                         sha=_git("rev-parse", "HEAD", cwd=repo), start_event="integration_review")
+            self.assertEqual(change_requests.advance(self.coordinator), 0)
+            db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (busy["id"],))
+            db.commit()
+            # trusted since the merge: an ordinary review would start there, the full one from main
+            scenario_runs.set_trust(self.coordinator, "loop", "default", "loop-integration", trusted=True,
+                                    sha=_git("rev-parse", "HEAD", cwd=repo), reason="merge review passed")
+            (repo / "lane-two.txt").write_text("lane two\n")
+            _git("add", ".", cwd=repo)
+            _git("commit", "-m", "merge lane two", cwd=repo)
+            _git("push", "origin", "HEAD:loop-integration", cwd=repo)
+
+            self.assertEqual(change_requests.advance(self.coordinator), 1)
+            review = task_of("loop-integration")
+            run = scenario_runs.get(self.coordinator, review["context"]["review_run"])
+            self.assertEqual((review["state"], run["event"], run["context"]["full_review"]),
+                             ("RUNNING", "integration_review", True))
+            self.assertEqual(len(sent), 2)   # no Bot took the review
+            self.assertEqual([task_of(b)["state"] for b in ("lane/m1", "lane/m2")], ["QUEUED", "QUEUED"])
+
+            began = loop_adapters.start_review(self.coordinator, {
+                "project": "default", "branch": "loop-integration", "scenario": "loop", "task": "Review",
+                "tool": "review", "run_id": run["id"], "context": run["context"]})[1]
+            self.assertEqual(began["base_sha"], fork)   # the whole branch since it left main
+            self.assertIn("full review of the integration branch", sent[-1]["instructions"])
+            self.assertIn("security first", sent[-1]["instructions"])
+
+            # the review run ends trusted: the item closes and the next stage starts
+            db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (run["id"],))
+            db.commit()
+            self.assertEqual(change_requests.follow(self.coordinator), 1)
+            self.assertEqual(task_of("loop-integration")["state"], "COMPLETED")
+            self.assertEqual(change_requests.advance(self.coordinator), 2)
+        self.assertEqual([j["branch"] for j in sent[-2:]], ["lane/m1", "lane/m2"])

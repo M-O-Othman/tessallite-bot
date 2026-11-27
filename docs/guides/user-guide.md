@@ -325,6 +325,22 @@ starts them by itself (`change_requests.queue` and `advance`):
   includes everything merged before it;
 - only while the routine is switched on: switch it off to stop new starts.
 
+**Running something after the queue: stages and a full review.** Say what should wait ("a full
+review of integration-work after the current queue, then the phase 3 lanes"). The Chief of Staff
+marks the first item that waits with `after_queue`; the card shows it as "after everything
+queued before it". That item, and the items listed after it, start only when every change queued
+before it has merged (a failed or stopped change keeps them waiting until you deal with it).
+A second marked item further down the list opens the next stage. A change queued again without
+the mark keeps its stage; a new change without it joins the last stage.
+
+A queue item of kind `review` is a full review of the routine's integration branch (`queue_review.py`).
+It makes no branch and takes no fixer. When its turn comes and the integration branch has no
+review or merge of its own running, a new run of the integration branch starts at its review step
+and covers the whole branch from where it left the base branch, not only the lanes merged since
+it was last trusted. The routine then fixes and reviews it as usual until it is trusted; every
+round of that run covers the whole branch. The task list shows the item as "full review of the
+whole branch" while it runs. Changes queued after it start once it is trusted.
+
 A change counts as pushed only when its branch on the remote is at the Bot's last commit; a Bot
 that keeps its work local (for example because its checks fail) leaves the change stopped, and its
 work is saved. When a lane change stopped, tell the Chief of Staff how it should go on ("fix report

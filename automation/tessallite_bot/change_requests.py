@@ -13,6 +13,11 @@ on the loop's passes, in order, one per track at a time and at most the routine'
 once, each from the integration branch as it is when the change starts.  A lane frees its track
 and its place under the cap once it converges (its run waits for, or is in, the merge step;
 owner, 21 Nov 2026, Q12): merges go one at a time, and the fixers do not wait for them.
+
+Stages (owner, 27 Nov 2026: a full review "at the end of the current loop", then phase 3 after
+it): an item marked ``after_queue`` and the items listed after it wait until every item queued
+before it has merged.  An item of kind ``review`` reviews the routine's integration branch as a
+whole instead of making a change (``queue_review``).
 """
 from __future__ import annotations
 
@@ -21,8 +26,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from . import (conversation, fleet, harness_limits, loop_adapters, loop_enrol, loop_git, roles, routines,
-               scenario_runs, task_ledger)
+from . import (conversation, fleet, harness_limits, loop_adapters, loop_enrol, loop_git, queue_review, roles,
+               routines, scenario_runs, task_ledger)
 from .models import ConfigError
 
 if TYPE_CHECKING:
@@ -236,6 +241,9 @@ def follow(coordinator: "Coordinator") -> int:
         with coordinator._lock:
             task = task_ledger.get(coordinator.db, task_id)
         context = task["context"]
+        if context.get("kind") == queue_review.REVIEW:   # no Bot job: its review run decides
+            closed += queue_review.follow(coordinator, task)
+            continue
         plan = coordinator.plan(context.get("plan", ""))
         if plan is not None and plan.state not in FINISHED:
             continue
@@ -314,35 +322,62 @@ def _change_tasks(coordinator: "Coordinator", project: str | None = None) -> lis
 
 def queue(coordinator: "Coordinator", project: str, items: list[dict[str, Any]],
           routine: str | None = None) -> dict[str, Any]:
-    """Record changes to start in turn: each item is {"branch", "change", "track"}.
+    """Record changes to start in turn: each item is {"branch", "change", "track"}, with
+    optional "kind" ("change" or "review") and "after_queue".
 
     Items start in the order given, one per track at a time; an item without a track has a
     track of its own.  A branch that already has a change task keeps it and takes the queue
     facts, so a lane started by hand holds its track.  A queued or blocked-before-start item is
-    queued again with the new facts."""
+    queued again with the new facts.
+
+    Stages: ``after_queue`` puts an item, and the items after it in this list, in a new stage
+    behind every item already queued; a stage starts only when the stages before it have
+    merged.  Another ``after_queue`` later in the list opens the next stage.  An item queued
+    again without it keeps its stage; a new one joins the last stage.  A ``review`` item names
+    the routine's integration branch and reviews it whole (``queue_review``)."""
     from .branches import sanitize_ref
 
     scenario = _routine(coordinator, project, routine)
     if scenario is None:
         raise ConfigError("a queue needs the routine its branches enter; name the routine")
+    tasks = _change_tasks(coordinator, project)
+    base = max((_stage(t) for t in tasks if (t["context"].get("queue") or {}).get("routine") == scenario.name),
+               default=0)
+    stage, behind = base, False
     seen, entries = set(), []
     for order, item in enumerate(items):
+        kind = str(item.get("kind") or "change").strip()
         branch = str(item.get("branch") or "").strip()
         change = str(item.get("change") or "").strip()
-        if not branch or not change:
+        if kind not in ("change", queue_review.REVIEW):
+            raise ConfigError(f"item {order + 1}: kind is 'change' or 'review', not {kind!r}")
+        if kind == queue_review.REVIEW and branch != scenario.integration_branch:
+            raise ConfigError(f"item {order + 1}: a review item reviews the routine's integration branch "
+                              f"{scenario.integration_branch!r}")
+        if not branch or not (change or kind == queue_review.REVIEW):
             raise ConfigError(f"item {order + 1} needs a branch and the change")
         if sanitize_ref(branch) != branch:
             raise ConfigError(f"{branch!r} is not a valid branch name")
         if branch in seen:
             raise ConfigError(f"branch {branch!r} is listed twice")
         seen.add(branch)
-        entries.append((order, branch, change, str(item.get("track") or "").strip() or branch))
-    existing = {t["branch"]: t for t in _change_tasks(coordinator, project)}   # newest per branch
+        if item.get("after_queue") is True:
+            stage, behind = stage + 1, True
+        entries.append((order, kind, branch, change, str(item.get("track") or "").strip() or branch,
+                        stage if behind else None))
+    existing = {t["branch"]: t for t in tasks}   # newest per branch
     queued, attached = [], []
     with coordinator._lock:
-        for order, branch, change, track in entries:
-            facts = {"track": track, "order": order, "routine": scenario.name}
+        for order, kind, branch, change, track, staged in entries:
             task = existing.get(branch)
+            if staged is None:
+                prior = (task or {}).get("context", {}).get("queue")
+                staged = int(prior.get("stage", 0)) if prior else base
+            facts = {"track": track, "order": order, "routine": scenario.name, "stage": staged}
+            if kind == queue_review.REVIEW:
+                _queue_review(coordinator, project, scenario, task, branch, change, facts)
+                queued.append(branch)
+                continue
             # a FAILED change task pushed nothing (``follow``): like one blocked before it began,
             # it is queued again, and its untouched branch is made again when it starts
             restart = task and (task["state"] == "FAILED"
@@ -365,6 +400,34 @@ def queue(coordinator: "Coordinator", project: str, items: list[dict[str, Any]],
             queued.append(branch)
         coordinator.db.commit()
     return {"routine": scenario.name, "queued": queued, "attached": attached, "cap": _cap(coordinator, scenario, project)}
+
+
+def _queue_review(coordinator: "Coordinator", project: str, scenario: Any, task: dict[str, Any] | None,
+                  branch: str, focus: str, facts: dict[str, Any]) -> None:
+    """Record a review item (the caller holds the lock).  A review still waiting takes the new
+    facts; one that ran before stays as it was, and a new item is queued."""
+    if task and task["state"] == "QUEUED" and task["context"].get("kind") == queue_review.REVIEW:
+        task_ledger.set_context(coordinator.db, task["id"], {**task["context"], "queue": facts,
+                                                             "review": {"focus": focus}})
+        return
+    title = f"Full review of {branch}" + (f": {focus}" if focus else "")
+    task_ledger.create(
+        coordinator.db, title=title[:200], project=project, owner=coordinator.config.chief.display_name,
+        source_type="bot", source_key=f"{QUEUE}:{uuid.uuid4().hex}", trigger_type="manual", branch=branch,
+        instruction=title, next_action="Waiting for the changes queued before it",
+        context={"repository": project, "branch": branch, "routine": scenario.name, "kind": queue_review.REVIEW,
+                 "review": {"focus": focus}, "queue": facts})
+
+
+def _stage(task: dict[str, Any]) -> int:
+    return int((task["context"].get("queue") or {}).get("stage", 0))
+
+
+def _finished(coordinator: "Coordinator", task: dict[str, Any], scenario: str) -> bool:
+    """Done for the stage gate: a change is merged (its run DONE); a review item's run is DONE."""
+    if task["context"].get("kind") == queue_review.REVIEW:
+        return queue_review.finished(coordinator, task)
+    return task["state"] == "COMPLETED" and _run_state(coordinator, scenario, task["project"], task["branch"]) == "DONE"
 
 
 def _cap(coordinator: "Coordinator", scenario: Any, project: str) -> int:
@@ -408,17 +471,28 @@ def advance(coordinator: "Coordinator") -> int:
         scenario = coordinator.config.scenarios.get(name)
         with coordinator._lock:
             on = bool(scenario and scenario.enabled and routines.is_on(coordinator.db, name))
-        waiting = sorted((t for t in lanes if t["state"] == "QUEUED"), key=lambda t: t["context"]["queue"]["order"])
+        waiting = sorted((t for t in lanes if t["state"] == "QUEUED"),
+                         key=lambda t: (_stage(t), t["context"]["queue"]["order"]))
         if not on or not waiting:
             continue
+        # the stage gate: only the lowest stage that still has unfinished items may start
+        gate = min((_stage(t) for t in lanes if not _finished(coordinator, t, name)), default=0)
         converged = scenario_runs.converged_subjects(coordinator, name, project)
         held = {t["context"]["queue"]["track"] for t in lanes if _holds_track(coordinator, t, name, converged)}
         # a converged lane waits only for its merge: it takes no fixer, so no place under the cap
         open_runs = scenario_runs.active_subjects(coordinator, name, project) - {scenario.integration_branch} - converged
-        making = {t["branch"] for t in tasks if t["project"] == project and t["state"] in {"RUNNING", "ASSIGNED"}}
+        making = {t["branch"] for t in tasks if t["project"] == project and t["state"] in {"RUNNING", "ASSIGNED"}
+                  and t["context"].get("kind") != queue_review.REVIEW}
         room = _cap(coordinator, scenario, project) - len(open_runs | making)
         for task in waiting:
             track = task["context"]["queue"]["track"]
+            if _stage(task) > gate:
+                break   # sorted by stage: everything after waits too
+            if task["context"].get("kind") == queue_review.REVIEW:   # takes no fixer and no place
+                if track not in held and queue_review.start(coordinator, project, scenario, task):
+                    held.add(track)
+                    started += 1
+                continue
             if room <= 0 or not _free_fixers(coordinator, _fixers(coordinator, project)):
                 break
             if track in held:

@@ -194,7 +194,10 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
     integration = coordinator.config.scenarios[task["scenario"]].integration_branch
     # every round reviews the whole change (owner, 21 Nov 2026), with the earlier report as the list
     # of findings to check: a branch from its fork point, the integration branch from its trusted point
-    if integration and task["branch"] == integration:
+    if integration and task["branch"] == integration and task["context"].get("full_review"):
+        # a queued full review (queue_review): every round covers the whole branch from main
+        base_args = {"since": None}
+    elif integration and task["branch"] == integration:
         trust = scenario_runs.trust(coordinator, task["scenario"], task["project"], integration)
         base_args = {"since": trust.get("sha") or task["context"].get("review_base")}
     else:
@@ -227,6 +230,10 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
 
 def _goal(coordinator: "Coordinator", task: dict[str, Any]) -> str:
     """The branch's goal for a prompt: the change it was queued with, or the prompts' goal_unknown."""
+    if (task.get("context") or {}).get("full_review"):
+        texts = settings()["prompts"]
+        focus = " ".join(str(task["context"].get("review_goal") or "").split())
+        return texts["full_review_goal"].strip() + ("\n" + texts["full_review_focus"].format(focus=focus) if focus else "")
     with coordinator._lock:
         recorded = task_ledger.goal(coordinator.db, task["project"], task["branch"])
         merged = [(b, task_ledger.goal(coordinator.db, task["project"], b))

@@ -583,6 +583,16 @@ still do what it was meant to do, and together they must not conflict:
 """
 integration_goal_line = "- {branch}: {goal}"
 
+# A queued full review of the integration branch (queue_review, owner 27 Nov 2026): the whole
+# branch since it left the base branch.  full_review_focus placeholder: {focus}
+full_review_goal = """
+This is a full review of the integration branch: everything it holds since it left the base
+branch, not only the lanes merged since it was last trusted. Each lane merged into it must still
+do what it was meant to do, the lanes together must not conflict, and the branch as a whole must
+follow the governing instructions.
+"""
+full_review_focus = "The owner asked for this review with this focus: {focus}"
+
 goal_unknown = """
 Not recorded for this branch. Judge the change by its commit messages, its handouts and the
 governing instructions.
