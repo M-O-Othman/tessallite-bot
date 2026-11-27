@@ -1,3 +1,16 @@
+## FIXED (2026-11-27): the Chief made up branch names and re-listed started lanes when the owner added to a queue
+
+On 27 Nov 2026 the owner asked the Chief to queue the 29 remaining phase 3 lanes. Its card
+("Queue these 38 changes?") listed nine phase 2 lanes already in progress (L61 to L75) and gave 22
+of the 29 lanes branch names it made up (for example `lane/M02-03-stored-answer-freshness` for
+`lane/M02-03-serving-freshness-and-route-reasons`). The owner did not press it; a second message
+naming the lanes and their `branch` field gave a correct card. Cause: the `queue_changes`
+instructions told the Chief to list every started branch again (meant for re-ordering a whole
+list) and did not say that a plan's branch names are used as written. Fix:
+`data/chief_prompts.toml` says to list only the new changes when adding to a recorded queue and
+to copy a plan's branch name exactly. Guard: NONE - the Chief's wording is a language-model
+choice; the coordinator checks each queue card against the lane file before the owner presses it.
+
 ## FIXED (2026-11-27): a failed worktree kept git's progress output instead of the error
 
 On 27 Nov 2026 a fixer step on `integration-work` (Hazal2om) stopped with "cannot create the

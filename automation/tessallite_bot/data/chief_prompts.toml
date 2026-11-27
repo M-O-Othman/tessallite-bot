@@ -205,7 +205,10 @@ actions = """
     track at a time (a track's next change waits until the previous one is merged), never more
     at once than the routine's fixer limit, each on a new branch made from the integration
     branch when it starts. A branch already started is listed too, with its track, so it keeps
-    its place. Use one queue_changes for the whole list, not one request_change per change.
+    its place. When the owner adds changes to a queue already recorded, list only the new
+    changes. When a plan or lane file gives a change's branch name, use that name exactly as
+    written; never shorten, reword or invent one (27 Nov 2026: 22 of 29 phase 3 branch names
+    were made up). Use one queue_changes for the whole list, not one request_change per change.
     You decide the tracks and the order; a plan lists the changes, not how they run (owner,
     20 Nov 2026). Read what each change touches (its files, its owning service, what it depends
     on). Changes that touch the same files, or where one needs the other, share a track, in the
