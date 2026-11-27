@@ -1,3 +1,13 @@
+## FIXED (2026-11-27): Needs you said "Nothing needs you right now" while a question card was open
+
+Card 169 on integration-work waited for the owner, but its run was parked (findings set aside so
+merges go on) rather than paused, and the Needs you panel listed only paused or blocked runs,
+failed jobs, approvals and machines. The bell counted the card; the panel did not. A change whose
+Bot stopped before pushing (lane/L89) was missing too. Fix: `web/static/workspace.js` lists every
+open question card the conversation shows (the bell's own list, from `attention:decisions`) and
+every board change whose make stage failed, each leading to the card or the task list.
+Guard: NONE - the page has no front-end test harness; checked on the live page.
+
 ## FIXED (2026-11-27): A change whose Bot stopped for an owner decision showed only "the change was not pushed"
 
 lane/L89's Bot stopped before pushing because its fix needs an owner rule change, and ended its

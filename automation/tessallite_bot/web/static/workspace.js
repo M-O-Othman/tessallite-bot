@@ -201,8 +201,18 @@ function makingRow(task) {
   return opens(row, task.branch+': open the task list', openTaskBoard);
 }
 const making=data=>(data.board?.tasks||[]).filter(t=>['running','waiting'].includes(t.stages.make.state));
+// the conversation's open question cards (chat.js sends them; the bell counts the same list):
+// a question whose run is parked rather than paused showed nowhere in Needs you (27 Nov 2026)
+let openQuestions=[];
+window.addEventListener('attention:decisions',e=>{
+  openQuestions=e.detail?.cards||[];
+  if(latest) renderAttention(latest);
+});
 function renderAttention(data) {
   const box=$('attentionFeed');box.replaceChildren();
+  const questions=openQuestions;
+  // a change whose Bot stopped before pushing holds its track until the owner says how to go on
+  const stopped=(data.board?.tasks||[]).filter(t=>t.stages?.make?.state==='failed');
   const stuck=(data.loop||[]).filter(e=>e.tone==='attention');
   const waiting=Number(data.counts?.waiting||0);
   const machines=(data.attention||[]).filter(a=>a.kind==='unreachable');
@@ -220,11 +230,23 @@ function renderAttention(data) {
   window.dispatchEvent(new CustomEvent('attention:items',{detail:{items:[
     ...stuck.map(e=>({text:e.branch+': '+(e.line||'needs attention'),target:'attentionFeed',branch:e.branch})),
     ...(waiting?[{text:waiting+' task'+(waiting===1?' is':'s are')+' waiting for your approval',target:'attentionFeed'}]:[]),
+    ...stopped.map(s=>({text:s.branch+': stopped before pushing; tell the Chief of Staff how to go on',target:'attentionFeed',branch:s.branch})),
     ...paused.map(p=>({text:p.text,target:'attentionFeed'})),
     ...machines.map(m=>({text:m.machine+' is not answering; work there waits',target:'attentionFeed'})),
     ...failed.map(a=>({text:failLine(a),target:'attentionFeed'})),
   ]}}));
-  if(!stuck.length&&!waiting&&!machines.length&&!failed.length&&!paused.length){box.appendChild(empty('Nothing needs you right now.'));return;}
+  if(!questions.length&&!stopped.length&&!stuck.length&&!waiting&&!machines.length&&!failed.length&&!paused.length){box.appendChild(empty('Nothing needs you right now.'));return;}
+  for(const q of questions){
+    const row=el('div','live-item urgency');
+    row.appendChild(el('strong','','Question'+(q.branches?.[0]?' on '+q.branches[0]:'')+': '+q.text));
+    box.appendChild(opens(row,'Go to the question in the conversation',()=>goToCard(q.id)));
+  }
+  for(const s of stopped){
+    const row=el('div','live-item urgency');
+    row.appendChild(el('strong','',s.branch+': stopped before pushing'));
+    row.appendChild(el('p','','Its track waits. Read the Bot\u2019s reason in the conversation and tell the Chief of Staff how to go on.'));
+    box.appendChild(opens(row,s.branch+': open the task list',openTaskBoard));
+  }
   for(const p of paused){
     const row=el('div','live-item urgency');
     row.appendChild(el('strong','',p.text));

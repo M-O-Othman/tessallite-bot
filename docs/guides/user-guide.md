@@ -176,7 +176,9 @@ adds and updates; it never deletes anything, and running work is unaffected.
   deleted from its editor; the Chief of Staff cannot. The same settings are on the Setup
   page under Team and machines.
 * **Live work** (right): tasks, queue, attention items and events reported from the coordinator.
-  Needs you lists what waits for you: a branch blocked or paused for your answer, a job waiting for
+  Needs you lists what waits for you: every open question card in the conversation (click it to
+  go to the card), a change whose Bot stopped before pushing (its track waits until you say how to
+  go on), a branch blocked or paused for your answer, a job waiting for
   approval, the service paused, a machine not answering, and a job that failed or was blocked (who, what, on which
   branch, the tool's own reason, how long ago) until a later job of the same kind on that branch
   finishes. **Close** on a failed or blocked job removes it from Needs you, and **Close all** removes
