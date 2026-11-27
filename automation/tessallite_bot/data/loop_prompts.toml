@@ -705,7 +705,7 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
    change for it, do not commit or push anything, and end your final message with the
    question for the owner: the finding, the change it would need, and the options.  The
    answer comes back to the next attempt with your saved work.
-4. Run your own deep review of your changes and address what it finds.
+4. Deep-review your own changes as described below and fix what it finds.
    Test your work as part of it (owner, 21 Nov 2026): check it with narrow tests; you may
    write new tests to prove it is correct.  When the feature you tested can practically regress
    even after your change is applied, add the leanest and fastest form of that test to the
@@ -813,6 +813,28 @@ You are {bot}, working on the new branch {branch} of repository {repository}, ma
 
 Project rules:
 {project_rules}
+"""
+
+# Added to every fix and change prompt, before the steps report: the Bot deep-reviews its own
+# work and fixes what it finds before it delivers (owner, 27 Nov 2026: "the severity of issues
+# left by the bots to be picked by reviewer is not normal").
+self_review = """
+Before you commit and push, deep-review your own work the way the branch's reviewer will, and
+fix what you find.  Delivering work that the reviewer then sends back costs a full round.
+- Read the whole change against the integration branch the branch was made from
+  (git diff origin/<that branch>...HEAD) and read every changed file in full, not only the
+  changed lines.  Use the project's deep-review skill when your tool has it.
+- Check it against: what the branch is meant to do, completely, with nothing left as a stub or
+  TODO; the project's pinned fix rules and constitution; field names and meanings aligned from
+  storage to API to screen; empty, missing, null and boundary values; error paths and refusals;
+  concurrency and check-then-act gaps; security and access (persona, row and column rules);
+  user-visible text, translations, help and documentation the change affects; dead code and
+  unused imports; and tests that prove behaviour rather than repeat the code.
+- Give each finding the review's severity.  Fix every finding within the branch's task, whatever
+  its severity, then run your narrow tests again.  Repeat the review on the result until it finds
+  nothing new.
+- In your final message, under SELF-REVIEW:, list what you checked, each finding with its
+  severity and how you fixed it, and anything you left, with the reason.
 """
 
 # Added to every fix, change and review prompt: the steps the agent reports on its task

@@ -139,7 +139,8 @@ def _instructions(coordinator: "Coordinator", project: str, prompt: str, name: s
         "None beyond the repository's own instructions."
     text = loop_adapters._render(prompt, bot=coordinator.config.operators[bot].display_name, branch=name,
                                  repository=project, source=source, change=change, project_rules=rules)
-    return bot, text + "\n" + loop_adapters.settings()["prompts"]["steps_report"].strip()
+    prompts = loop_adapters.settings()["prompts"]
+    return bot, text + "\n" + prompts["self_review"].strip() + "\n" + prompts["steps_report"].strip()
 
 
 def resume_change(coordinator: "Coordinator", project: str, branch: str, instruction: str) -> dict[str, Any]:

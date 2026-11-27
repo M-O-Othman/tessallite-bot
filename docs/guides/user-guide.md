@@ -289,8 +289,12 @@ ends.
 **A change you ask for is a task.** Tell the Chief of Staff "add a button to the toolbar": it
 offers the change as a task (**Start**, **Discard**). A free fixer Bot makes a new branch from the
 routine's integration branch (from the base branch when the project has no routine with one),
-makes the change, tests it by the project rules and pushes it. The branch then enters the routine
-like any other. Commands to the Chief of Staff (stop the loop, retry, assign a Bot, switch a
+makes the change, tests it by the project rules, deep-reviews its own work and fixes what it
+finds, then pushes it. The branch then enters the routine like any other. Every change and fix
+job ends with this self-review (`self_review` in `data/loop_prompts.toml`): the Bot reads its
+whole diff against the integration branch, checks it as the reviewer would, fixes every finding
+within its task at any severity, and lists what it checked and fixed under SELF-REVIEW: in its
+final message. Commands to the Chief of Staff (stop the loop, retry, assign a Bot, switch a
 routine) are not tasks. The new branch is named by `change_branch` in
 `data/loop_prompts.toml`.
 

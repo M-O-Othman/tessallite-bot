@@ -48,6 +48,9 @@ class TestWorkOrder(LoopCase):
         self.assertIn("No review findings come with this task", sent[0])
         self.assertIn("add a button to the toolbar", sent[1])
         self.assertNotIn("Review report", sent[1])
+        for text in sent:   # every fixer deep-reviews its own work before it delivers (27 Nov 2026)
+            self.assertIn("deep-review your own work", text)
+            self.assertIn("SELF-REVIEW:", text)
 
 
 class TestOneTaskPerBot(LoopCase):
@@ -156,6 +159,8 @@ class TestChangeRequest(LoopCase):
         self.assertEqual(sent[1]["branch"], started["branch"])
         self.assertIn("Add a button to the toolbar", sent[1]["instructions"])
         self.assertIn("Keep Excel and Power BI reports working.", sent[1]["instructions"])
+        for job in sent:   # a new change and a continued one both carry the self-review
+            self.assertIn("SELF-REVIEW:", job["instructions"])
         resume = json.loads((self.coordinator.plan_dir("P-c2") / "J1" / "resume.json").read_text())
         self.assertEqual((resume["from_plan"], resume["files"]), ("P-c", ["x"]))
 

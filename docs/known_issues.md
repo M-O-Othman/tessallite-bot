@@ -1,3 +1,15 @@
+## FIXED (2026-11-27): Bots delivered work with findings the reviewer then had to send back
+
+The owner saw that reviews of the Bots' work kept finding more, and more serious, findings than
+normal. A new change (`change_request`) and a continued change (`change_continue`) carried no
+self-review step at all, and a fix carried a one-line "run your own deep review". Fix: one
+`self_review` block in `data/loop_prompts.toml`, added to every change and fix job before the
+steps report. It tells the Bot to read the whole diff and every changed file, to check them
+against a named list (task completeness, pinned rules, field alignment, boundaries, errors,
+concurrency, access, text and help, dead code, tests), to fix every finding at any severity, to
+repeat until nothing new comes up, and to report under SELF-REVIEW:. Guard: `test_work_order.py`
+(the fix, owner-change, new-change and continued-change instructions all carry it).
+
 ## FIXED (2026-11-27): the Chief made up branch names and re-listed started lanes when the owner added to a queue
 
 On 27 Nov 2026 the owner asked the Chief to queue the 29 remaining phase 3 lanes. Its card

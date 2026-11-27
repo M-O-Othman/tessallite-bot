@@ -305,6 +305,7 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
         by = coordinator.config.chief.display_name if by == "chief" else by
         text += "\n" + _render("fix_answer", question=answered.get("question", ""),
                                answer=answered.get("answer", ""), by=by)
+    text += "\n" + cfg["prompts"]["self_review"].strip()
     text += "\n" + cfg["prompts"]["steps_report"].strip()
     job = {"id": "J1", "operator": bot, "mode": cfg["fix_mode"], "branch": task["branch"],
            "branch_rule": "fixed", "repository": task["project"], "instructions": text, "purpose": "fix",
