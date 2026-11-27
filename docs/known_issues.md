@@ -10,6 +10,12 @@ concurrency, access, text and help, dead code, tests), to fix every finding at a
 repeat until nothing new comes up, and to report under SELF-REVIEW:. Guard: `test_work_order.py`
 (the fix, owner-change, new-change and continued-change instructions all carry it).
 
+Follow-up (27 Nov 2026, 21:10): L80 took five self-reviewed rounds. Each fixed the case the
+reviewer named and the next review found the same cause on a sibling path (one deletion order
+fixed, the reverse order still resolved a withdrawn JDBC alias). The block now tells the Bot to
+fix the cause on every path it applies to: reverse order, other entry point or protocol, other
+caller, fresh session, other persona.
+
 ## FIXED (2026-11-27): the Chief made up branch names and re-listed started lanes when the owner added to a queue
 
 On 27 Nov 2026 the owner asked the Chief to queue the 29 remaining phase 3 lanes. Its card

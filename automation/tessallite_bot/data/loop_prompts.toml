@@ -833,6 +833,10 @@ fix what you find.  Delivering work that the reviewer then sends back costs a fu
 - Give each finding the review's severity.  Fix every finding within the branch's task, whatever
   its severity, then run your narrow tests again.  Repeat the review on the result until it finds
   nothing new.
+- Fix the cause, not the one case.  For every finding, the reviewer's or your own, find each other
+  path where the same cause applies (the reverse order, another entry point or protocol, another
+  caller, a fresh session or connection, another persona) and fix and test those as well.  A fix
+  for one case that leaves its sibling open comes back as the next round's finding.
 - In your final message, under SELF-REVIEW:, list what you checked, each finding with its
   severity and how you fixed it, and anything you left, with the reason.
 """
