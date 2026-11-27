@@ -1,3 +1,13 @@
+## FIXED (2026-11-27): A change whose Bot stopped for an owner decision showed only "the change was not pushed"
+
+lane/L89's Bot stopped before pushing because its fix needs an owner rule change, and ended its
+final message with the decision and the options. `change_requests.follow` marked the change
+FAILED with the blocker "the change was not pushed" and told the chat the same, so the owner never
+saw the question and the track stayed held. Fix: when the job ended normally without pushing, the
+end of the Bot's final message goes into the blocker and the chat message, with how to go on; the
+`change_request` prompt tells the Bot to end with the reason when it stops. Guard:
+`test_work_order.py` (the unpushed change's chat message and blocker carry the Bot's reason).
+
 ## FIXED (2026-11-27): Bots delivered work with findings the reviewer then had to send back
 
 The owner saw that reviews of the Bots' work kept finding more, and more serious, findings than

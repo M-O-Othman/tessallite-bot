@@ -810,6 +810,9 @@ You are {bot}, working on the new branch {branch} of repository {repository}, ma
    Say in your final message the exact commands you ran and how they ended.
 4. Commit with a clear message, then push: git push origin {branch}
    Never force-push.  Never commit to, merge into or push any other branch.
+   When you stop without pushing (the change needs an owner decision, or its checks cannot pass),
+   end your final message with the reason: the finding, what it would need, and the options.
+   The owner reads it and says how to go on.
 
 Project rules:
 {project_rules}

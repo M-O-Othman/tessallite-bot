@@ -5,7 +5,7 @@ import json
 from types import SimpleNamespace
 from unittest import mock
 
-from tessallite_bot import change_requests, loop_adapters, loop_history, loop_enrol, loop_git, scenario_runs, task_ledger
+from tessallite_bot import change_requests, conversation, loop_adapters, loop_history, loop_enrol, loop_git, scenario_runs, task_ledger
 from tessallite_bot.loop_driver import LoopDriver
 from tessallite_bot.models import ConfigError
 from tessallite_bot.tests.test_loop import LoopCase, _git, git_origin
@@ -130,6 +130,11 @@ class TestChangeRequest(LoopCase):
         # the job ends on a commit it kept local (22 Nov 2026, lane/L12): not pushed, not enrolled
         task = finish("f" * 40, "STEP apply changes: failed - two compatibility checks fail; not pushed")
         self.assertEqual((task["state"], enrolled), ("FAILED", []))
+        # the Bot's reason for stopping reaches the owner in the chat (27 Nov 2026, lane/L89)
+        said = conversation.entries(self.coordinator.db, "default")[-1]["text"]
+        self.assertIn("two compatibility checks fail", said)
+        self.assertIn("Tell me how to go on", said)
+        self.assertIn("two compatibility checks fail", task["blocker"])
 
         # the owner says how to go on: the same task starts again on its own branch, with the
         # instruction and the work the earlier attempt saved from the branch's current commit

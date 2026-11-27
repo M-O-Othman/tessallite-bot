@@ -287,11 +287,21 @@ def follow(coordinator: "Coordinator") -> int:
                                     "It is queued again and starts once the limit ends.")
             else:
                 reason = str(provider or result.get("error") or "the change was not pushed")[:400]
-                task_ledger.change(coordinator.db, task_id, state="FAILED", blocker=reason, actor="Chief of Staff")
+                # a Bot that stopped on purpose ends its final message with why, often a question
+                # for the owner (27 Nov 2026: lane/L89 asked for an owner decision and the chat
+                # said only "the change was not pushed")
+                stopped = "" if provider or result.get("error") or not result.get("agent_message") \
+                    else loop_adapters._question(result)
+                task_ledger.change(coordinator.db, task_id, state="FAILED",
+                                   blocker=(f"{reason}: {stopped[-300:]}" if stopped else reason)[:400],
+                                   actor="Chief of Staff")
                 held = (" Later changes of its track wait until it is queued again."
                         if context.get("queue") else "")
+                said = (f"\n\nThe Bot's final message ends:\n\n{stopped}\n\nTell me how to go on with "
+                        f"**{task['branch']}** and I continue the change with your instruction."
+                        if stopped else "")
                 conversation.append(coordinator.db, task["project"], "chief",
-                                    f"The change on **{task['branch']}** did not finish: {reason}.{held}")
+                                    f"The change on **{task['branch']}** did not finish: {reason}.{held}{said}")
             coordinator.db.commit()
         closed += 1
     return closed

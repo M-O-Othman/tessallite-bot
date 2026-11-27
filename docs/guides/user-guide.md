@@ -294,7 +294,9 @@ finds, then pushes it. The branch then enters the routine like any other. Every 
 job ends with this self-review (`self_review` in `data/loop_prompts.toml`): the Bot reads its
 whole diff against the integration branch, checks it as the reviewer would, fixes every finding
 within its task at any severity, and lists what it checked and fixed under SELF-REVIEW: in its
-final message. Commands to the Chief of Staff (stop the loop, retry, assign a Bot, switch a
+final message. When the Bot stops without pushing (a decision for the owner,
+or checks that cannot pass), the Chief of Staff posts the end of its final message in the chat;
+say how to go on and the change continues on the same branch. Commands to the Chief of Staff (stop the loop, retry, assign a Bot, switch a
 routine) are not tasks. The new branch is named by `change_branch` in
 `data/loop_prompts.toml`.
 
