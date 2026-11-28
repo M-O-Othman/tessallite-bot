@@ -1,3 +1,17 @@
+## FIXED (2026-11-28): A fix step with nothing to change went round the loop and reached the owner
+
+On integration-work the Chief of Staff answered six fixer questions (ledger 161 to 168) with "the
+work is already published; nothing to push; mark the step complete". A fix step ends only on a
+pushed commit, so each fixer that followed the answer stopped again without a push, the Chief
+was asked again, and after three answers the question went to the owner (card 169). The answers
+also handed checks and a code repair to "the coordinator", a person outside the loop. Owner
+decisions (28 Nov 2026): a fixer that finds nothing to change writes a record under
+work/loop-no-work/, commits and pushes it; nobody outside the loop is given loop work. Fix: the
+`self_review` block (every fix and change job) carries the no-work record rule; the Chief's
+`fixer_question` prompt never answers "nothing to push", answers with the record instead, and
+never hands work to a coordinator. Guard: `test_work_order.py` (every fix and change job carries
+the rule).
+
 ## FIXED (2026-11-27): Needs you said "Nothing needs you right now" while a question card was open
 
 Card 169 on integration-work waited for the owner, but its run was parked (findings set aside so

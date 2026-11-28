@@ -298,7 +298,9 @@ whole diff against the integration branch, checks it as the reviewer would, fixe
 within its task at any severity, and lists what it checked and fixed under SELF-REVIEW: in its
 final message. When the Bot stops without pushing (a decision for the owner,
 or checks that cannot pass), the Chief of Staff posts the end of its final message in the chat;
-say how to go on and the change continues on the same branch. Commands to the Chief of Staff (stop the loop, retry, assign a Bot, switch a
+say how to go on and the change continues on the same branch. A Bot that finds nothing to
+change writes a short record under `work/loop-no-work/` in the repository, commits and pushes it,
+so the step ends like any other. Commands to the Chief of Staff (stop the loop, retry, assign a Bot, switch a
 routine) are not tasks. The new branch is named by `change_branch` in
 `data/loop_prompts.toml`.
 

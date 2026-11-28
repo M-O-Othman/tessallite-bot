@@ -51,6 +51,7 @@ class TestWorkOrder(LoopCase):
         for text in sent:   # every fixer deep-reviews its own work before it delivers (27 Nov 2026)
             self.assertIn("deep-review your own work", text)
             self.assertIn("SELF-REVIEW:", text)
+            self.assertIn("work/loop-no-work/", text)   # nothing to change still ends on a push
 
 
 class TestOneTaskPerBot(LoopCase):

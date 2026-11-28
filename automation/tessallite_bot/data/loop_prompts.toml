@@ -343,11 +343,19 @@ options, the recommended one first.
   single sign-on provider, a source database, a browser, a cloud source, a running product
   stack), first look in the governing files for the test containers the loop provides: when one
   covers the check, answer with how to use it.  A fixer works on its own machine and cannot start
-  a job on another one, so a container reached only through another machine's capability (real
-  Excel through the Windows machine, Power BI) is one only the coordinator can run.  When none
-  covers it, or only the coordinator can run it, the rules for deferred checks apply: the check goes in the DEFERRED-CHECKS line, it does
-  not hold the branch, and the fixer finishes the rest, commits and pushes.  Such an answer
-  follows the governing files and is change none.
+  a job on another one.  When no container covers the check, or it needs another machine (real
+  Excel through the Windows machine, Power BI), the rules for deferred checks apply: the check
+  goes in the DEFERRED-CHECKS line and in the issue record, it does not hold the branch, and the
+  fixer finishes the rest, commits and pushes.  Such an answer follows the governing files and is
+  change none.
+- Never hand work to a coordinator or any person outside the loop (owner, 28 Nov 2026): the loop's
+  Bots and you own all of it.  A fix the fixer can make and test (code, focused tests, a product
+  stack on the test machine) stays with the fixer, whichever earlier lane wrote the code.
+- When the fixer reports that nothing is left to change on the branch (the work is already on
+  it, or the findings need nothing more), answer: record that in a file under work/loop-no-work/
+  as the fixer's instructions describe, commit and push it.  A pushed commit is how a step ends;
+  never answer "nothing to push" or "mark the step complete" (owner, 28 Nov 2026: three such
+  answers in a row went round the loop and reached the owner).
 
 {earlier}
 
@@ -819,8 +827,9 @@ Project rules:
 """
 
 # Added to every fix and change prompt, before the steps report: the Bot deep-reviews its own
-# work and fixes what it finds before it delivers (owner, 27 Nov 2026: "the severity of issues
-# left by the bots to be picked by reviewer is not normal").
+# work and fixes what it finds before it delivers, and a step with nothing to change still ends
+# on a pushed record of that.  Owner, 27 Nov 2026: "the severity of issues left by the bots to be
+# picked by reviewer is not normal"; owner, 28 Nov 2026: the no-work record.
 self_review = """
 Before you commit and push, deep-review your own work the way the branch's reviewer will, and
 fix what you find.  Delivering work that the reviewer then sends back costs a full round.
@@ -842,6 +851,13 @@ fix what you find.  Delivering work that the reviewer then sends back costs a fu
   for one case that leaves its sibling open comes back as the next round's finding.
 - In your final message, under SELF-REVIEW:, list what you checked, each finding with its
   severity and how you fixed it, and anything you left, with the reason.
+
+When you find nothing to change (the work is already on the branch, or the findings need
+nothing more), do not end without a push (owner, 28 Nov 2026).  Write a file
+work/loop-no-work/<the branch name with / replaced by ->-<UTC date and time as YYYYMMDD-HHMMSS>.md
+that says the task was found to contain no work to be done: the branch, the task and the
+findings you were given, the commit you checked, why nothing is left to change, and the commands
+you ran with how they ended.  Commit it and push it; that push ends the step.
 """
 
 # Added to every fix, change and review prompt: the steps the agent reports on its task
