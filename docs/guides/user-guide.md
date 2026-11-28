@@ -178,7 +178,9 @@ adds and updates; it never deletes anything, and running work is unaffected.
 * **Live work** (right): tasks, queue, attention items and events reported from the coordinator.
   Needs you lists what waits for you: every open question card in the conversation (click it to
   go to the card), a change whose Bot stopped before pushing (its track waits until you say how to
-  go on), a branch blocked or paused for your answer, a job waiting for
+  go on), a Redshift check a Bot deferred (it runs only when you press **Run it**; the sources
+  that need this are `owner_confirmed_checks` in `data/loop_prompts.toml`), a branch blocked or
+  paused for your answer, a job waiting for
   approval, the service paused, a machine not answering, and a job that failed or was blocked (who, what, on which
   branch, the tool's own reason, how long ago) until a later job of the same kind on that branch
   finishes. **Close** on a failed or blocked job removes it from Needs you, and **Close all** removes

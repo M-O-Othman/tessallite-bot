@@ -98,6 +98,9 @@ fixer_question_chars = 4000
 # runaway message
 handout_chars = 40000
 max_fixer_questions = 3
+# deferred checks that wait for the owner's confirmation before they run (owner, 28 Nov 2026):
+# an item on a fixer's DEFERRED-CHECKS line that names one of these becomes a question card
+owner_confirmed_checks = ["redshift"]
 # the end of a fixer's question shown to the owner and in the Chief's facts, in characters
 owner_question_chars = 1200
 # Branches that have already spent fix cycles in the loop go before new ones: the priority is the

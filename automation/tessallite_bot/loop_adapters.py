@@ -22,7 +22,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import harness_limits, issue_hub, loop_git, loop_parking, qa_ledger, scenario_runs, task_ledger
+from . import deferred_checks, harness_limits, issue_hub, loop_git, loop_parking, qa_ledger, scenario_runs, task_ledger
 from .content import load_toml
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
@@ -520,6 +520,8 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
              "fixer_question": None, "fixer_answer": None, "owner_change": None,
              "cycles": int(task["context"].get("cycles", 0)) + 1}
     facts.update(_handed_on(task["context"], str(result.get("agent_message") or "")))
+    # a Redshift check on its DEFERRED-CHECKS line waits for the owner's confirmation (28 Nov 2026)
+    deferred_checks.raise_cards(coordinator, task["project"], task["branch"], str(result.get("agent_message") or ""))
     if reviewed:
         # the next review covers the whole change again (owner, 21 Nov 2026), with the report it
         # answers as the findings to check (an owner's change answers no report)

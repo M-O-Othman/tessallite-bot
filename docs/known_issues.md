@@ -1,3 +1,23 @@
+## FIXED (2026-11-28): Redshift deferred checks run only after the owner confirms them
+
+Owner decision (28 Nov 2026, option A, Redshift only): a deferred check that needs Redshift stays
+on the DEFERRED-CHECKS line and in the issue record, appears under Needs you, and runs only after
+the owner confirms it. `deferred_checks.py` reads the DEFERRED-CHECKS line of every pushed fix and
+change; an item naming a source in `owner_confirmed_checks` (data/loop_prompts.toml, "redshift")
+becomes one question card per branch and check (Run it, Keep it deferred). The card shows in the
+conversation, on the bell and under Needs you; Run it passes the owner's confirmation to the
+Chief of Staff. Guard: `test_deferred_checks.py`.
+
+## OPEN (2026-11-28): The Chief cannot change an answer a parked fix already carries
+
+The owner answered card 169 at 23:56, then at 00:38 sent a corrected instruction for the same
+integration-work fix. `answer_fixer_question` needs an open card, and card 169 was answered, so
+the Chief had no action for it and proposed a one-off plan; the planner refused it ("the workplan
+does not mention machine 'hadeya'") and left a BLOCKED task. Handled by hand on 28 Nov 00:45: the
+owner's 00:38 words were added to the parked answer (`parked:tessallite_loop:tessallite`, run 130;
+backup in backups/parked-20261128-0045.json) and the stray task cancelled. Needed: a Chief action
+that amends the answer a parked or waiting fix will receive, so the owner's later word reaches it.
+
 ## FIXED (2026-11-28): A fix step with nothing to change went round the loop and reached the owner
 
 On integration-work the Chief of Staff answered six fixer questions (ledger 161 to 168) with "the

@@ -26,7 +26,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from . import (conversation, fleet, harness_limits, loop_adapters, loop_enrol, loop_git, queue_review, roles,
+from . import (conversation, deferred_checks, fleet, harness_limits, loop_adapters, loop_enrol, loop_git, queue_review, roles,
                routines, scenario_runs, task_ledger)
 from .models import ConfigError
 
@@ -262,6 +262,9 @@ def follow(coordinator: "Coordinator") -> int:
                                 loop_adapters.retry_at(provider))
         requeue = bool(provider and context.get("queue"))
         text, enrolled = "", None
+        if pushed:   # a Redshift check on its DEFERRED-CHECKS line waits for the owner (28 Nov 2026)
+            deferred_checks.raise_cards(coordinator, task["project"], task["branch"],
+                                        str(result.get("agent_message") or ""))
         if pushed and context.get("routine"):
             try:
                 loop_enrol.enrol(coordinator, context["routine"], task["project"], task["branch"])
