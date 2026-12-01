@@ -283,6 +283,18 @@ ssh -i ~/.ssh/oracle_vm_1.key -t opc@132.145.24.186 sudo docker exec -it Faza3 c
 Repeat for Hazal2om, Hagras, Jonny, Hadeya and Elkabeer (Elkabeer's codex runs the Chief of
 Staff).
 
+The fallback while Codex is at its usage limit is the Antigravity CLI (`agy`, model
+`gemini-4-neon-high`; owner, 1 Dec 2026). Sign in with the Google subscription, never an API key:
+
+```bash
+ssh -i ~/.ssh/oracle_vm_1.key -t opc@132.145.24.186 sudo docker exec -it Faza3 /root/.local/bin/agy
+```
+
+Choose the Google sign-in, open the address it prints, paste the code back, then `/quit`. All the
+containers share the subscription's five-hour and weekly limits. `[agents.agy.env]` blanks the API
+key variables, so a key on a machine cannot turn the fallback into per-token billing. Reviews do
+not use agy.
+
 ## Reviews and the ChatGPT sign-in
 
 Reviews run through GPT: the `GPT` command (`/usr/local/bin/GPT` in every container) drives

@@ -538,9 +538,9 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
   commits and pushes itself; the Chief never takes it over from the conversation. A merge call
   that fails (a provider refusal such as "model at capacity", a timeout, an unreadable answer)
   keeps every file the Chief had resolved and staged; the next attempt restores them (owner,
-  30 Oct). The Chief and the Bots run on Codex only (`[planner] fallback_agents = []`, each Bot's
-  `allowed_harnesses = ["codex"]`): a refusal waits `transient_retry_after_seconds` and retries
-  Codex.
+  30 Oct). The Chief and the Bots run on Codex, and on the Antigravity CLI while Codex is at its
+  usage limit (`[planner] fallback_agents = ["agy"]`, each Bot's `allowed_harnesses =
+  ["codex", "agy"]`; owner, 1 Dec 2026, replacing Codex only of 30 Oct). Reviews stay on GPT.
 - Every question the loop asks you comes as a plain, stand-alone card (owner, 30 Oct): the
   decision as one sentence, what is happening, why it matters, what it means for users, each
   choice with its impact and cost, and the Chief's recommendation. A Bot's question is written

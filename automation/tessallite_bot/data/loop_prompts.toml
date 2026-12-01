@@ -48,6 +48,11 @@ transient_agent_errors = [
   "rate limit (reached|exceeded)",
   "usage limit",
   "\\boverloaded",
+  "individual quota reached",                   # Antigravity CLI (agy): five-hour or weekly limit
+  "exhausted your quota",                       # agy
+  "AGY_ERROR.*RESOURCE_EXHAUSTED",              # agy
+  "credits balance is too low",                 # agy
+  "authentication required. Run 'agy'",         # agy is not signed in: waits for the owner to sign in
   "the chatgpt browser is busy",                 # another review held the shared browser past --lock-wait
   "timeout waiting for chatgpt response",       # no answer within --answer-timeout
   "could not select model",                     # the ChatGPT page did not offer its model menu

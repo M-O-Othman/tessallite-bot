@@ -113,6 +113,32 @@ class TestChiefOfStaff(HarnessCase):
             load_config(source)
 
 
+class TestAntigravityRefusals(HarnessCase):
+    QUOTA = ("Error: RESOURCE_EXHAUSTED (code 429): Individual quota reached. "
+             "Contact your administrator to enable overages. Resets in 4h32m10s.")
+
+    def test_a_quota_refusal_is_a_provider_limit_held_until_its_reset(self):
+        line = loop_adapters._provider_line(self.QUOTA)
+        self.assertTrue(line)
+        left = loop_adapters.retry_at(line) - datetime.now(timezone.utc)
+        self.assertAlmostEqual(left.total_seconds(), 4 * 3600 + 32 * 60 + 10, delta=10)
+
+    def test_a_machine_that_is_not_signed_in_waits_instead_of_failing_the_lane(self):
+        self.assertTrue(loop_adapters._provider_line("Error: authentication required. Run 'agy' to log in, then retry.\n"
+                                                     "error: authentication failed or timed out"))
+
+    def test_other_providers_durations_are_read_as_before(self):
+        for line in ("rate limit reached, try again in 5m", "usage limit, resets in 5m"):
+            self.assertIsNone(loop_adapters.retry_at(line))
+
+    def test_the_task_reaches_a_file_prompt_harness_whole(self):
+        from tessallite_bot.agents import build_argv
+        agent = dataclasses.replace(self.coordinator.config.agents["fakeagent"], prompt_via="file",
+                                    args=("--model", "m", "--print=Do the task in {prompt_file}."))
+        argv = build_argv(agent, _context(self.tmp)(agent))
+        self.assertEqual(argv[1:], ["--model", "m", f"--print=Do the task in {self.tmp / 'p.txt'}."])
+
+
 class TestFixers(HarnessCase):
     def _two_harnesses(self, name: str) -> None:
         config = self.coordinator.config

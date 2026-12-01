@@ -245,6 +245,19 @@ for c in "$ELK" "${TEAM[@]}"; do
       echo \"   $c: \$(ls \$HOME/.codex/skills | wc -l) skills for Codex, the same for Claude Code\""
 done
 
+say "5d. Antigravity CLI (agy), the fallback harness while Codex is at its usage limit"
+# Installed once per container; agy then updates itself. The installer checks the download's checksum.
+for c in "$ELK" "${TEAM[@]}"; do
+    if [ "$(docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null)" != true ]; then
+        echo "   $c: not running, agy not checked"; continue
+    fi
+    in_c "$c" "set -e
+      if [ ! -x /root/.local/bin/agy ]; then
+        f=\$(mktemp); curl -fsSL -o \$f https://antigravity.google/cli/install.sh; bash \$f >/dev/null; rm -f \$f
+      fi
+      echo \"   $c: agy \$(/root/.local/bin/agy --version)\""
+done
+
 say "5b. no agent attribution in commits"
 # Claude Code adds a Co-Authored-By trailer unless its settings turn it off; Codex adds none
 # for this account. Commits made by the team carry only the container's Git identity.

@@ -1,3 +1,13 @@
+## FIXED (2026-12-01): The loop stood still while the ChatGPT account was at its usage limit
+
+From 28 Nov 03:12 the fixers and the Chief of Staff, all Codex only, were refused until 3 Dec
+21:31. Owner decision (1 Dec 2026): the Antigravity CLI (`agy`, model `gemini-4-neon-high`, signed in
+with the personal subscription) is the fallback harness of the Chief and every Bot; GPT review does
+not change. agy's refusals are provider limits (`transient_agent_errors`), and `retry_at` reads
+"Resets in 4h32m10s", so a lane waits for agy's limit without using its attempts. The prompt goes
+by file: agy cut a 400 KB prompt on standard input and still ended with exit 0.
+Guard: `test_harness_limits.py` (TestAntigravityRefusals). Tier: T1.
+
 ## FIXED (2026-11-28): Redshift deferred checks run only after the owner confirms them
 
 Owner decision (28 Nov 2026, option A, Redshift only): a deferred check that needs Redshift stays

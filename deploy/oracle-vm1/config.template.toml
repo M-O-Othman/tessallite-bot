@@ -38,8 +38,8 @@ allow_dirty_worktree = false
 # Elkabeer itself.
 [planner]
 agent = "codex"
-# when Codex is refused for a usage limit, the Chief of Staff answers with Claude until it ends
-fallback_agents = ["claude"]
+# when Codex is refused for a usage limit, the Chief of Staff answers with agy until it ends
+fallback_agents = ["agy"]
 max_passes = 2
 follow_up_requires_dependency = true
 timeout_seconds = 900
@@ -182,6 +182,21 @@ read = ["--allowedTools", "Read,Grep,Glob,Bash(git *),Bash(issue *)"]
 code = ["--permission-mode", "acceptEdits", "--allowedTools", "Read,Edit,Write,Grep,Glob,Bash(git *),Bash(ls *),Bash(cat *),Bash(tail *),Bash(grep *),Bash(python3 *),Bash(docker *),Bash(issue *)"]
 "main-write" = []
 
+# Antigravity CLI: used only while Codex is at its usage limit (owner, 1 Dec 2026). The model id
+# carries the effort (high). The prompt goes by file: agy cuts a prompt over about 190 KB.
+[agents.agy]
+command = "/root/.local/bin/agy"
+args = ["--model", "gemini-4-neon-high", "--dangerously-skip-permissions", "--print=Your complete task is in the file {prompt_file}. Read all of it, to the last line, then carry it out. Your final message is the answer the task asks for and nothing else."]
+prompt_via = "file"
+message_file = false
+timeout_seconds = 7200
+model_args = ["--model", "{model}"]
+model_position = 2
+
+[agents.agy.env]
+GEMINI_API_KEY = ""
+GOOGLE_API_KEY = ""
+
 # pi needs its provider key on the machine before a machine lists it in `agents`.
 [agents.pi]
 command = "pi"
@@ -260,7 +275,7 @@ ssh = "faza3"                 # the container on the compose network (/root/.ssh
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude", "codex_review"]
+agents = ["codex", "claude", "agy", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/shared/work/Faza3/worktrees"
@@ -279,7 +294,7 @@ ssh = "hazal2om"                 # the container on the compose network (/root/.
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude", "codex_review"]
+agents = ["codex", "claude", "agy", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/shared/work/Hazal2om/worktrees"
@@ -298,7 +313,7 @@ ssh = "hagras"                 # the container on the compose network (/root/.ss
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude", "codex_review"]
+agents = ["codex", "claude", "agy", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/shared/work/Hagras/worktrees"
@@ -317,7 +332,7 @@ ssh = "jonny"                 # the container on the compose network (/root/.ssh
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude", "codex_review"]
+agents = ["codex", "claude", "agy", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/shared/work/Jonny/worktrees"
@@ -338,7 +353,7 @@ ssh = "hadeya"                 # the container on the compose network (/root/.ss
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude", "codex_review"]
+agents = ["codex", "claude", "agy", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/shared/work/Hadeya/worktrees"
@@ -424,7 +439,7 @@ display_name = "Elkabeer"
 display_name = "Faza3"
 avatar = "prism"
 machine = "faza3"
-allowed_harnesses = ["codex", "claude"]
+allowed_harnesses = ["codex", "agy"]
 preferred_harness = "codex"
 description = "Fixer and self-reviewer"
 personality = "Sceptical and exacting. Assumes the first fix is incomplete, re-reads the diff twice, and refuses to push until the own deep review is clean."
@@ -434,7 +449,7 @@ model = ""                    # empty: the harness's own default; set per Bot th
 display_name = "Hazal2om"
 avatar = "compass"
 machine = "hazal2om"
-allowed_harnesses = ["codex", "claude"]
+allowed_harnesses = ["codex", "agy"]
 preferred_harness = "codex"
 description = "Fixer and self-reviewer"
 personality = "Methodical and calm. Reads the whole finding before touching code, fixes the root cause, and explains each change in one plain sentence."
@@ -444,7 +459,7 @@ model = ""                    # empty: the harness's own default; set per Bot th
 display_name = "Hagras"
 avatar = "keystone"
 machine = "hagras"
-allowed_harnesses = ["codex", "claude"]
+allowed_harnesses = ["codex", "agy"]
 preferred_harness = "codex"
 description = "Fixer and self-reviewer"
 personality = "Pragmatic and fast. Prefers the smallest correct change, keeps commits narrow, and flags anything that looks like scope creep instead of fixing it."
@@ -454,7 +469,7 @@ model = ""                    # empty: the harness's own default; set per Bot th
 display_name = "Jonny"
 avatar = "orbit"
 machine = "jonny"
-allowed_harnesses = ["codex", "claude"]
+allowed_harnesses = ["codex", "agy"]
 preferred_harness = "codex"
 description = "Fixer and self-reviewer"
 personality = "Careful with tests. Reproduces the finding first, writes the smallest test that proves the fix, and keeps the change to the reported files."
@@ -464,7 +479,7 @@ model = ""                    # empty: the harness's own default; set per Bot th
 display_name = "Hadeya"
 avatar = "wave"
 machine = "hadeya"
-allowed_harnesses = ["codex", "claude"]
+allowed_harnesses = ["codex", "agy"]
 preferred_harness = "codex"
 description = "Fixer and self-reviewer"
 personality = "Patient and precise. Checks every caller of what she changes and says plainly what she did not verify."

@@ -18,7 +18,7 @@ import base64
 import json
 import re
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -580,8 +580,18 @@ class ProviderError(ConfigError):
 RETRY_AT = re.compile(r"try again (?:at|after) (.+?)(?:\.\s*$|$)", re.IGNORECASE)
 
 
+# agy's wording only: the same function reads the GPT review's messages, which must not change
+RESETS_IN = re.compile(r"\bquota\b.*\bresets in "
+                       r"(?=\d)(?:(\d+)d\s*)?(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)(?:\.\d+)?s)?", re.IGNORECASE)
+
+
 def retry_at(line: str) -> datetime | None:
-    """When a provider's limit message says to try again ("... try again at Nov 2nd, 2026 6:04 AM.")."""
+    """When a provider's limit message says to try again ("... try again at Nov 2nd, 2026 6:04 AM.",
+    or in a duration: "... Resets in 4h32m10s.")."""
+    wait = RESETS_IN.search(line or "")
+    if wait and any(wait.groups()):
+        days, hours, minutes, seconds = (int(n or 0) for n in wait.groups())
+        return datetime.now(timezone.utc) + timedelta(days=days, hours=hours, minutes=minutes, seconds=seconds)
     found = RETRY_AT.search(line or "")
     if not found:
         return None
