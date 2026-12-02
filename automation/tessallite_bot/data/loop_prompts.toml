@@ -1288,7 +1288,7 @@ activity = "the fixer's question waits for the owner; its findings are parked an
 # {severity} {title} {refs} {branch} in record_line; {changes} {records} {severities} {branches}
 # in announce.
 [issue_intake]
-enabled = true
+enabled = false   # off until intake builds lanes of related issues (owner, 2 Dec 2026)
 interval_minutes = 30
 severities = ["CRITICAL", "HIGH"]
 max_records = 6
