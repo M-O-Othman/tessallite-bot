@@ -22,6 +22,11 @@ class TestOwnerConfirmedChecks(LoopCase):
         self.assertIsNone(cards[0]["decision"]["resolved"])   # nothing runs before the owner confirms
         # the same check on a later round of the branch asks nothing again
         self.assertEqual(deferred_checks.raise_cards(self.coordinator, "default", "lane/L1-x", MESSAGE), 0)
+        # nor does the same source's check worded differently (#175 and #176 repeated #172)
+        reworded = "DEFERRED-CHECKS: owner-deferred Redshift-backed PostgreSQL compatibility under #172\n"
+        self.assertEqual(deferred_checks.raise_cards(self.coordinator, "default", "lane/L1-x", reworded), 0)
+        # another branch's Redshift check is its own question
+        self.assertEqual(deferred_checks.raise_cards(self.coordinator, "default", "lane/L2-y", reworded), 1)
 
     def test_no_card_without_a_redshift_check(self):
         quiet = "DEFERRED-CHECKS: native Excel KPI refresh and Power BI\n"

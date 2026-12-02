@@ -67,6 +67,7 @@ EVENT_KINDS = (
     "service_resumed",
     "loop_board_cleared",
     "needs_you_closed",
+    "provider_limits_challenged",
 )
 
 

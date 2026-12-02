@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import (batch_branch, change_requests, chief_merge, conversation, events, fleet, harness_limits, issue_hub, loop_adapters, loop_git,
                loop_parking,
-               loop_questions, merge_owner, qa_ledger, roles, scenario_runs, service_state, task_ledger, team_names)
+               loop_questions, merge_owner, qa_ledger, roles, routines, scenario_runs, service_state, task_ledger, team_names)
 from .models import ConfigError
 from .tool_registry import ADAPTER_OUTCOMES
 
@@ -77,6 +77,7 @@ class LoopDriver:
         followed = change_requests.follow(self.coordinator)   # a pushed change enters its routine
         if not any(s.enabled for s in self.coordinator.config.scenarios.values()):
             return followed
+        self._challenge_limits()   # a limit noted long ago may have ended: try the harness again
         followed += change_requests.advance(self.coordinator)   # queued changes whose turn has come
         if not self._recovered:
             self._recover()
@@ -441,6 +442,26 @@ class LoopDriver:
             return any(not harness_limits.limited(config, harness_limits.CONTROLLER, name)
                        for name in harness_limits.chief_agents(config))
         return False
+
+    def _challenge_limits(self) -> None:
+        """Every ``limit_challenge_seconds``, while a routine is on and work waits, the provider
+        limits noted that long ago are dropped and the runs they held are offered again
+        (harness_limits.challenge; owner, 2 Dec 2026)."""
+        db = self.coordinator.db
+        with self.coordinator._lock:
+            on = any(s.enabled and routines.is_on(db, s.name) for s in self.coordinator.config.scenarios.values())
+            waiting = on and db.execute("SELECT 1 FROM work_tasks WHERE state = 'QUEUED' AND source_key LIKE 'change:%' "
+                                        "LIMIT 1").fetchone() is not None
+        if not on or not (waiting or scenario_runs.held(self.coordinator)):
+            return
+        every = float(loop_adapters.settings().get("limit_challenge_seconds", 7200))
+        dropped = harness_limits.challenge(self.coordinator.config, every)
+        if not dropped:
+            return
+        released = scenario_runs.clear_holds(self.coordinator)
+        with self.coordinator._lock:
+            events.record(db, "provider_limits_challenged", limits=dropped, released=released)
+            db.commit()
 
     def _is_set_aside(self, machine: str) -> bool:
         return self._set_aside.get(machine, 0) > time.monotonic()

@@ -25,7 +25,7 @@ from typing import Any, Iterable
 
 import fcntl
 
-from . import config_watch, service_state, conversation, watch, events, fleet, issue_hub, notify, qa_ledger, roles, routines, saved_plans, schedules, scenario_runs, task_ledger
+from . import config_watch, service_state, conversation, watch, events, fleet, harness_limits, issue_hub, notify, qa_ledger, roles, routines, saved_plans, schedules, scenario_runs, task_ledger
 from .agents import args_with_model
 from .branches import protected_set, protected_write_allowed, render_branch_name
 from .config import Config, ConfigError, MachineConfig
@@ -1221,6 +1221,8 @@ class Coordinator:
         if kind is None:
             return
         self._event(kind, job, plan.id, error=result.get("error"), purpose=job.purpose)
+        if state == "DONE" and job.machine and job.agent:
+            harness_limits.lift(self.config, job.machine, job.agent)   # it ran: its limit has ended
         if kind in ("job_failed", "job_blocked"):
             watch.due_now(self.db)   # the Chief hears of it now, not at the next hourly watch
         start, end = result.get("start_sha"), result.get("end_sha")

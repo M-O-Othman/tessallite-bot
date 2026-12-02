@@ -1,3 +1,24 @@
+## FIXED (2026-12-02): a harness that worked again stayed limited, so no queued lane could start
+
+Codex jobs succeeded from 17:34, but the Codex limit records still said "until 3 Dec 21:31" and
+agy's said 8 Dec. The change queue starts a lane only for a Bot with a harness free of limits,
+so lanes X01-X42 waited, while running lanes went on using the first harness. Nothing ever
+removed a record before its time. Fix: `harness_limits.lift`, called when a job finishes DONE
+(`coordinator._record_outcome`) and when a Chief call succeeds (`run_chief`). Guard:
+`tests/test_harness_limits.py::test_a_harness_that_completes_a_call_is_free_again`.
+Also (owner, 2 Dec 2026): every `limit_challenge_seconds` (7200) while a routine is on and work
+waits, limits noted that long ago are dropped and held runs are released, so the next job tries
+the harness; a refusal records the limit again without using an attempt
+(`LoopDriver._challenge_limits`, `harness_limits.challenge`; guard
+`test_a_limit_noted_two_hours_ago_is_challenged_while_work_waits`).
+
+## FIXED (2026-12-02): a deferred Redshift check asked the owner again whenever it was reworded
+
+After the owner kept the Redshift check deferred (#172), integration-work's fixers listed it as
+"... under #172" and "owner-deferred ...". Cards were keyed on the exact wording, so each raised a
+new card (#175, #176). Fix: one card per branch and source (`deferred_checks.raise_cards`).
+Guard: `tests/test_deferred_checks.py`.
+
 ## FIXED (2026-12-02): the merge-and-trust closing test failed about one run in five
 
 `tests/test_issue_hub.py::TestClosingVerifiedFixes::test_a_merge_closes_the_lanes_records_and_a_trusted_review_the_integration_branchs`

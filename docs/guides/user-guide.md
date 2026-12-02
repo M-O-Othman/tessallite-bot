@@ -799,6 +799,14 @@ documents do: behaviour a decision asks for is not a defect, is not undone, and 
 about again. A later decision replaces an earlier one where they differ. Answers that are only a
 button press (Queue, Add it, Retry now) carry no instruction and are not listed.
 
+**Provider limits.** When a provider refuses a harness for a usage or rate limit, the loop
+records the limit until the time the provider named and uses another harness meanwhile. A job
+or Chief call that succeeds on a harness clears its record. While the loop is on and work waits,
+any limit recorded two hours ago or more is challenged: the record is dropped and runs held by
+it are offered again. If the provider still refuses, the limit is recorded again with its new
+time and the lane's attempt is not used. The interval is `limit_challenge_seconds` in
+`data/loop_prompts.toml`.
+
 **Queueing ahead of the waiting lanes.** A queue item marked `"front": true` starts before every
 item waiting, in the stage now open. It is used for lanes of open CRITICAL and HIGH records no
 lane owned.

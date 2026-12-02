@@ -159,6 +159,63 @@ class TestFixers(HarnessCase):
         self.assertEqual(harness_limits.bot_harness(config, ada), "fakeplanner")
         self.assertTrue(harness_limits.has_free_harness(config, ada))
 
+    def test_a_harness_that_completes_a_call_is_free_again(self):
+        # 2 Dec 2026: Codex worked from 17:34, its records said "until 3 Dec", and no queued lane
+        # could start, since the queue starts a lane only for a Bot with a free harness
+        from tessallite_bot.coordinator import JobView
+        config = self.coordinator.config
+        ada = config.operators["ada"]
+        later = datetime.now(timezone.utc) + timedelta(days=1)
+        harness_limits.note(config, ada.machine, "fakeagent", USAGE_LIMIT, later)
+        harness_limits.note(config, harness_limits.CONTROLLER, "fakeplanner", USAGE_LIMIT, later)
+        harness_limits.note(config, harness_limits.CONTROLLER, "fakeagent", USAGE_LIMIT, later)
+        self.assertFalse(harness_limits.has_free_harness(config, ada))
+        job = JobView(id="P-1:J1", plan_id="P-1", machine=ada.machine, agent="fakeagent", branch="b", mode="code",
+                      depends_on=[], state="RUNNING", result_path=None, remote_pid=None, purpose="fix")
+        self.coordinator._record_outcome(SimpleNamespace(id="P-1"), job, "FAILED", {"error": "x"})
+        self.assertFalse(harness_limits.has_free_harness(config, ada), "a failed job proves nothing")
+        self.coordinator._record_outcome(SimpleNamespace(id="P-1"), job, "DONE", {})
+        self.assertTrue(harness_limits.has_free_harness(config, ada))
+        # every Chief harness limited: the first is used; its success frees it
+        with mock.patch.object(harness_limits, "run_agent", self._runner(set(), [])):
+            agent, _ = harness_limits.run_chief(config, _context(self.tmp), str(self.tmp))
+        self.assertIsNone(harness_limits.limited(config, harness_limits.CONTROLLER, agent.name))
+
+    def test_a_limit_noted_two_hours_ago_is_challenged_while_work_waits(self):
+        # owner, 2 Dec 2026: "i want the limit record challenged every 2 hours if there are queued
+        # jobs and the loop is running"
+        import json
+        from tessallite_bot import change_requests, routines
+        config = self.coordinator.config
+        ada = config.operators["ada"]
+        far = datetime.now(timezone.utc) + timedelta(days=5)
+        harness_limits.note(config, ada.machine, "fakeagent", USAGE_LIMIT, far)
+        harness_limits.note(config, harness_limits.CONTROLLER, "fakeplanner", USAGE_LIMIT, far)
+        path = harness_limits._file(config)
+        records = json.loads(path.read_text())
+        records[f"{ada.machine}/fakeagent"]["noted"] = (datetime.now(timezone.utc) - timedelta(hours=2, minutes=1)).isoformat()
+        path.write_text(json.dumps(records))
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "held", sha=SHA, start_event="fix")
+        self.coordinator.db.execute("UPDATE scenario_runs SET context_json = ? WHERE id = ?",
+                                    (json.dumps({"hold_until": far.isoformat()}), run["id"]))
+        self.coordinator.db.commit()
+        driver = loop_driver.LoopDriver(self.coordinator)
+
+        routines.switch(self.coordinator, "loop", False)
+        self.coordinator.db.commit()
+        driver._challenge_limits()
+        self.assertIsNotNone(harness_limits.limited(config, ada.machine, "fakeagent"), "the loop is off: no challenge")
+
+        routines.switch(self.coordinator, "loop", True)
+        self.coordinator.db.commit()
+        driver._challenge_limits()
+        self.assertIsNone(harness_limits.limited(config, ada.machine, "fakeagent"), "two hours old: challenged")
+        self.assertIsNotNone(harness_limits.limited(config, harness_limits.CONTROLLER, "fakeplanner"),
+                             "noted just now: kept")
+        self.assertNotIn("hold_until", scenario_runs.get(self.coordinator, run["id"])["context"])
+        kinds = [r[0] for r in self.coordinator.db.execute("SELECT kind FROM events")]
+        self.assertIn("provider_limits_challenged", kinds)
+
     def test_a_bot_that_allows_one_harness_keeps_it(self):
         config = self.coordinator.config
         bo = config.operators["bo"]

@@ -5,6 +5,11 @@ naming a source in ``owner_confirmed_checks`` (data/loop_prompts.toml; Redshift)
 card for the owner: the card shows in the conversation, on the bell and under Needs you, and the
 check runs only when the owner presses **Run it** (the Chief of Staff then plans it).  Other
 deferred checks stay on the line and in the issue record, as before.
+
+One card per branch and source: the owner's answer covers the source's check on that branch,
+however a later fixer words it (2 Dec 2026: after the owner kept the Redshift check deferred
+(#172), integration-work's fixers carried it as "... under #172" and "owner-deferred ...", and
+each wording raised a new card, #175 and #176).
 """
 
 from __future__ import annotations
@@ -40,14 +45,17 @@ def confirmable(message: str) -> list[str]:
 
 def raise_cards(coordinator: "Coordinator", project: str | None, branch: str, message: str) -> int:
     """One card per new confirmable check of ``branch``; returns how many were raised."""
+    from . import loop_adapters
     checks = confirmable(message)
     if not checks:
         return 0
+    words = [w.lower() for w in loop_adapters.settings().get("owner_confirmed_checks", [])]
     raised = 0
     with coordinator._lock:
         seen = set(json.loads(conversation.state_get(coordinator.db, SEEN_KEY) or "[]"))
         for check in checks:
-            key = hashlib.sha1(f"{project}|{branch}|{check.lower()}".encode()).hexdigest()[:16]
+            source = next(w for w in words if w in check.lower())
+            key = hashlib.sha1(f"{project}|{branch}|source:{source}".encode()).hexdigest()[:16]
             if key in seen:
                 continue
             seen.add(key)

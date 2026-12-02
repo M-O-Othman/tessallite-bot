@@ -75,6 +75,13 @@ max_transient_attempts = 6
 # harness_switch_retry_seconds, without using an attempt; the Chief of Staff moves to
 # [planner] fallback_agents.  When every harness is limited, the step waits as above.
 provider_limit_hold_seconds = 1800
+# A limit in force is challenged every limit_challenge_seconds while a routine is on and work
+# waits (queued changes, or runs held by a limit): the record is dropped and the held runs are
+# offered again, so the next job tries the harness.  A refusal records the limit again with
+# the provider's new time, without using an attempt; a success keeps it gone (owner, 2 Dec 2026:
+# "i want the limit record challenged every 2 hours if there are queued jobs and the loop is
+# running").
+limit_challenge_seconds = 7200
 harness_switch_retry_seconds = 60
 # A step whose job never reached its machine (the task could not be delivered, the worker
 # could not be started, the machine did not answer) is the machine's fault, not the step's:

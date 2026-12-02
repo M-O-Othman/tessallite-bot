@@ -10,7 +10,11 @@ limited on that machine until the time the provider named ("try again at ..."), 
   lists in ``allowed_harnesses`` are used, so a Bot without that list keeps its one harness.
 
 When every harness is limited, the first one is used, and the provider's refusal is handled as
-before (the step waits for the limit to end).  The record is a small file in the state folder.
+before (the step waits for the limit to end).  A call that succeeds on a harness proves its
+limit has ended, so its record is forgotten (``lift``; 2 Dec 2026: Codex worked again from
+17:34, its records said "until 3 Dec 21:31", and no queued lane could start, since the queue
+starts a lane only for a Bot with a harness free of limits).  The record is a small file in the
+state folder.
 """
 from __future__ import annotations
 
@@ -31,7 +35,7 @@ if TYPE_CHECKING:
     from .config import AgentConfig, Config, OperatorConfig
     from .models import AgentContext
 
-__all__ = ["CONTROLLER", "note", "limited", "chief_agents", "bot_harnesses", "bot_harness", "has_free_harness",
+__all__ = ["CONTROLLER", "note", "lift", "challenge", "limited", "chief_agents", "bot_harnesses", "bot_harness", "has_free_harness",
            "run_chief"]
 
 CONTROLLER = "controller"   # the machine name the Chief of Staff's own calls are recorded under
@@ -76,6 +80,40 @@ def note(config: "Config", machine: str, harness: str, line: str,
         temp.write_text(json.dumps(data, indent=1), encoding="utf-8")
         os.replace(temp, path)
     return until
+
+
+def lift(config: "Config", machine: str, harness: str) -> bool:
+    """``harness`` on ``machine`` just completed a call: forget its limit.  True when one was
+    in force."""
+    key = _key(machine, harness)
+    with _LOCK:
+        data = _load(config)
+        if key not in data:
+            return False
+        del data[key]
+        path = _file(config)
+        temp = path.with_name(path.name + ".tmp")
+        temp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        os.replace(temp, path)
+    return True
+
+
+def challenge(config: "Config", every_seconds: float) -> list[str]:
+    """Drop the limits in force that were noted ``every_seconds`` ago or more, so the next job
+    tries the harness again; returns the machine/harness pairs dropped."""
+    now = datetime.now(timezone.utc)
+    with _LOCK:
+        data = _load(config)
+        due = [k for k, v in data.items() if datetime.fromisoformat(v["until"]) > now
+               and (now - datetime.fromisoformat(v["noted"])).total_seconds() >= every_seconds]
+        if due:
+            for key in due:
+                del data[key]
+            path = _file(config)
+            temp = path.with_name(path.name + ".tmp")
+            temp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+            os.replace(temp, path)
+    return due
 
 
 def in_force(config: "Config") -> list[str]:
@@ -159,6 +197,7 @@ def run_chief(config: "Config", context_for: Callable[["AgentConfig"], "AgentCon
             agent, args=tuple(args_with_model(agent, context.mode, model, effort)), extra_args_by_mode={})
         run = run_agent(asked, context, cwd=cwd, env=env)
         if run.exit_code == 0 and not run.timed_out:
+            lift(config, CONTROLLER, name)
             return agent, run
         log = Path(context.log_file)
         line = _provider_line(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "")
