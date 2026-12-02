@@ -50,6 +50,18 @@ def earlier_answers(coordinator: Any, project: str | None) -> str:
     return settings()["prompts"]["earlier_answers"].strip().format(digest=digest)
 
 
+def owner_decisions(coordinator: Any, project: str | None) -> str:
+    """The owner's decisions in this project's loop, for every prompt that works on any of its
+    branches (prompts.owner_decisions, limits in [ledger])."""
+    limits = settings()["ledger"]
+    with coordinator._lock:
+        lines = qa_ledger.project_decisions(coordinator.db, project, question_chars=int(limits["question_chars"]),
+                                            answer_chars=int(limits["decision_chars"]))
+    if not lines:
+        return settings()["prompts"]["owner_decisions_none"].strip()
+    return _render("owner_decisions", decisions="\n".join(f"- {line}" for line in lines))
+
+
 def scope_path(branch: str) -> str:
     """Where a branch's scope file is: written as its first commit by a change task, named in its
     review prompt (owner, 22 Nov 2026)."""
@@ -225,14 +237,16 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
                        compared=_compared(repo, base, head, base_args, repository.base_branch),
                        task=task["task"], severities=severities, earlier=earlier, goal=goal,
                        integration=integration or repository.base_branch, scope_path=scope,
-                       governing=governing(coordinator.config))
+                       governing=governing(coordinator.config),
+                       owner_decisions=owner_decisions(coordinator, task["project"]))
     else:
         base, diff = loop_git.review_diff(repo, repository.base_branch, head, int(cfg["max_diff_chars"]),
                                           **base_args)
         text = _render("review", repository=task["project"], branch=task["branch"], head_sha=head,
                        base_sha=base, task=task["task"], severities=severities, diff=diff, earlier=earlier,
                        goal=goal, integration=integration or repository.base_branch, scope_path=scope,
-                       governing=governing(coordinator.config))
+                       governing=governing(coordinator.config),
+                       owner_decisions=owner_decisions(coordinator, task["project"]))
     text += "\n" + cfg["prompts"]["steps_report"].strip()
     tool = coordinator.config.tools.get(task["tool"])
     job = {"id": "J1", "machine": "any", "agent": (tool.agent if tool and tool.agent else cfg["review_agent"]),
@@ -309,7 +323,8 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
                        task=task["task"], blocking=blocking, report=report, goal=_goal(coordinator, task),
                        project_rules=rules, hub_records=_records_note(coordinator, task),
                        handout=_render("fix_handout", handout=handout) if handout else "",
-                       governing=governing(coordinator.config))
+                       governing=governing(coordinator.config),
+                       owner_decisions=owner_decisions(coordinator, task["project"]))
     if task["context"].get("chief_note"):
         # the Chief of Staff's note on which findings matter and why (owner, 21 Nov 2026, Q3)
         text += "\n" + _render("fix_chief_note", note=task["context"]["chief_note"])
@@ -713,6 +728,7 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
         owner_kinds=settings()["prompts"]["decision_owner_kinds"].strip() if can_pause else "",
         earlier=earlier_answers(coordinator, task["project"]) if can_pause else "",
         governing=governing(config),
+        owner_decisions=owner_decisions(coordinator, task["project"]),
     )
     folder = config.paths.local_work_dir / "decisions" / uuid.uuid4().hex
     folder.mkdir(parents=True, mode=0o700)

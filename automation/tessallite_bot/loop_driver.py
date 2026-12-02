@@ -39,7 +39,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from . import (batch_branch, change_requests, chief_merge, conversation, events, fleet, harness_limits, issue_hub, loop_adapters, loop_git,
+from . import (batch_branch, change_requests, chief_merge, conversation, events, fleet, harness_limits, issue_hub, issue_intake, loop_adapters, loop_git,
                loop_parking,
                loop_questions, merge_owner, qa_ledger, roles, scenario_runs, service_state, task_ledger, team_names)
 from .models import ConfigError
@@ -77,6 +77,7 @@ class LoopDriver:
         followed = change_requests.follow(self.coordinator)   # a pushed change enters its routine
         if not any(s.enabled for s in self.coordinator.config.scenarios.values()):
             return followed
+        issue_intake.run(self.coordinator)   # open CRITICAL/HIGH records no work owns: queued first
         followed += change_requests.advance(self.coordinator)   # queued changes whose turn has come
         if not self._recovered:
             self._recover()

@@ -319,8 +319,13 @@ class TestParkedIntegrationQuestion(LoopCase):
         with mock.patch.object(loop_adapters, "_start_plan", return_value="P-2") as start:
             loop_adapters.start_fix(self.coordinator, fix_task, "ada")
             loop_adapters.start_fix(self.coordinator, fix_task, "ada")
-        self.assertIn("Stage the transition", start.call_args_list[0].args[2])
-        self.assertNotIn("Stage the transition", start.call_args_list[1].args[2])
+        # the reply to the stopped attempt is given once; the answer itself stays among the
+        # project's decisions in every later prompt (owner, 2 Dec 2026)
+        reply = "Your previous attempt stopped before pushing and asked"
+        self.assertIn(reply, start.call_args_list[0].args[2])
+        self.assertNotIn(reply, start.call_args_list[1].args[2])
+        decisions = start.call_args_list[1].args[2].split("The owner's decisions in this project's loop", 1)[1]
+        self.assertIn("Stage the transition", decisions.split(">>>", 1)[0])
 
     def test_an_answer_during_a_merge_waits_for_the_fix_after_it(self):
         self.ask()

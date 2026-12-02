@@ -19,7 +19,7 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
-__all__ = ["QA_SCHEMA", "CHIEF", "OWNER", "keep_end", "ask", "answer", "answer_run", "note", "card_posted", "work_of", "digest", "card_resolved",
+__all__ = ["QA_SCHEMA", "CHIEF", "OWNER", "keep_end", "ask", "answer", "answer_run", "note", "card_posted", "work_of", "digest", "project_decisions", "card_resolved",
            "card_closed", "card_thread", "rows", "backfill"]
 
 CHIEF, OWNER = "chief", "owner"
@@ -252,6 +252,33 @@ def digest(db: sqlite3.Connection, project: str | None, *, entries: int, questio
             picked = f' chose "{choice}":' if choice else " answered:"
             lines.append(f"{head} {q} -> the owner{picked} {(words or '').strip()[:answer_chars]}")
     return "\n".join(lines) or "None recorded."
+
+
+def project_decisions(db: sqlite3.Connection, project: str | None, *, question_chars: int,
+                      answer_chars: int) -> list[str]:
+    """Every answer the owner gave in this project's loop, oldest first, one line each with the
+    branch it was asked on: the decisions every reviewer, Chief of Staff and fixer acts on, on
+    any branch (owner, 2 Dec 2026: "i just want the decisions captured and acted upon"; "recorded
+    decisions are project level (loop level) not branch level").  Until then an answer reached
+    only the decision step that asked it, and the next review reported the decided behaviour
+    again.  An answer that is only the label of the button pressed ("Queue", "Add it") carries no
+    instruction and is left out."""
+    where, params = "state = ? AND answered_by = ?", [ANSWERED, OWNER]
+    if project:
+        where += " AND (project = ? OR project IS NULL)"
+        params.append(project)
+    rows = db.execute(f"SELECT id, answered_utc, branch, question, answer, choice, asked_by, entry_id FROM qa_ledger "
+                      f"WHERE {where} ORDER BY answered_utc, id", params).fetchall()
+    out = []
+    for lid, answered, branch, question, words, choice, asker, card in rows:
+        words = (words or "").strip()
+        if not words or (choice and words == choice.strip()):
+            continue
+        q = _first_line(question, asked_by=CHIEF if card else asker)[:question_chars]
+        picked = f' chose "{choice}":' if choice else " answered:"
+        out.append(f"#{lid} ({(answered or '')[:10]}, {branch or 'no task named'}) {q} -> the owner{picked} "
+                   f"{words[:answer_chars]}")
+    return out
 
 
 EVENT_QUESTION_CHARS = 2000   # loop_driver kept the last 2000 characters in the fixer_question event

@@ -44,6 +44,7 @@ def ask_chief(coordinator: "Coordinator", task: dict[str, Any], bot_name: str, q
         earlier=loop_adapters.earlier_answers(coordinator, task["project"]),
         governing_files=loop_adapters.governing_files(config),
         governing=loop_adapters.governing(config),
+        owner_decisions=loop_adapters.owner_decisions(coordinator, task["project"]),
     )
     folder = config.paths.local_work_dir / "fixer-questions" / uuid.uuid4().hex
     folder.mkdir(parents=True, mode=0o700)

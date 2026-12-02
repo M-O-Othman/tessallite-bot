@@ -37,6 +37,7 @@ __all__ = ["start", "resume_change", "follow", "queue", "advance"]
 
 SOURCE = "change"
 FINISHED = {"DONE", "FAILED", "BLOCKED", "STOPPED"}
+FRONT = 1_000_000   # a ``front`` item's order is below every ordinary item's
 
 
 def _routine(coordinator: "Coordinator", project: str, name: str | None):
@@ -338,7 +339,7 @@ def _change_tasks(coordinator: "Coordinator", project: str | None = None) -> lis
 def queue(coordinator: "Coordinator", project: str, items: list[dict[str, Any]],
           routine: str | None = None) -> dict[str, Any]:
     """Record changes to start in turn: each item is {"branch", "change", "track"}, with
-    optional "kind" ("change" or "review") and "after_queue".
+    optional "kind" ("change" or "review"), "after_queue" and "front".
 
     Items start in the order given, one per track at a time; an item without a track has a
     track of its own.  A branch that already has a change task keeps it and takes the queue
@@ -349,7 +350,10 @@ def queue(coordinator: "Coordinator", project: str, items: list[dict[str, Any]],
     behind every item already queued; a stage starts only when the stages before it have
     merged.  Another ``after_queue`` later in the list opens the next stage.  An item queued
     again without it keeps its stage; a new one joins the last stage.  A ``review`` item names
-    the routine's integration branch and reviews it whole (``queue_review``)."""
+    the routine's integration branch and reviews it whole (``queue_review``).
+
+    ``front``: the item starts before every item waiting, in the stage now open (the issue
+    intake's fixes for CRITICAL and HIGH records no lane owns; owner, 2 Dec 2026)."""
     from .branches import sanitize_ref
 
     scenario = _routine(coordinator, project, routine)
@@ -358,6 +362,8 @@ def queue(coordinator: "Coordinator", project: str, items: list[dict[str, Any]],
     tasks = _change_tasks(coordinator, project)
     base = max((_stage(t) for t in tasks if (t["context"].get("queue") or {}).get("routine") == scenario.name),
                default=0)
+    gate = _gate(coordinator, [t for t in tasks if (t["context"].get("queue") or {}).get("routine") == scenario.name],
+                 scenario.name)
     stage, behind = base, False
     seen, entries = set(), []
     for order, item in enumerate(items):
@@ -378,8 +384,9 @@ def queue(coordinator: "Coordinator", project: str, items: list[dict[str, Any]],
         seen.add(branch)
         if item.get("after_queue") is True:
             stage, behind = stage + 1, True
-        entries.append((order, kind, branch, change, str(item.get("track") or "").strip() or branch,
-                        stage if behind else None))
+        front = item.get("front") is True
+        entries.append((order - FRONT if front else order, kind, branch, change,
+                        str(item.get("track") or "").strip() or branch, gate if front else stage if behind else None))
     existing = {t["branch"]: t for t in tasks}   # newest per branch
     queued, attached = [], []
     with coordinator._lock:
@@ -438,6 +445,11 @@ def _stage(task: dict[str, Any]) -> int:
     return int((task["context"].get("queue") or {}).get("stage", 0))
 
 
+def _gate(coordinator: "Coordinator", lanes: list[dict[str, Any]], scenario: str) -> int:
+    """The stage that may start: the lowest one that still has unfinished items."""
+    return min((_stage(t) for t in lanes if not _finished(coordinator, t, scenario)), default=0)
+
+
 def _finished(coordinator: "Coordinator", task: dict[str, Any], scenario: str) -> bool:
     """Done for the stage gate: a change is merged (its run DONE); a review item's run is DONE."""
     if task["context"].get("kind") == queue_review.REVIEW:
@@ -491,7 +503,7 @@ def advance(coordinator: "Coordinator") -> int:
         if not on or not waiting:
             continue
         # the stage gate: only the lowest stage that still has unfinished items may start
-        gate = min((_stage(t) for t in lanes if not _finished(coordinator, t, name)), default=0)
+        gate = _gate(coordinator, lanes, name)
         converged = scenario_runs.converged_subjects(coordinator, name, project)
         held = {t["context"]["queue"]["track"] for t in lanes if _holds_track(coordinator, t, name, converged)}
         # a converged lane waits only for its merge: it takes no fixer, so no place under the cap

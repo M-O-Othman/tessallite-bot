@@ -1,3 +1,30 @@
+## FIXED (2026-12-02): the merge-and-trust closing test failed about one run in five
+
+`tests/test_issue_hub.py::TestClosingVerifiedFixes::test_a_merge_closes_the_lanes_records_and_a_trusted_review_the_integration_branchs`
+failed 3 of 15 runs on a287e1c. Two record-closing threads ran the fake Hub client at once; each
+read and rewrote the whole JSON store, and the later write lost the earlier update. The fake now
+takes a file lock per call, as the Hub server serialises updates. 0 of 30 runs failed after.
+
+## FIXED (2026-12-02): owner decisions reached only the step that asked them
+
+On L75 the owner answered the same calendar question three times (#171, #174). Each answer went
+only into the decision step that asked it (`owner_answer`, keyed to one report, cleared when the
+next question was asked). The reviewer never saw it, so the next review reported the decided
+behaviour as CRITICAL again, and the Chief, reading a free-text answer as "no formal waiver",
+asked again. Fix: `qa_ledger.project_decisions` and `loop_adapters.owner_decisions` put every
+owner answer of the project's loop into the review, review_repository, decision, fix and
+fixer_question prompts (`owner_decisions` in `data/loop_prompts.toml`); the decision prompt no
+longer says only a waiver settles a finding. Guard: `tests/test_governing_rules.py`
+(TestOwnerDecisionsReachEveryPrompt).
+
+## FIXED (2026-12-02): CRITICAL and HIGH records no work owned were never queued
+
+70 CRITICAL and 212 HIGH Hub records were open with nothing working on them: problems reviewers
+saw outside their lane, records left open on merged lanes, older records. The queue held only
+planned lanes. Fix: `issue_intake.py` queues unowned records as `intake/` fixes with
+`change_requests.queue(..., front=True)`, ahead of the waiting lanes. Guard:
+`tests/test_issue_intake.py`.
+
 ## FIXED (2026-12-02): the loop's agents stopped seeing the governing documents and the owner's rules
 
 From 22 Nov lanes needed 6 to 8 review rounds instead of about 2 (L77: 17 rounds, a new form of

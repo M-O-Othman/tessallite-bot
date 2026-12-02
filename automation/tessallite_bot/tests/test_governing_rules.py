@@ -11,7 +11,7 @@ import unittest
 import string
 from pathlib import Path
 
-from tessallite_bot import loop_adapters
+from tessallite_bot import loop_adapters, qa_ledger
 from tessallite_bot.tests.test_chief_case import HIGH, ChiefCase
 
 # every prompt an agent works from: reviewer, Chief of Staff, fixer, change and merge
@@ -72,6 +72,49 @@ class TestGoverningDocuments(ChiefCase):
         # not the empty decision folder: a checkout where the documents can be read
         self.assertNotIn("decisions", Path(seen["cwd"]).parts)
         self.assertEqual(seen["cwd"], seen["repo"])
+
+
+# every prompt that works on a branch carries the owner's decisions of the whole project
+DECISION_PROMPTS = ("review", "review_repository", "decision", "fix", "fixer_question")
+
+
+class TestOwnerDecisionsReachEveryPrompt(ChiefCase):
+    """An owner's answer binds every later review, decision and fix in the project's loop, on any
+    branch (owner, 2 Dec 2026: the L75 calendar question was asked three times because each answer
+    reached only the decision step that asked it; decisions are project level, not branch level)."""
+
+    def answered(self, branch: str, question: str, text: str, choice: str | None = None) -> int:
+        lid = qa_ledger.ask(self.coordinator.db, "default", branch, None, qa_ledger.CHIEF, question)
+        qa_ledger.answer(self.coordinator.db, lid, qa_ledger.OWNER, text, choice=choice)
+        self.coordinator.db.commit()
+        return lid
+
+    def test_every_branch_prompt_needs_the_decisions(self):
+        for name in DECISION_PROMPTS:
+            with self.subTest(prompt=name):
+                self.assertIn("{owner_decisions}", loop_adapters.settings()["prompts"][name])
+
+    def test_the_chief_reads_every_decision_of_the_project_whichever_branch_asked_it(self):
+        first = self.answered("lane-a", "How should publishing treat calendar tables?",
+                              "assume calendar tables are static always")
+        other = self.answered("lane-b", "Should lane b keep the old endpoint?", "remove the old endpoint")
+        later = self.answered("lane-a", "Should publishing verify a calendar's history?",
+                              "always consider calendar table static and unchanged, no need to verify it",
+                              choice="Assume static")
+        self.answered("3 tasks", "Queue these 3 changes?", "Queue", choice="Queue")   # a button, no instruction
+        latest = self.reviewed(HIGH, counts={"HIGH": 1})
+        _, _, prompt = self.decide(self.at_assess(latest, {"HIGH": 1}),
+                                   {"outcome": "needs_fix", "reason": "r", "note": "n"})
+        block = prompt.split("The owner's decisions in this project's loop", 1)[1].split(">>>", 1)[0]
+        lines = [line for line in block.splitlines() if line.startswith("- #")]
+        self.assertEqual([line.split()[1] for line in lines], [f"#{first}", f"#{other}", f"#{later}"])
+        self.assertIn("lane-b) Should lane b keep the old endpoint? -> the owner answered: remove the old endpoint",
+                      lines[1])
+        self.assertIn('chose "Assume static": always consider calendar table static', lines[2])
+
+    def test_a_project_without_decisions_says_so(self):
+        text = loop_adapters.owner_decisions(self.coordinator, "default")
+        self.assertEqual(text, loop_adapters.settings()["prompts"]["owner_decisions_none"].strip())
 
 
 class TestWorkingRulesInEveryContainer(unittest.TestCase):

@@ -791,6 +791,25 @@ AGENTS.md or the recorded decisions binds the next job at once; to add a documen
 list. The Chief of Staff decides in a read-only copy of the integration branch, where it can read
 them.
 
+**Your decisions.** Every answer you give in a loop (on a card, on the Questions page, or to a
+fixer's parked question) is a decision for the whole project, not only for the branch that
+asked. Each review, Chief of Staff decision, fix and fixer-question prompt lists all of them,
+oldest first, with the branch each was asked on, and says they bind the work as the governing
+documents do: behaviour a decision asks for is not a defect, is not undone, and is not asked
+about again. A later decision replaces an earlier one where they differ. Answers that are only a
+button press (Queue, Add it, Retry now) carry no instruction and are not listed.
+
+**Issue intake.** Every 30 minutes the loop reads the open CRITICAL and HIGH records in the Issue
+Hub and queues a fix for each one that no work owns, ahead of the waiting lanes. A record is
+owned when its branch has an open run or an unfinished change task, when an unfinished change
+task names it, or when that task names a lane in a lanes file (`lanes: [{"id", "issues"}]`)
+whose entry lists it. Unowned records are grouped by the folder of the code they name, at most
+six to a fix, CRITICAL groups first, on branches named `intake/<folders>-<UTC time>-<n>`. Each
+fix goes through review, fix and merge like any change; its fixer marks the records it fixed
+FIXED-PENDING-VERIFICATION on its branch, and the merge closes them. The Chief of Staff posts
+what it queued. Settings: `[issue_intake]` in `data/loop_prompts.toml` (`enabled`,
+`interval_minutes`, `severities`, `max_records`).
+
 **What a review checks.** The governing documents are the standard for every finding. The
 reviewer reads the code at the reviewed commit, not only the changed lines. It checks four things:
 1. **The task.** It opens the plan entry, lane or issue named in the goal and checks every

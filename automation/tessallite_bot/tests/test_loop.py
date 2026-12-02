@@ -157,7 +157,7 @@ class TestPolicyAndFindings(unittest.TestCase):
         prompt = loop_adapters._render("review_repository", hosted="o/n", branch="b", base_branch="main",
                                        head_sha="h" * 40, base_sha="a" * 40, task="t", severities="HIGH",
                                        earlier="", compared="compared with x", goal="g", integration="i",
-                                       scope_path=loop_adapters.scope_path("lane/b"), governing="")
+                                       scope_path=loop_adapters.scope_path("lane/b"), governing="", owner_decisions="")
         self.assertIn("REVIEW_SHA: " + "h" * 40, prompt)
         self.assertIn("work/branch-scopes/lane-b.md", prompt)   # the reviewer reads the branch's scope file
 

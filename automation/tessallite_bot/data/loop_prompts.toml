@@ -308,6 +308,28 @@ Where this prompt and those documents differ, the documents win, except for an o
 given in this prompt.
 """
 
+# The owner's decisions in the project's loop, in every prompt that works on any of its branches
+# (owner, 2 Dec 2026: "i just want the decisions captured and acted upon, not classified as
+# waiver or rechecked programmatically"; "recorded decisions are project level (loop level) not
+# branch level").  On L75 the owner answered the same calendar question three times: each answer
+# reached only the decision step that asked it, the next review reported the decided behaviour
+# as a defect again, and the Chief asked again.  Placeholder: {decisions}
+# (qa_ledger.project_decisions; limits in [ledger])
+owner_decisions = """
+The owner's decisions in this project's loop, oldest first, each with the branch it was asked
+on (#n is the number on the Questions page):
+<<<
+{decisions}
+>>>
+They are settled and bind all work in this project, on every branch, as the governing documents
+do.  Act on each one wherever it applies, not only on the branch that asked it; a later decision
+replaces an earlier one where they differ.  Behaviour a decision asks for is not a defect: do not
+report it, do not undo it, and do not ask the owner about it again.  Where a finding, a note or a
+plan conflicts with a decision, the decision wins.
+"""
+
+owner_decisions_none = "The owner has made no decisions in this project's loop yet."
+
 fixer_question = """
 You are the Chief of Staff of a review-and-fix loop.  {bot}, a fixer on branch {branch} of
 {repository}, finished its work but did not push it.  Its final message, which may contain a
@@ -317,6 +339,8 @@ Decide from the project's own constitution and architecture, not from preference
 repository's checkout: read {governing_files} and the architecture and decision documents that
 concern the question (docs/architecture, docs/decisions, docs/questions) before you answer.
 Never change any file.
+
+{owner_decisions}
 
 The goal of the loop is to find and fix issues for a better product, even when that takes longer.
 
@@ -468,6 +492,8 @@ record, open it: its acceptance criteria and listed issues are the task.
 
 {governing}
 
+{owner_decisions}
+
 Review the whole change against what the branch is meant to do and those governing
 documents: they are the standard for every finding.  Read the code at the reviewed commit, not
 only the changed lines, and check:
@@ -547,6 +573,8 @@ Staff's instructions to its Bot; read it first.  When the goal names a plan entr
 record, open it: its acceptance criteria and listed issues are the task.
 
 {governing}
+
+{owner_decisions}
 
 Review the whole change against what the branch is meant to do and those governing
 documents: they are the standard for every finding.  Read the code at the reviewed commit, not
@@ -664,11 +692,13 @@ Step task: {task}
 
 {governing}
 
+{owner_decisions}
+
 Allowed outcomes (choose exactly one): {outcomes}
 
 Rules set by the owner; software enforces them and replaces a decision that breaks them:
 {rules}
-- Only the owner waives a CRITICAL or HIGH finding; nothing merges with one open.
+- Nothing merges with a CRITICAL or HIGH finding open.
 
 Case file (what happened to this branch so far):
 <<<
@@ -691,7 +721,9 @@ How to decide:
   and the reason). They stay registered in the issue tracker.
 - ADJACENT entries in the report are defects the change did not cause; they are registered in
   the issue tracker and are not this branch's findings: leave them out of the outcome and counts.
-- When the owner already answered a question about this review (case file), follow the answer.
+- Act on the owner's decisions above, whichever branch asked them.  A question one of them settles is never asked again;
+  a finding that reports what a decision asks for is not a defect, and your note tells the
+  fixer to keep following the decision.
 {owner_kinds}
 
 {earlier}
@@ -733,6 +765,7 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
    <<<
    {goal}
    >>>
+   {owner_decisions}
 3. Address every finding in the review report below that is within this branch's task,
    whatever its severity: {blocking} findings first, then the others.  Lower severities do not
    block a merge, but they are not optional.
@@ -1247,8 +1280,44 @@ activity = "the fixer's question waits for the owner; its findings are parked an
 
 # How much of the question ledger the Chief of Staff reads before it asks the owner
 # (prompts.earlier_answers): the newest entries, each cut to these lengths.
+# Open records no work owns become fixes at the head of the queue (issue_intake; owner, 2 Dec
+# 2026: "critical and high that are not assigned any lanes, lanes are busy doing lower priority
+# fixes").  record_pattern finds record ids in a change task's instruction and a lanes file's
+# entry; lanes_file_pattern and lane_pattern find the lanes file and lane a task names
+# ("Implement lane L76 of ... work/x-lanes.json").  {records} {pending} in change; {id}
+# {severity} {title} {refs} {branch} in record_line; {changes} {records} {severities} {branches}
+# in announce.
+[issue_intake]
+enabled = true
+interval_minutes = 30
+severities = ["CRITICAL", "HIGH"]
+max_records = 6
+page = 200
+branch_prefix = "intake/"
+record_pattern = "\\b[A-Z][A-Za-z]*-[0-9]+\\b"
+lanes_file_pattern = "[A-Za-z0-9_./-]+\\.json"
+lane_pattern = "\\blane ([A-Za-z0-9][A-Za-z0-9-]*?)(?=[\\s.,;:]|$)"
+record_line = "- {id} [{severity}] {title} (code: {refs}; registered on {branch})"
+change = """
+Fix these open issue records from the Issue Hub at their root cause.  No lane or change owns
+them: reviews registered them and the work that saw them moved on.  Each record's description in
+the Hub is the finding; read it in full before you start.
+{records}
+For each record, check it against the code on this branch first.  When the defect is there, fix
+its cause on every path the same cause reaches, not only the case the record names, and prove it
+with narrow tests.  When the code no longer has the defect, or the governing documents or an owner
+decision settle it, say so with the evidence instead of changing code.  Then update the record:
+status {pending}, its branch field set to this branch, and a note of what you did and how you
+proved it.  The loop closes the record when this branch merges.
+"""
+announce = """
+{changes} fixes queued ahead of the waiting lanes for {records} open {severities} records that no
+lane or change owned: {branches}.
+"""
+
 [ledger]
 entries = 40
+decision_chars = 4000      # one owner decision in every prompt (owner_decisions); all are given
 question_chars = 220
 answer_chars = 420
 

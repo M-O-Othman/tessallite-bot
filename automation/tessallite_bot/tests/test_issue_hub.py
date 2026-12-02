@@ -21,9 +21,13 @@ REVIEW_SHA: {sha}
 
 # A stand-in for the Issue Hub client: keeps its records in a JSON file next to it.
 FAKE_HUB = """#!{python}
-import json, sys
+import fcntl, json, sys
 from pathlib import Path
 store = Path(__file__).with_suffix(".json")
+# one call at a time, like the Hub server: two threads closing records each read and rewrote the
+# whole file, and the later write lost the earlier update
+lock = open(Path(__file__).with_suffix(".lock"), "w")
+fcntl.flock(lock, fcntl.LOCK_EX)
 records = json.loads(store.read_text()) if store.exists() else []
 args = sys.argv[1:]
 if Path(__file__).with_suffix(".down").exists():
