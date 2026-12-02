@@ -60,6 +60,17 @@ def _render(name: str, **values: Any) -> str:
     return settings()["prompts"][name].strip().format_map({k: str(v) for k, v in values.items()})
 
 
+def governing_files(config: "Config") -> str:
+    """The governing documents, as configured ([worker] governing_files)."""
+    return ", ".join(config.worker.governing_files) or "the repository's governing files"
+
+
+def governing(config: "Config") -> str:
+    """The pointer to the governing documents every agent-facing loop prompt carries ({governing}):
+    their names, never their text, so a change to them binds the next job (owner, 2 Dec 2026)."""
+    return _render("governing_rule", governing_files=governing_files(config))
+
+
 # -- findings -----------------------------------------------------------------
 
 FINDING_LINE = re.compile(r"^\s*(?:[-*]\s*)?\[\s*(CRITICAL|HIGH|MEDIUM|LOW)\s*\]", re.IGNORECASE | re.MULTILINE)
@@ -213,13 +224,15 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
                        base_branch=repository.base_branch, head_sha=head, base_sha=base,
                        compared=_compared(repo, base, head, base_args, repository.base_branch),
                        task=task["task"], severities=severities, earlier=earlier, goal=goal,
-                       integration=integration or repository.base_branch, scope_path=scope)
+                       integration=integration or repository.base_branch, scope_path=scope,
+                       governing=governing(coordinator.config))
     else:
         base, diff = loop_git.review_diff(repo, repository.base_branch, head, int(cfg["max_diff_chars"]),
                                           **base_args)
         text = _render("review", repository=task["project"], branch=task["branch"], head_sha=head,
                        base_sha=base, task=task["task"], severities=severities, diff=diff, earlier=earlier,
-                       goal=goal, integration=integration or repository.base_branch, scope_path=scope)
+                       goal=goal, integration=integration or repository.base_branch, scope_path=scope,
+                       governing=governing(coordinator.config))
     text += "\n" + cfg["prompts"]["steps_report"].strip()
     tool = coordinator.config.tools.get(task["tool"])
     job = {"id": "J1", "machine": "any", "agent": (tool.agent if tool and tool.agent else cfg["review_agent"]),
@@ -279,12 +292,14 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
         request = task["context"]["change_request"]
         text = _render("change_request", bot=operator.display_name, branch=task["branch"],
                        repository=task["project"], source=request.get("source", ""),
-                       change=request.get("change", ""), project_rules=rules)
+                       change=request.get("change", ""), project_rules=rules,
+                       governing=governing(coordinator.config))
     elif task["context"].get("owner_change"):
         # a converged branch sent back by the owner: only the owner's change, not its findings
         text = _render("fix_owner_change", bot=operator.display_name, branch=task["branch"],
                        repository=task["project"], target=scenario.integration_branch or "",
-                       change=task["context"]["owner_change"], project_rules=rules)
+                       change=task["context"]["owner_change"], project_rules=rules,
+                       governing=governing(coordinator.config))
     else:
         review = current_review(coordinator, task)
         report = (Path(review["report_path"]).read_text(encoding="utf-8", errors="replace") if review
@@ -293,7 +308,8 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
         text = _render("fix", bot=operator.display_name, branch=task["branch"], repository=task["project"],
                        task=task["task"], blocking=blocking, report=report, goal=_goal(coordinator, task),
                        project_rules=rules, hub_records=_records_note(coordinator, task),
-                       handout=_render("fix_handout", handout=handout) if handout else "")
+                       handout=_render("fix_handout", handout=handout) if handout else "",
+                       governing=governing(coordinator.config))
     if task["context"].get("chief_note"):
         # the Chief of Staff's note on which findings matter and why (owner, 21 Nov 2026, Q3)
         text += "\n" + _render("fix_chief_note", note=task["context"]["chief_note"])
@@ -696,16 +712,20 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
         rules=_rules(scenario.policy), report=report, case=case,
         owner_kinds=settings()["prompts"]["decision_owner_kinds"].strip() if can_pause else "",
         earlier=earlier_answers(coordinator, task["project"]) if can_pause else "",
+        governing=governing(config),
     )
     folder = config.paths.local_work_dir / "decisions" / uuid.uuid4().hex
     folder.mkdir(parents=True, mode=0o700)
     (folder / "prompt.txt").write_text(prompt, encoding="utf-8")
+    # the Chief decides where it can read the governing documents and the code: the rules checkout
+    # (it decided in an empty folder from 25 Oct and never saw them; owner, 2 Dec 2026)
+    rules = loop_git.rules_checkout(config, task["project"], task.get("scenario"))
     _, run = harness_limits.run_chief(config, lambda agent: AgentContext(
-        repo=str(folder), mode="read", plan_id="decision", job_id=task["scenario"],
+        repo=rules, mode="read", plan_id="decision", job_id=task["scenario"],
         prompt_file=str(folder / "prompt.txt"), message_file=str(folder / "message.txt"),
         log_file=str(folder / "agent.log"), plan_file=str(folder / "prompt.txt"),
         sandbox=agent.sandbox_by_mode.get("read", ""),
-    ), cwd=str(folder))
+    ), cwd=rules)
     if run.exit_code != 0 or run.timed_out:
         log = folder / "agent.log"
         line = _provider_line(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "")

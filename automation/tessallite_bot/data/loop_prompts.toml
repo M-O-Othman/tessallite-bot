@@ -294,6 +294,20 @@ Read them before you ask the owner anything:
   choice.
 """
 
+# The governing documents every loop instruction points to (owner, 2 Dec 2026): named, never
+# copied, so a change to the constitution, the rules of engagement, CLAUDE.md / AGENTS.md or the
+# recorded decisions binds the next job at once.  The list is [worker] governing_files in the
+# configuration.  Every agent-facing prompt carries {governing}; rendering fails without it.
+# Placeholder: {governing_files}
+governing_rule = """
+The project's governing documents bind this work in full, not only what this prompt repeats
+from them: {governing_files}.  Before you act, open each one in the repository at the commit
+this task is about and read it to the end: they change, so never rely on a remembered copy, and
+your tool may load only the start of a long instruction file by itself.  Follow them throughout.
+Where this prompt and those documents differ, the documents win, except for an owner's answer
+given in this prompt.
+"""
+
 fixer_question = """
 You are the Chief of Staff of a review-and-fix loop.  {bot}, a fixer on branch {branch} of
 {repository}, finished its work but did not push it.  Its final message, which may contain a
@@ -370,6 +384,8 @@ options, the recommended one first.
 Project rules:
 {project_rules}
 
+{governing}
+
 Review report the fixer worked on:
 <<<
 {report}
@@ -439,7 +455,7 @@ An earlier attempt at this fix (plan {plan}) stopped (a provider error or its ti
 Its unfinished changes could not be applied here ({reason}); start the fix from the branch as it is.
 """
 review = """
-Deep review of branch {branch} in repository {repository}: the change from {base_sha} to {head_sha},
+Deep review (with your deep-review skill when you have one) of branch {branch} in repository {repository}: the change from {base_sha} to {head_sha},
 pasted at the end.
 
 What this branch is meant to do:
@@ -450,12 +466,16 @@ When the branch has the file {scope_path}, it records the owner's request and th
 Staff's instructions to its Bot; read it first.  When the goal names a plan entry, lane or issue
 record, open it: its acceptance criteria and listed issues are the task.
 
-Read the code at the reviewed commit, not only the changed lines, and check:
+{governing}
+
+Review the whole change against what the branch is meant to do and those governing
+documents: they are the standard for every finding.  Read the code at the reviewed commit, not
+only the changed lines, and check:
 1. The task: each acceptance item and listed issue is done; nothing is missing, done in part,
    or added beyond the task.
 2. The change: correctness, security, tenant and permission boundaries, data loss, error
-   handling, and the repository's governing rules (its CLAUDE.md or AGENTS.md, constitution,
-   architecture and decision documents; the focus below names the rules that matter most).
+   handling, and every rule of the governing documents (the focus below names rules to check
+   first; it never narrows the governing documents).
 3. Effects elsewhere: follow every changed function, field, endpoint, setting and contract to
    its callers and consumers in other services and surfaces (web pages, Excel, JDBC, XMLA, BI
    tools, the agent, help pages, translations); report what breaks, answers differently or is
@@ -515,7 +535,7 @@ compared_previous = "compared with {base_sha}, the commit its previous review co
 compared_fork = "compared with its fork point {base_sha} on {branch}"
 
 review_repository = """
-Deep review of branch {branch} of the GitHub repository {hosted}, at commit
+Deep review (with your deep-review skill when you have one) of branch {branch} of the GitHub repository {hosted}, at commit
 {head_sha}, {compared}. If you cannot open that exact commit, answer BLOCKED.
 
 What this branch is meant to do:
@@ -526,12 +546,16 @@ When the branch has the file {scope_path}, it records the owner's request and th
 Staff's instructions to its Bot; read it first.  When the goal names a plan entry, lane or issue
 record, open it: its acceptance criteria and listed issues are the task.
 
-Read the code at the reviewed commit, not only the changed lines, and check:
+{governing}
+
+Review the whole change against what the branch is meant to do and those governing
+documents: they are the standard for every finding.  Read the code at the reviewed commit, not
+only the changed lines, and check:
 1. The task: each acceptance item and listed issue is done; nothing is missing, done in part,
    or added beyond the task.
 2. The change: correctness, security, tenant and permission boundaries, data loss, error
-   handling, and the repository's governing rules (its CLAUDE.md or AGENTS.md, constitution,
-   architecture and decision documents; the focus below names the rules that matter most).
+   handling, and every rule of the governing documents (the focus below names rules to check
+   first; it never narrows the governing documents).
 3. Effects elsewhere: follow every changed function, field, endpoint, setting and contract to
    its callers and consumers in other services and surfaces (web pages, Excel, JDBC, XMLA, BI
    tools, the agent, help pages, translations); report what breaks, answers differently or is
@@ -626,7 +650,8 @@ of them worse; then report that change as a new finding.
 
 decision = """
 You are the Chief of Staff of an automation loop.  You decide exactly one outcome for
-one step.  You do not write code and you do not run commands.
+one step.  You change nothing: no code, files or branches.  You are in a read-only checkout of
+the repository, where you read the governing documents and the code.
 
 Scenario: {scenario}
 Repository: {repository}
@@ -636,6 +661,8 @@ What this branch is meant to do:
 {goal}
 >>>
 Step task: {task}
+
+{governing}
 
 Allowed outcomes (choose exactly one): {outcomes}
 
@@ -658,7 +685,7 @@ How to decide:
   branch does what it was asked to do is not a defect; a finding about code outside the branch's
   task is outside the lane.
 - When you send the branch to a fixer, write a short "note": which findings matter, why, and
-  what a correct fix looks like. When a finding has survived earlier fix rounds, the note must
+  what a correct fix looks like by the governing documents. When a finding has survived earlier fix rounds, the note must
   say what to do differently.
 - You may set aside MEDIUM or LOW findings that are outside the lane ("set_aside": their ids
   and the reason). They stay registered in the issue tracker.
@@ -741,6 +768,8 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
 Project rules:
 {project_rules}
 
+{governing}
+
 Review report:
 <<<
 {report}
@@ -798,6 +827,8 @@ change below).
 
 Project rules:
 {project_rules}
+
+{governing}
 """
 change_resume_applied = """
 The earlier attempt (plan {plan}) kept its work unpushed.  Its changes are applied, uncommitted,
@@ -832,6 +863,8 @@ You are {bot}, working on the new branch {branch} of repository {repository}, ma
 
 Project rules:
 {project_rules}
+
+{governing}
 """
 
 # Added to every fix and change prompt, before the steps report: the Bot deep-reviews its own
@@ -845,7 +878,7 @@ fix what you find.  Delivering work that the reviewer then sends back costs a fu
   (git diff origin/<that branch>...HEAD) and read every changed file in full, not only the
   changed lines.  Use the project's deep-review skill when your tool has it.
 - Check it against: what the branch is meant to do, completely, with nothing left as a stub or
-  TODO; the project's pinned fix rules and constitution; field names and meanings aligned from
+  TODO; every rule of the governing documents named above; field names and meanings aligned from
   storage to API to screen; empty, missing, null and boundary values; error paths and refusals;
   concurrency and check-then-act gaps; security and access (persona, row and column rules);
   user-visible text, translations, help and documentation the change affects; dead code and
@@ -904,6 +937,8 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
 
 Project rules:
 {project_rules}
+
+{governing}
 """
 
 # The Chief of Staff attends a merge into the integration branch.  It runs in a merge worktree
@@ -969,6 +1004,8 @@ test_a.py".  Write a step when it ends, not a plan of steps to come.
 
 Project rules:
 {project_rules}
+
+{governing}
 
 Answer with one JSON object and nothing else:
 {{"outcome": "merged" or "owner_decision",

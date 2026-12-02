@@ -138,7 +138,8 @@ def _instructions(coordinator: "Coordinator", project: str, prompt: str, name: s
     rules = coordinator.config.repository(project).instructions.strip() or \
         "None beyond the repository's own instructions."
     text = loop_adapters._render(prompt, bot=coordinator.config.operators[bot].display_name, branch=name,
-                                 repository=project, source=source, change=change, project_rules=rules)
+                                 repository=project, source=source, change=change, project_rules=rules,
+                                 governing=loop_adapters.governing(coordinator.config))
     prompts = loop_adapters.settings()["prompts"]
     return bot, text + "\n" + prompts["self_review"].strip() + "\n" + prompts["steps_report"].strip()
 

@@ -1,3 +1,24 @@
+## FIXED (2026-12-02): the loop's agents stopped seeing the governing documents and the owner's rules
+
+From 22 Nov lanes needed 6 to 8 review rounds instead of about 2 (L77: 17 rounds, a new form of
+the same defect each time). Four causes:
+- The VM 1 containers' global instructions (`~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`) held only
+  the owner-documents rule from 29 Oct; the owner's root cause, anti-descoping and test rules,
+  which the earlier Codex Bots had, were missing. agy had no global file.
+- 443edd7 (22 Nov) made the governing documents one item of four in the review prompt, with the
+  routine's focus (the four pinned rules) named as "the rules that matter most".
+- The Chief of Staff's decision ran in an empty folder and its prompt named no governing document.
+- The GPT reviewer gets only the task, so the worker's governing-files line never reached it; the
+  fix prompt bound CLAUDE.md only for "the pinned fix rules, protected engines and issue rules".
+Fix: `governing_rule` in loop_prompts.toml names `[worker] governing_files` (never their text) in
+every agent prompt through `{governing}`, which rendering requires; the review judges against
+them again; the Chief decides in the rules checkout; setup.sh step 5f installs
+`deploy/oracle-vm1/agent-global-rules.md` for Codex, Claude Code and agy; the repository
+instruction binds every governing document in full. Also found: agy keeps 24,000 bytes of an
+instruction file and the repository's GEMINI.md is 32,683, so its last part was cut silently.
+Test escape: no test covered what each prompt points to, or the containers' global files.
+Guard: `test_governing_rules.py`. Tier: T1.
+
 ## FIXED (2026-12-02): a Codex limit held the review after the fix was done on agy
 
 L77, L75, L86, L120, L87 and integration-work were fixed on agy and pushed between 1 Dec 18:33

@@ -42,7 +42,8 @@ def ask_chief(coordinator: "Coordinator", task: dict[str, Any], bot_name: str, q
         question=question, report=report, attempt=attempt,
         project_rules=config.repository(task["project"]).instructions.strip() or "None.",
         earlier=loop_adapters.earlier_answers(coordinator, task["project"]),
-        governing_files=", ".join(config.worker.governing_files) or "the repository's governing files",
+        governing_files=loop_adapters.governing_files(config),
+        governing=loop_adapters.governing(config),
     )
     folder = config.paths.local_work_dir / "fixer-questions" / uuid.uuid4().hex
     folder.mkdir(parents=True, mode=0o700)

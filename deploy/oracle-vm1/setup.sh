@@ -13,7 +13,8 @@
 #   5. every container: the sample, Tessallite and tessallite-bot checkouts, the team's
 #      skills (skills/ in tessallite-bot) and the worktree folder (team
 #      containers under /shared/work/<Name>); the team's Docker CLI points at Deploy; the
-#      Issue Hub command (issue) and its link to the shared Hub configuration
+#      Issue Hub command (issue) and its link to the shared Hub configuration; the owner's working
+#      rules (agent-global-rules.md) as the global instructions of Codex, Claude Code and agy
 #   6. Elkabeer: configuration, when missing, from the copy on the VM (/opt/agents/elkabeer-config)
 #      or else config.template.toml; the token .env
 #   7. the VM firewall opens 80 and 443; Elkabeer is recreated only when its compose
@@ -89,7 +90,7 @@ place "$SRC/excel-harness" /srv/agents-shared/bin/excel-harness 755
 # a test-ready product stack on Deploy (README: "Test stacks"); secrets file made by hand once
 place "$SRC/test-stack" /srv/agents-shared/bin/test-stack 755
 place "$SRC/test-stack.env" /srv/agents-shared/bin/test-stack.env 644
-for f in Caddyfile ssh-team.conf GPT gpt-signin config.template.toml setup.sh README.md; do
+for f in Caddyfile ssh-team.conf GPT gpt-signin config.template.toml setup.sh README.md agent-global-rules.md; do
     place "$SRC/$f" "$DEPLOY/$f" 644
 done
 place "$SRC/compose.override.yaml" "$AGENTS/compose.override.yaml" 644
@@ -256,6 +257,22 @@ for c in "$ELK" "${TEAM[@]}"; do
         f=\$(mktemp); curl -fsSL -o \$f https://antigravity.google/cli/install.sh; bash \$f >/dev/null; rm -f \$f
       fi
       echo \"   $c: agy \$(/root/.local/bin/agy --version)\""
+done
+
+say "5f. the owner's working rules, the global instructions of every agent tool"
+# One source, agent-global-rules.md beside this script: Codex reads ~/.codex/AGENTS.md, Claude Code
+# ~/.claude/CLAUDE.md and agy ~/.gemini/GEMINI.md before any project file. The containers had only
+# the owner-documents rule there from 29 Oct, so root cause, anti-descoping and test discipline
+# were missing for every Bot on VM 1 (owner, 2 Dec 2026). Installed on every run, so it cannot drift.
+for c in "$ELK" "${TEAM[@]}"; do
+    if [ "$(docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null)" != true ]; then
+        echo "   $c: not running, rules not installed"; continue
+    fi
+    for target in /root/.codex/AGENTS.md /root/.claude/CLAUDE.md /root/.gemini/GEMINI.md; do
+        docker exec -i "$c" bash -c "mkdir -p \$(dirname $target) && cat > $target && chmod 644 $target" \
+            < "$DEPLOY/agent-global-rules.md"
+    done
+    echo "   $c: working rules installed for Codex, Claude Code and agy"
 done
 
 say "5b. no agent attribution in commits"

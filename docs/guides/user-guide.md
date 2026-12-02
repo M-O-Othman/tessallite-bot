@@ -782,8 +782,17 @@ rule: the review prompts (`data/loop_prompts.toml`) and the review steps of the 
 routines say not to ask for theatrical or ceremonial tests or tests of behaviour that cannot
 regress.
 
-**What a review checks.** The reviewer reads the code at the reviewed commit, not only the
-changed lines. It checks four things:
+**The governing documents.** Every loop instruction (review, the Chief of Staff's decision,
+fix, self-review, change, merge and fixer question) names the project's governing documents and
+says they bind the work in full: the agent opens and reads each one at the commit it works on.
+The list is `[worker] governing_files` in the configuration (Settings, General). The documents
+are named, never copied, so a change to the constitution, the rules of engagement, CLAUDE.md /
+AGENTS.md or the recorded decisions binds the next job at once; to add a document, add it to the
+list. The Chief of Staff decides in a read-only copy of the integration branch, where it can read
+them.
+
+**What a review checks.** The governing documents are the standard for every finding. The
+reviewer reads the code at the reviewed commit, not only the changed lines. It checks four things:
 1. **The task.** It opens the plan entry, lane or issue named in the goal and checks every
    acceptance item.
 2. **The change.** Correctness, security, tenant and permission boundaries, data loss, error
@@ -792,8 +801,9 @@ changed lines. It checks four things:
    pages, Excel, JDBC, XMLA, BI tools, the agent, help pages and translations.
 4. **Fit with the integration branch.**
 
-The routine's focus text names the project's own rules. For tessallite these are the four
-pinned fix rules, the SQL generation rules and the protected engines.
+The routine's focus text names rules to check first. For tessallite these are the four
+pinned fix rules, the SQL generation rules and the protected engines. The focus never narrows
+the governing documents.
 
 The prompt defines what each severity means. CRITICAL is wrong numbers, a crossed security or
 tenant boundary, or lost data. HIGH is a broken feature, client or contract, an unmet

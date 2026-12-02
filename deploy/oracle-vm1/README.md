@@ -262,6 +262,19 @@ $VM sudo docker exec Elkabeer pkill -f 'tessallite_bot web'
 
 Then paste the new token in the page (gear, **This browser**).
 
+## The owner's working rules
+
+`agent-global-rules.md` (beside `setup.sh`) holds the owner's working rules: root cause
+discipline, anti-descoping, test discipline, owner documents and the others. `setup.sh` (step 5f)
+installs it in every container as the global instructions of each agent tool:
+`~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md` and `~/.gemini/GEMINI.md` (agy). It is installed on
+every run, so the containers cannot drift from it. To change the rules, edit that file, push to
+tessallite-bot `main` and run `setup.sh` again. A project's own rules stay in its repository.
+
+Note: agy loads at most 24,000 bytes of each instruction file by itself and drops the rest
+silently, and Codex reads at most 32 KiB of a project's AGENTS.md. Every loop instruction
+therefore tells the agent to open and read the governing documents in full.
+
 ## Skills
 
 The team's skills (deep-review, execute-review-loop and the others) ship with tessallite-bot in
