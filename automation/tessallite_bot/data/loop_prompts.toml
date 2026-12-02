@@ -1280,41 +1280,6 @@ activity = "the fixer's question waits for the owner; its findings are parked an
 
 # How much of the question ledger the Chief of Staff reads before it asks the owner
 # (prompts.earlier_answers): the newest entries, each cut to these lengths.
-# Open records no work owns become fixes at the head of the queue (issue_intake; owner, 2 Dec
-# 2026: "critical and high that are not assigned any lanes, lanes are busy doing lower priority
-# fixes").  record_pattern finds record ids in a change task's instruction and a lanes file's
-# entry; lanes_file_pattern and lane_pattern find the lanes file and lane a task names
-# ("Implement lane L76 of ... work/x-lanes.json").  {records} {pending} in change; {id}
-# {severity} {title} {refs} {branch} in record_line; {changes} {records} {severities} {branches}
-# in announce.
-[issue_intake]
-enabled = false   # off until intake builds lanes of related issues (owner, 2 Dec 2026)
-interval_minutes = 30
-severities = ["CRITICAL", "HIGH"]
-max_records = 6
-page = 200
-branch_prefix = "intake/"
-record_pattern = "\\b[A-Z][A-Za-z]*-[0-9]+\\b"
-lanes_file_pattern = "[A-Za-z0-9_./-]+\\.json"
-lane_pattern = "\\blane ([A-Za-z0-9][A-Za-z0-9-]*?)(?=[\\s.,;:]|$)"
-record_line = "- {id} [{severity}] {title} (code: {refs}; registered on {branch})"
-change = """
-Fix these open issue records from the Issue Hub at their root cause.  No lane or change owns
-them: reviews registered them and the work that saw them moved on.  Each record's description in
-the Hub is the finding; read it in full before you start.
-{records}
-For each record, check it against the code on this branch first.  When the defect is there, fix
-its cause on every path the same cause reaches, not only the case the record names, and prove it
-with narrow tests.  When the code no longer has the defect, or the governing documents or an owner
-decision settle it, say so with the evidence instead of changing code.  Then update the record:
-status {pending}, its branch field set to this branch, and a note of what you did and how you
-proved it.  The loop closes the record when this branch merges.
-"""
-announce = """
-{changes} fixes queued ahead of the waiting lanes for {records} open {severities} records that no
-lane or change owned: {branches}.
-"""
-
 [ledger]
 entries = 40
 decision_chars = 4000      # one owner decision in every prompt (owner_decisions); all are given

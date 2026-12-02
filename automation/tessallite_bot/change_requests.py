@@ -352,8 +352,8 @@ def queue(coordinator: "Coordinator", project: str, items: list[dict[str, Any]],
     again without it keeps its stage; a new one joins the last stage.  A ``review`` item names
     the routine's integration branch and reviews it whole (``queue_review``).
 
-    ``front``: the item starts before every item waiting, in the stage now open (the issue
-    intake's fixes for CRITICAL and HIGH records no lane owns; owner, 2 Dec 2026)."""
+    ``front``: the item starts before every item waiting, in the stage now open (lanes for open
+    CRITICAL and HIGH records no lane owned; owner, 2 Dec 2026)."""
     from .branches import sanitize_ref
 
     scenario = _routine(coordinator, project, routine)

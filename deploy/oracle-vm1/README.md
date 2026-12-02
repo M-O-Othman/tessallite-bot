@@ -371,9 +371,7 @@ Every waiting branch continues at the step it had reached, with its review repor
 is reviewed again; the integration branch keeps its trust. Which linuxOX Bot worked on a
 branch is not carried: the next step goes to a free Bot here.
 
-Open CRITICAL and HIGH Hub records that no lane or change owns are queued every 30 minutes as
-`intake/...` fixes ahead of the waiting lanes (`[issue_intake]` in `data/loop_prompts.toml`;
-see the user guide, **Issue intake**). Every owner answer in the loop reaches every later review,
+Every owner answer in the loop reaches every later review,
 decision and fix prompt of the project (user guide, **Your decisions**).
 
 ## The tessallite-bot loop

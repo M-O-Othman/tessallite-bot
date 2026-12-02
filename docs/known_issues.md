@@ -21,9 +21,9 @@ longer says only a waiver settles a finding. Guard: `tests/test_governing_rules.
 
 70 CRITICAL and 212 HIGH Hub records were open with nothing working on them: problems reviewers
 saw outside their lane, records left open on merged lanes, older records. The queue held only
-planned lanes. Fix: `issue_intake.py` queues unowned records as `intake/` fixes with
-`change_requests.queue(..., front=True)`, ahead of the waiting lanes. Guard:
-`tests/test_issue_intake.py`.
+planned lanes. Fix: the coordinating session builds lanes of related records (owner, 2 Dec 2026:
+"chief does not make the lanes, you do") and queues them with `change_requests.queue(...,
+front=True)`, ahead of the waiting lanes. Guard: `tests/test_work_order.py` (front item).
 
 ## FIXED (2026-12-02): the loop's agents stopped seeing the governing documents and the owner's rules
 

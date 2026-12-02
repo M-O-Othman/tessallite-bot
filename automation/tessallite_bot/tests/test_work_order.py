@@ -363,6 +363,21 @@ class TestChangeRequest(LoopCase):
             self.assertEqual(task_of("lane/a1")["state"], "RUNNING")
         self.assertEqual([j["branch"] for j in sent], ["lane/a1", "lane/a1", "lane/a1"])
 
+    def test_a_front_item_starts_before_every_waiting_item_in_the_open_stage(self):
+        # lanes for open CRITICAL/HIGH records no lane owned go first (owner, 2 Dec 2026)
+        change_requests.queue(self.coordinator, "default", [
+            {"branch": "lane/p1", "change": "Planned one", "track": "A"},
+            {"branch": "lane/p2", "change": "Planned two", "track": "B"},
+            {"branch": "lane/later", "change": "Next stage", "track": "C", "after_queue": True},
+        ], routine="loop")
+        change_requests.queue(self.coordinator, "default", [
+            {"branch": "lane/urgent", "change": "Fix the dropped records", "track": "U", "front": True},
+        ], routine="loop")
+        facts = {t["branch"]: t["context"]["queue"] for t in change_requests._change_tasks(self.coordinator, "default")}
+        waiting = sorted(facts, key=lambda b: (facts[b]["stage"], facts[b]["order"]))
+        self.assertEqual(waiting, ["lane/urgent", "lane/p1", "lane/p2", "lane/later"])
+        self.assertEqual(facts["lane/urgent"]["stage"], facts["lane/p1"]["stage"])   # the open stage, not the last
+
     def test_a_full_review_queued_after_the_queue_waits_for_every_merge_and_the_next_stage_waits_for_it(self):
         """Owner, 27 Nov 2026: "queue a task for full review of integration-work at the end of the
         current loop, and add phase 3 to the queue to run after it"."""

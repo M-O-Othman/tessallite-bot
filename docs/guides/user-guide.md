@@ -799,16 +799,9 @@ documents do: behaviour a decision asks for is not a defect, is not undone, and 
 about again. A later decision replaces an earlier one where they differ. Answers that are only a
 button press (Queue, Add it, Retry now) carry no instruction and are not listed.
 
-**Issue intake.** Every 30 minutes the loop reads the open CRITICAL and HIGH records in the Issue
-Hub and queues a fix for each one that no work owns, ahead of the waiting lanes. A record is
-owned when its branch has an open run or an unfinished change task, when an unfinished change
-task names it, or when that task names a lane in a lanes file (`lanes: [{"id", "issues"}]`)
-whose entry lists it. Unowned records are grouped by the folder of the code they name, at most
-six to a fix, CRITICAL groups first, on branches named `intake/<folders>-<UTC time>-<n>`. Each
-fix goes through review, fix and merge like any change; its fixer marks the records it fixed
-FIXED-PENDING-VERIFICATION on its branch, and the merge closes them. The Chief of Staff posts
-what it queued. Settings: `[issue_intake]` in `data/loop_prompts.toml` (`enabled`,
-`interval_minutes`, `severities`, `max_records`).
+**Queueing ahead of the waiting lanes.** A queue item marked `"front": true` starts before every
+item waiting, in the stage now open. It is used for lanes of open CRITICAL and HIGH records no
+lane owned.
 
 **What a review checks.** The governing documents are the standard for every finding. The
 reviewer reads the code at the reviewed commit, not only the changed lines. It checks four things:

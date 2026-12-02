@@ -67,8 +67,6 @@ EVENT_KINDS = (
     "service_resumed",
     "loop_board_cleared",
     "needs_you_closed",
-    "issue_intake",
-    "issue_intake_failed",
 )
 
 
