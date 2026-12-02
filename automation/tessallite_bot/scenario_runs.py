@@ -348,6 +348,9 @@ def complete(
         # question of a lane past its third went to the owner in every later cycle).
         merged_context.pop(f"attempts:{run['event']}", None)
         merged_context.pop(f"questions:{run['event']}", None)
+        # a provider limit held this step; the step is done (perhaps on another harness), so the
+        # hold is spent. Kept, it held the next step, whose tool the limit never touched.
+        merged_context.pop("hold_until", None)
         merged_context.update(context_patch or {})
         if len(json.dumps(merged_context)) > 64_000:
             raise ConfigError("scenario context must stay smaller than 64 KB")

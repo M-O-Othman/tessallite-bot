@@ -250,7 +250,8 @@ class TestConfiguration(LoopCase):
         event = run["event"]
         self.coordinator.db.execute("UPDATE scenario_runs SET context_json = ? WHERE id = ?",
                                     (json.dumps({f"attempts:{event}": 2, f"questions:{event}": 5,
-                                                 "questions:other-step": 1}), run["id"]))
+                                                 "questions:other-step": 1,
+                                                 "hold_until": "2099-12-03T21:31:00+00:00"}), run["id"]))
         self.coordinator.db.commit()
         task = scenario_runs.claim(self.coordinator, "review")
         scenario_runs.complete(self.coordinator, task["run_id"], task["claim_token"], "reported",
@@ -260,6 +261,8 @@ class TestConfiguration(LoopCase):
         # the next pass through the step has its questions for the Chief of Staff again
         self.assertNotIn(f"questions:{event}", context)
         self.assertEqual(context["questions:other-step"], 1, "another step's count is its own")
+        # the limit that held this step does not hold the next one (a review after a fix on agy)
+        self.assertNotIn("hold_until", context)
 
     def test_a_step_must_declare_the_outcomes_its_adapter_reports(self):
         text = self.coordinator.config.source.read_text().replace('reported = "assess"\n', "", 1)

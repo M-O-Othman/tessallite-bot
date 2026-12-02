@@ -1,3 +1,13 @@
+## FIXED (2026-12-02): a Codex limit held the review after the fix was done on agy
+
+L77, L75, L86, L120, L87 and integration-work were fixed on agy and pushed between 1 Dec 18:33
+and 2 Dec 04:09, then waited for their review until 3 Dec 21:31. Codex had refused their fix
+earlier, which set `hold_until` on the run. `scenario_runs.complete` did not clear it, so the
+next step (the GPT review) inherited a hold that applied to a harness it does not use. Fix:
+a step that completes clears `hold_until`. Test escape: the hold tests covered the step that was
+refused, never the step after it. Guard: `test_loop.py::test_a_step_that_succeeds_has_all_its_attempts_and_questions_the_next_time`.
+Tier: T1.
+
 ## FIXED (2026-12-01): The loop stood still while the ChatGPT account was at its usage limit
 
 From 28 Nov 03:12 the fixers and the Chief of Staff, all Codex only, were refused until 3 Dec
