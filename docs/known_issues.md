@@ -24,6 +24,9 @@ saw outside their lane, records left open on merged lanes, older records. The qu
 planned lanes. Fix: the coordinating session builds lanes of related records (owner, 2 Dec 2026:
 "chief does not make the lanes, you do") and queues them with `change_requests.queue(...,
 front=True)`, ahead of the waiting lanes. Guard: `tests/test_work_order.py` (front item).
+An automatic intake (cda9910) ran once at 18:35 after the restart, before it was switched off,
+and queued 74 folder-chunk fixes; they were cancelled unstarted and replaced by lanes X01-X42
+(record on Elkabeer: `/root/.local/share/tessallite-bot/lanes/dropped-issue-lanes-20261202.json`).
 
 ## FIXED (2026-12-02): the loop's agents stopped seeing the governing documents and the owner's rules
 
