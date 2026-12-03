@@ -652,8 +652,9 @@ class LoopDriver:
     def _converging(self, task: dict[str, Any], outcome: str, counts: dict[str, int]) -> tuple[str, dict[str, Any]]:
         """The integration branch is trusted only once it has converged (owner, 28 Oct 2026): its
         review leaves no minor finding and every carried tracker record is closed.  Until then a
-        trust decision becomes the step's converging outcome (a fix round; merges wait), at most
-        max_integration_cycles times per run; then the run waits for the owner."""
+        trust decision becomes the step's converging outcome (a fix round; merges wait), with no cap
+        on the rounds (owner, 3 Dec 2026: no round cap; integration-work asked again after every
+        3 rounds although the owner had said "Continue fixing")."""
         cfg = loop_adapters.settings()
         scenario = self.coordinator.config.scenarios[task["scenario"]]
         policy = scenario.policy
@@ -665,13 +666,7 @@ class LoopDriver:
         carried = loop_adapters.carried_records(self.coordinator, task)
         if not minor and carried == []:
             return outcome, {}
-        still_open = minor + len(carried or [])
-        rounds = int((task.get("context") or {}).get("integration_fix_rounds", 0))
-        if rounds < int(cfg.get("max_integration_cycles", 3)):
-            return variant, {"integration_fix_rounds": rounds + 1}
-        if "unclear" in (task.get("outcomes") or {}):
-            return "unclear", {"not_converged": {"rounds": rounds, "open": still_open}}
-        return variant, {"integration_fix_rounds": rounds + 1}
+        return variant, {}
 
     def _decide_by_policy(self, task: dict[str, Any], why: str) -> bool:
         """The Chief of Staff's model is unavailable: apply the routine's rules when they leave
@@ -692,13 +687,7 @@ class LoopDriver:
                     "decided_by": "policy"}
         outcome, extra = self._converging(task, outcome, counts)
         self._finish(task, outcome, evidence, {"decision": evidence, "hold_until": None, **extra}, literal=True)
-        self._after_decision(task, extra)
         return True
-
-    def _after_decision(self, task: dict[str, Any], extra: dict[str, Any]) -> None:
-        if extra.get("not_converged"):
-            merge_owner.ask_not_converged(self.coordinator, task, extra["not_converged"]["rounds"],
-                                          extra["not_converged"]["open"])
 
     def _retry_transient(self, task: dict[str, Any], reason: str, evidence: dict[str, Any]) -> None:
         """A provider or machine error is not the step's fault: own budget, a pause, work carried on."""
@@ -817,7 +806,6 @@ class LoopDriver:
                 self._finish(task, outcome, evidence, {"decision": evidence, **carried, **patch, **extra}, literal=True)
                 if card:   # the Chief asks the owner (or the backstop does): the run waits for the choice
                     loop_questions.ask_decision(self.coordinator, task, card, evidence.get("report"))
-                self._after_decision(task, extra)
             else:
                 evidence = chief_merge.attend(self.coordinator, task)
                 if evidence.get("owner_decision"):

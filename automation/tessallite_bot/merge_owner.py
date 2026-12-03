@@ -11,8 +11,6 @@
   the constitution, the rules of engagement, the agent instructions, recorded decisions, plans):
   nothing merges until the owner allows the change, has a fixer undo it, or sends the branch back
   for a change they describe (owner, 22 Nov 2026).
-* The integration branch that has not converged in ``max_integration_cycles`` fix rounds: the
-  owner trusts it as it is, or gives it another round.
 
 Texts: data/loop_prompts.toml [merge_owner].
 """
@@ -25,8 +23,7 @@ from . import conversation, events, loop_adapters, loop_questions, qa_ledger, sc
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["accept", "allow_owner_documents", "ask_files", "undo_owner_documents", "choose", "choose_all", "reconcile", "request_change", "change_pending", "waiting", "ask_not_converged",
-           "another_round", "trust_as_is"]
+__all__ = ["accept", "allow_owner_documents", "ask_files", "undo_owner_documents", "choose", "choose_all", "reconcile", "request_change", "change_pending", "waiting"]
 
 CHANGE_OUTCOME = "change_requested"
 
@@ -294,37 +291,3 @@ def waiting(coordinator: "Coordinator", project: str | None) -> list[dict[str, A
                       "notes": {f: notes[f] for f in question["files"] if f in notes and f not in decided},
                       "reason": question.get("reason", "")})
     return found
-
-
-def ask_not_converged(coordinator: "Coordinator", task: dict[str, Any], rounds: int, still_open: int) -> None:
-    """The integration branch did not converge: the owner trusts it as it is or gives another round."""
-    texts = _texts()
-    _decide(coordinator, task["project"], task["branch"], texts["not_converged"].strip().format(
-        branch=task["branch"], rounds=rounds, open=still_open),
-        [
-            {"id": "round", "label": texts["another_round"], "action": {"type": "integration_round",
-                                                                        "run_id": task["run_id"]}},
-            {"id": "trust", "label": texts["trust_as_is"], "action": {"type": "integration_trust_as_is",
-                                                                      "run_id": task["run_id"]}},
-        ], {"branch": task["branch"], "run_id": task["run_id"]})
-
-
-def another_round(coordinator: "Coordinator", run_id: int) -> dict[str, Any]:
-    """Another fix round for a paused, not converged integration branch."""
-    run = scenario_runs.get(coordinator, run_id)
-    outcome = loop_adapters.settings().get("converging_outcome", "converging")
-    step = next((s for s in run["snapshot"]["steps"] if s["event"] == run["event"]), None)
-    target = (step or {}).get("outcomes", {}).get(outcome)
-    if run["state"] != "PAUSED" or not target or target.startswith("$"):
-        raise ValueError(f"{run['subject']} is not waiting for another fix round")
-    return scenario_runs.requeue(coordinator, run_id, {"integration_fix_rounds": 0}, event=target, outcome=outcome)
-
-
-def trust_as_is(coordinator: "Coordinator", run_id: int, tip: str) -> dict[str, Any]:
-    """The owner trusts the paused integration branch at ``tip``; its run ends."""
-    run = scenario_runs.get(coordinator, run_id)
-    if run["state"] != "PAUSED":
-        raise ValueError(f"{run['subject']} is not waiting for a decision")
-    scenario_runs.set_trust(coordinator, run["scenario"], run["project"], run["subject"], trusted=True, sha=tip,
-                            reason="the owner trusted it as it is after the fix rounds")
-    return scenario_runs.finish_paused(coordinator, run_id, "trusted by the owner as it is")

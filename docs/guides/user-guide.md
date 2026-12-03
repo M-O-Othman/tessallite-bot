@@ -599,8 +599,8 @@ MEDIUM and LOW records, and the integration branch's own earlier and new records
 integration branch is trusted, and merges continue, only when its review has no CRITICAL, HIGH,
 MEDIUM or LOW finding and every carried record is closed. Until then the trust decision becomes
 `converging` (a fix round, `fix_integration` in the Tessallite loops) and merges wait. A tracker
-that cannot be reached counts as not converged. After `max_integration_cycles` (3) rounds
-without converging, the run waits for you: **Trust it as it is**, or **Another fix round**.
+that cannot be reached counts as not converged. The fix rounds have no cap: the loop does not
+stop to ask whether to trust the branch as it is.
 
 The Chief of Staff and the review service remain tools, not fixer Bots. Their recorded
 activities appear in the live work panel; fixer Bots retain their personalities and avatars

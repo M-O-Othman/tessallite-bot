@@ -132,10 +132,9 @@ policy_decides_when_chief_unavailable = true
 # has no blocking finding and no minor one, and every carried tracker record is closed (the
 # merged branches' open MEDIUM and LOW records and the integration branch's own open records).
 # Until then a trust decision becomes the step's converging_outcome (a fix round, merges wait).
-# After max_integration_cycles such rounds the run waits for the owner, who trusts it as it is or
-# gives it another round.  A tracker that cannot be reached counts as not converged.
+# The rounds have no cap (owner, 3 Dec 2026).  A tracker that cannot be reached counts as not
+# converged.
 converging_outcome = "converging"
-max_integration_cycles = 3
 # An owner question on the integration branch parks its findings instead of holding every merge
 # (owner, 21 Nov 2026, Q11): the run ends, the branch is trusted at its tip with the records
 # carried, converged branches keep merging, and the owner's answer starts the fix.  Texts: [parked].
@@ -1160,7 +1159,6 @@ limits = [
   {key = "max_attempts", label = "Attempts at a step before it stops", unit = ""},
   {key = "case_file.backstop_reviews", label = "Reviews in a row with the same CRITICAL or HIGH finding before you are asked", unit = ""},
   {key = "max_fixer_questions", label = "Fixer questions at one step before you are asked", unit = ""},
-  {key = "max_integration_cycles", label = "Fix rounds of the integration branch before you are asked", unit = ""},
   {key = "merge_repair_rounds", label = "Repair rounds for a merge that fails its tests", unit = ""},
   {key = "retry_after_seconds", label = "Pause before a failed step is tried again", unit = "s"},
   {key = "transient_retry_after_seconds", label = "Pause after a provider error", unit = "s"},
@@ -1265,14 +1263,6 @@ recorded = "Noted for `{file}`. {left}"
 left_some = "{count} more file(s) of **{branch}** still need your decision."
 left_none = "Every file of **{branch}** is decided; I am merging it now."
 change_sent = "**{branch}** goes back to a fixer with your change; after it, only the change is reviewed, then I merge it."
-# the integration branch did not converge in max_integration_cycles rounds: {branch} {rounds} {open}
-not_converged = """
-**{branch}** has not converged after {rounds} fix rounds: {open} finding(s) or tracker record(s)
-are still open, so nothing more merges into it.  Trust it as it is, or give it another round?
-"""
-trust_as_is = "Trust it as it is"
-another_round = "Another fix round"
-
 # The owner's decision card for a question (a fixer's, a merge's): {branch} {question} {what}
 # {so_what} {users} {options} {recommended}.  Owner, 30 Oct: a plain stand-alone question with
 # the so-what and the user impact; the Bot's own words stay in the branch's history.

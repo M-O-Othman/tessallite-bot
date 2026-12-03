@@ -514,8 +514,8 @@ class TestIntegrationConverges(LoopCase):
         minor = {**none, "MEDIUM": 2}
         record = [{"issue_id": "Bug-1", "severity": "LOW", "title": "t", "refs": "a.py", "branch": "task-a"}]
         self.assertEqual(self.converging(none, []), ("trusted", {}))
-        self.assertEqual(self.converging(minor, []), ("converging", {"integration_fix_rounds": 1}))
-        self.assertEqual(self.converging(none, record), ("converging", {"integration_fix_rounds": 1}),
+        self.assertEqual(self.converging(minor, []), ("converging", {}))
+        self.assertEqual(self.converging(none, record), ("converging", {}),
                          "a merged branch's open LOW record keeps it untrusted")
         self.assertEqual(self.converging(none, None)[0], "converging", "an unreachable tracker is not converged")
         outcome, extra = self.converging(minor, [])
@@ -524,26 +524,13 @@ class TestIntegrationConverges(LoopCase):
         self.assertFalse(scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")["trusted"],
                          "merges wait until it has converged")
 
-    def test_after_the_cycles_the_owner_trusts_it_as_it_is_or_gives_another_round(self):
-        from tessallite_bot import loop_adapters
-        cycles = int(loop_adapters.settings()["max_integration_cycles"])
-        self.task["context"]["integration_fix_rounds"] = cycles
+    def test_the_fix_rounds_have_no_cap_and_never_ask_the_owner(self):
+        # owner, 3 Dec 2026: no round cap; integration-work asked "trust it or another round?"
+        # after every 3 rounds although the owner had said "Continue fixing"
         minor = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 1, "LOW": 0}
+        for _ in range(10):
+            self.assertEqual(self.converging(minor, []), ("converging", {}))
         outcome, extra = self.converging(minor, [])
-        self.assertEqual(outcome, "unclear")
         self.driver._finish(self.task, outcome, {"reason": "not converged"}, extra, literal=True)
-        self.driver._after_decision(self.task, extra)
-        card = [e for e in test_loop.conversation_entries(self.coordinator) if e["kind"] == "decision"][-1]
-        self.assertEqual([o["action"]["type"] for o in card["decision"]["options"]],
-                         ["integration_round", "integration_trust_as_is"])
-        queued = merge_owner.another_round(self.coordinator, self.run["id"])
-        self.assertEqual((queued["state"], queued["event"]), ("QUEUED", "integration_fix"))
-        self.assertEqual(queued["context"]["integration_fix_rounds"], 0)
-        with self.coordinator._lock:
-            self.coordinator.db.execute("UPDATE scenario_runs SET state = 'PAUSED', event = 'integration_assess' "
-                                        "WHERE id = ?", (self.run["id"],))
-            self.coordinator.db.commit()
-        done = merge_owner.trust_as_is(self.coordinator, self.run["id"], "d" * 40)
-        self.assertEqual(done["state"], "DONE")
-        trust = scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")
-        self.assertEqual((trust["trusted"], trust["sha"]), (True, "d" * 40))
+        self.assertEqual(scenario_runs.get(self.coordinator, self.run["id"])["event"], "integration_fix")
+        self.assertFalse([e for e in test_loop.conversation_entries(self.coordinator) if e["kind"] == "decision"])

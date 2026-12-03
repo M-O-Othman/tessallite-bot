@@ -1,3 +1,17 @@
+## FIXED (2026-12-03): the owner was asked the same questions again
+
+- integration-work asked "has not converged after 3 fix rounds: trust it as it is, or another
+  round?" (#181) after every 3 rounds, although the owner had answered "Continue fixing" (#177).
+  The owner chose no cap (3 Dec 2026). The cap, its card and its two actions are removed
+  (`loop_driver._converging`). This departs from Q4 option A of 28 Oct in
+  `docs/decisions/questions/questions_merge-flow.md` ("after `max_integration_cycles` rounds the
+  owner is asked"), at the owner's instruction; that file is the owner's to update. Guard:
+  `tests/test_merge_batch.py::test_the_fix_rounds_have_no_cap_and_never_ask_the_owner`.
+- The Redshift check was asked again (#178, #179) after the owner had answered. The card key
+  became branch plus source on 2 Dec; the decision is project level, so it is now project plus
+  source (`deferred_checks.raise_cards`). The check itself cannot run: the runner that tried it
+  on 2 Dec at 21:18 has no cloud access to Redshift. Guard: `tests/test_deferred_checks.py`.
+
 ## FIXED (2026-12-02): a harness that worked again stayed limited, so no queued lane could start
 
 Codex jobs succeeded from 17:34, but the Codex limit records still said "until 3 Dec 21:31" and

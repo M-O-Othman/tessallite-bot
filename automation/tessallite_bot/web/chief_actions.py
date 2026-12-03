@@ -691,18 +691,6 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
     elif kind == "branch_change":
         say(coordinator, project, "chief",
             merge_owner.request_change(coordinator, int(action["run_id"]), str(action["change"])))
-    elif kind == "integration_round":
-        run = merge_owner.another_round(coordinator, int(action["run_id"]))
-        say(coordinator, project, "chief", f"**{run['subject']}** gets another fix round; merges still wait.")
-    elif kind == "integration_trust_as_is":
-        run = scenario_runs.get(coordinator, int(action["run_id"]))
-        repo = loop_git.local_checkout(coordinator.config, run["project"])
-        loop_git.fetch(repo)
-        tip = loop_git.remote_sha(repo, run["subject"])
-        if tip is None:
-            raise ValueError(f"{run['subject']} is not on the remote")
-        merge_owner.trust_as_is(coordinator, run["id"], tip)
-        say(coordinator, project, "chief", f"**{run['subject']}** is trusted as it is; merges continue.")
     elif kind == "retry_held":
         released = scenario_runs.clear_holds(coordinator, project, action.get("branch") or None)
         # the limit has ended for every harness, so queued lane changes stopped by it start too

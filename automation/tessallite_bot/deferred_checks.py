@@ -6,10 +6,12 @@ card for the owner: the card shows in the conversation, on the bell and under Ne
 check runs only when the owner presses **Run it** (the Chief of Staff then plans it).  Other
 deferred checks stay on the line and in the issue record, as before.
 
-One card per branch and source: the owner's answer covers the source's check on that branch,
-however a later fixer words it (2 Dec 2026: after the owner kept the Redshift check deferred
-(#172), integration-work's fixers carried it as "... under #172" and "owner-deferred ...", and
-each wording raised a new card, #175 and #176).
+One card per project and source: the owner's answer covers that source's checks in the project,
+on every branch, however a fixer words them (owner, 2 Dec 2026: "recorded decisions are project
+level (loop level) not branch level"; after the owner kept the Redshift check deferred (#172),
+integration-work's fixers reworded it and each wording raised a new card, #175, #176, #178, #179).
+A check the owner said to run but no runner can reach stays on the DEFERRED-CHECKS line; it is
+not asked again.
 """
 
 from __future__ import annotations
@@ -55,7 +57,7 @@ def raise_cards(coordinator: "Coordinator", project: str | None, branch: str, me
         seen = set(json.loads(conversation.state_get(coordinator.db, SEEN_KEY) or "[]"))
         for check in checks:
             source = next(w for w in words if w in check.lower())
-            key = hashlib.sha1(f"{project}|{branch}|source:{source}".encode()).hexdigest()[:16]
+            key = hashlib.sha1(f"{project}|source:{source}".encode()).hexdigest()[:16]
             if key in seen:
                 continue
             seen.add(key)
