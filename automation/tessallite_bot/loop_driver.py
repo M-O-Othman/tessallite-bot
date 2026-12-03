@@ -39,7 +39,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from . import (batch_branch, change_requests, chief_merge, conversation, events, fleet, harness_limits, issue_hub, loop_adapters, loop_git,
+from . import (batch_branch, change_requests, chief_merge, conversation, events, fleet, harness_limits, issue_hub, loop_adapters, loop_git, loop_yield,
                loop_parking,
                loop_questions, merge_owner, qa_ledger, roles, routines, scenario_runs, service_state, task_ledger, team_names)
 from .models import ConfigError
@@ -420,7 +420,10 @@ class LoopDriver:
         def accept(candidate: dict[str, Any]) -> bool:
             if self._cooldown.get(candidate["run_id"], 0) > time.monotonic():
                 return False
-            held = (scenario_runs.get(self.coordinator, candidate["run_id"])["context"] or {}).get("hold_until")
+            context = scenario_runs.get(self.coordinator, candidate["run_id"])["context"] or {}
+            if loop_yield.behind(context):
+                return False   # set aside behind the queue until its queue item's turn
+            held = context.get("hold_until")
             if held and datetime.fromisoformat(held) > datetime.now(timezone.utc) and not self._hold_bypassed(
                     adapter, candidate):
                 return False   # a provider limit that ends at a known time, and no other harness is free

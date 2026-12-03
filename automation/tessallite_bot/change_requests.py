@@ -26,8 +26,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from . import (conversation, deferred_checks, fleet, harness_limits, loop_adapters, loop_enrol, loop_git, queue_review, roles,
-               routines, scenario_runs, task_ledger)
+from . import (conversation, deferred_checks, fleet, harness_limits, loop_adapters, loop_enrol, loop_git, loop_yield,
+               queue_review, roles, routines, scenario_runs, task_ledger)
 from .models import ConfigError
 
 if TYPE_CHECKING:
@@ -461,6 +461,14 @@ def _cap(coordinator: "Coordinator", scenario: Any, project: str) -> int:
     return scenario.max_fixers or max(len(_fixers(coordinator, project)), 1)
 
 
+def _room(coordinator: "Coordinator", scenario: Any, project: str, converged: set[str], making: set[str]) -> int:
+    """Places free under the cap.  A converged lane waits only for its merge (or the owner's answer
+    there) and a lane set aside waits behind the queue: neither takes a fixer, so neither holds a place."""
+    open_runs = (scenario_runs.active_subjects(coordinator, scenario.name, project) - {scenario.integration_branch}
+                 - converged - loop_yield.set_aside_subjects(coordinator, scenario.name, project))
+    return _cap(coordinator, scenario, project) - len(open_runs | making)
+
+
 def _run_state(coordinator: "Coordinator", scenario: str, project: str, branch: str) -> str | None:
     with coordinator._lock:
         row = coordinator.db.execute(
@@ -505,11 +513,17 @@ def advance(coordinator: "Coordinator") -> int:
         gate = _gate(coordinator, lanes, name)
         converged = scenario_runs.converged_subjects(coordinator, name, project)
         held = {t["context"]["queue"]["track"] for t in lanes if _holds_track(coordinator, t, name, converged)}
-        # a converged lane waits only for its merge: it takes no fixer, so no place under the cap
-        open_runs = scenario_runs.active_subjects(coordinator, name, project) - {scenario.integration_branch} - converged
         making = {t["branch"] for t in tasks if t["project"] == project and t["state"] in {"RUNNING", "ASSIGNED"}
                   and t["context"].get("kind") != queue_review.REVIEW}
-        room = _cap(coordinator, scenario, project) - len(open_runs | making)
+        room = _room(coordinator, scenario, project, converged, making)
+        if room <= 0 and any(_stage(t) <= gate and t["context"].get("kind") not in {queue_review.REVIEW, loop_yield.KIND}
+                             for t in waiting):
+            # no place is free and a lane waits: a lane going round fix and review gives up its
+            # place and goes to the end of its queue group (owner, 3 Dec 2026)
+            if loop_yield.set_aside(coordinator, scenario, project, lanes, _stage):
+                waiting = sorted((t for t in lanes if t["state"] == "QUEUED"),
+                                 key=lambda t: (_stage(t), t["context"]["queue"]["order"]))
+                room = _room(coordinator, scenario, project, converged, making)
         for task in waiting:
             track = task["context"]["queue"]["track"]
             if _stage(task) > gate:
@@ -521,6 +535,11 @@ def advance(coordinator: "Coordinator") -> int:
                 continue
             if room <= 0 or not _free_fixers(coordinator, _fixers(coordinator, project)):
                 break
+            if task["context"].get("kind") == loop_yield.KIND:   # its lane holds its own track
+                if loop_yield.release(coordinator, task):
+                    room -= 1
+                    started += 1
+                continue
             if track in held:
                 continue
             held.add(track)

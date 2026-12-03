@@ -116,6 +116,9 @@ def _status(task: dict[str, Any] | None, run: dict[str, Any] | None, stages: dic
         queue = task["context"].get("queue") or {}
         track = queue.get("track")
         line = f"queued, #{position} in track {track}" if track and position else "queued"
+        if queue.get("marker"):   # a looping lane sent to the back of its queue group (loop_yield)
+            line = (f"{queue['marker']}: back in the queue after {task['context'].get('rounds', '?')} fix rounds; "
+                    "goes on from its fix step on its turn")
         return "planned", line + (f", stage {queue['stage']}" if queue.get("stage") else "")
     if task and task["state"] in ("RUNNING", "ASSIGNED"):
         return "active", "full review of the whole branch" if review else f"{bot or 'a Bot'} is making the change"

@@ -284,8 +284,14 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
         waiting = bool(plan and plan.jobs and all(j.state == "QUEUED" for j in plan.jobs))
         maker = making.get((run["project"], run["subject"])) if state in {"BLOCKED", "PAUSED"} else None
         values["maker"] = maker or words["bot_fallback"]
+        behind = context.get("behind_queue") if state == "QUEUED" else None
+        if behind:
+            values["marker"] = behind.get("marker", "")
+            values["rounds"] = behind.get("rounds", "?")
         if maker:
             template = lines["CHANGING"]
+        elif behind:
+            template = lines["behind_queue"]
         elif state == "QUEUED" and not switched_on[run["scenario"]]:
             template = lines["paused_routine"]
         elif waiting:

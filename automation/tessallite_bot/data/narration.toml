@@ -115,3 +115,5 @@ text = "Loop off: {routines} switched off; running steps finish and nothing new 
 "DONE:chief_merge" = "Completed and merged into {integration}"
 "DONE" = "Completed"
 "paused_routine" = "Waiting: the {routine} is paused"
+# a looping lane sent to the end of its queue group (loop_yield); {marker}, {rounds}
+"behind_queue" = "Marked {marker}: back in the queue after {rounds} fix rounds; goes on from its fix step on its turn"

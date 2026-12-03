@@ -702,13 +702,15 @@ def merge_events(coordinator: "Coordinator", scenario: str) -> list[str]:
 
 
 def converged_subjects(coordinator: "Coordinator", scenario: str, project: str) -> set[str]:
-    """Branches whose run is queued for, or in, its merge step: their fixing is over."""
+    """Branches whose run is queued for, in, or waiting for the owner at its merge step: their
+    fixing is over (3 Dec 2026: X13 and X22 waited for the owner's answer at the merge and held two
+    of the four places under the fixer cap, so the lanes queued first did not start)."""
     events = merge_events(coordinator, scenario)
     if not events:
         return set()
     with coordinator._lock:
         return {row["subject"] for row in coordinator.db.execute(
-            f"SELECT subject FROM scenario_runs WHERE scenario = ? AND project = ? AND state IN ('QUEUED','RUNNING') "
+            f"SELECT subject FROM scenario_runs WHERE scenario = ? AND project = ? AND state IN ('QUEUED','RUNNING','PAUSED') "
             f"AND event IN ({','.join('?' * len(events))})", (scenario, project, *events))}
 
 

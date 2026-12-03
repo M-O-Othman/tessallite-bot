@@ -606,6 +606,13 @@ deployment) or the owner can verify is a deferred check: the fixer tags it `defe
 (`deferred_check_tag`), it stays open in the tracker and on the DEFERRED-CHECKS line, and it does
 not hold the integration branch.
 
+Looping lanes: when every place under the fixer cap is taken and a queued lane waits, a lane that
+has gone round fix and review `yield_after_fix_rounds` times (5) without converging gives up its
+place. It goes to the end of its queue group (the CRITICAL/HIGH lanes queued at the front, or the
+end of its stage), marked `looping` on the board, and keeps its branch and findings. When its turn
+comes it goes on from its fix step. This is not a round cap, and the integration branch never
+yields. A lane waiting for your answer at its merge holds no place either.
+
 Reviews: the reviewer cannot reach the issue tracker, so it reviews against the goal's root
 cause, issue list and acceptance; the Chief of Staff checks the records. A review that answers
 BLOCKED is unreadable, whatever counts follow it, and is tried again. Agents that may write to a

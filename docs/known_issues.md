@@ -1,3 +1,22 @@
+## FIXED (2026-12-03): lanes going round fix and review held every place, and the lanes queued first never started
+
+From 12:16 to 22:25 on 3 Dec, X08, X19, X01 and X02 each ran 9 to 10 rounds of fix and review
+without converging; each review found defects in code the previous fix had added. They held all
+four places under the fixer cap (`change_requests._cap`), so D01 and D02, queued at the front at
+11:44 and 13:08, never started. Two more places were held by X13 and X22, which waited for the
+owner's answer at their merge: `scenario_runs.converged_subjects` counted only QUEUED and RUNNING
+runs at a merge step, so a PAUSED one still took a place. The owner chose to send looping lanes
+to the end of the CRITICAL/HIGH queue, with a marker (3 Dec 2026). `loop_yield.set_aside` runs
+when no place is free and a queued lane waits: a lane run waiting at a fix step after
+`yield_after_fix_rounds` fix rounds (`data/loop_prompts.toml`) gets the `behind_queue` mark (no
+claim takes it, it holds no place) and a queue item marked `yield_marker` (`looping`) at the end
+of its queue group; on that item's turn `loop_yield.release` removes the mark and the run goes on
+from its fix step, its rounds counted again from then. The integration branch never yields.
+`converged_subjects` now counts a run waiting for the owner at its merge as converged.
+Test escape: no test covered lanes that never converge filling the cap. Guards:
+`tests/test_work_order.py::test_a_looping_lane_goes_to_the_end_of_its_queue_group_marked_and_comes_back_on_its_turn`,
+`tests/test_work_order.py::test_a_lane_waiting_for_the_owner_at_its_merge_holds_no_place_under_the_cap`.
+
 ## FIXED (2026-12-03): integration-work went round without end on records no fixer can close
 
 From 00:16 to 11:30 on 3 Dec, integration-work ran 49 rounds of fix, review and "converging":

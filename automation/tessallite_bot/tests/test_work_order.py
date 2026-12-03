@@ -363,6 +363,70 @@ class TestChangeRequest(LoopCase):
             self.assertEqual(task_of("lane/a1")["state"], "RUNNING")
         self.assertEqual([j["branch"] for j in sent], ["lane/a1", "lane/a1", "lane/a1"])
 
+    def test_a_looping_lane_goes_to_the_end_of_its_queue_group_marked_and_comes_back_on_its_turn(self):
+        """Owner, 3 Dec 2026: X08, X19, X01 and X02 went round fix and review for ten hours and
+        held every place under the cap, so the lanes queued first never started; looping lanes go
+        to the end of the CRITICAL/HIGH queue, with a marker."""
+        from tessallite_bot import loop_yield
+
+        db, started = self.coordinator.db, []
+
+        def start(coordinator, project, change, *, branch=None, routine=None, task_id=None):
+            started.append(branch)
+            task_ledger.change(db, task_id, state="RUNNING", actor="test")
+            return {"bot": "Bot", "branch": branch, "source": "loop-integration"}
+
+        def task_of(branch):
+            return [t for t in change_requests._change_tasks(self.coordinator, "default") if t["branch"] == branch][-1]
+
+        change_requests.queue(self.coordinator, "default", [
+            {"branch": "lane/m1", "change": "Medium lane", "track": "M"}], routine="loop")
+        change_requests.queue(self.coordinator, "default", [
+            {"branch": f"lane/x{n}", "change": f"High lane {n}", "track": f"X{n}", "front": True} for n in (1, 2, 3)
+        ], routine="loop")
+        # lane/x1 was made and goes round fix and review; lane/x2 is being made: both places are taken
+        task_ledger.change(db, task_of("lane/x1")["id"], state="COMPLETED", outcome="pushed", completion="Pushed", evidence={"plan": "P"}, actor="test")
+        task_ledger.change(db, task_of("lane/x2")["id"], state="RUNNING", actor="test")
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "lane/x1", sha="a" * 40)
+        db.execute("UPDATE scenario_runs SET event = 'fix' WHERE id = ?", (run["id"],))
+        for n in range(5):
+            db.execute("INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+                       "VALUES (?, ?, 'assess', 'chief', 'needs_fix', 'fix', '{}')", (run["id"], f"2026-12-03T1{n}:00"))
+        db.commit()
+
+        with mock.patch.object(change_requests, "start", start):
+            self.assertEqual(change_requests.advance(self.coordinator), 1)
+            self.assertEqual(started, ["lane/x3"])   # lane/x1 gave up its place
+            context = scenario_runs.get(self.coordinator, run["id"])["context"]
+            self.assertEqual((context["behind_queue"]["rounds"], context["behind_queue"]["marker"]), (5, "looping"))
+            self.assertFalse(LoopDriver(self.coordinator)._acceptor("fixer_bot")(
+                {"run_id": run["id"], "project": "default", "scenario": "loop", "branch": "lane/x1", "event": "fix"}))
+            item = task_of("lane/x1")
+            orders = {b: task_of(b)["context"]["queue"]["order"] for b in ("lane/x3", "lane/m1")}
+            self.assertEqual((item["state"], item["context"]["queue"]["marker"]), ("QUEUED", "looping"))
+            self.assertTrue(orders["lane/x3"] < item["context"]["queue"]["order"] < orders["lane/m1"])
+
+            # the high lanes finish their making: lane/x1's turn comes before the medium lane
+            for branch in ("lane/x2", "lane/x3"):
+                task_ledger.change(db, task_of(branch)["id"], state="COMPLETED", outcome="pushed", completion="Pushed", evidence={"plan": "P"}, actor="test")
+            db.commit()
+            self.assertEqual(change_requests.advance(self.coordinator), 2)
+            self.assertEqual(started, ["lane/x3", "lane/m1"])
+            context = scenario_runs.get(self.coordinator, run["id"])["context"]
+            self.assertNotIn("behind_queue", context)
+            self.assertEqual((task_of("lane/x1")["state"], task_of("lane/x1")["outcome"]), ("COMPLETED", "resumed"))
+            # its rounds count again from its return: it is not set aside at once
+            lanes = [t for t in change_requests._change_tasks(self.coordinator, "default")]
+            self.assertEqual(loop_yield.set_aside(self.coordinator, self.coordinator.config.scenarios["loop"],
+                                                  "default", lanes, change_requests._stage), [])
+
+    def test_a_lane_waiting_for_the_owner_at_its_merge_holds_no_place_under_the_cap(self):
+        # 3 Dec 2026: X13 and X22 waited for the owner's answer at the merge and held two places
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "lane/waits", sha="b" * 40)
+        self.coordinator.db.execute("UPDATE scenario_runs SET event = 'merge', state = 'PAUSED' WHERE id = ?", (run["id"],))
+        self.coordinator.db.commit()
+        self.assertIn("lane/waits", scenario_runs.converged_subjects(self.coordinator, "loop", "default"))
+
     def test_a_front_item_starts_before_every_waiting_item_in_the_open_stage(self):
         # lanes for open CRITICAL/HIGH records no lane owned go first (owner, 2 Dec 2026)
         change_requests.queue(self.coordinator, "default", [

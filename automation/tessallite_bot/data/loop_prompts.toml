@@ -123,6 +123,13 @@ priority_reset_after_cycles = 5
 # branch), the longest-waiting first, whatever its cycles: new branches are not held back for
 # ever by branches with more fix rounds.  0 turns it off.
 max_queue_wait_minutes = 90
+# A lane still going round fix and review after this many fix rounds (since it last came back)
+# gives up its place when no place under the fixer cap is free and a queued lane waits: it goes
+# to the end of its queue group (the front CRITICAL/HIGH lanes, or the end of its stage), marked
+# with yield_marker, and goes on from its fix step when its turn comes (owner, 3 Dec 2026).
+# Not a round cap: its findings and branch are kept.  0 turns it off.
+yield_after_fix_rounds = 5
+yield_marker = "looping"
 # When the Chief of Staff's model refuses for a provider reason (a usage limit), a decision whose
 # outcome the routine's rules fix on their own (blocking findings: the fix; none, and the step
 # approves: the approval) is taken by those rules and recorded as such; one that needs judgment
@@ -1197,6 +1204,7 @@ limits = [
   {key = "machine_fault_limit", label = "Jobs a machine fails to receive before it is set aside", unit = ""},
   {key = "machine_set_aside_seconds", label = "How long a failing machine is set aside", unit = "s"},
   {key = "max_queue_wait_minutes", label = "Longest wait in the queue before it is reported", unit = "min"},
+  {key = "yield_after_fix_rounds", label = "Fix rounds before a looping lane goes to the back of its queue group", unit = ""},
 ]
 
 # the reasons a step brings the owner in, listed beside the chart
