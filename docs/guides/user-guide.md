@@ -601,6 +601,16 @@ MEDIUM or LOW finding and every carried record is closed. Until then the trust d
 `converging` (a fix round, `fix_integration` in the Tessallite loops) and merges wait. A tracker
 that cannot be reached counts as not converged. The fix rounds have no cap: the loop does not
 stop to ask whether to trust the branch as it is.
+A record that only a test machine (the project's full gate, real Excel or Power BI, a Windows
+deployment) or the owner can verify is a deferred check: the fixer tags it `deferred-check`
+(`deferred_check_tag`), it stays open in the tracker and on the DEFERRED-CHECKS line, and it does
+not hold the integration branch.
+
+Reviews: the reviewer cannot reach the issue tracker, so it reviews against the goal's root
+cause, issue list and acceptance; the Chief of Staff checks the records. A review that answers
+BLOCKED is unreadable, whatever counts follow it, and is tried again. Agents that may write to a
+branch are told the repository's owner-document patterns (`owner_documents`) and never touch
+those files.
 
 The Chief of Staff and the review service remain tools, not fixer Bots. Their recorded
 activities appear in the live work panel; fixer Bots retain their personalities and avatars

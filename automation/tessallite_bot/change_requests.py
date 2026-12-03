@@ -136,8 +136,7 @@ def _instructions(coordinator: "Coordinator", project: str, prompt: str, name: s
                   change: str) -> tuple[str, str]:
     """(the free fixer Bot that takes the change, its instructions)."""
     bot = _bot(coordinator, project)
-    rules = coordinator.config.repository(project).instructions.strip() or \
-        "None beyond the repository's own instructions."
+    rules = loop_adapters.project_rules(coordinator.config, project, "None beyond the repository's own instructions.")
     text = loop_adapters._render(prompt, bot=coordinator.config.operators[bot].display_name, branch=name,
                                  repository=project, source=source, change=change, project_rules=rules,
                                  governing=loop_adapters.governing(coordinator.config))

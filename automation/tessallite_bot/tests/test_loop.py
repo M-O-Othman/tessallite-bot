@@ -172,6 +172,10 @@ class TestPolicyAndFindings(unittest.TestCase):
         self.assertIn("different commit", loop_adapters.read_verdict(good.replace("abc1234", "9999999"), sha)[1])
         # two verdict lines are ambiguous
         self.assertIsNone(loop_adapters.read_verdict(good + good, sha)[0])
+        # a BLOCKED answer is not a review, whatever counts follow it (3 Dec 2026)
+        counts, why = loop_adapters.read_verdict("BLOCKED - the Issue Hub records could not be opened.\n\n" + good, sha)
+        self.assertIsNone(counts)
+        self.assertIn("answered BLOCKED", why)
 
     def test_policy_overrides_decisions_that_break_the_owners_rules(self):
         high = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 0, "LOW": 0}
@@ -677,7 +681,7 @@ class TestGitFacts(LoopCase):
 
         task["context"].update(facts)
         repository = SimpleNamespace(base_branch="main", review_by="diff", review_repository="", remote_url="",
-                                     instructions="", issue_hub_project="")
+                                     instructions="", issue_hub_project="", owner_documents=())
         sent = []
         with mock.patch.object(type(self.config), "repository", lambda _self, name: repository), checkout, \
                 mock.patch.object(loop_adapters, "_start_plan",

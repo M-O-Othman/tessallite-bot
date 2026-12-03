@@ -92,7 +92,10 @@ def owner_route(task: dict[str, Any], answer: dict[str, Any], findings: list[dic
     from .loop_questions import owner_card_from   # loop_questions imports loop_adapters too
 
     kind = str(answer.get("outcome") or "")
-    if kind not in OWNER_KINDS or not pausing(task.get("outcomes") or {}):
+    pause = pausing(task.get("outcomes") or {})
+    # choosing the pausing outcome itself waits for the owner too, so it needs a card as well
+    # (3 Dec 2026: X19 waited on "unclear" with nothing for the owner to answer)
+    if not pause or (kind not in OWNER_KINDS and kind != pause):
         return None
     if ((task.get("context") or {}).get("owner_answer") or {}).get("report") == report:
         return None

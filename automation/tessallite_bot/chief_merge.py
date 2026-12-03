@@ -283,7 +283,7 @@ def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_gi
         target_sha=merge.start, conflicted=listed(merge.conflicted), overlap=listed(merge.overlap),
         decided=listed([f"{p} ({side})" for p, side in sorted(decided.items())]
                        + [f"{p} (resolved in an earlier attempt)" for p in kept]),
-        project_rules=config.repository(task["project"]).instructions.strip() or "None.",
+        project_rules=loop_adapters.project_rules(config, task["project"]),
         governing=loop_adapters.governing(config),
         governing_files=", ".join(config.worker.governing_files) or "the repository's governing files",
         deep_rule=loop_adapters._render("chief_merge_reconcile" if reconcile else "chief_merge_deep_owner",

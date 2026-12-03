@@ -313,8 +313,9 @@ def carried(coordinator: "Coordinator", project: str, *, integration: str, merge
             severities: tuple[str, ...]) -> list[dict[str, Any]] | None:
     """The open records the integration branch carries after a merge (owner, 28 Oct 2026): every
     open record of the integration branch, and the merged branches' open records of ``severities``
-    (their MEDIUM and LOW; nothing blocking reached the merge).  [] without a tracker; None when
-    the tracker cannot be read, so the integration branch is not taken as converged."""
+    (their MEDIUM and LOW; nothing blocking reached the merge), less the deferred checks (records
+    tagged ``deferred_check_tag``; owner, 3 Dec 2026).  [] without a tracker; None when the
+    tracker cannot be read, so the integration branch is not taken as converged."""
     if not coordinator.config.repository(project).issue_hub_project:
         return []
     try:
@@ -322,9 +323,11 @@ def carried(coordinator: "Coordinator", project: str, *, integration: str, merge
     except HubError:
         return None
     wanted = {s.upper() for s in severities}
+    deferred = str(_settings().get("deferred_check_tag") or "")
     found = [_record(item, integration) for item in items
-             if item.get("issue_id") and (item.get("branch") == integration or (
-                 item.get("branch") in merged and str(item.get("severity", "")).upper() in wanted))]
+             if item.get("issue_id") and deferred not in (item.get("tags") or []) and (
+                 item.get("branch") == integration or (
+                     item.get("branch") in merged and str(item.get("severity", "")).upper() in wanted))]
     order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
     return sorted(found, key=lambda r: (order.get(r["severity"], 4), r["issue_id"]))
 

@@ -161,6 +161,14 @@ class TestOwnerQuestion(ChiefCase):
         self.assertEqual(scenario_runs.get(self.coordinator, task["run_id"])["state"], "DONE")
 
 
+    def test_choosing_the_pause_itself_still_gives_the_owner_a_card(self):
+        latest = self.reviewed(counts={})
+        task = self.at_assess(latest, {})
+        outcome, evidence, _ = self.decide(task, {"outcome": "unclear", "reason": "the review stopped early"})
+        self.assertEqual(outcome, "unclear")
+        self.assertIn("the review stopped early", evidence["owner_card"]["what"])
+
+
 class TestBackstop(ChiefCase):
     def test_a_high_finding_after_two_fix_rounds_goes_to_the_owner_unless_the_fix_changes(self):
         self.reviewed(HIGH, counts={"HIGH": 1})

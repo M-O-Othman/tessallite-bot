@@ -203,6 +203,15 @@ class TestCarriedRecords(HubCase):
                 "context": {"hub_records": {}, "batch_branches": ["merged-branch"]}}
         note = loop_adapters._records_note(self.coordinator, task)
         self.assertIn(merged["F1"], note)
+        # a record only a test machine or the owner can verify is a deferred check: it no longer
+        # holds the integration branch (owner, 3 Dec 2026)
+        store = self.hub.with_suffix(".json")
+        rows = json.loads(store.read_text())
+        next(r for r in rows if r["issue_id"] == own["F1"])["tags"].append("deferred-check")
+        store.write_text(json.dumps(rows))
+        carried = issue_hub.carried(self.coordinator, "default", integration="loop-integration",
+                                    merged=["merged-branch"], severities=("MEDIUM", "LOW"))
+        self.assertEqual({r["issue_id"] for r in carried}, {merged["F1"]})
         self.hub.with_suffix(".down").write_text("")
         self.assertIsNone(issue_hub.carried(self.coordinator, "default", integration="loop-integration",
                                             merged=["merged-branch"], severities=("MEDIUM", "LOW")))

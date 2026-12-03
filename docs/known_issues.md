@@ -1,3 +1,53 @@
+## FIXED (2026-12-03): integration-work went round without end on records no fixer can close
+
+From 00:16 to 11:30 on 3 Dec, integration-work ran 49 rounds of fix, review and "converging":
+every review reported no findings and the Chief of Staff judged it trusted, but six carried
+records stayed open (Bug-15810, Bug-15181, Bug-15195, Bug-15618, Bug-15619, Bug-15711). Each
+one needs a full gate on cleo, native Excel or a Windows deployment, which a fixer cannot run.
+`loop_driver._converging` turns trust into a fix round while any carried record is open
+(`loop_adapters.carried_records`), so the rounds never end. They take about half of the
+reviewer's capacity and one fixer, and nothing merges further meanwhile. Whether records that
+only a machine or the owner can verify still block convergence was the owner's to decide; the
+owner chose to treat them as deferred checks (3 Dec 2026). Such a record carries the Hub tag
+`deferred_check_tag` (`deferred-check`, `data/loop_prompts.toml` [issue_hub]), stays open, and is
+no longer carried (`issue_hub.carried`); every fix prompt tells the fixer to tag such a record and
+name the check on its DEFERRED-CHECKS line (`fix_status_rule`). Guard:
+`tests/test_issue_hub.py::test_the_integration_branch_carries_its_own_records_and_the_merged_branches_minor_ones`.
+
+## FIXED (2026-12-03): reviews answered BLOCKED for want of Issue Hub records, and counted as clean
+
+Lane goals name Issue Hub records; the review prompt told the reviewer to open them, and web
+GPT cannot reach the Hub. Eleven reviews answered BLOCKED, seven with zero counts that were
+read as clean reviews (X09 and X21 went on to merge after the Chief checked the records
+itself). The review prompt now says the Hub is not reachable and the goal is the reviewer's
+account of the records (`data/loop_prompts.toml` review, review_repository). A BLOCKED answer is
+unreadable whatever counts follow it (`loop_adapters.read_verdict`). Guard:
+`tests/test_loop.py::test_a_report_counts_only_with_its_stated_totals_and_the_reviewed_commit`.
+
+## FIXED (2026-12-03): every lane stopped its merge to ask about its own plan file
+
+Fixers add `work/<lane>-plan.md` as the governing documents ask, and `work/*-plan.md` is an
+owner-document pattern, so the merges of X08, X09, X26 and X11 each asked the owner, who dropped
+the plan every time (#182-#185); each answer cost a fix round and a review. Every prompt that may
+write to a branch now names the owner-document patterns and tells the agent not to touch them
+(`loop_adapters.project_rules`, prompt `owner_documents_rule`). Guard:
+`tests/test_chief_merge.py::test_a_branch_that_changes_an_owner_document_waits_for_the_owner_and_merges_once_allowed`.
+
+## FIXED (2026-12-03): a lane waited for the owner with no question card
+
+X19's Chief of Staff chose the step's pausing outcome ("unclear") directly. Only ask_owner and
+stop raised a card, so the lane showed "Waiting for your decision" with nothing to answer.
+Choosing the pausing outcome now raises the fallback card too (`chief_outcomes.owner_route`).
+Guard: `tests/test_chief_case.py::test_choosing_the_pause_itself_still_gives_the_owner_a_card`.
+
+## FIXED (2026-12-03): three reviews came back as their own prompt (chatgpt-cli)
+
+X22's three review attempts returned the prompt text within a minute. When the answer's turn
+was not on the page yet, chatgpt-cli's fallback read the last conversation turn of any author,
+which was the prompt. The fallback now reads assistant turns only (`chatgpt-cli`
+`scripts/chatgpt.py` wait_for_response). Guard: NONE - needs the live ChatGPT page, and test
+prompts to the review account are not allowed.
+
 ## OPEN (2026-12-03): a queued change that stops for an owner decision raises no question card
 
 `change_requests` (the result of a queued change that was not pushed) posts the fixer's final

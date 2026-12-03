@@ -40,7 +40,7 @@ def ask_chief(coordinator: "Coordinator", task: dict[str, Any], bot_name: str, q
     prompt = loop_adapters._render(
         "fixer_question", bot=bot_name, branch=task["branch"], repository=task["project"],
         question=question, report=report, attempt=attempt,
-        project_rules=config.repository(task["project"]).instructions.strip() or "None.",
+        project_rules=loop_adapters.project_rules(config, task["project"]),
         earlier=loop_adapters.earlier_answers(coordinator, task["project"]),
         governing_files=loop_adapters.governing_files(config),
         governing=loop_adapters.governing(config),

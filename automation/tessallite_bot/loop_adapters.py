@@ -77,6 +77,16 @@ def governing_files(config: "Config") -> str:
     return ", ".join(config.worker.governing_files) or "the repository's governing files"
 
 
+def project_rules(config: "Config", project: str, none: str = "None.") -> str:
+    """The repository's own instructions for a prompt that may write to its branches, with the
+    owner's documents it must leave alone ({project_rules}); ``none`` when it has neither."""
+    repository = config.repository(project)
+    parts = [repository.instructions.strip()]
+    if repository.owner_documents:
+        parts.append(_render("owner_documents_rule", patterns=", ".join(repository.owner_documents)))
+    return "\n\n".join(part for part in parts if part) or none
+
+
 def governing(config: "Config") -> str:
     """The pointer to the governing documents every agent-facing loop prompt carries ({governing}):
     their names, never their text, so a change to them binds the next job (owner, 2 Dec 2026)."""
@@ -100,6 +110,10 @@ def severity_counts(report: str) -> dict[str, int]:
     return counts
 
 
+# The answer the review prompt asks for when the reviewer cannot open the commit: whatever counts
+# follow it, it is not a review (3 Dec 2026: seven BLOCKED answers carried zero counts).
+BLOCKED_ANSWER = re.compile(r"\A\W*BLOCKED\b")
+
 # The two closing lines count wherever they stand: ChatGPT's answer sometimes joins them to the
 # last finding, and a complete review must not be thrown away for that.  Each must appear once.
 VERDICT = re.compile(r"REVIEW_SEVERITIES:\s*CRITICAL=(\d+)\s+HIGH=(\d+)\s+MEDIUM=(\d+)\s+LOW=(\d+)\b")
@@ -109,10 +123,13 @@ REVIEWED = re.compile(r"REVIEW_SHA:\s*([0-9a-f]{7,40})\b", re.IGNORECASE)
 def read_verdict(report: str, head_sha: str | None) -> tuple[dict[str, int] | None, str]:
     """(counts, '') for a readable report about ``head_sha``; (None, why) otherwise.
 
-    A report counts only when it states its totals in one REVIEW_SEVERITIES line
-    and names the reviewed commit in one REVIEW_SHA line.  An unreadable report is
+    A report counts only when it is not a BLOCKED answer, states its totals in one
+    REVIEW_SEVERITIES line and names the reviewed commit in one REVIEW_SHA line.  An unreadable report is
     never treated as clean.
     """
+    if BLOCKED_ANSWER.match(report):
+        line = report.strip().splitlines()[0][:200]
+        return None, f"the reviewer answered BLOCKED: {line}"
     verdicts = VERDICT.findall(report)
     if len(verdicts) != 1:
         return None, "the report does not state REVIEW_SEVERITIES exactly once"
@@ -299,8 +316,7 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
     scenario = coordinator.config.scenarios[task["scenario"]]
     policy = scenario.policy
     blocking = "/".join(policy.blocking_severities) if policy and policy.blocking_severities else "reported"
-    rules = coordinator.config.repository(task["project"]).instructions.strip() or \
-        "None beyond the repository's own instructions."
+    rules = project_rules(coordinator.config, task["project"], "None beyond the repository's own instructions.")
     if task["context"].get("change_request"):
         # the owner's change on a new branch: no findings, only the change
         request = task["context"]["change_request"]
@@ -355,7 +371,8 @@ def _records_note(coordinator: "Coordinator", task: dict[str, Any]) -> str:
         return ""
     cfg = settings()["issue_hub"]
     records = task["context"].get("hub_records") or {}
-    status_rule = cfg["fix_status_rule"].strip().format(pending=cfg["pending_status"])
+    status_rule = cfg["fix_status_rule"].strip().format(pending=cfg["pending_status"],
+                                                        deferred_tag=cfg["deferred_check_tag"])
     if not records:
         note = cfg["fix_no_records"].strip().format(status_rule=status_rule)
     else:

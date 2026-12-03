@@ -144,6 +144,8 @@ class TestOwnerDocuments(AttendedMerge):
         self.answers = [self.merged()]
         allowed = self.attend(owner_documents=("b.txt",), context={"owner_documents_allowed": self.sha})
         self.assertEqual(self.remote("loop-integration"), allowed["merged_sha"])
+        # the Chief merging it is told which files are the owner's (3 Dec 2026, #182-#185)
+        self.assertIn("matching these path patterns (* also\nmatches /): b.txt", self.prompts[-1])
 
     def test_owner_documents_changed_only_on_the_integration_branch_do_not_count(self):
         self.integration_with("CLAUDE.md", "rules\n")

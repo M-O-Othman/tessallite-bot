@@ -163,6 +163,11 @@ tags = ["loop-review"]
 # the integration branch's when a review passes and the branch is trusted.  {branch} {evidence}
 pending_status = "FIXED-PENDING-VERIFICATION"
 closed_status = "CLOSED"
+# A record only a run on a test machine (the project's full gate, real Excel or Power BI on the
+# Windows test machine, a Windows deployment) or the owner can verify carries this tag: it stays
+# open as a deferred check and no longer holds the integration branch's convergence (owner, 3 Dec
+# 2026: integration-work went 49 rounds on six such records; "treat as deferred checks").
+deferred_check_tag = "deferred-check"
 closed_note = """
 **Verified by the review-and-fix loop**
 
@@ -230,6 +235,11 @@ open records that its task was opened for (the records its goal names, tagged wi
 branch) once your work or the branch's earlier work fixes them.  The loop closes these records
 when the branch merges and the merge gate passes: never set them CLOSED yourself.  Leave
 records that are not yet fixed, or that are outside this branch's work, open.
+A record that only a run you cannot make in this job can verify (the project's full gate, real
+Excel or Power BI on the Windows test machine, a Windows deployment), or only the owner can
+settle: leave it open, add the tag {deferred_tag} to it ("--add-tag {deferred_tag}"), and name
+the check on your DEFERRED-CHECKS line.  It is run as a deferred check and does not hold the
+integration branch.
 """
 # Other open records near the fix: this branch's, and other branches' in the folders its findings
 # touch (owner: fixers attend to issues in the proximity of their work, before or after a merge).
@@ -253,8 +263,9 @@ None of the findings has a tracker record yet; register them as the project's ru
 fix_carried = """
 Open tracker records carried to the integration branch (the merged branches' MEDIUM and LOW
 findings and the integration branch's earlier and new findings).  Fix every one, update each
-record with the fix and evidence, and close it when the evidence holds.  The integration branch
-is trusted, and merges continue, only when all of them are closed:
+record with the fix and evidence, and close it when the evidence holds (a record only a test
+machine or the owner can verify is tagged as a deferred check, as above).  The integration
+branch is trusted, and merges continue, only when all the others are closed:
 {records}
 """
 
@@ -312,6 +323,17 @@ this task is about and read it to the end: they change, so never rely on a remem
 your tool may load only the start of a long instruction file by itself.  Follow them throughout.
 Where this prompt and those documents differ, the documents win, except for an owner's answer
 given in this prompt.
+"""
+
+# The owner's documents, named in every prompt that may write to a branch (loop_adapters.
+# project_rules).  Fixers kept adding a lane plan under work/*-plan.md as the governing documents
+# ask, and four merges in a row (#182-#185, 3 Dec 2026) stopped to ask the owner, who dropped the
+# plan each time.  Placeholder: {patterns}
+owner_documents_rule = """
+The owner's documents in this repository are the files matching these path patterns (* also
+matches /): {patterns}.  Never create, change or delete such a file, even where a governing
+document asks you to keep a plan or a test record in one: the owner drops them from every lane
+(#182-#185).  Keep your plan, test commands and results in your final message and handout.
 """
 
 # The owner's decisions in the project's loop, in every prompt that works on any of its branches
@@ -493,8 +515,12 @@ What this branch is meant to do:
 {goal}
 >>>
 When the branch has the file {scope_path}, it records the owner's request and the Chief of
-Staff's instructions to its Bot; read it first.  When the goal names a plan entry, lane or issue
-record, open it: its acceptance criteria and listed issues are the task.
+Staff's instructions to its Bot; read it first.  When the goal names a plan entry or lane in
+the repository, open it: its acceptance criteria and listed issues are the task.  The issue
+tracker (Issue Hub) is not reachable from this review: the goal's root cause, issue list and
+acceptance are your account of those records, and the Chief of Staff checks the records
+themselves.  Review the change against them; never answer BLOCKED because a record cannot be
+opened.
 
 {governing}
 
@@ -575,8 +601,12 @@ What this branch is meant to do:
 {goal}
 >>>
 When the branch has the file {scope_path}, it records the owner's request and the Chief of
-Staff's instructions to its Bot; read it first.  When the goal names a plan entry, lane or issue
-record, open it: its acceptance criteria and listed issues are the task.
+Staff's instructions to its Bot; read it first.  When the goal names a plan entry or lane in
+the repository, open it: its acceptance criteria and listed issues are the task.  The issue
+tracker (Issue Hub) is not reachable from this review: the goal's root cause, issue list and
+acceptance are your account of those records, and the Chief of Staff checks the records
+themselves.  Review the change against them; never answer BLOCKED because a record cannot be
+opened.
 
 {governing}
 

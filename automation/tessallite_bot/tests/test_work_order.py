@@ -88,7 +88,7 @@ class TestChangeRequest(LoopCase):
         _git("checkout", "-B", "loop-integration", "main", cwd=repo)
         _git("push", "origin", "loop-integration", cwd=repo)
         real = self.coordinator.config.repository("default")
-        repository = SimpleNamespace(name=real.name, protected_branches=("main",), base_branch="main", instructions="")
+        repository = SimpleNamespace(name=real.name, protected_branches=("main",), base_branch="main", instructions="", owner_documents=())
         sent = []
         with mock.patch.object(type(self.coordinator.config), "repository", lambda _self, name: repository), \
                 mock.patch.object(loop_git, "local_checkout", lambda config, project: str(repo)), \
@@ -205,7 +205,7 @@ class TestChangeRequest(LoopCase):
         _git("checkout", "-B", "loop-integration", "main", cwd=repo)
         _git("push", "origin", "loop-integration", cwd=repo)
         real = self.coordinator.config.repository("default")
-        repository = SimpleNamespace(name=real.name, protected_branches=("main",), base_branch="main", instructions="")
+        repository = SimpleNamespace(name=real.name, protected_branches=("main",), base_branch="main", instructions="", owner_documents=())
         sent = []
         db = self.coordinator.db
 
@@ -291,7 +291,7 @@ class TestChangeRequest(LoopCase):
         _git("checkout", "-B", "loop-integration", "main", cwd=repo)
         _git("push", "origin", "loop-integration", cwd=repo)
         real = self.coordinator.config.repository("default")
-        repository = SimpleNamespace(name=real.name, protected_branches=("main",), base_branch="main", instructions="")
+        repository = SimpleNamespace(name=real.name, protected_branches=("main",), base_branch="main", instructions="", owner_documents=())
         db, config, sent, results = self.coordinator.db, self.coordinator.config, [], {}
 
         def start_plan(coordinator, project, text, job):
@@ -390,7 +390,7 @@ class TestChangeRequest(LoopCase):
         fork = _git("rev-parse", "main", cwd=repo)
         real = self.coordinator.config.repository("default")
         repository = SimpleNamespace(name=real.name, protected_branches=("main",), base_branch="main",
-                                     instructions="", review_by="diff", remote_url=None)
+                                     instructions="", review_by="diff", remote_url=None, owner_documents=())
         db, sent = self.coordinator.db, []
 
         def start_plan(coordinator, project, text, job):
