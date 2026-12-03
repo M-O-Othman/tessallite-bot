@@ -858,6 +858,17 @@ Review report:
 # the handout, not the context).  Placeholders: {handout}
 # Added to a fix prompt when the Chief of Staff's decision carries a note (owner, 21 Nov 2026).
 # Placeholders: {note}
+fix_yield_history = """
+This lane went round fix and review more than the maximum rounds without converging and was sent
+to the end of the queue. Its history follows: what worked, what was tried each round and what
+still fails. Do not repeat an approach that failed. Find the root cause the recurring findings
+share. When they come from machinery earlier rounds added rather than from the lane's issue, the
+repository's simplest-correct-solution rule applies: prefer the simpler alternative, and if only
+the owner can choose it, say so in your final message instead of adding more machinery.
+<<<
+{history}
+>>>
+"""
 fix_chief_note = """
 The Chief of Staff's note for this fix (which findings matter and why):
 <<<

@@ -49,6 +49,7 @@ EVENT_KINDS = (
     "tool_executed",
     "scenario_task_released",
     "scenario_paused",
+    "lane_yielded",
     "fixer_question",
     "fixer_answered",
     "owner_case_asked",

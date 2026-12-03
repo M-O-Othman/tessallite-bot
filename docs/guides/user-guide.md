@@ -611,7 +611,10 @@ has gone round fix and review `yield_after_fix_rounds` times (5) without converg
 place. It goes to the end of its queue group (the CRITICAL/HIGH lanes queued at the front, or the
 end of its stage), marked `looping` on the board, and keeps its branch and findings. When its turn
 comes it goes on from its fix step. This is not a round cap, and the integration branch never
-yields. A lane waiting for your answer at its merge holds no place either.
+yields. The chat raises an alert that the lane exceeded the maximum review rounds, with its
+history: what worked (findings closed), what was tried (the Chief's instruction and the fixer's
+push each round) and what still fails (open findings, most recurring first). The same history
+goes into the lane's next fix instructions, so the fixer does not repeat a failed approach. A lane waiting for your answer at its merge holds no place either.
 
 Reviews: the reviewer cannot reach the issue tracker, so it reviews against the goal's root
 cause, issue list and acceptance; the Chief of Staff checks the records. A review that answers

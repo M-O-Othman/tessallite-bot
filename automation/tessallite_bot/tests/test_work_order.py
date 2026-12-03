@@ -389,9 +389,22 @@ class TestChangeRequest(LoopCase):
         task_ledger.change(db, task_of("lane/x2")["id"], state="RUNNING", actor="test")
         run = scenario_runs.enqueue(self.coordinator, "loop", "default", "lane/x1", sha="a" * 40)
         db.execute("UPDATE scenario_runs SET event = 'fix' WHERE id = ?", (run["id"],))
-        for n in range(5):
+        reports = []
+        for n, body in enumerate(("- [CRITICAL] F1: a.py:1 - Hidden fields leak. More.\n"
+                                  "- [HIGH] F2: b.py:2 - Workers are not reaped. More.\n",
+                                  "- [HIGH] F2: b.py:2 - Workers are not reaped. More.\n")):
+            reports.append(self.tmp / f"review{n}.md")
+            reports[-1].write_text(body)
+
+        def history(utc, outcome, next_event, evidence):
             db.execute("INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
-                       "VALUES (?, ?, 'assess', 'chief', 'needs_fix', 'fix', '{}')", (run["id"], f"2026-12-03T1{n}:00"))
+                       "VALUES (?, ?, 'x', 'x', ?, ?, ?)", (run["id"], utc, outcome, next_event, json.dumps(evidence)))
+
+        history("2026-12-03T09:00", "reported", "assess", {"counts": {"CRITICAL": 1, "HIGH": 1}, "report": str(reports[0])})
+        for n in range(5):
+            history(f"2026-12-03T1{n}:00", "needs_fix", "fix", {"decision": "needs_fix", "note": f"Reap the workers, try {n}"})
+            history(f"2026-12-03T1{n}:30", "pushed", "queued", {"bot": "Hadeya", "pushed_sha": f"{n}" * 40})
+        history("2026-12-03T16:00", "reported", "assess", {"counts": {"HIGH": 1}, "report": str(reports[1])})
         db.commit()
 
         with mock.patch.object(change_requests, "start", start):
@@ -399,6 +412,19 @@ class TestChangeRequest(LoopCase):
             self.assertEqual(started, ["lane/x3"])   # lane/x1 gave up its place
             context = scenario_runs.get(self.coordinator, run["id"])["context"]
             self.assertEqual((context["behind_queue"]["rounds"], context["behind_queue"]["marker"]), (5, "looping"))
+            # it carries its history (owner, 3 Dec 2026): what worked, what was tried, what failed, and an alert
+            told = context["yield_history"]
+            self.assertIn("exceeded the maximum review rounds: 5 fix rounds", told)
+            self.assertIn("F1 [CRITICAL] closed after review 1: a.py:1 - Hidden fields leak.", told)
+            self.assertIn("F2 [HIGH] in 2 of 2 reviews: b.py:2 - Workers are not reaped.", told)
+            self.assertIn("Reap the workers, try 4", told)
+            self.assertIn("Hadeya pushed 4444444444", told)
+            self.assertIn(told, loop_adapters._render("fix_yield_history", history=told))
+            alerts = [e["text"] for e in conversation.entries(db, "default")
+                      if e["kind"] == "chief" and e["text"].startswith("**Alert: lane/x1 exceeded the maximum review rounds**")]
+            self.assertEqual(len(alerts), 1)
+            alert = alerts[0]
+            self.assertIn("What failed", alert)
             self.assertFalse(LoopDriver(self.coordinator)._acceptor("fixer_bot")(
                 {"run_id": run["id"], "project": "default", "scenario": "loop", "branch": "lane/x1", "event": "fix"}))
             item = task_of("lane/x1")

@@ -17,16 +17,17 @@ import json
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Callable
 
-from . import conversation, loop_adapters, task_ledger
+from . import conversation, events, loop_adapters, task_ledger, yield_history
 
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["MARK", "KIND", "behind", "set_aside_subjects", "set_aside", "release"]
+__all__ = ["MARK", "KIND", "HISTORY", "behind", "set_aside_subjects", "set_aside", "release"]
 
 MARK = "behind_queue"   # run context: {"task": the queue item, "rounds": n, "marker": ..., "utc": when}
 KIND = "yield"          # change task context "kind": the queue place of a set-aside run
 SINCE = "yield_since"   # run context: when the run last came back; rounds are counted after it
+HISTORY = "yield_history"   # run context: what worked, was tried and failed before it was set aside
 
 
 def _now() -> str:
@@ -65,28 +66,29 @@ def set_aside(coordinator: "Coordinator", scenario: Any, project: str, lanes: li
     branches set aside.  ``lanes``: the routine's queued change tasks, ``stage`` their stage."""
     cfg = loop_adapters.settings()
     rounds_needed, marker = int(cfg["yield_after_fix_rounds"]), str(cfg["yield_marker"])
-    events = _fix_events(coordinator, scenario)
-    if rounds_needed <= 0 or not events:
+    fix_events = _fix_events(coordinator, scenario)
+    if rounds_needed <= 0 or not fix_events:
         return []
-    marks = ",".join("?" * len(events))
+    marks = ",".join("?" * len(fix_events))
     moved = []
     with coordinator._lock:
         db = coordinator.db
         runs = db.execute(
             f"SELECT id, subject, context_json FROM scenario_runs WHERE scenario = ? AND project = ? "
             f"AND state = 'QUEUED' AND event IN ({marks}) AND subject != ?",
-            (scenario.name, project, *events, scenario.integration_branch or "")).fetchall()
+            (scenario.name, project, *fix_events, scenario.integration_branch or "")).fetchall()
         for run in runs:
             context = json.loads(run["context_json"] or "{}")
             if behind(context):
                 continue
             rounds = db.execute(
                 f"SELECT COUNT(*) FROM scenario_history WHERE run_id = ? AND next_event IN ({marks}) AND utc > ?",
-                (run["id"], *events, context.get(SINCE, ""))).fetchone()[0]
+                (run["id"], *fix_events, context.get(SINCE, ""))).fetchone()[0]
             placed = [t for t in lanes if t["branch"] == run["subject"] and (t["context"].get("queue") or {})]
             if rounds < rounds_needed or not placed:
                 continue   # a branch that never came from the queue has no place in it to go back to
             lane, now = placed[-1], _now()
+            history = yield_history.build(db, run["id"], rounds, rounds_needed)
             queue = {**lane["context"]["queue"], "order": _end_order(lanes, lane, stage), "marker": marker}
             item = task_ledger.create(
                 db, title=f"[{marker}] {run['subject']}: back in the queue after {rounds} fix rounds",
@@ -94,9 +96,10 @@ def set_aside(coordinator: "Coordinator", scenario: Any, project: str, lanes: li
                 source_key=f"change:{KIND}:{run['id']}:{now}", branch=run["subject"],
                 instruction=lane.get("instruction") or lane["title"],
                 context={"kind": KIND, "run_id": run["id"], "routine": scenario.name, "queue": queue,
-                         "rounds": rounds},
+                         "rounds": rounds, "history": history},
                 next_action="Goes on from its fix step when its turn comes")
             context[MARK] = {"task": item["id"], "rounds": rounds, "marker": marker, "utc": now}
+            context[HISTORY] = history   # the next fix prompts carry it (loop_adapters.start_fix)
             updated = db.execute("UPDATE scenario_runs SET context_json = ?, updated_utc = ? "
                                  "WHERE id = ? AND state = 'QUEUED'",
                                  (json.dumps(context, sort_keys=True), now, run["id"]))
@@ -105,9 +108,14 @@ def set_aside(coordinator: "Coordinator", scenario: Any, project: str, lanes: li
                 continue
             lanes.append(item)
             conversation.append(db, project, "chief",
-                                f"**{run['subject']}** went round fix and review {rounds} times without converging. "
-                                f"It goes to the back of its queue group, marked **{marker}**, so waiting lanes can start. "
-                                "It keeps its branch and findings and goes on from its fix step when its turn comes.")
+                                f"**Alert: {run['subject']} exceeded the maximum review rounds** ({rounds} fix rounds "
+                                f"without converging; the limit is {rounds_needed}). It goes to the back of its queue "
+                                f"group, marked **{marker}**, so waiting lanes can start. It keeps its branch and "
+                                "findings, and goes on from its fix step when its turn comes, with this history:\n\n"
+                                + (history or "No review was recorded."),
+                                details={"run_id": run["id"], "rounds": rounds, "limit": rounds_needed})
+            events.record(db, "lane_yielded", repository=project, branch=run["subject"], run_id=run["id"],
+                          rounds=rounds, limit=rounds_needed, marker=marker)
             moved.append(run["subject"])
         db.commit()
     return moved

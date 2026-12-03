@@ -341,6 +341,9 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
                        handout=_render("fix_handout", handout=handout) if handout else "",
                        governing=governing(coordinator.config),
                        owner_decisions=owner_decisions(coordinator, task["project"]))
+    if task["context"].get("yield_history"):
+        # a lane that went to the end of the queue for looping: what worked, was tried and failed
+        text += "\n" + _render("fix_yield_history", history=task["context"]["yield_history"])
     if task["context"].get("chief_note"):
         # the Chief of Staff's note on which findings matter and why (owner, 21 Nov 2026, Q3)
         text += "\n" + _render("fix_chief_note", note=task["context"]["chief_note"])

@@ -11,7 +11,12 @@ when no place is free and a queued lane waits: a lane run waiting at a fix step 
 `yield_after_fix_rounds` fix rounds (`data/loop_prompts.toml`) gets the `behind_queue` mark (no
 claim takes it, it holds no place) and a queue item marked `yield_marker` (`looping`) at the end
 of its queue group; on that item's turn `loop_yield.release` removes the mark and the run goes on
-from its fix step, its rounds counted again from then. The integration branch never yields.
+from its fix step, its rounds counted again from then. The integration branch never yields. A lane set aside carries its history (owner, 3 Dec 2026):
+`yield_history.build` lists what worked (findings closed), what was tried (the Chief's note and
+the fixer's push each round) and what failed (findings of the last review, most recurring first)
+under an alert that the lane exceeded the maximum review rounds; the history goes on its queue
+item, into its next fix prompts (`fix_yield_history`) and into the chat alert, and the event
+`lane_yielded` is recorded.
 `converged_subjects` now counts a run waiting for the owner at its merge as converged.
 Test escape: no test covered lanes that never converge filling the cap. Guards:
 `tests/test_work_order.py::test_a_looping_lane_goes_to_the_end_of_its_queue_group_marked_and_comes_back_on_its_turn`,
