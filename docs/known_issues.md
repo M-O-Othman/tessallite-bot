@@ -1,3 +1,14 @@
+## OPEN (2026-12-03): a queued change that stops for an owner decision raises no question card
+
+`change_requests` (the result of a queued change that was not pushed) posts the fixer's final
+message in the chat and marks the task FAILED. It raises no decision card and writes no
+question-ledger row, so the decision is not on the bell as a question, is not in the owner's
+decisions given to later prompts, and is easy to miss. Seen on lane/X01 on 2 Dec 21:33: the fixer
+asked how full teardown should treat GCP resources whose identity cannot be enforced at
+deletion (retain for manual cleanup, delete within an exclusive maintenance window, or design
+GCP-side isolation). Fix to make: raise a card like a routine fixer's question, and continue the
+change with the owner's answer.
+
 ## FIXED (2026-12-03): cancelled tasks filled Needs you
 
 The 74 intake tasks cancelled on 2 Dec each showed under Needs you and on the bell as "stopped
