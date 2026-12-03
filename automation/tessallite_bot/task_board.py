@@ -206,7 +206,9 @@ def rows(coordinator: "Coordinator", project: str | None = None) -> dict[str, An
             make = _stage("running" if span.get("started") else "waiting", since=span.get("started"), bot=bot,
                           bot_id=task.get("assignee"))
         else:
-            make = _stage("done" if task["state"] == "COMPLETED" else "failed",
+            # a cancelled task needs nothing from the owner (3 Dec 2026: 74 cancelled tasks each
+            # showed under Needs you as "stopped before pushing; tell the Chief how to go on")
+            make = _stage({"COMPLETED": "done", "CANCELLED": "cancelled"}.get(task["state"], "failed"),
                           minutes=_minutes(span.get("started"), span.get("ended")), bot=bot)
         if run is None and make["state"] != "failed" and task["context"].get("routine"):
             for later in ("review", "fix", "merge"):   # the routine's stages still ahead of it

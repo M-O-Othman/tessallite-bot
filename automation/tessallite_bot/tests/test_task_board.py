@@ -101,3 +101,14 @@ class TestTaskBoard(LoopCase):
         self.assertEqual(card["tone"], "active")
         self.assertIn("is continuing the change", card["line"])
 
+    def test_a_cancelled_task_is_not_a_stop_that_needs_the_owner(self):
+        # 3 Dec 2026: 74 cancelled tasks each showed under Needs you as "stopped before pushing"
+        db = self.coordinator.db
+        task = self.change("lane/dropped", "QUEUED", 1)
+        task_ledger.change(db, task["id"], state="CANCELLED", actor="test")
+        failed = self.change("lane/broken", "RUNNING", 2)
+        task_ledger.change(db, failed["id"], state="FAILED", blocker="the fixer stopped", actor="test")
+        db.commit()
+        rows = {r["branch"]: r for r in task_board.rows(self.coordinator, "default")["tasks"]}
+        self.assertEqual(rows["lane/dropped"]["stages"]["make"]["state"], "cancelled")
+        self.assertEqual(rows["lane/broken"]["stages"]["make"]["state"], "failed", "a failed task still shows")

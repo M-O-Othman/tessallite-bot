@@ -12,7 +12,7 @@ import { currentProject } from './project-selector.js';
 const STAGES = [['make', 'Make'], ['review', 'Review'], ['fix', 'Fix'], ['merge', 'Merge']];
 const SEVERITIES = [['CRITICAL', 'C', 'critical'], ['HIGH', 'H', 'high'], ['MEDIUM', 'M', 'medium'], ['LOW', 'L', 'low']];
 const WORDS = { done: 'done', running: 'running now', waiting: 'waiting to start', planned: 'planned',
-  failed: 'did not finish', none: 'not part of this task' };
+  failed: 'did not finish', cancelled: 'cancelled', none: 'not part of this task' };
 const REFRESH_MS = 10000;
 
 // one format for every elapsed time in the pages: HH:MM (owner, 20 Nov 2026)

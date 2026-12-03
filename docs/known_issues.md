@@ -1,3 +1,11 @@
+## FIXED (2026-12-03): cancelled tasks filled Needs you
+
+The 74 intake tasks cancelled on 2 Dec each showed under Needs you and on the bell as "stopped
+before pushing; tell the Chief of Staff how to go on": the task board drew every finished task
+that was not COMPLETED as failed. A cancelled task now shows as cancelled and needs nothing
+(`task_board.rows`). Guard:
+`tests/test_task_board.py::test_a_cancelled_task_is_not_a_stop_that_needs_the_owner`.
+
 ## FIXED (2026-12-03): the owner was asked the same questions again
 
 - integration-work asked "has not converged after 3 fix rounds: trust it as it is, or another

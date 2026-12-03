@@ -1161,6 +1161,7 @@ body.embedded .settings {min-height:0;}
 .tb-running { background: linear-gradient(90deg, var(--primary) 50%, transparent 50%); animation: tb-pulse 1.8s ease-in-out infinite; }
 .tb-waiting { border-style: dashed; }
 .tb-planned { border-color: var(--border-strong); }
+.tb-cancelled { border-color: var(--border-strong); background: linear-gradient(45deg, transparent 42%, var(--border-strong) 42% 58%, transparent 58%); }
 .tb-failed { border-color: #b42318; background: linear-gradient(45deg, transparent 42%, #b42318 42% 58%, transparent 58%); }
 .tb-row-done { background: var(--primary); }
 .tb-row-active { background: linear-gradient(90deg, var(--primary) 50%, transparent 50%); }
