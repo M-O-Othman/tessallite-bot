@@ -32,7 +32,6 @@ from __future__ import annotations
 import fnmatch
 import json
 import re
-import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -310,7 +309,7 @@ def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_gi
     # the merge's own temporary folder, removed when the call ends, as a job's scratch is
     # (owner, 30 Oct: merge test copies, databases and logs left in the service's temporary
     # folder filled the disk; nothing removed them)
-    scratch = Path(tempfile.gettempdir()) / f"merge-scratch-{folder.name}"
+    scratch = loop_git.merge_scratch_root(config) / f"merge-scratch-{folder.name}"
     temp = scratch / "tmp"
     temp.mkdir(parents=True, exist_ok=True)
     try:

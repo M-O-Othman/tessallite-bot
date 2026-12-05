@@ -113,6 +113,15 @@ class TestCleanMerge(AttendedMerge):
         scratch = Path(self.env["TESSALLITE_BOT_SCRATCH"])
         self.assertEqual(Path(self.env["TMPDIR"]).parent, scratch)
         self.assertFalse(scratch.exists(), "what the merge left in its temporary folder is gone")
+        self.assertEqual(scratch.parent, loop_git.merge_scratch_root(self.config))
+        # 5 Dec 2026: scratch folders of merges a restart cut off filled the shared disk; the loop's
+        # start removes them
+        left = loop_git.merge_scratch_root(self.config) / "merge-scratch-cut-off"
+        (left / "tmp").mkdir(parents=True)
+        (left / "full-gate.log").write_text("gate output")
+        with mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)):
+            loop_git.prune_merge_worktrees(self.config)
+        self.assertFalse(left.exists())
 
     def test_a_routine_without_a_review_merges_the_branch_as_enrolled(self):
         self.answers = [self.merged()]

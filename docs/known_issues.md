@@ -1,3 +1,15 @@
+## FIXED (2026-12-05): merge scratch folders left on the shared disk filled it and stopped integration-work's fix
+
+On 5 Dec the VM disk (83 GB, shared by every machine) reached 100 %; Hagras's fix of
+integration-work, a GPT review and fixes failed copying the project, so the integration branch
+could not be fixed and no merge could land. About 10 GB were 48 merge scratch folders (full-gate
+logs, CI caches, Docker gate folders) from merges a restart or a crash cut off before their own
+cleanup ran, plus older merge folders from 22-24 Nov; 7 GB were unused images on the Deploy
+daemon. A merge kept its scratch in the service's temporary folder while its tests needed it on
+the shared root, so copies were made there that nothing removed. Now the scratch is beside the
+merge worktrees (`loop_git.merge_scratch_root`, on the shared root when `merge_work_dir` is set)
+and the loop's start removes leftover `merge-scratch-*` folders (`loop_git.prune_merge_worktrees`).
+
 ## FIXED (2026-12-05): owner cards were long and said too little; the Chief passed on questions it did not understand
 
 The owner was asked to approve a change to the rules of engagement (lane D02) without being told

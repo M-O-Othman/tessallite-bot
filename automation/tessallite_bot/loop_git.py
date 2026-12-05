@@ -368,9 +368,23 @@ def copy_branch(config: Config, project: str, source: str, target: str, *,
     return {"branch": target, "source": source, "sha": tip, "source_sha": sha}
 
 
+def merge_scratch_root(config: Config) -> Path:
+    """Where a merge keeps its scratch folder: beside its worktrees, so a merge worked on the test
+    queue's shared root has its scratch there too and the test machine sees it without a copy
+    (5 Dec 2026: copies of merge scratch folders the merge never removed filled the shared disk)."""
+    return config.paths.merges.parent if config.paths.merge_work_dir else Path(tempfile.gettempdir())
+
+
 def prune_merge_worktrees(config: Config) -> None:
-    """Remove merge worktrees a crash left behind, on every local checkout."""
+    """Remove merge worktrees and merge scratch folders a crash or a restart left behind, on every
+    local checkout.  Called when the loop starts, before any merge can run."""
     import shutil
+    for root in dict.fromkeys((merge_scratch_root(config), Path(tempfile.gettempdir()))):
+        for leftover in root.glob("merge-scratch-*") if root.is_dir() else ():
+            if leftover.is_symlink() or not leftover.is_dir():
+                leftover.unlink(missing_ok=True)
+            else:
+                shutil.rmtree(leftover, ignore_errors=True)
     folder = config.paths.merges
     for project in config.repositories:
         try:
