@@ -645,7 +645,10 @@ class TestGitFacts(LoopCase):
         task["context"].update(facts)
         repository = SimpleNamespace(base_branch="main", review_by="diff", review_repository="", remote_url="")
         sent = {}
+        carried = [{"issue_id": "Bug-9", "severity": "MEDIUM", "refs": "lane.py:3", "title": "Carried lane finding",
+                    "branch": "task-old"}]
         with mock.patch.object(type(self.config), "repository", lambda _self, name: repository), checkout, \
+                mock.patch.object(loop_adapters, "carried_records", lambda coordinator, t: carried), \
                 mock.patch.object(loop_adapters, "_start_plan",
                                   lambda coordinator, project, text, job: sent.update(text=text) or "P2"):
             _, started = loop_adapters.start_review(self.coordinator, task)
@@ -653,6 +656,8 @@ class TestGitFacts(LoopCase):
         self.assertIn("+fix.txt", sent["text"])
         self.assertNotIn("+integrated.txt", sent["text"], "the reviewed change is not reviewed again")
         self.assertIn("Earlier finding", sent["text"])
+        # owner, 5 Dec 2026: the open findings that did not block a merge are checked by the next review
+        self.assertIn("Bug-9 [MEDIUM] lane.py:3: Carried lane finding (from task-old)", sent["text"])
 
     def test_a_fix_round_hands_on_its_out_of_scope_findings_and_its_handout(self):
         # owner, 29 Oct: a product finding left in the tracker is not counted against the branch

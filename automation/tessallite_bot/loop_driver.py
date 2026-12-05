@@ -173,6 +173,7 @@ class LoopDriver:
                                     reason=str(evidence.get("reason") or outcome))
             self._close_fixed(task, target, "closed_trust", branch=target,
                               sha=str(task["context"].get("head_sha") or ""))
+            self._fix_open_findings(task, scenario, evidence)
         if self._adapter(task["tool"]) == "chief_merge" and "merged_sha" in evidence:
             merged_sha, merged_into = str(evidence["merged_sha"]), str(evidence.get("target") or target)
             self._fetched.pop(task["project"], None)   # the next check reads the new tip
@@ -635,6 +636,37 @@ class LoopDriver:
         loop_parking.park(self.coordinator, task, records=records, tip=tip,
                           bot_name=bot_name, verdict=verdict, resume_from=evidence.get("wip"))
         return True
+
+    def _fix_open_findings(self, task: dict[str, Any], scenario: Any, evidence: dict[str, Any]) -> None:
+        """Trusted with open findings (owner, 5 Dec 2026): only CRITICAL and HIGH block the merges,
+        and every other finding is addressed in the next fixes.  A waiting batch lands first (its
+        run's fixes carry the findings); otherwise one fix round runs now on the review just read,
+        and landings wait for its review, so no unreviewed commit is trusted."""
+        if batch_branch.enabled(scenario) and batch_branch.lanes(self.coordinator, scenario, task["project"]):
+            return
+        policy = scenario.policy
+        counts = evidence.get("counts") or {}
+        minor = sum(int(counts.get(s, 0) or 0) for s in policy.minor_severities)
+        carried = loop_adapters.carried_records(self.coordinator, task) or []
+        if not minor and not carried:
+            return
+        cfg = loop_adapters.settings()
+        context = task["context"]
+        head = context.get("head_sha")
+        target = scenario.integration_branch
+        # the integration branch's fix step: the fixer step whose push leads to its review
+        fix_step = next((step.event for step in scenario.steps.values() if self._adapter(step.tool) == "fixer_bot"
+                         and policy.integration_start_event in step.outcomes.values()), None)
+        if not fix_step or target in scenario_runs.active_subjects(self.coordinator, scenario.name, task["project"]):
+            return
+        scenario_runs.set_trust(self.coordinator, scenario.name, task["project"], target, trusted=False,
+                                sha=head, reason=cfg["prompts"]["minor_round_reason"].format(count=minor + len(carried)))
+        scenario_runs.enqueue(self.coordinator, scenario.name, task["project"], target, sha=head,
+                              start_event=fix_step,
+                              context={"enrolled_by": cfg["prompts"]["minor_round_enrolled"], "head_sha": head,
+                                       "report_path": context.get("report_path"), "counts": counts,
+                                       "hub_records": context.get("hub_records") or {},
+                                       "batch_branches": list(context.get("batch_branches") or [])})
 
     def _say(self, task: dict[str, Any], text: str) -> None:
         with self.coordinator._lock:

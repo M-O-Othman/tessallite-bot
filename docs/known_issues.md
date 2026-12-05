@@ -1,3 +1,18 @@
+## FIXED (2026-12-05): integration-work's findings that do not block a merge were never sure to be fixed
+
+With trust on convergence (no CRITICAL or HIGH), the MEDIUM and LOW findings must still be
+addressed by the next integration fixes and checked by the next reviews (owner, 5 Dec 2026).
+Three gaps stopped that: a fix round ran only when a review had a CRITICAL or HIGH; a new
+integration run (after a merge) reviewed only what the merge brought in and was not told of the
+open findings; and the fixer was given only the current batch's lanes' MEDIUM and LOW records, so
+records of lanes merged by earlier runs (9 open CRITICAL/HIGH on L75, L87 and L109 among them)
+reached no fixer.  Now `loop_adapters.carried_records` carries every open record of the
+integration branch and of every lane merged into it (`scenario_runs.merged_lanes`), of every
+severity, less deferred checks and parked records; every integration review gets that list to
+check (`review_carried`); and a trusted decision with open findings and no batch waiting starts
+one integration fix round on the review just read (`LoopDriver._fix_open_findings`), with
+landings waiting only for that round's review.
+
 ## FIXED (2026-12-05): integration-work had to reach zero findings before any merge, which good reviewers never allow
 
 Since 28 Oct (8127162) `loop_driver._converging` turned every "trusted" decision on

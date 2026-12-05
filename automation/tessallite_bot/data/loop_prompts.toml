@@ -792,6 +792,21 @@ Do not report them again as this branch's findings, unless this branch's new com
 of them worse; then report that change as a new finding.
 """
 
+# Added to an integration-branch review: the open records it carries (owner, 5 Dec 2026: the
+# findings that do not block a merge are addressed in the next fixes and the next reviews).
+# Placeholder {records}, one "- Bug-N [SEVERITY] file:line: title (from branch)" a line.
+review_carried = """
+Open tracker records the integration branch carries (its own earlier findings and those of the
+lanes merged into it, which did not block their merge).  Check each at the reviewed commit and
+report again, with its severity, every one that is not fixed; do not report one that is fixed:
+{records}
+"""
+
+# The integration branch was trusted with open findings (owner, 5 Dec 2026) and no batch waits
+# to land: one fix round for them runs now, and landings wait for its review.
+minor_round_reason = "trusted with {count} open finding(s); a fix round for them runs and landings wait for its review"
+minor_round_enrolled = "loop driver: integration fix round for the open findings after trust"
+
 decision = """
 You are the Chief of Staff of an automation loop.  You decide exactly one outcome for
 one step.  You change nothing: no code, files or branches.  You are in a read-only checkout of

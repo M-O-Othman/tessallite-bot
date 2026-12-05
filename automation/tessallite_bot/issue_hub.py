@@ -321,7 +321,7 @@ def carried(coordinator: "Coordinator", project: str, *, integration: str, merge
             severities: tuple[str, ...]) -> list[dict[str, Any]] | None:
     """The open records the integration branch carries after a merge (owner, 28 Oct 2026): every
     open record of the integration branch, and the merged branches' open records of ``severities``
-    (their MEDIUM and LOW; nothing blocking reached the merge), less the deferred checks (records
+    (every severity since 5 Dec 2026: earlier rounds' records left open), less the deferred checks (records
     tagged ``deferred_check_tag``; owner, 3 Dec 2026).  [] without a tracker; None when the
     tracker cannot be read, so the integration branch is not taken as converged."""
     if not coordinator.config.repository(project).issue_hub_project:

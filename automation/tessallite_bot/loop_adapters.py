@@ -243,6 +243,9 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
     else:
         base_args = {"also": integration, "since": None}
     earlier = _earlier_review(task["context"], cfg)
+    carried = carried_records(coordinator, task) if integration and task["branch"] == integration else []
+    if carried:
+        earlier += "\n" + _render("review_carried", records=_listed(carried))
     goal = _goal(coordinator, task)
     scope = scope_path(task["branch"])
     if (repository.review_by or cfg.get("review_by", "diff")) == "repository":
@@ -400,15 +403,20 @@ def _listed(records: list[dict[str, Any]]) -> str:
 
 
 def carried_records(coordinator: "Coordinator", task: dict[str, Any]) -> list[dict[str, Any]] | None:
-    """The open tracker records the integration branch carries: the merged branches' minor ones
-    and its own (earlier and new), less those parked for the owner's answer (loop_parking).
+    """The open tracker records the integration branch carries: its own (earlier and new) and those
+    of every lane merged into it, of every severity, less those parked for the owner's answer
+    (loop_parking).  Owner, 5 Dec 2026: only a review's CRITICAL and HIGH block the merges; every
+    other finding is addressed by the next integration fixes and checked by the next reviews, so
+    it is carried until it is closed, not only by the run that merged its lane.
     [] for any other branch; None when the tracker cannot be read."""
     scenario = coordinator.config.scenarios.get(task.get("scenario") or "")
     if scenario is None or not scenario.integration_branch or task["branch"] != scenario.integration_branch:
         return []
-    minor = scenario.policy.minor_severities if scenario.policy else ("MEDIUM", "LOW")
+    merged = list(dict.fromkeys([*scenario_runs.merged_lanes(coordinator, scenario.name, task["project"],
+                                                             task["branch"]),
+                                 *(task["context"].get("batch_branches") or [])]))
     found = issue_hub.carried(coordinator, task["project"], integration=task["branch"],
-                              merged=list(task["context"].get("batch_branches") or []), severities=minor)
+                              merged=merged, severities=ALL_SEVERITIES)
     if not found:
         return found
     parked = loop_parking.parked_ids(coordinator, scenario.name, task["project"])

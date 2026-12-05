@@ -489,3 +489,69 @@ class TestQueueFairness(LoopCase):
         # not waiting long: the branch with more cycles goes first, as before
         self.assertEqual(scenario_runs.claim(self.coordinator, "review", priority=cycles,
                                              max_wait_seconds=90 * 60)["branch"], "busy-branch")
+
+
+class TestOpenFindingsAfterTrust(LoopCase):
+    """Owner, 5 Dec 2026: only CRITICAL and HIGH block the merges; every other finding of the
+    integration branch is addressed in the next fixes and checked by the next reviews."""
+
+    def setUp(self):
+        super().setUp()
+        batches_on(self)
+        self.scenario = self.coordinator.config.scenarios["loop"]
+        self.driver = loop_driver.LoopDriver(self.coordinator)
+        self.report = self.tmp / "report.md"
+        self.report.write_text("- [MEDIUM] F1: a.py:1 - Minor. Detail.\n")
+
+    def trusted(self, counts, carried=()):
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "loop-integration", sha=TRUSTED,
+                                    start_event="integration_assess",
+                                    context={"head_sha": TRUSTED, "report_path": str(self.report),
+                                             "batch_branches": ["task-a"]})
+        task = scenario_runs.claim(self.coordinator, "chief")
+        with mock.patch.object(loop_driver.loop_adapters, "carried_records", lambda c, t: list(carried)), \
+                mock.patch.object(issue_hub, "close_fixed_later", lambda *a, **k: None):
+            self.driver._finish(task, "trusted", {"reason": "no CRITICAL or HIGH", "counts": counts}, {},
+                                literal=True)
+        return run
+
+    def open_runs(self):
+        with self.coordinator._lock:
+            return [dict(r) for r in self.coordinator.db.execute(
+                "SELECT event, context_json FROM scenario_runs WHERE subject = 'loop-integration' "
+                "AND state IN ('QUEUED','RUNNING','PAUSED')")]
+
+    def test_open_findings_get_a_fix_round_and_landings_wait_for_its_review(self):
+        self.trusted({"CRITICAL": 0, "HIGH": 0, "MEDIUM": 1, "LOW": 0})
+        runs = self.open_runs()
+        self.assertEqual([r["event"] for r in runs], ["integration_fix"])
+        self.assertIn(str(self.report), runs[0]["context_json"], "the fix works from the review just read")
+        self.assertFalse(scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")["trusted"],
+                         "the fix round's push is reviewed before it is trusted")
+
+    def test_a_waiting_batch_lands_first(self):
+        batch_branch.note_lane(self.coordinator, self.scenario, "default", branch="task-b", merged_sha="d" * 40)
+        self.trusted({"CRITICAL": 0, "HIGH": 0, "MEDIUM": 1, "LOW": 0})
+        self.assertEqual(self.open_runs(), [], "the batch's own run carries the findings")
+        self.assertTrue(scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")["trusted"])
+
+    def test_nothing_left_open_needs_no_round(self):
+        self.trusted({"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0})
+        self.assertEqual(self.open_runs(), [])
+        self.assertTrue(scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")["trusted"])
+
+    def test_records_of_lanes_merged_by_earlier_runs_stay_carried(self):
+        old = scenario_runs.enqueue(self.coordinator, "loop", "default", "loop-integration", sha=TRUSTED,
+                                    start_event="integration_review", context={"batch_branches": ["task-old"]})
+        with self.coordinator._lock:
+            self.coordinator.db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (old["id"],))
+            self.coordinator.db.commit()
+        seen = {}
+        task = {"scenario": "loop", "project": "default", "branch": "loop-integration",
+                "context": {"batch_branches": ["task-new"]}}
+        with mock.patch.object(issue_hub, "carried",
+                               lambda coordinator, project, **k: seen.update(k) or []):
+            self.assertEqual(loop_driver.loop_adapters.carried_records(self.coordinator, task), [])
+        self.assertEqual(seen["merged"], ["task-old", "task-new"])
+        self.assertEqual(set(seen["severities"]), {"CRITICAL", "HIGH", "MEDIUM", "LOW"})
+

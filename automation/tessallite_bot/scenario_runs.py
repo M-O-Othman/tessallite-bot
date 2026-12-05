@@ -741,6 +741,21 @@ def trust(coordinator: "Coordinator", scenario: str, project: str, branch: str) 
                 "updated_utc": row["updated_utc"]}
 
 
+def merged_lanes(coordinator: "Coordinator", scenario: str, project: str, integration: str) -> list[str]:
+    """Every lane merged into the integration branch, from its runs' ``batch_branches`` (owner,
+    5 Dec 2026: the merged lanes' open findings are addressed by the next integration fixes, also
+    after the run that merged them has ended)."""
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT context_json FROM scenario_runs WHERE scenario = ? AND project = ? AND subject = ? "
+            "ORDER BY id", (scenario, project, integration)).fetchall()
+    found: dict[str, None] = {}
+    for (context,) in rows:
+        for lane in json.loads(context or "{}").get("batch_branches") or []:
+            found[str(lane)] = None
+    return list(found)
+
+
 def set_trust(
     coordinator: "Coordinator", scenario: str, project: str, branch: str,
     *, trusted: bool, sha: str | None, reason: str,

@@ -488,7 +488,8 @@ class TestChangeRequest(LoopCase):
         fork = _git("rev-parse", "main", cwd=repo)
         real = self.coordinator.config.repository("default")
         repository = SimpleNamespace(name=real.name, protected_branches=("main",), base_branch="main",
-                                     instructions="", review_by="diff", remote_url=None, owner_documents=())
+                                     instructions="", review_by="diff", remote_url=None, owner_documents=(),
+                                     issue_hub_project="")
         db, sent = self.coordinator.db, []
 
         def start_plan(coordinator, project, text, job):
