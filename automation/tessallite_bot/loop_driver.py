@@ -652,25 +652,6 @@ class LoopDriver:
         issue_hub.close_fixed_later(self.coordinator, task["project"], subject,
                                     issue_hub._settings()[note].format(**values))
 
-    def _converging(self, task: dict[str, Any], outcome: str, counts: dict[str, int]) -> tuple[str, dict[str, Any]]:
-        """The integration branch is trusted only once it has converged (owner, 28 Oct 2026): its
-        review leaves no minor finding and every carried tracker record is closed.  Until then a
-        trust decision becomes the step's converging outcome (a fix round; merges wait), with no cap
-        on the rounds (owner, 3 Dec 2026: no round cap; integration-work asked again after every
-        3 rounds although the owner had said "Continue fixing")."""
-        cfg = loop_adapters.settings()
-        scenario = self.coordinator.config.scenarios[task["scenario"]]
-        policy = scenario.policy
-        variant = str(cfg.get("converging_outcome", "converging"))
-        if (policy is None or task["branch"] != scenario.integration_branch or outcome not in policy.trust_outcomes
-                or variant not in (task.get("outcomes") or {})):
-            return outcome, {}
-        minor = sum(int(counts.get(s, 0) or 0) for s in policy.minor_severities)
-        carried = loop_adapters.carried_records(self.coordinator, task)
-        if not minor and carried == []:
-            return outcome, {}
-        return variant, {}
-
     def _decide_by_policy(self, task: dict[str, Any], why: str) -> bool:
         """The Chief of Staff's model is unavailable: apply the routine's rules when they leave
         one outcome (data/loop_prompts.toml policy_decides_when_chief_unavailable)."""
@@ -688,8 +669,7 @@ class LoopDriver:
                   f"{why[:200]}")
         evidence = {"decision": outcome, "final": outcome, "reason": reason, "counts": counts,
                     "decided_by": "policy"}
-        outcome, extra = self._converging(task, outcome, counts)
-        self._finish(task, outcome, evidence, {"decision": evidence, "hold_until": None, **extra}, literal=True)
+        self._finish(task, outcome, evidence, {"decision": evidence, "hold_until": None}, literal=True)
         return True
 
     def _retry_transient(self, task: dict[str, Any], reason: str, evidence: dict[str, Any]) -> None:
@@ -800,13 +780,9 @@ class LoopDriver:
                 outcome, evidence = loop_adapters.decide(self.coordinator, task)
                 patch = evidence.pop("patch", None) or {}
                 card = evidence.get("owner_card")
-                if not card:
-                    outcome, extra = self._converging(task, outcome, evidence.get("counts") or {})
-                else:
-                    extra = {}
                 # an earlier run's standing review: the next steps act on it
                 carried = {k: v for k, v in (evidence.pop("carried", None) or {}).items() if v is not None}
-                self._finish(task, outcome, evidence, {"decision": evidence, **carried, **patch, **extra}, literal=True)
+                self._finish(task, outcome, evidence, {"decision": evidence, **carried, **patch}, literal=True)
                 if card:   # the Chief asks the owner (or the backstop does): the run waits for the choice
                     loop_questions.ask_decision(self.coordinator, task, card, evidence.get("report"))
             else:

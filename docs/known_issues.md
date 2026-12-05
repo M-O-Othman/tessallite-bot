@@ -1,3 +1,14 @@
+## FIXED (2026-12-05): integration-work had to reach zero findings before any merge, which good reviewers never allow
+
+Since 28 Oct (8127162) `loop_driver._converging` turned every "trusted" decision on
+integration-work into another fix round while the review had any MEDIUM or LOW finding or any
+carried record of a merged branch was open, and the Chief's step task said "any finding,
+including MEDIUM and LOW, needs fixing".  The owner had asked for convergence (no CRITICAL or
+HIGH), not zero findings; a strong reviewer always finds something minor, so integration-work
+was trusted twice in a week and every merge waited (one fix cycle took 193 steps over five days).
+Now integration-work is trusted when no CRITICAL or HIGH remains, as a branch is; open MEDIUM and
+LOW records stay open and are carried into the next integration fix (fix_carried).
+
 ## FIXED (2026-12-05): the fixer got a one-line summary of each finding instead of the deep review
 
 The review prompt asked for "every finding of this change on one line, in exactly this form, and

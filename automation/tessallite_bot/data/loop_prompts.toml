@@ -139,13 +139,11 @@ yield_marker = "looping"
 # approves: the approval) is taken by those rules and recorded as such; one that needs judgment
 # (a waiver) waits for the Chief of Staff.
 policy_decides_when_chief_unavailable = true
-# The integration branch is trusted only when it has converged (owner, 28 Oct 2026): its review
-# has no blocking finding and no minor one, and every carried tracker record is closed (the
-# merged branches' open MEDIUM and LOW records and the integration branch's own open records).
-# Until then a trust decision becomes the step's converging_outcome (a fix round, merges wait).
-# The rounds have no cap (owner, 3 Dec 2026).  A tracker that cannot be reached counts as not
-# converged.
-converging_outcome = "converging"
+# The integration branch is trusted when its review has no CRITICAL or HIGH finding, like a
+# branch (owner, 5 Dec 2026: "the review should not run on integration work until zero findings
+# but until no critical or high, then all findings are addressed in the next fixes").  Its open
+# MEDIUM and LOW records, and the merged branches', stay open and go to the next integration fix
+# (fix_carried); merges do not wait for them.
 # An owner question on the integration branch parks its findings instead of holding every merge
 # (owner, 21 Nov 2026, Q11): the run ends, the branch is trusted at its tip with the records
 # carried, converged branches keep merging, and the owner's answer starts the fix.  Texts: [parked].
@@ -185,7 +183,7 @@ closed_note = """
 The fix on {branch} is verified: {evidence}.
 """
 closed_merge = "merged into {target} at {sha}, after its review converged and the merge gate passed"
-closed_trust = "the review of {branch} at {sha} passed with every carried record closed, and the branch is trusted"
+closed_trust = "the review of {branch} at {sha} passed with no CRITICAL or HIGH finding, and the branch is trusted"
 description = """
 ## Issue explanation
 
@@ -269,14 +267,15 @@ None of the findings has a tracker record yet; register them as the project's ru
 
 {status_rule}
 """
-# The integration branch's fixer: every carried record must be fixed and closed before the
-# integration branch is trusted.  Placeholder {records}, one "- Bug-N [SEVERITY] file:line: title (from branch)" a line.
+# The integration branch's fixer: the open records carried to it are this fix's work too.
+# Placeholder {records}, one "- Bug-N [SEVERITY] file:line: title (from branch)" a line.
 fix_carried = """
 Open tracker records carried to the integration branch (the merged branches' MEDIUM and LOW
-findings and the integration branch's earlier and new findings).  Fix every one, update each
-record with the fix and evidence, and close it when the evidence holds (a record only a test
-machine or the owner can verify is tagged as a deferred check, as above).  The integration
-branch is trusted, and merges continue, only when all the others are closed:
+findings and the integration branch's earlier and new findings).  Fix every one in this fix,
+update each record with the fix and evidence, and close it when the evidence holds (a record
+only a test machine or the owner can verify is tagged as a deferred check, as above).  The
+integration branch is trusted once its review has no CRITICAL or HIGH finding; these records are
+not optional for that reason, they are this fix's work:
 {records}
 """
 
