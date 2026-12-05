@@ -613,10 +613,24 @@ the owner's.  Review a plan as a plan: its consistency with the constitution, th
 the code it will change.  That the code does not yet do what a plan describes is not a finding.
 A finding that would need one of these documents changed says so in its explanation
 ("owner decision:"), so it goes to the owner and is never changed by a fixer.
-Report every finding of this change on one line, in exactly this form, and nothing more for it
-(no headings, summaries or test plans):
+Write the full report your deep-review skill defines, in its format and with all its detail: do
+not shorten or summarise it.  The fixer is given this report as it is and works from it alone:
+it must not have to reproduce the defect or trace the code again (owner, 5 Dec 2026: "the deep
+review is providing detailed specification and evidence of the error so that the fixer do not
+need to redo the test and error re-production and it provide the fixing procedure").  For each
+finding, the detail covers at least every affected place (file:line), the reproduction (inputs
+or steps, actual and expected result), the evidence (the code path traced and the lines that
+show it), the root cause, the fixing procedure, the proof (a test or check that fails before the
+fix and passes after it) and, for a finding reported before, why the last fix did not close it.
 
-- [SEVERITY] F<number>: <file>:<line> - <title>. <what goes wrong, for whom>. Cause: <root cause>. Fix: <the correct fix>.
+So the loop can count and track the findings, give each finding of this change exactly one
+heading line in this form, with that finding's detail directly under it, every detail line
+indented by four spaces:
+
+- [SEVERITY] F<number>: <file>:<line> - <title>. <what goes wrong, for whom>.
+
+Only these heading lines count as findings: never begin any other line of the report with a
+severity in brackets.
 
 Then report, in the same way, any defect you confirmed in code this change calls, relies on or
 sits next to, that the change did not cause.  These are registered in the issue tracker and do
@@ -699,10 +713,24 @@ the owner's.  Review a plan as a plan: its consistency with the constitution, th
 the code it will change.  That the code does not yet do what a plan describes is not a finding.
 A finding that would need one of these documents changed says so in its explanation
 ("owner decision:"), so it goes to the owner and is never changed by a fixer.
-Report every finding of this change on one line, in exactly this form, and nothing more for it
-(no headings, summaries or test plans):
+Write the full report your deep-review skill defines, in its format and with all its detail: do
+not shorten or summarise it.  The fixer is given this report as it is and works from it alone:
+it must not have to reproduce the defect or trace the code again (owner, 5 Dec 2026: "the deep
+review is providing detailed specification and evidence of the error so that the fixer do not
+need to redo the test and error re-production and it provide the fixing procedure").  For each
+finding, the detail covers at least every affected place (file:line), the reproduction (inputs
+or steps, actual and expected result), the evidence (the code path traced and the lines that
+show it), the root cause, the fixing procedure, the proof (a test or check that fails before the
+fix and passes after it) and, for a finding reported before, why the last fix did not close it.
 
-- [SEVERITY] F<number>: <file>:<line> - <title>. <what goes wrong, for whom>. Cause: <root cause>. Fix: <the correct fix>.
+So the loop can count and track the findings, give each finding of this change exactly one
+heading line in this form, with that finding's detail directly under it, every detail line
+indented by four spaces:
+
+- [SEVERITY] F<number>: <file>:<line> - <title>. <what goes wrong, for whom>.
+
+Only these heading lines count as findings: never begin any other line of the report with a
+severity in brackets.
 
 Then report, in the same way, any defect you confirmed in code this change calls, relies on or
 sits next to, that the change did not cause.  These are registered in the issue tracker and do
@@ -859,6 +887,11 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
 3. Address every finding in the review report below that is within this branch's task,
    whatever its severity: {blocking} findings first, then the others.  Lower severities do not
    block a merge, but they are not optional.
+   The report is the reviewer's full deep review: for each finding, every affected place, the
+   reproduction, the evidence, the cause, the fixing procedure and the proof.  Work from it: do
+   not reproduce the defect or trace the code again from scratch; fix every place it names, at
+   the cause it names, and add the proof it names.  Where you find the detail wrong, say so and
+   why in your final message.
    A product finding outside this branch's task (the code it names came from another group's
    work): register it in the issue tracker, or update its record, as outside this branch, with
    the owning work and the reason.  If it is small, fix it here as well.  Otherwise leave it in

@@ -1,3 +1,15 @@
+## FIXED (2026-12-05): the fixer got a one-line summary of each finding instead of the deep review
+
+The review prompt asked for "every finding of this change on one line, in exactly this form, and
+nothing more for it": the reviewer traced code paths and checked evidence, then wrote one line
+per finding (X32: 3.5 KB for three HIGH findings), and the fixer, given that report verbatim,
+had to reproduce and trace each defect again and tended to patch the cited line (X08's CRITICAL
+came back in 12 of 12 reviews).  Now the reviewer writes the full report its deep-review skill
+defines, unshortened; each finding keeps one heading line (all parsers read only it) with the
+skill's detail indented under it, covering at least where, reproduction, evidence, cause, fixing
+procedure, proof, and why an earlier fix did not close it.  The fix prompt tells the fixer to work from it, and
+`issue_hub.parse` puts the detail into the finding's Hub record.
+
 ## FIXED (2026-12-05): merge scratch folders left on the shared disk filled it and stopped integration-work's fix
 
 On 5 Dec the VM disk (83 GB, shared by every machine) reached 100 %; Hagras's fix of

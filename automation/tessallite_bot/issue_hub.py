@@ -81,10 +81,18 @@ def _words(text: str) -> str:
 def parse(report: str, *, adjacent: bool = False) -> list[Finding]:
     """The report's findings of this change; with ``adjacent``, its ADJACENT defects instead."""
     found = []
-    for severity, number, location, rest in (ADJACENT if adjacent else FINDING).findall(report):
+    for match in (ADJACENT if adjacent else FINDING).finditer(report):
+        severity, number, location, rest = match.groups()
         title, _, explanation = rest.partition(". ")
+        # the indented detail under the heading (where, reproduction, evidence, cause, fix, proof)
+        # goes into the record with it (owner, 5 Dec 2026: the full deep review, not a summary)
+        detail = []
+        for line in report[match.end():].splitlines()[1:]:
+            if not line.strip() or not line[:1].isspace():
+                break
+            detail.append(line.strip())
         found.append(Finding(severity.upper(), number.upper(), location.strip("`"),
-                             title.strip().rstrip(".")[:200], explanation.strip()))
+                             title.strip().rstrip(".")[:200], "\n".join([explanation.strip(), *detail]).strip()))
     return found
 
 

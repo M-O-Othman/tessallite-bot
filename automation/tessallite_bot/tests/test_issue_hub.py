@@ -13,6 +13,8 @@ from tessallite_bot.tests.test_orchestrator import write_executable
 REPORT = """Summary of the review.
 
 - [HIGH] F1: deploy/fast-deploy.sh:656 - Tenant selection is enforced after migrations. The allowlist runs too late.
+    Reproduction: deploy with TENANTS=acme; actual: every tenant is migrated; expected: only acme.
+    Fix: move the allowlist check before the migration loop.
 - [MEDIUM] F2: shared/impact.py:319 - New names shadow old bindings. Old workloads change meaning.
 
 REVIEW_SEVERITIES: CRITICAL=0 HIGH=1 MEDIUM=1 LOW=0
@@ -90,6 +92,9 @@ class TestRegistration(HubCase):
         first = self.records()[0]
         self.assertEqual((first["severity"], first["branch"]), ("HIGH", "integration-work"))
         self.assertIn("## Issue explanation\n\nThe allowlist runs too late.", first["body"])
+        # the review's detail under the heading reaches the record (owner, 5 Dec 2026)
+        self.assertIn("Reproduction: deploy with TENANTS=acme", first["body"])
+        self.assertIn("Fix: move the allowlist check before the migration loop.", first["body"])
         self.assertIn("integration-work", first["tags"])
 
         # the next review reports the same findings under other numbers and lines: no new records
