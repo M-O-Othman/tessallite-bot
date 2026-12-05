@@ -1,3 +1,14 @@
+## FIXED (2026-12-05): Claude Code limits and sign-in errors were not seen as provider errors
+
+When Codex and Antigravity reached their usage limits (Codex until 10 Dec, agy until 8 Dec), the
+fixer Bots were moved to Claude Code (owner, 5 Dec 2026). Claude Code's own messages ("You've hit
+your session limit", "5-hour limit reached ... resets", "OAuth session expired", "Please run
+/login") matched none of `transient_agent_errors` (`data/loop_prompts.toml`), so a Claude limit
+would have blocked a lane instead of waiting for the limit to end. The patterns now include them.
+The Claude sign-in on the team containers had expired about 39 days earlier; the agents now read a
+long-lived token (`claude setup-token`) from a root-only file through a wrapper, never from the
+bot configuration.
+
 ## FIXED (2026-12-03): lanes going round fix and review held every place, and the lanes queued first never started
 
 From 12:16 to 22:25 on 3 Dec, X08, X19, X01 and X02 each ran 9 to 10 rounds of fix and review
