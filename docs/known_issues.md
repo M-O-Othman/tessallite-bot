@@ -1,3 +1,29 @@
+## FIXED (2026-12-05): owner cards were long and said too little; the Chief passed on questions it did not understand
+
+The owner was asked to approve a change to the rules of engagement (lane D02) without being told
+what the change was, and long-standing cards carried general sentences instead of facts. Causes:
+the merge card for owner documents gave the Chief only the file names (`merge_owner`); the chat
+card had 600 characters and no place for the change (`chief_actions._question_card`); the card
+fields "why it matters" and "for users" invited general sentences while every concrete name was
+banned; the Chief answering a fixer's question was not given the lane's goal or the fixer's
+change. Now: one set of card rules (`card_rules` in `data/loop_prompts.toml`) used by every card
+prompt, with the fields question, what (facts), details (the exact change, quoted), options and
+recommendation; the owner-documents card carries the branch's diff of those documents
+(`loop_git.document_diff`) for the Chief and under the card; the chat card has details and an
+impact per option; the fixer-question prompt has the lane's goal and asks the Chief to read the
+branch's change; and the Chief must record what the fixer asks and what it verified
+(`understood`): when it is unclear, the fixer restates the question and the owner is not asked
+(`loop_questions.ask_chief`).
+
+## OPEN (2026-12-05): a chat-reply thread can outlive its test's database
+
+Once in several full runs, `TestBatchBranchGit.test_a_moved_integration_branch_needs_a_merge_and_a_moved_batch_is_refused`
+reported an unhandled exception in a `respond` thread: `chief_front.respond`, started by an
+earlier test in the same worker, wrote its failure message after that test closed its database
+("Cannot operate on a closed database"). The tests pass; the thread is not joined at teardown.
+Seen once with the card changes applied, then not in three runs with warnings as errors, nor in
+two runs without the changes.
+
 ## FIXED (2026-12-05): a lane waiting for the owner's answer at its assessment held a place under the fixer cap
 
 The 3 Dec fix counted a lane paused at its merge as converged, but a lane paused at any other

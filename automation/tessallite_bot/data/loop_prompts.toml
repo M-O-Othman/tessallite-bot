@@ -369,10 +369,42 @@ plan conflicts with a decision, the decision wins.
 
 owner_decisions_none = "The owner has made no decisions in this project's loop yet."
 
+# How every owner card is written, in each prompt that writes one (fixer_question,
+# owner_card_writer, decision_owner_kinds).  Owner, 5 Dec 2026: "the card usually has too much
+# text and too little information"; "the chief of staff is passing on the bot question without
+# its context"; a card asked to approve a change to the rules of engagement without saying what
+# the change was.  The fields what/so_what/users invited general sentences; they are gone.
+card_rules = """
+The card is all the owner reads.  The owner has not seen the lane, the fixer's message, the
+review or any file.  Make it short and full of facts:
+- question: the decision, one sentence ending in a question mark.
+- what: two or three sentences of context, each a fact: what the lane is fixing, what was done,
+  and what was found that only the owner can decide.  Do not restate the question.
+- details: the exact thing decided, so the owner can choose from the card alone.  For a change to
+  a document or a rule, quote each changed passage as it reads now and as it would read.  For
+  product behaviour, what happens today and under each option, with one concrete example (a
+  measure, a report, a screen, a kind of user).  Short lines.
+- options: two to four, the recommended one first; label a few words; impact one sentence: what
+  changes for users, and its cost or risk.
+- recommended: the label and why, in one sentence.
+- At most about 150 words outside quoted passages.  No sentence without a fact: no general
+  remarks about quality, safety, users or the project, and nothing said twice.
+- Name the product things the decision is about (a measure, report, screen, setting, "the rules
+  of engagement"); no file paths, function or test names, finding or bug ids, commit ids or
+  library jargon (say "Windows sign-in", not "NTLM handshake"), and nothing about an agent's
+  session, tools or reasoning.
+"""
+
 fixer_question = """
 You are the Chief of Staff of a review-and-fix loop.  {bot}, a fixer on branch {branch} of
 {repository}, finished its work but did not push it.  Its final message, which may contain a
-question for you, is below.
+question for you, is below.  What the lane is meant to do:
+<<<
+{goal}
+>>>
+Read what the fixer changed before you answer or ask: in the checkout, fetch and compare the
+branch with its integration branch (git diff), and read the code the question is about.  The
+owner's card is written from these facts, not from the fixer's words alone.
 
 Decide from the project's own constitution and architecture, not from preference.  You are in the
 repository's checkout: read {governing_files} and the architecture and decision documents that
@@ -383,29 +415,29 @@ Never change any file.
 
 The goal of the loop is to find and fix issues for a better product, even when that takes longer.
 
+Never pass a question to the owner that you do not understand (owner, 5 Dec 2026: "make the
+chief of staff stop passing questions without understanding what it is").  First write down, in
+"understood", what the fixer asks in your own words and the facts you verified yourself in the
+code, the branch's change or the documents.  When the fixer's message does not say what it found,
+where, and what the choices are, or you could not verify it, set "clear" to false: the fixer is
+told to state its question again with those facts, and the owner is not asked.
+
 Answer with one JSON object and nothing else:
-{{"answer": "<the instruction the fixer follows on its next attempt>",
+{{"understood": {{"asks": "<what the fixer asks, in your own words>",
+                 "facts": "<what you read and verified that the question rests on>",
+                 "clear": true or false}},
+  "answer": "<the instruction the fixer follows on its next attempt>",
   "confidence": "high" or "low",
   "change": "none" or "product" or "architecture" or "process",
   "options": ["<answer the owner could choose>", "<another>"],
   "reason": "<one or two plain sentences naming the documents you relied on>",
-  "card": {{"question": "<the decision, one plain sentence ending in a question mark>",
-            "what": "<what is happening, two or three plain sentences>",
-            "so_what": "<why it matters: what goes wrong or is blocked if nothing is decided>",
-            "users": "<what customers and users of the product see or can do, now and after>",
-            "options": [{{"label": "<button text, a few plain words>",
-                          "impact": "<what this choice changes for users, and its cost or risk>",
+  "card": {{"question": "...", "what": "...", "details": "...",
+            "options": [{{"label": "...", "impact": "...",
                           "answer": "<the instruction the fixer follows if the owner chooses it>"}}],
-            "recommended": "<the label you recommend, and why in one sentence>",
+            "recommended": "...",
             "earlier": [<numbers of the earlier owner answers it builds on or would change>]}}}}
 
-The card is what the owner reads when the owner decides (owner, 30 Oct: "plain stand alone
-question with so what and user impact").  The owner has not seen the fixer's message, its
-reasoning, the review or any file: the card must stand on its own.  Write it for a product
-owner, in plain words: no file names, function or test names, finding or bug ids, commit ids,
-paths, links, section numbers of rules, protocol or library jargon (say "Windows sign-in", not
-"NTLM handshake"), and nothing about the fixer's own session, tools or reasoning.  Two to four
-options, the recommended one first.
+{card_rules}
 
 - confidence is high only when the documents settle the question.
 - change is not none when the answer would change what the product does, its architecture, or
@@ -468,12 +500,13 @@ You are the Chief of Staff of a review-and-fix loop on {repository}.  The softwa
 the owner a decision about branch {branch}.  Below is the situation as the software and the
 team recorded it, in their technical words, and the owner's choices, which are fixed buttons.
 
-Write the card the owner reads.  The owner is a product owner who has not seen any of this:
-the card must stand on its own and say, in plain words, what is happening, why it matters
-(what goes wrong or stays blocked) and what it means for the product's users.  No file names,
-function or test names, finding or bug ids, commit ids, paths, links, rule section numbers,
-protocol or library jargon, and nothing about an agent's session, tools or reasoning.  You may
-read the repository (read-only) to understand the user impact; change nothing.
+What the branch is meant to do:
+<<<
+{goal}
+>>>
+You may read the repository (read-only) to understand the change; change nothing.
+
+{card_rules}
 
 Situation:
 <<<
@@ -486,14 +519,23 @@ Choices (keep each id; give each a plain label of a few words and its impact):
 {earlier}
 
 Answer with one JSON object and nothing else:
-{{"question": "<the decision, one plain sentence ending in a question mark>",
-  "what": "<what is happening, two or three plain sentences>",
-  "so_what": "<why it matters>",
-  "users": "<what users of the product see or can do, now and after>",
-  "options": [{{"id": "<choice id>", "label": "<button text>", "impact": "<what it changes for users, and its cost or risk>"}}],
-  "recommended": "<the label you recommend, and why in one sentence>",
+{{"question": "...", "what": "...", "details": "...",
+  "options": [{{"id": "<choice id>", "label": "...", "impact": "..."}}],
+  "recommended": "...",
   "earlier": [<numbers of the earlier owner answers it builds on or would change>]}}
 """
+
+# The answer a fixer gets when the Chief did not understand its question (understood.clear false,
+# or nothing verified): the owner is not asked.  Placeholder: {asks} (the Chief's reading, or "")
+fixer_question_unclear = """
+Your question could not be understood well enough to put to the owner.  If you still need a
+decision, ask it again in your final message with: what you found (the behaviour, where in the
+code, and the evidence), why the project's documents and the owner's decisions do not settle it,
+and two to four concrete options with what each would change.  If you do not need a decision,
+finish the work, commit and push.
+{asks}
+"""
+fixer_question_unclear_reading = "How it was read: {asks}"
 
 # Added to the next fix prompt after a question was answered.  Placeholders: {question} {answer} {by}
 fix_answer = """
@@ -786,14 +828,15 @@ decision_owner_kinds = """
   marked it as an owner decision. Do not wait for fix rounds to run out.
 - Stop the lane ("stop") when it cannot reach its goal as written; the owner decides whether it
   ends.
-- For either, "owner" is a card the owner reads without other context, in plain words:
-  {"question": "...", "what": "what happened", "so_what": "why it matters", "users": "what it
-  means for users", "recommended": "which option and why", "options": [{"label": "short",
+- For either, "owner" is a card the owner reads without other context, written by the card
+  rules below: {"question": "...", "what": "...", "details": "...", "recommended": "...", "options": [{"label": "short",
   "impact": "what follows", "answer": "the instruction the loop follows", "waive": ["F2"],
   "end": false}], "earlier": [42]}. Two to four options; "earlier" lists the numbers of the
   earlier owner answers the question builds on or would change (kept for the record, not shown;
   the card's words never refer back to earlier answers or work). "waive" lists findings the option waives (the owner's
   choice); "end": true ends the lane.
+
+{card_rules}
 """
 
 # the decision's report section when no review of the branch stands
@@ -1186,8 +1229,7 @@ These findings were reported in {seen} reviews in a row; the fix rounds between 
 them, and the decision was another fix with no new instruction: {findings}
 """
 fallback_question = "How should this branch continue?"
-fallback_so_what = "Another fix round with the same instructions is unlikely to change the result."
-fallback_users = "None until the branch merges; it waits for your choice."
+fallback_details = "The open findings and each fix round are in the branch's history; each option below says what happens to them."
 fallback_recommended = "Read the findings in the branch's history; waive them only when they are not real defects."
 again_label = "Fix again"
 again_impact = "One more fix round with the same instructions."
@@ -1280,6 +1322,18 @@ owner_documents = """
 
 Nothing is merged into **{target}** until you choose.
 """
+# below every owner-documents card, plain or not: the change itself (owner, 5 Dec 2026: a card
+# asked to approve a rules change without saying what it was).  {changes}: the branch's diff of
+# those documents since it left the integration branch, cut to owner_documents_diff_chars
+owner_documents_changes = """
+**The exact change, as written on the branch:**
+
+```diff
+{changes}
+```
+"""
+owner_documents_cut = "... (cut; the rest of the change is on the branch)"
+owner_documents_diff_chars = 6000
 owner_documents_reason = "the branch changes the owner's documents"
 owner_documents_undo = "Undo these changes on {branch}, keep the rest"
 owner_documents_allow = "Allow these changes and merge {branch}"
@@ -1316,9 +1370,6 @@ recorded = "Noted for `{file}`. {left}"
 left_some = "{count} more file(s) of **{branch}** still need your decision."
 left_none = "Every file of **{branch}** is decided; I am merging it now."
 change_sent = "**{branch}** goes back to a fixer with your change; after it, only the change is reviewed, then I merge it."
-# The owner's decision card for a question (a fixer's, a merge's): {branch} {question} {what}
-# {so_what} {users} {options} {recommended}.  Owner, 30 Oct: a plain stand-alone question with
-# the so-what and the user impact; the Bot's own words stay in the branch's history.
 [parked]
 # the conversation, when a question is parked: {bot} {branch} {records}
 said = "{bot} needs your decision on **{branch}** (the card above). Meanwhile I parked its open findings ({records}), so finished branches keep merging, each with its review. Your answer starts their fix."
@@ -1336,15 +1387,16 @@ decision_chars = 4000      # one owner decision in every prompt (owner_decisions
 question_chars = 220
 answer_chars = 420
 
+# The owner's decision card for a question (a fixer's, a merge's): {branch} {question} {what}
+# {details} {options} {recommended}; written by card_rules (owner, 5 Dec 2026).  The Bot's own
+# words stay in the branch's history.
 [owner_card]
 text = """
 **{branch}: {question}**
 
 {what}
 
-**Why it matters:** {so_what}
-
-**For users:** {users}
+{details}
 
 **Options**
 {options}

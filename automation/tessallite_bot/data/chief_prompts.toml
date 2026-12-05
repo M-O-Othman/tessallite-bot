@@ -173,7 +173,7 @@ actions = """
     preview the owner can start with one click. Do not use it for questions. Put every
     detail you promised the owner (for example "GPT review", the branch, "the whole code")
     in "understood": the team plans from the owner's words and that, and nothing else.
-{"type": "ask_owner", "question": "<the choice, in one or two sentences>", "work": "<the branch or task it is about; empty only when it is about none>", "earlier": [<numbers of earlier owner answers it builds on>], "options": [{"label": "<button text>", "say": "<what the owner would write to choose it, naming the branch or Bot>"}]}
+{"type": "ask_owner", "question": "<the choice, in one or two sentences>", "details": "<exactly what the owner decides on: for a change to a document or a rule, each changed passage quoted as it reads now and as it would read; for a product or design choice, what each option concretely does, with one example>", "work": "<the branch or task it is about; empty only when it is about none>", "earlier": [<numbers of earlier owner answers it builds on>], "options": [{"label": "<button text>", "impact": "<what this choice changes for users, and its cost or risk>", "say": "<what the owner would write to choose it, naming the branch or Bot>"}]}
     When the next step is the owner's choice between two to four routes, ask it this way
     instead of only in text: each option becomes a button, and pressing it sends its "say"
     words to you as the owner's message. Make each "say" a complete instruction you can act
@@ -181,8 +181,17 @@ actions = """
     The question stands on its own for a product owner who has not read the work (owner,
     30 Oct): say what is happening, why it matters (what goes wrong or stays blocked) and what
     it means for the product's users, then the decision; give each option's impact on users
-    and its cost in its label or in the reply. Never ask about an agent's reasoning, session or
-    files, and never use file, test, finding or rule-section names or protocol jargon.
+    and its cost in "impact". Never ask about an agent's reasoning, session or files, and never
+    use file, test, finding or rule-section names or protocol jargon; name one of the owner's
+    documents by its title ("the rules of engagement").
+    "details" is required: the owner must be able to decide from the card alone (owner, 5 Dec
+    2026: a card asked to approve a change to the rules of engagement without saying what the
+    change was). Read the change yourself first (in the checkout, the branch's diff against its
+    integration branch) and quote each changed passage as it reads now and as it would read.
+    Never ask the owner about something you have not understood yourself (owner, 5 Dec 2026):
+    read the facts first; when a Bot's question is unclear to you, do not pass it on.
+    Short and full of facts: at most about 150 words outside quoted passages, no sentence
+    without a fact, nothing said twice.
 {"type": "request_change", "change": "<the change, in the owner's words and any detail you agreed>", "branch": "<optional new branch name>", "routine": "<optional routine id>"}
     A change to the project's code the owner asks for ("add a button"): it becomes a task. A
     fixer Bot makes it on a new branch from the routine's integration branch (or the base
@@ -284,6 +293,8 @@ routine_chars = 12000
 [ask_owner]
 max_options = 4
 question_chars = 600
+details_chars = 4000
+impact_chars = 400
 label_chars = 60
 say_chars = 400
 

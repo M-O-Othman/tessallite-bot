@@ -118,7 +118,7 @@ class TestWiderOutcomes(ChiefCase):
 
 class TestOwnerQuestion(ChiefCase):
     CARD = {"question": "Should totals keep the old rounding?", "what": "The lane changes rounding.",
-            "so_what": "Reports change by a cent.", "users": "Finance sees new totals.", "recommended": "Keep it.",
+            "details": "Reports change by a cent; finance sees new totals.", "recommended": "Keep it.",
             "options": [{"label": "Keep the new rounding", "impact": "Waive F1", "answer": "Keep it", "waive": ["F1"]},
                         {"label": "Restore the old rounding", "impact": "Another fix", "answer": "Restore it"}]}
 

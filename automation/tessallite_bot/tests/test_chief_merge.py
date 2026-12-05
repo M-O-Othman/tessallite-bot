@@ -139,6 +139,7 @@ class TestOwnerDocuments(AttendedMerge):
         result = self.attend(owner_documents=("docs/decisions/*", "b.txt"))   # task-one adds b.txt
         self.assertTrue(result["owner_decision"])
         self.assertEqual(result["owner_documents"], ["b.txt"])
+        self.assertIn("+++ b/b.txt", result["owner_documents_diff"])   # what the owner decides on
         self.assertEqual(self.prompts, [], "the Chief is not asked before the owner decides")
         self.assertIsNone(self.remote("loop-integration"), "nothing is merged")
         self.answers = [self.merged()]

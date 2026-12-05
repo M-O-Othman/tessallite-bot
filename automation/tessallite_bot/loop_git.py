@@ -134,6 +134,13 @@ def review_base(repo: str, base_branch: str, head_sha: str, *, also: str | None 
     return base_sha
 
 
+def document_diff(repo: str, target_sha: str, head_sha: str, paths: list[str]) -> str:
+    """What ``head_sha`` changed in ``paths`` since it left ``target_sha`` (their merge base), as a
+    diff; '' when git cannot tell."""
+    code, out = _git(repo, "diff", "--no-color", f"{target_sha}...{head_sha}", "--", *paths)
+    return out if code == 0 else ""
+
+
 def review_diff(repo: str, base_branch: str, head_sha: str, limit: int, *, also: str | None = None,
                 since: str | None = None) -> tuple[str, str]:
     """The change a branch brings, measured from ``review_base``: (base_sha, diff)."""

@@ -13,7 +13,7 @@ import json
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, events, harness_limits, loop_adapters, loop_git, loop_parking, qa_ledger, scenario_runs
+from . import conversation, events, harness_limits, loop_adapters, loop_git, loop_parking, qa_ledger, scenario_runs, task_ledger
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
 
@@ -39,7 +39,8 @@ def ask_chief(coordinator: "Coordinator", task: dict[str, Any], bot_name: str, q
               else "(no saved report)")
     prompt = loop_adapters._render(
         "fixer_question", bot=bot_name, branch=task["branch"], repository=task["project"],
-        question=question, report=report, attempt=attempt,
+        question=question, report=report, attempt=attempt, goal=loop_adapters._goal(coordinator, task),
+        card_rules=loop_adapters.settings()["prompts"]["card_rules"].strip(),
         project_rules=loop_adapters.project_rules(config, task["project"]),
         earlier=loop_adapters.earlier_answers(coordinator, task["project"]),
         governing_files=loop_adapters.governing_files(config),
@@ -61,7 +62,11 @@ def ask_chief(coordinator: "Coordinator", task: dict[str, Any], bot_name: str, q
         raw = _extract_json(run.message)
     except (ValueError, json.JSONDecodeError):
         raise ConfigError("the Chief of Staff did not answer with a JSON object") from None
+    understood = raw.get("understood") if isinstance(raw.get("understood"), dict) else {}
     verdict = {
+        "understood": {"asks": str(understood.get("asks") or "").strip()[:1500],
+                       "facts": str(understood.get("facts") or "").strip()[:1500],
+                       "clear": understood.get("clear") is True},
         "answer": str(raw.get("answer") or "").strip()[:3000],
         "confidence": str(raw.get("confidence") or "").lower(),
         "change": str(raw.get("change") or "").lower(),
@@ -76,6 +81,13 @@ def ask_chief(coordinator: "Coordinator", task: dict[str, Any], bot_name: str, q
     # that changes nothing goes to the owner
     verdict["needs_owner"] = not (verdict["answer"] and verdict["confidence"] == CONFIDENT
                                   and verdict["change"] == NO_CHANGE)
+    reading = verdict["understood"]
+    if verdict["needs_owner"] and not (reading["clear"] and reading["asks"] and reading["facts"]):
+        # never a question the Chief cannot explain (owner, 5 Dec 2026): the fixer restates it
+        texts = loop_adapters.settings()["prompts"]
+        asks = texts["fixer_question_unclear_reading"].format(asks=reading["asks"]) if reading["asks"] else ""
+        verdict.update(needs_owner=False, unclear=True, confidence=CONFIDENT, change=NO_CHANGE,
+                       answer=texts["fixer_question_unclear"].strip().format(asks=asks).strip())
     (folder / "verdict.json").write_text(json.dumps({"raw": raw, **verdict}, indent=2), encoding="utf-8")
     return verdict
 
@@ -116,7 +128,8 @@ def waiting(coordinator: "Coordinator", project: str | None) -> list[dict[str, A
     return found
 
 
-CARD_FIELDS = ("question", "what", "so_what", "users", "recommended")
+CARD_FIELDS = ("question", "what", "details", "recommended")
+DETAILS_CHARS = 4000   # "details" quotes the change decided on (owner, 5 Dec 2026)
 
 
 # the card actions that answer a paused lane's question; the owner's own words take the place of
@@ -164,7 +177,7 @@ def owner_card_from(raw: Any) -> dict[str, Any] | None:
     """The Chief's plain card for the owner, or None when it is incomplete (then the old card)."""
     if not isinstance(raw, dict):
         return None
-    card = {k: str(raw.get(k) or "").strip()[:1200] for k in CARD_FIELDS}
+    card = {k: str(raw.get(k) or "").strip()[:DETAILS_CHARS if k == "details" else 1200] for k in CARD_FIELDS}
     options = [{"label": str(o.get("label") or "").strip()[:120],
                 "impact": str(o.get("impact") or "").strip()[:600],
                 "answer": str(o.get("answer") or "").strip()[:3000]}
@@ -201,8 +214,11 @@ def plain_card(coordinator: "Coordinator", project: str, branch: str, situation:
     Chief cannot write it; the caller then posts its own card (owner, 30 Oct)."""
     config = coordinator.config
     choices = "\n".join(f"- {o['id']}: {o['label']}" for o in options)
+    with coordinator._lock:
+        goal = task_ledger.goal(coordinator.db, project, branch) or loop_adapters.settings()["prompts"]["goal_unknown"]
     prompt = loop_adapters._render("owner_card_writer", branch=branch, repository=project,
-                                   situation=situation[:6000], choices=choices,
+                                   situation=situation[:6000], choices=choices, goal=goal.strip(),
+                                   card_rules=loop_adapters.settings()["prompts"]["card_rules"].strip(),
                                    earlier=loop_adapters.earlier_answers(coordinator, project))
     try:
         repo = loop_git.rules_checkout(config, project)

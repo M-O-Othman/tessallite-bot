@@ -92,8 +92,9 @@ class TestFixerQuestions(QuestionCase):
         # owner 30 Oct: "plain stand alone question with so what and user impact"
         card = loop_questions.owner_card_from({
             "question": "How should Excel users sign in with Windows?",
-            "what": "Windows sign-in fails through the web address.", "so_what": "Excel users cannot sign in.",
-            "users": "Excel users must type a password today.", "recommended": "Gateway address: no new software.",
+            "what": "Windows sign-in fails through the web address.",
+            "details": "Excel users cannot sign in. Excel users must type a password today.",
+            "recommended": "Gateway address: no new software.",
             "options": [{"label": "Use the gateway address", "impact": "Excel uses a second address.",
                          "answer": "Publish the gateway endpoint for Excel."},
                         {"label": "Keep the web address", "impact": "Needs a new proxy.",
@@ -137,7 +138,7 @@ class TestFixerQuestions(QuestionCase):
                       seen["prompt"])
         self.assertFalse(verdict["needs_owner"], "an earlier owner answer settles it")
         card = loop_questions.owner_card_from({
-            "question": "Run more checks?", "what": "w", "so_what": "s", "users": "u", "recommended": "r",
+            "question": "Run more checks?", "what": "w", "details": "d", "recommended": "r",
             "earlier": [f"#{number}", number, "x"],
             "options": [{"label": "A", "impact": "i", "answer": "a"}, {"label": "B", "impact": "i", "answer": "b"}]})
         self.assertEqual(card["earlier"], [number])
@@ -153,7 +154,7 @@ class TestFixerQuestions(QuestionCase):
         options = [{"id": "accept", "label": "Commit the merge as it is", "action": {"type": "merge_accept", "run_id": 7}},
                    {"id": "change", "label": "Send the branch back", "action": {"type": "merge_change", "run_id": 7}}]
         written = {"question": "Should the merge go in as it is?", "what": "Nine test files changed too.",
-                   "so_what": "Merges wait.", "users": "Nothing changes for users.", "recommended": "Commit it.",
+                   "details": "Nine test files changed outside the conflicts.", "recommended": "Commit it.",
                    "options": [{"id": "accept", "label": "Commit it", "impact": "Merges continue."},
                                {"id": "change", "label": "Send it back", "impact": "A fixer explains the files."}]}
 
@@ -286,7 +287,7 @@ class TestParkedIntegrationQuestion(LoopCase):
         with self.coordinator._lock:
             self.coordinator.db.execute("UPDATE scenario_runs SET state = 'PAUSED' WHERE id = ?", (decision_run["id"],))
             self.coordinator.db.commit()
-        card = {"question": "How should the rules describe the check?", "what": "w", "so_what": "s", "users": "u",
+        card = {"question": "How should the rules describe the check?", "what": "w", "details": "d",
                 "recommended": "r", "options": [{"label": "Coordinator", "impact": "i", "answer": "a"},
                                                 {"label": "Both", "impact": "i", "answer": "b"}]}
         loop_questions.ask_decision(self.coordinator, {"run_id": decision_run["id"], "project": "default",
@@ -361,8 +362,19 @@ class TestChiefRule(LoopCase):
         self.assertFalse(self.verdict({"answer": "Push.", "confidence": "high", "change": "none"})["needs_owner"])
 
     def test_a_change_of_product_architecture_or_process_always_goes_to_the_owner(self):
-        self.assertTrue(self.verdict({"answer": "Push.", "confidence": "high", "change": "process"})["needs_owner"])
-        self.assertTrue(self.verdict({"answer": "Push.", "confidence": "low", "change": "none"})["needs_owner"])
+        understood = {"asks": "Whether totals round per row.", "facts": "The total sums rounded rows.", "clear": True}
+        self.assertTrue(self.verdict({"understood": understood, "answer": "Push.", "confidence": "high",
+                                      "change": "process"})["needs_owner"])
+        self.assertTrue(self.verdict({"understood": understood, "answer": "Push.", "confidence": "low",
+                                      "change": "none"})["needs_owner"])
+
+    def test_a_question_the_chief_did_not_understand_goes_back_to_the_fixer_not_to_the_owner(self):
+        # owner, 5 Dec 2026: "make the chief of staff stop passing questions without understanding what it is"
+        for understood in ({"asks": "Something about rules.", "facts": "", "clear": True},
+                           {"asks": "Something about rules.", "facts": "Read the rules.", "clear": False}, None):
+            verdict = self.verdict({"understood": understood, "answer": "", "confidence": "low", "change": "process"})
+            self.assertFalse(verdict["needs_owner"])
+            self.assertIn("ask it again in your final message with: what you found", verdict["answer"])
 
 
 class TestPriority(LoopCase):

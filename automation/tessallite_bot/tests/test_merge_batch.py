@@ -277,7 +277,8 @@ class OwnerDocumentsWork(DeepWork):
         if task["branch"] not in self.asked:
             self.asked.add(task["branch"])
             return {"owner_decision": True, "target": "loop-integration", "source_sha": SHA, "start_sha": self.tip,
-                    "owner_documents": ["work/plan-lanes.json"], "files": []}
+                    "owner_documents": ["work/plan-lanes.json"], "files": [],
+                    "owner_documents_diff": "-Lane L3 runs after L2.\n+Lane L3 runs first."}
         return BatchWork.merge(self, coordinator, task)
 
 
@@ -348,6 +349,8 @@ class TestDeepConflicts(LoopCase):
         self.assertEqual(self.states()["task-a"], ("PAUSED", "merge"))
         card = self.cards()[-1]
         self.assertIn("work/plan-lanes.json", card["text"])
+        # the change itself is on the card (owner, 5 Dec 2026: a rules change was asked without it)
+        self.assertIn("+Lane L3 runs first.", card["text"])
         self.assertEqual([o["action"]["type"] for o in card["decision"]["options"]],
                          ["merge_owner_documents_undo", "merge_owner_documents_allow", "merge_change"])
         with self.assertRaises(ValueError):   # not a confirmation card

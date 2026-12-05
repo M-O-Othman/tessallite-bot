@@ -438,12 +438,16 @@ class TestFrontDoorSafety(ConversationCase):
 
     def test_a_choice_is_asked_with_buttons_that_answer_as_the_owner(self):
         ask = {"type": "ask_owner", "question": "How should demo-2 continue?",
-               "options": [{"label": "Retry", "say": "add demo-2 to the loop"},
+               "details": "Its last fix stopped on a provider limit; nothing was pushed.",
+               "options": [{"label": "Retry", "say": "add demo-2 to the loop", "impact": "Starts the fix again."},
                            {"label": "Leave it", "say": "leave demo-2 as it is"}]}
         with self.model_says("Two routes.", ask):
             chief_front.respond(self.coordinator, "default", "- demo-2 is blocked", source="watch")
         card = self.entries()[-1]
         self.assertEqual(card["kind"], "decision")
+        # what is decided and what each option does are on the card (owner, 5 Dec 2026)
+        self.assertIn("nothing was pushed", card["text"])
+        self.assertIn("- **Retry**: Starts the fix again.", card["text"])
         self.assertEqual([o["label"] for o in card["decision"]["options"]], ["Retry", "Leave it"])
         with mock.patch.object(chief_front, "submit") as submit:
             chief_front.decide(self.coordinator, card["id"], card["decision"]["options"][0]["id"])

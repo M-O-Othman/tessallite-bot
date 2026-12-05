@@ -81,8 +81,8 @@ def _fallback_card(why: str, ids: list[str]) -> dict[str, Any]:
                         "answer": t["waive_answer"].format(ids=", ".join(ids)), "waive": ids, "end": False})
     options.append({"label": t["end_label"], "impact": t["end_impact"], "answer": t["end_answer"],
                     "waive": [], "end": True})
-    return {"question": t["fallback_question"], "what": why[:1200], "so_what": t["fallback_so_what"],
-            "users": t["fallback_users"], "recommended": t["fallback_recommended"], "options": options}
+    return {"question": t["fallback_question"], "what": why[:1200], "details": t["fallback_details"],
+            "recommended": t["fallback_recommended"], "options": options}
 
 
 def owner_route(task: dict[str, Any], answer: dict[str, Any], findings: list[dict[str, str]],

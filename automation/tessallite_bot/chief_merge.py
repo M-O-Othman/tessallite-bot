@@ -98,7 +98,11 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
         if documents and task["context"].get("owner_documents_allowed") != sha:
             # the owner's documents change only with the owner's say (owner, 22 Nov 2026: a fixer
             # rewrote a lane's acceptance in the plan and it merged); nothing merges until they choose
-            return {**facts, "owner_decision": True, "owner_documents": documents, "files": []}
+            # the change itself goes on the card (owner, 5 Dec 2026: a card asked to approve a rules
+            # change without saying what it was): the branch's diff of them since it left the target
+            changes = loop_git.document_diff(repo, merge.start, sha, documents)
+            return {**facts, "owner_decision": True, "owner_documents": documents, "files": [],
+                    "owner_documents_diff": changes}
         for path, side in decided.items():
             loop_git.take_side(merge, path, side)
         # what an earlier attempt of this same merge resolved before the owner was asked

@@ -745,7 +745,8 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
         goal=_goal(coordinator, task),
         task=task["task"], outcomes=", ".join(outcomes + (list(chief_outcomes.OWNER_KINDS) if can_pause else [])),
         rules=_rules(scenario.policy), report=report, case=case,
-        owner_kinds=settings()["prompts"]["decision_owner_kinds"].strip() if can_pause else "",
+        owner_kinds=settings()["prompts"]["decision_owner_kinds"].strip().replace(
+            "{card_rules}", settings()["prompts"]["card_rules"].strip()) if can_pause else "",
         earlier=earlier_answers(coordinator, task["project"]) if can_pause else "",
         governing=governing(config),
         owner_decisions=owner_decisions(coordinator, task["project"]),

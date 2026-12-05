@@ -39,12 +39,15 @@ def _say(coordinator: "Coordinator", project: str, kind: str, text: str, **extra
 
 
 def _decide(coordinator: "Coordinator", project: str, branch: str, text: str,
-            options: list[dict[str, Any]], details: dict[str, Any]) -> None:
+            options: list[dict[str, Any]], details: dict[str, Any], exact: str = "") -> None:
     """Post a decision card as a plain stand-alone question the Chief writes from the software's
-    text, with the same choices; the software's own card when the Chief cannot (owner, 30 Oct)."""
-    plain = loop_questions.plain_card(coordinator, project, branch, text, options)
+    text, with the same choices; the software's own card when the Chief cannot (owner, 30 Oct).
+    ``exact``: the change decided on, given to the Chief and shown under the card either way."""
+    plain = loop_questions.plain_card(coordinator, project, branch, text + ("\n\n" + exact if exact else ""), options)
     if plain:
         text, options = plain
+    if exact:
+        text = text.rstrip() + "\n\n" + exact
     _say(coordinator, project, "decision", text, decision={"options": options}, details=details)
 
 
@@ -120,13 +123,25 @@ def _ask_owner_documents(coordinator: "Coordinator", task: dict[str, Any], evide
              "action": {"type": "merge_owner_documents_allow", "run_id": run_id}},
             {"id": "change", "label": texts["send_back"].format(**names)[:200],
              "action": {"type": "merge_change", "run_id": run_id}},
-        ], {"branch": branch, "files": documents, "run_id": run_id})
+        ], {"branch": branch, "files": documents, "run_id": run_id}, _changes(texts, evidence))
     scenario_runs.pause(coordinator, run_id, task["claim_token"],
                         "waiting for the owner to decide the change to their documents")
     with coordinator._lock:
         events.record(coordinator.db, "merge_owner_asked", repository=task["project"], branch=branch,
                       scenario=task["scenario"], run_id=run_id, files=documents, owner_documents=True)
         coordinator.db.commit()
+
+
+def _changes(texts: dict[str, str], evidence: dict[str, Any]) -> str:
+    """The owner's documents' change as the card shows it, cut to owner_documents_diff_chars."""
+    diff = str(evidence.get("owner_documents_diff") or "").strip()
+    if not diff:
+        return ""
+    limit = int(texts["owner_documents_diff_chars"])
+    if len(diff) > limit:
+        diff = diff[:limit].rsplit("\n", 1)[0] + "\n" + texts["owner_documents_cut"]
+    # a fence inside the diff would end the card's code block early
+    return texts["owner_documents_changes"].strip().format(changes=diff.replace("`" * 3, "'" * 3))
 
 
 def _owner_documents_run(coordinator: "Coordinator", run_id: int) -> tuple[dict[str, Any], dict[str, Any]]:

@@ -607,19 +607,24 @@ def _question_card(coordinator: "Coordinator", project: str | None, action: dict
 
     limits = ask_owner_limits()
     question = str(action.get("question") or "").strip()[:int(limits["question_chars"])]
+    details = str(action.get("details") or "").strip()[:int(limits["details_chars"])]
     options = [(str(o.get("label") or "").strip()[:int(limits["label_chars"])],
-                str(o.get("say") or "").strip()[:int(limits["say_chars"])])
+                str(o.get("say") or "").strip()[:int(limits["say_chars"])],
+                str(o.get("impact") or "").strip()[:int(limits["impact_chars"])])
                for o in action.get("options") or [] if isinstance(o, dict)]
-    options = [(label, words) for label, words in options if label and words]
+    options = [(label, words, impact) for label, words, impact in options if label and words]
     if not question or not 2 <= len(options) <= int(limits["max_options"]):
         return   # the reply already says it in words; a malformed card is left out
     earlier = loop_questions.earlier_numbers(action.get("earlier"))   # the record; not in the card's words
-    text = question
+    # what exactly is decided and what each option does (owner, 5 Dec 2026: a card asked to approve
+    # a rules change without saying what the change was)
+    text = "\n\n".join(part for part in (
+        question, details, "\n".join(f"- **{label}**: {impact}" for label, _, impact in options if impact)) if part)
     work = str(action.get("work") or "").strip()[:120]   # the ledger names the work (owner, 22 Nov 2026)
     say(coordinator, project, "decision", text,
         decision={"work": work or None, "earlier": earlier,
                   "options": [{"id": f"o{n}", "label": label, "action": {"type": "owner_says", "text": words}}
-                              for n, (label, words) in enumerate(options, 1)]},
+                              for n, (label, words, _) in enumerate(options, 1)]},
         details={"asked": question})
 
 

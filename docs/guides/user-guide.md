@@ -716,6 +716,16 @@ product, the architecture or the ways of work, a decision card in the conversati
 the branch waits for your choice (`fixer_question_chars`, `max_fixer_questions` in
 `data/loop_prompts.toml`).
 
+The Chief of Staff passes a question on only when it understands it. It first reads what the
+lane is for and what the fixer changed, and writes down what the fixer asks and the facts it
+verified. When the question is unclear or nothing could be verified, the fixer is told to ask
+again with what it found, where, and the options (`fixer_question_unclear`), and you are not
+asked. Every card follows one set of rules (`card_rules`): the question, two or three sentences
+of facts, the exact thing decided (a change to one of your documents is quoted as it reads now
+and as it would read), the options with what each changes, and the recommendation, in about 150
+words. A card for a branch that changes one of your documents also shows the change itself
+below the card (`owner_documents_changes`, cut at `owner_documents_diff_chars`).
+
 After `max_fixer_questions` questions in one pass through the fix step, every further question
 of that pass comes to you. The count starts again when the step completes, so each later
 review-and-fix cycle has its questions for the Chief of Staff again. The Chief of Staff knows how
@@ -876,8 +886,9 @@ progress appears in it as short event lines.
   report, for example what it fixed and whether its tests passed, and the branches it pushed.
   The Chief of Staff gives a report as the Bot's claim ("Faza3 reports ..."). A finished review
   also shows its findings by severity and its saved report, which a fix plan hands to the fixer.
-* **Choices** come as a question card: one button per route, the Chief's recommendation first.
-  Pressing one sends that route's words as your reply, as if you had typed them.
+* **Choices** come as a question card: what is decided, one button per route with what it
+  changes, the Chief's recommendation first. Pressing one sends that route's words as your reply,
+  as if you had typed them.
 * **Work** ("add a unit test for the parser on a new branch") comes back as a proposal card:
   each step, the Bot and machine, the branch. Nothing runs until you select **Start work**.
   (`[chat].confirm_before_dispatch = false` starts it at once.)
