@@ -462,9 +462,11 @@ def _cap(coordinator: "Coordinator", scenario: Any, project: str) -> int:
 
 
 def _room(coordinator: "Coordinator", scenario: Any, project: str, converged: set[str], making: set[str]) -> int:
-    """Places free under the cap.  A converged lane waits only for its merge (or the owner's answer
-    there) and a lane set aside waits behind the queue: neither takes a fixer, so neither holds a place."""
-    open_runs = (scenario_runs.active_subjects(coordinator, scenario.name, project) - {scenario.integration_branch}
+    """Places free under the cap.  A converged lane waits only for its merge, a paused lane waits
+    for the owner's answer (5 Dec 2026: X32 waited at its assessment and held one of the five places)
+    and a lane set aside waits behind the queue: none takes a fixer, so none holds a place."""
+    open_runs = (scenario_runs.active_subjects(coordinator, scenario.name, project, ("QUEUED", "RUNNING"))
+                 - {scenario.integration_branch}
                  - converged - loop_yield.set_aside_subjects(coordinator, scenario.name, project))
     return _cap(coordinator, scenario, project) - len(open_runs | making)
 

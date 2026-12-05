@@ -452,6 +452,14 @@ class TestChangeRequest(LoopCase):
         self.coordinator.db.execute("UPDATE scenario_runs SET event = 'merge', state = 'PAUSED' WHERE id = ?", (run["id"],))
         self.coordinator.db.commit()
         self.assertIn("lane/waits", scenario_runs.converged_subjects(self.coordinator, "loop", "default"))
+        # 5 Dec 2026: X32 waited for the owner's answer at its assessment and held a place too
+        asks = scenario_runs.enqueue(self.coordinator, "loop", "default", "lane/asks", sha="c" * 40)
+        self.coordinator.db.execute("UPDATE scenario_runs SET event = 'assess', state = 'PAUSED' WHERE id = ?", (asks["id"],))
+        self.coordinator.db.commit()
+        scenario = self.coordinator.config.scenarios["loop"]
+        cap = change_requests._cap(self.coordinator, scenario, "default")
+        converged = scenario_runs.converged_subjects(self.coordinator, "loop", "default")
+        self.assertEqual(change_requests._room(self.coordinator, scenario, "default", converged, set()), cap)
 
     def test_a_front_item_starts_before_every_waiting_item_in_the_open_stage(self):
         # lanes for open CRITICAL/HIGH records no lane owned go first (owner, 2 Dec 2026)

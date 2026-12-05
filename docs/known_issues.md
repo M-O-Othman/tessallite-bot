@@ -1,3 +1,11 @@
+## FIXED (2026-12-05): a lane waiting for the owner's answer at its assessment held a place under the fixer cap
+
+The 3 Dec fix counted a lane paused at its merge as converged, but a lane paused at any other
+step (X32, waiting since 4 Dec for the owner's answer at its assessment) still took one of the
+five places, so only four fixers worked. `change_requests._room` now counts only QUEUED and
+RUNNING runs: a paused run takes no fixer. When the owner answers, the lane goes on; the number
+of fixers working at once stays capped by `max_fixers` in `loop_driver._free_bot`.
+
 ## FIXED (2026-12-05): Claude Code limits and sign-in errors were not seen as provider errors
 
 When Codex and Antigravity reached their usage limits (Codex until 10 Dec, agy until 8 Dec), the

@@ -714,12 +714,13 @@ def converged_subjects(coordinator: "Coordinator", scenario: str, project: str) 
             f"AND event IN ({','.join('?' * len(events))})", (scenario, project, *events))}
 
 
-def active_subjects(coordinator: "Coordinator", scenario: str, project: str) -> set[str]:
+def active_subjects(coordinator: "Coordinator", scenario: str, project: str,
+                    states: tuple[str, ...] = ("QUEUED", "RUNNING", "PAUSED")) -> set[str]:
     with coordinator._lock:
         return {
             row["subject"] for row in coordinator.db.execute(
                 "SELECT subject FROM scenario_runs WHERE scenario = ? AND project = ? "
-                "AND state IN ('QUEUED','RUNNING','PAUSED')", (scenario, project),
+                f"AND state IN ({','.join('?' * len(states))})", (scenario, project, *states),
             )
         }
 
