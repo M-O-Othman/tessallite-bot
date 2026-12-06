@@ -555,3 +555,15 @@ class TestOpenFindingsAfterTrust(LoopCase):
         self.assertEqual(seen["merged"], ["task-old", "task-new"])
         self.assertEqual(set(seen["severities"]), {"CRITICAL", "HIGH", "MEDIUM", "LOW"})
 
+    def test_a_record_a_waiting_lane_backfills_is_not_carried(self):
+        # owner, 6 Dec 2026: the X lanes backfill the records merged lanes left open
+        from tessallite_bot import change_requests
+        change_requests.queue(self.coordinator, "default",
+                              [{"branch": "lane/X99-backfill", "change": "Fix Bug-11 and Bug-12 at their root cause."}],
+                              routine="loop")
+        records = [{"issue_id": f"Bug-{n}", "severity": "MEDIUM"} for n in (11, 12, 13)]
+        task = {"scenario": "loop", "project": "default", "branch": "loop-integration", "context": {}}
+        with mock.patch.object(issue_hub, "carried", lambda coordinator, project, **k: records):
+            carried = loop_driver.loop_adapters.carried_records(self.coordinator, task)
+        self.assertEqual([r["issue_id"] for r in carried], ["Bug-13"])
+

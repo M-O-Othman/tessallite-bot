@@ -419,8 +419,10 @@ def carried_records(coordinator: "Coordinator", task: dict[str, Any]) -> list[di
                               merged=merged, severities=ALL_SEVERITIES)
     if not found:
         return found
-    parked = loop_parking.parked_ids(coordinator, scenario.name, task["project"])
-    return [r for r in found if r["issue_id"] not in parked]
+    from . import change_requests   # change_requests imports this module
+    skip = (loop_parking.parked_ids(coordinator, scenario.name, task["project"])
+            | change_requests.laned_records(coordinator, task["project"], scenario.name))
+    return [r for r in found if r["issue_id"] not in skip]
 
 
 def saved_work(coordinator: "Coordinator", plan_id: str, job: Any, result: dict[str, Any] | None) -> dict[str, Any] | None:

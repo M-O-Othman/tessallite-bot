@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 
 __all__ = ["start", "resume_change", "follow", "queue", "advance"]
 
+RECORD_ID = re.compile(r"\bBug-\d+\b")
 SOURCE = "change"
 FINISHED = {"DONE", "FAILED", "BLOCKED", "STOPPED"}
 FRONT = 1_000_000   # a ``front`` item's order is below every ordinary item's
@@ -333,6 +334,20 @@ def _change_tasks(coordinator: "Coordinator", project: str | None = None) -> lis
             + (" AND project = ?" if project else "") + " ORDER BY created_utc",
             (f"{SOURCE}:%", project) if project else (f"{SOURCE}:%",)).fetchall()
         return [task_ledger.get(coordinator.db, task_id) for (task_id,) in rows]
+
+
+def laned_records(coordinator: "Coordinator", project: str, scenario: str) -> set[str]:
+    """Tracker records a lane not yet merged names in its change: that lane fixes them (owner,
+    6 Dec 2026: the X lanes backfill the records merged lanes left open), so no other fixer takes
+    them meanwhile."""
+    found: set[str] = set()
+    for task in _change_tasks(coordinator, project):
+        if task["state"] == "COMPLETED" and _run_state(coordinator, scenario, project, task["branch"]) == "DONE":
+            continue
+        text = " ".join([str(task.get("title") or ""),
+                         str((task["context"].get("change") or {}).get("change_request") or "")])
+        found.update(RECORD_ID.findall(text))
+    return found
 
 
 def queue(coordinator: "Coordinator", project: str, items: list[dict[str, Any]],
