@@ -244,8 +244,19 @@ class TestClosingVerifiedFixes(HubCase):
     def test_a_merge_closes_the_lanes_records_and_a_trusted_review_the_integration_branchs(self):
         import threading
         from tessallite_bot import loop_driver
+        from tessallite_bot import scenario_runs
         self.seed(("Bug-1", "lane/a", "FIXED-PENDING-VERIFICATION"),
-                  ("Bug-2", "loop-integration", "FIXED-PENDING-VERIFICATION"))
+                  ("Bug-2", "loop-integration", "FIXED-PENDING-VERIFICATION"),
+                  ("Bug-4", "lane/a", "OPEN"), ("Bug-5", "lane/a", "OPEN"), ("Bug-6", "loop-integration", "OPEN"))
+        # owner, 6 Dec 2026: a converged lane's merge leaves open only its last review's findings
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "lane/a", sha="a" * 40, context={})
+        with self.coordinator._lock:
+            for records in ({"F1": "Bug-4"}, {"F1": "Bug-5"}):   # an earlier round, then the last review
+                self.coordinator.db.execute(
+                    "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+                    "VALUES (?, '2026-12-06', 'branch_queued', 'reviewer', 'reported', 'chief_assesses_branch', ?)",
+                    (run["id"], json.dumps({"report": "r.md", "counts": {"MEDIUM": 1}, "hub_records": records})))
+            self.coordinator.db.commit()
         driver = loop_driver.LoopDriver(self.coordinator)
         merge = {"scenario": "loop", "project": "default", "branch": "lane/a", "tool": "merger", "context": {}}
         driver._after_outcome(merge, "merged", {"merged_sha": "c" * 40}, {})
@@ -258,6 +269,9 @@ class TestClosingVerifiedFixes(HubCase):
         bodies = {r["issue_id"]: (r["status"], r["body"]) for r in self.records()}
         self.assertEqual(bodies["Bug-1"][0], "CLOSED")
         self.assertIn("merged into loop-integration at " + "c" * 40, bodies["Bug-1"][1])
+        self.assertEqual(bodies["Bug-4"][0], "CLOSED", "an earlier round's record closes at the merge")
+        self.assertEqual(bodies["Bug-5"][0], "OPEN", "the last review's finding stays open")
+        self.assertEqual(bodies["Bug-6"][0], "OPEN", "a trusted review leaves the integration branch's open records")
         self.assertEqual(bodies["Bug-2"][0], "CLOSED")
         self.assertIn("review of loop-integration at " + "d" * 40, bodies["Bug-2"][1])
         kinds = [r["kind"] for r in self.coordinator.db.execute("SELECT kind FROM events")]

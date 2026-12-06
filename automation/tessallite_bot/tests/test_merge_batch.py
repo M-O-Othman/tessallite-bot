@@ -69,7 +69,7 @@ class TestMergeBatches(LoopCase):
         self.closed: list[tuple[str, str]] = []   # (branch, evidence) of records closed after a merge
         for patcher in (mock.patch.object(batch_branch.loop_git, "local_checkout", lambda config, project: "/repo"),
                         mock.patch.object(issue_hub, "close_fixed_later",
-                                          lambda coordinator, project, subject, evidence:
+                                          lambda coordinator, project, subject, evidence, **options:
                                           self.closed.append((subject, evidence))),
                         mock.patch.object(batch_branch.loop_git, "delete_branch",
                                           lambda repo, branch, sha: self.deleted.append((branch, sha)) or True)):

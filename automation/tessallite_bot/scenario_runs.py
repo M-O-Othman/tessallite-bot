@@ -741,6 +741,21 @@ def trust(coordinator: "Coordinator", scenario: str, project: str, branch: str) 
                 "updated_utc": row["updated_utc"]}
 
 
+def last_review_records(coordinator: "Coordinator", scenario: str, project: str, subject: str) -> frozenset[str]:
+    """The tracker records the subject's last review registered (its ``hub_records``); empty when
+    that review found nothing."""
+    with coordinator._lock:
+        rows = coordinator.db.execute(
+            "SELECT h.evidence_json FROM scenario_history h JOIN scenario_runs r ON r.id = h.run_id "
+            "WHERE r.scenario = ? AND r.project = ? AND r.subject = ? ORDER BY h.id DESC",
+            (scenario, project, subject)).fetchall()
+    for (evidence,) in rows:
+        found = json.loads(evidence or "{}")
+        if "report" in found and "counts" in found:   # a review's row, not the Chief's or a fixer's
+            return frozenset(str(v) for v in (found.get("hub_records") or {}).values())
+    return frozenset()
+
+
 def merged_lanes(coordinator: "Coordinator", scenario: str, project: str, integration: str) -> list[str]:
     """Every lane merged into the integration branch, from its runs' ``batch_branches`` (owner,
     5 Dec 2026: the merged lanes' open findings are addressed by the next integration fixes, also

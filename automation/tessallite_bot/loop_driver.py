@@ -187,7 +187,9 @@ class LoopDriver:
             landing = batch and task["branch"] == batch_branch.name(scenario)
             lanes = batch_branch.landed(self.coordinator, scenario, task["project"]) if landing else [task["branch"]]
             for lane in lanes:
-                self._close_fixed(task, lane, "closed_merge", target=target, sha=merged_sha)
+                self._close_fixed(task, lane, "closed_merge", target=target, sha=merged_sha, open_too=True,
+                                  keep=scenario_runs.last_review_records(self.coordinator, scenario.name,
+                                                                         task["project"], lane))
             if merged_sha == evidence.get("start_sha"):
                 return   # the integration branch already had it: nothing new to review
             scenario_runs.set_trust(self.coordinator, scenario.name, task["project"], target,
@@ -678,11 +680,13 @@ class LoopDriver:
         every = max(1, int(loop_adapters.settings().get("priority_reset_after_cycles", 5)))
         return int(context.get("cycles", 0) or 0) % every
 
-    def _close_fixed(self, task: dict[str, Any], subject: str, note: str, **values: str) -> None:
+    def _close_fixed(self, task: dict[str, Any], subject: str, note: str, *, open_too: bool = False,
+                     keep: frozenset[str] = frozenset(), **values: str) -> None:
         """The branch's records a fixer marked pending verification are verified now (a merge with
-        its gate passed, or a trusted review): they are closed in the tracker."""
+        its gate passed, or a trusted review): they are closed in the tracker.  A lane's merge also
+        closes its OPEN records but its last review's (``open_too``, ``keep``)."""
         issue_hub.close_fixed_later(self.coordinator, task["project"], subject,
-                                    issue_hub._settings()[note].format(**values))
+                                    issue_hub._settings()[note].format(**values), open_too=open_too, keep=keep)
 
     def _decide_by_policy(self, task: dict[str, Any], why: str) -> bool:
         """The Chief of Staff's model is unavailable: apply the routine's rules when they leave

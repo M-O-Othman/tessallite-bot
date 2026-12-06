@@ -259,9 +259,15 @@ def _open_items(coordinator: "Coordinator", project: str) -> list[dict[str, Any]
     return list(answer.get("items") or [])
 
 
-def close_fixed(coordinator: "Coordinator", project: str, branch: str, evidence: str) -> tuple[list[str], str | None]:
+def close_fixed(coordinator: "Coordinator", project: str, branch: str, evidence: str, *,
+                open_too: bool = False, keep: frozenset[str] = frozenset()) -> tuple[list[str], str | None]:
     """Close ``branch``'s records a fixer marked pending verification, with ``evidence`` appended
     (owner, 22 Nov 2026: 108 fixed records waited for a verification no step performed).
+
+    ``open_too`` closes its OPEN records as well, except ``keep`` and deferred checks: a lane that
+    converged and merged keeps open only the findings of its last review (owner, 6 Dec 2026: "only
+    the remaining (M / L) issues from the last review stay open, anything else is closed
+    irrespective of its current status").
 
     Returns the closed IDs and the problem, if the tracker could not be read or refused one."""
     repository = coordinator.config.repository(project)
@@ -271,12 +277,17 @@ def close_fixed(coordinator: "Coordinator", project: str, branch: str, evidence:
     timeout = int(cfg.get("timeout_seconds", 60))
     selectors = ["--project", repository.issue_hub_project,
                  "--repository", repository.issue_hub_repository or repository.issue_hub_project]
-    try:
-        items = _run([*repository.issue_hub_command, *selectors, "find", *selectors,
-                      "--status", cfg["pending_status"], "--branch", branch,
-                      "--limit", str(int(cfg.get("open_records_scan", 500)))], timeout).get("items") or []
-    except HubError as exc:
-        return [], str(exc)
+    items: list[dict[str, Any]] = []
+    for status in [cfg["pending_status"], *(["OPEN"] if open_too else [])]:
+        try:
+            items += _run([*repository.issue_hub_command, *selectors, "find", *selectors,
+                           "--status", status, "--branch", branch,
+                           "--limit", str(int(cfg.get("open_records_scan", 500)))], timeout).get("items") or []
+        except HubError as exc:
+            return [], str(exc)
+    deferred = cfg.get("deferred_check_tag")
+    items = [i for i in items if str(i.get("issue_id") or "") not in keep
+             and not (deferred and deferred in (i.get("tags") or []))]
     note = cfg["closed_note"].strip().format(branch=branch, evidence=evidence)
     closed, problem = [], None
     with tempfile.TemporaryDirectory() as folder:
@@ -295,11 +306,12 @@ def close_fixed(coordinator: "Coordinator", project: str, branch: str, evidence:
     return closed, problem
 
 
-def close_fixed_later(coordinator: "Coordinator", project: str, branch: str, evidence: str) -> threading.Thread:
+def close_fixed_later(coordinator: "Coordinator", project: str, branch: str, evidence: str,
+                      **options: Any) -> threading.Thread:
     """``close_fixed`` off the caller's thread (the loop and the web requests do not wait for the
     tracker); the closing is recorded as a ``hub_records_closed`` event."""
     def close() -> None:
-        closed, problem = close_fixed(coordinator, project, branch, evidence)
+        closed, problem = close_fixed(coordinator, project, branch, evidence, **options)
         if closed or problem:
             with coordinator._lock:
                 events.record(coordinator.db, "hub_records_closed", repository=project, branch=branch,

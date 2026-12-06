@@ -232,7 +232,7 @@ class TestParkedIntegrationQuestion(LoopCase):
         self.closing = []
         self.patches = [mock.patch.object(issue_hub, "carried", lambda *a, **k: [dict(self.RECORD)]),
                         mock.patch.object(issue_hub, "close_fixed_later",
-                                          lambda coordinator, project, branch, evidence:
+                                          lambda coordinator, project, branch, evidence, **options:
                                           self.closing.append((project, branch, evidence))),
                         mock.patch.object(LoopDriver, "_integration_tip", lambda d, p, b: self.tip),
                         mock.patch.object(loop_questions.loop_git, "local_checkout", lambda *a: str(self.tmp)),
