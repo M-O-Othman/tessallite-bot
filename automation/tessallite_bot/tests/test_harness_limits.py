@@ -254,6 +254,13 @@ class TestFixers(HarnessCase):
         self.assertNotIn("hold_until", context)
         self.assertFalse(any(k.startswith("transient:") for k in context))
 
+    def test_a_harness_missing_on_the_bots_machine_is_held_there_not_counted_against_the_lane(self):
+        missing = {"state": "BLOCKED", "error": "the agent '/root/.local/bin/agy' is not installed or not "
+                                                 "executable on host 'hagras'", "commands": []}
+        line = loop_adapters.transient_error(missing)
+        self.assertIn("not installed", line)
+        self.assertEqual(loop_adapters.transient_error({"error": "the fixer job did not finish"}), "")
+
     def test_when_no_fixer_has_a_free_harness_the_fix_waits_for_the_limit(self):
         config = self.coordinator.config
         harness_limits.note(config, "localtest", "fakeagent", USAGE_LIMIT,

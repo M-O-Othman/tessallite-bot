@@ -167,15 +167,29 @@ read = "danger-full-access"
 code = "danger-full-access"
 "main-write" = "danger-full-access"
 
+# The loop's software run of a lane's focused tests, beside its review (owner, 6 Dec 2026):
+# deploy/oracle-vm1/lane-tests reads the JOB lines and runs them through the CI runner.
+[agents.lane_tests]
+command = "/shared/bin/lane-tests"
+args = []
+prompt_via = "stdin"
+prompt_content = "task"
+message_file = false
+timeout_seconds = 3600
+
 [agents.claude]
 command = "claude"
-args = ["-p", "--no-session-persistence", "--disallowedTools=Agent"]
+args = ["-p", "--disallowedTools=Agent"]
 prompt_via = "stdin"
 message_file = false
 timeout_seconds = 3600
 model_args = ["--model", "{model}"]
 effort_args = ["--effort", "{effort}"]
 model_position = 1
+# a retried fix continues the earlier conversation in its new worktree (owner, 6 Dec 2026)
+session_args = ["--session-id", "{session}"]
+resume_args = ["--resume", "{session}"]
+session_store = "~/.claude/projects"
 
 [agents.claude.extra_args_by_mode]
 read = ["--allowedTools", "Read,Grep,Glob,Bash(git *),Bash(issue *)"]
@@ -275,13 +289,13 @@ ssh = "faza3"                 # the container on the compose network (/root/.ssh
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude", "agy", "codex_review"]
+agents = ["codex", "claude", "agy", "codex_review", "lane_tests"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/shared/work/Faza3/worktrees"
 create_worktree = true
 cleanup_worktree = true
-max_jobs = 1
+max_jobs = 2   # one fix and one software test run (owner, 6 Dec 2026)
 
 [machines.faza3.checkouts]
 sample = "/shared/work/Faza3/checkouts/File-Commander"
@@ -294,13 +308,13 @@ ssh = "hazal2om"                 # the container on the compose network (/root/.
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude", "agy", "codex_review"]
+agents = ["codex", "claude", "agy", "codex_review", "lane_tests"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/shared/work/Hazal2om/worktrees"
 create_worktree = true
 cleanup_worktree = true
-max_jobs = 1
+max_jobs = 2   # one fix and one software test run (owner, 6 Dec 2026)
 
 [machines.hazal2om.checkouts]
 sample = "/shared/work/Hazal2om/checkouts/File-Commander"
@@ -313,13 +327,13 @@ ssh = "hagras"                 # the container on the compose network (/root/.ss
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude", "agy", "codex_review"]
+agents = ["codex", "claude", "codex_review", "lane_tests"]   # agy is not installed on Hagras
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/shared/work/Hagras/worktrees"
 create_worktree = true
 cleanup_worktree = true
-max_jobs = 1
+max_jobs = 2   # one fix and one software test run (owner, 6 Dec 2026)
 
 [machines.hagras.checkouts]
 sample = "/shared/work/Hagras/checkouts/File-Commander"
@@ -332,13 +346,13 @@ ssh = "jonny"                 # the container on the compose network (/root/.ssh
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude", "agy", "codex_review"]
+agents = ["codex", "claude", "agy", "codex_review", "lane_tests"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/shared/work/Jonny/worktrees"
 create_worktree = true
 cleanup_worktree = true
-max_jobs = 1
+max_jobs = 2   # one fix and one software test run (owner, 6 Dec 2026)
 # roshmagicbook (codex) is reached only from Jonny: /shared/bin/excel-harness
 capabilities = ["windows-excel", "powerbi"]
 
@@ -353,13 +367,13 @@ ssh = "hadeya"                 # the container on the compose network (/root/.ss
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude", "agy", "codex_review"]
+agents = ["codex", "claude", "agy", "codex_review", "lane_tests"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/shared/work/Hadeya/worktrees"
 create_worktree = true
 cleanup_worktree = true
-max_jobs = 1
+max_jobs = 2   # one fix and one software test run (owner, 6 Dec 2026)
 
 [machines.hadeya.checkouts]
 sample = "/shared/work/Hadeya/checkouts/File-Commander"
@@ -408,7 +422,7 @@ branch_pattern = "bot/{plan_id}-{task}"
 owner_documents = ["docs/architecture/architecture_tessallite-constitution.md", "docs/architecture/rules-of-engagement.md", "CLAUDE.md", "AGENTS.md", "GEMINI.md", "docs/decisions/*", "docs/questions/*", "work/*-plan.md", "work/*-lanes.json", "work/issue-tackling-plans/*"]
 instructions = """
 Follow the governing documents this task names, in full (CLAUDE.md / AGENTS.md, the constitution, the rules of engagement and the recorded decisions): every rule in them applies to every change, not only the pinned fix rules.
-Tests: no CI service runs on this machine. Tests run in disposable containers, always through the test queue `/shared/bin/test-slot` (owner, 21 Nov 2026): it runs them on cleo (x86-64, 8 CPUs) when cleo is up, otherwise on the Deploy daemon, and gives each machine in turn. On cleo the queue copies your work tree, its git folder and the scratch folder above $TMPDIR there first and copies newer files back after, so mount only those folders (or name others under /shared in TEST_SLOT_MIRROR), and keep every docker command of a test inside the one queued command: the docker command outside the queue still points at the Deploy daemon. A check that must run on arm64 (VM 1's own CPU, for example a Bug-15141 grammar check) runs with `TEST_SLOT_TARGET=deploy /shared/bin/test-slot ...`. Focused tests run through the project's own CI runner, which brings CI's settings, its disposable databases, pinned tools and cached images (scripts/README-ci.md; owner, 6 Dec 2026: fixers lost several queued runs each rebuilding that setup by hand). Commit your change locally first (the runner refuses an uncommitted tree; push only after the tests pass), then run one job per command: `mkdir -p /shared/work/$(hostname)/ci-cache && /shared/bin/test-slot narrow -- env TESSALLITE_CI_CACHE_DIR=/shared/work/$(hostname)/ci-cache TESSALLITE_GATE_PYTEST_PATHS='<the affected test files, relative to tessallite/ for the shared job, else to the service directory>' bash scripts/run-like-ci.sh --profile narrow <job>` (jobs: shared, model-service, query-router, optimizer, scheduler, agent-service, gateway); frontend tests use `TESSALLITE_GATE_VITEST_ARGS='<test files>'` with the job `frontend`, and `TESSALLITE_GATE_PYTEST_ARGS='-k ...'` narrows further. Do not build your own test containers or databases for these tests. To show that a failure already existed, run the same command after `git checkout --detach <base commit>`, then return to your branch. Fixers run focused tests only, never a full test suite or the project's full gate: the full gate (`scripts/run-like-ci.sh`) runs once, at the Chief of Staff's merge, when the work can affect other areas (owner, 21 Nov 2026). The merge's full gate and any stack deploy run with `/shared/bin/test-slot full -- ...`; it waits until the machine is free. A product stack for live checks: `/shared/bin/test-stack up` from the tessallite checkout (deploy, demo tenant `demo`, smoke check; it queues itself), `test-stack down` when done; one stack at a time. The stack runs on cleo when cleo is up and is reached as `deploy:<port>` either way; a stack that must run on arm64 uses `TEST_STACK_TARGET=deploy /shared/bin/test-stack up`. Real Excel or Power BI checks run on the Windows test machine: plan such a job with the required capability `windows-excel` (or `powerbi`); there, bring up the stack with `/shared/bin/test-stack up` and use `/shared/bin/excel-harness status`, `install demo project-demo modely` (builds the harness from your checkout, so harness changes are tested before they merge) and `run scenarios/<name>.yaml`. Always use --rm. Push only when the tests pass, and say in your final message the exact commands that ran and how they ended.
+Tests: no CI service runs on this machine. Tests run in disposable containers, always through the test queue `/shared/bin/test-slot` (owner, 21 Nov 2026): it runs them on cleo (x86-64, 8 CPUs) when cleo is up, otherwise on the Deploy daemon, and gives each machine in turn. On cleo the queue copies your work tree, its git folder and the scratch folder above $TMPDIR there first and copies newer files back after, so mount only those folders (or name others under /shared in TEST_SLOT_MIRROR), and keep every docker command of a test inside the one queued command: the docker command outside the queue still points at the Deploy daemon. A check that must run on arm64 (VM 1's own CPU, for example a Bug-15141 grammar check) runs with `TEST_SLOT_TARGET=deploy /shared/bin/test-slot ...`. Do not run tests yourself (owner, 6 Dec 2026): name the focused tests on TESTS lines of your final message ("TESTS: <job> <test files>", one line per CI job: shared, model-service, query-router, optimizer, scheduler, agent-service, gateway, frontend; files relative to tessallite/ for shared, else to the service directory; frontend test files for frontend; "TESTS: none - <why>" for a change only to documentation, help pages or plain configuration). The loop runs them after your push through the project's CI runner, beside the review, and a failure comes back to the branch as a finding. Do not build your own test containers or databases, and do not prove again on the base commit a failure the issue tracker already records. The project's full gate runs once, at the Chief of Staff's merge, when the work can affect other areas (owner, 21 Nov 2026). The merge's full gate and any stack deploy run with `/shared/bin/test-slot full -- ...`; it waits until the machine is free. A product stack for live checks: `/shared/bin/test-stack up` from the tessallite checkout (deploy, demo tenant `demo`, smoke check; it queues itself), `test-stack down` when done; one stack at a time. The stack runs on cleo when cleo is up and is reached as `deploy:<port>` either way; a stack that must run on arm64 uses `TEST_STACK_TARGET=deploy /shared/bin/test-stack up`. Real Excel or Power BI checks run on the Windows test machine: plan such a job with the required capability `windows-excel` (or `powerbi`); there, bring up the stack with `/shared/bin/test-stack up` and use `/shared/bin/excel-harness status`, `install demo project-demo modely` (builds the harness from your checkout, so harness changes are tested before they merge) and `run scenarios/<name>.yaml`. Always use --rm. Commit, then push; your final message names the tests on its TESTS lines.
 Scratch space: keep temporary files, caches and test work directories in this job's scratch folder (named at the end of these instructions; TMPDIR points there), never in /tmp, your home directory or the worktree.
 Do not use sleep or timeout to wait in commands.
 Push with `git push origin HEAD:<branch>` to git.tessallite.io; never force-push.
@@ -459,7 +473,7 @@ model = ""                    # empty: the harness's own default; set per Bot th
 display_name = "Hagras"
 avatar = "keystone"
 machine = "hagras"
-allowed_harnesses = ["codex", "agy"]
+allowed_harnesses = ["claude", "codex"]
 preferred_harness = "codex"
 description = "Fixer and self-reviewer"
 personality = "Pragmatic and fast. Prefers the smallest correct change, keeps commits narrow, and flags anything that looks like scope creep instead of fixing it."

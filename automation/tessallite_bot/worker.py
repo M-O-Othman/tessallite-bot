@@ -247,6 +247,35 @@ def _foreign_agent_processes(command: str, repo: str) -> list[dict[str, Any]]:
     return found
 
 
+def _session_folder(store: str, workdir: str) -> Path:
+    return Path(os.path.expanduser(store)) / re.sub(r"[^A-Za-z0-9]", "-", workdir)
+
+
+def _agent_session(agent_cfg: dict[str, Any], earlier: dict[str, Any] | None,
+                   workdir: str) -> tuple[list[str], dict[str, Any] | None]:
+    """The harness arguments that start or continue a kept conversation, and its record.
+
+    An earlier attempt's conversation on this machine is copied into this worktree's folder of
+    the store, so the harness finds it from the new working directory, and continued; without
+    one a new conversation with a known id starts.  ``([], None)`` for a harness that keeps none."""
+    store = str(agent_cfg.get("session_store") or "")
+    starting = list(agent_cfg.get("session_args") or [])
+    if not store or not starting:
+        return [], None
+    earlier = earlier or {}
+    source = (_session_folder(store, str(earlier.get("workdir") or "")) / f"{earlier.get('id')}.jsonl"
+              if earlier.get("id") else None)
+    if source is not None and source.is_file() and agent_cfg.get("resume_args"):
+        target = _session_folder(store, workdir)
+        target.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target / source.name)
+        session = str(earlier["id"])
+        return ([t.replace("{session}", session) for t in agent_cfg["resume_args"]],
+                {"id": session, "workdir": workdir, "resumed": True})
+    session = str(uuid.uuid4())
+    return [t.replace("{session}", session) for t in starting], {"id": session, "workdir": workdir, "resumed": False}
+
+
 def _resume_note(resume: dict[str, Any], report: dict[str, Any]) -> str:
     """The prompt note about an earlier attempt's work; the wording arrives in the payload."""
     template = resume.get("note_applied" if report.get("applied") else "note_unapplied") or ""
@@ -466,7 +495,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
 
         # an earlier attempt's unfinished work, applied uncommitted on the same start commit
         resume = payload.get("resume") or None
-        if resume and use_worktree and writes:
+        if resume and use_worktree and writes and resume.get("patch_b64"):
             result["resume"] = apply_resume(workdir, result.get("start_sha"), resume, job_dir)
 
         # -- 2c. pre-flight: the agent must exist, and the host must be free ---
@@ -537,11 +566,16 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         bot_guidance = str(payload.get("bot_instructions") or "").strip()
         if bot_guidance:
             prompt_text += "\n\nBot-specific guidance (subject to job mode and repository safety rules):\n" + bot_guidance
+        session_extra, result["session"] = _agent_session(agent_cfg, (resume or {}).get("session"), workdir)
+        if result["session"] and result["session"]["resumed"]:
+            # the conversation already holds the task: the agent is told only how it goes on
+            prompt_text = str(resume.get("note_session") or "").strip()
         if result.get("resume"):
             prompt_text += "\n\n" + _resume_note(resume, result["resume"])
         if result.get("scratch") and payload.get("scratch_note"):
             prompt_text += "\n\n" + str(payload["scratch_note"]).strip().replace("{scratch}", result["scratch"])
-        if str(payload.get("agent_rules") or "").strip() and prompt_content != "task":
+        if (str(payload.get("agent_rules") or "").strip() and prompt_content != "task"
+                and not (result["session"] and result["session"]["resumed"])):
             # the working rules (work alone, here; prove each fix) are for agents that work in
             # the worktree; an agent given only the task, the GPT review page, has none to
             # follow (owner, 30 Oct: they read as a request to fix)
@@ -551,7 +585,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         agent = AgentConfig(
             name=agent_cfg.get("name", payload.get("agent_name", "agent")),
             command=agent_cfg["command"],
-            args=tuple(agent_cfg.get("args") or ()),
+            args=tuple(agent_cfg.get("args") or ()) + tuple(session_extra),
             prompt_via=agent_cfg.get("prompt_via", "stdin"),
             workdir=agent_cfg.get("workdir"),
             sandbox_by_mode={mode: agent_cfg.get("sandbox", "")},

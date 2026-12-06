@@ -486,6 +486,9 @@ def _parse_agents(raw: dict[str, Any]) -> dict[str, AgentConfig]:
             effort_args=_str_tuple(body.get("effort_args"), f"{where}.effort_args"),
             model_position=_int(body, "model_position", where) or 0,
             defaults_file=_str(body, "defaults_file", where, ""),
+            session_args=_str_tuple(body.get("session_args"), f"{where}.session_args"),
+            resume_args=_str_tuple(body.get("resume_args"), f"{where}.resume_args"),
+            session_store=_str(body, "session_store", where, ""),
             default_model_key=_str(body, "default_model_key", where, ""),
             default_effort_key=_str(body, "default_effort_key", where, ""),
         )

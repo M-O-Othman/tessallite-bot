@@ -2067,6 +2067,25 @@ alone is used only when one question waits there; with more than one, the Chief 
 misrouted answer was undone on VM1 (card #77 waits again) and given to run 94. Guard:
 `test_loop_questions.py::test_an_answer_in_the_owners_words_reaches_the_card_named_not_an_older_parked_question`.
 
+## FIXED (2026-12-06): a fix fell back to a harness its machine does not have
+
+When Claude reached its session limit on Hagras, `harness_limits.bot_harness` chose the next
+allowed harness that no limit held, agy, which is not installed there. Each attempt ended "agent
+not installed" and counted against the run: five runs (four lanes and integration-work) stopped
+"after 3 attempts", and the batch could not land while integration-work was blocked. Fix: a job
+error matching `missing_agent_errors` is a held limit of that harness on that machine, like a
+provider limit (`loop_adapters.transient_error`), so no attempt is used and the next harness
+takes the step; agy was removed from Hagras in the configuration. The runs were requeued with
+their saved work. Guard:
+`test_harness_limits.py::test_a_harness_missing_on_the_bots_machine_is_held_there_not_counted_against_the_lane`.
+
+## OPEN: type hints name `Config` without importing it in loop_adapters.py
+
+`ruff check --select F` reports four F821 errors: `governing_files`, `project_rules` and two
+other functions in `automation/tessallite_bot/loop_adapters.py` annotate `config: "Config"`, but
+`Config` is not imported under `TYPE_CHECKING`. No runtime effect (string annotations); a type
+checker cannot resolve them.
+
 ## FIXED (2026-12-06): each lane merged into the batch branch as its own Chief merge with its own gate
 
 Lanes waiting at the merge step were merged one per Chief of Staff job, each with its own full

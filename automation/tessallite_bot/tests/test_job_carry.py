@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import json
+import shutil
 import time
 from pathlib import Path
 
@@ -60,6 +61,45 @@ class TestWorkerCarriesAndCleans(ConfigDrivenTestCase):
         worktree = Path(second["worktree"])
         self.assertEqual((worktree / "added.txt").read_text(), "new\n")
         self.assertIn("carried: README.md, added.txt", (self.tmp / "job-2" / "prompt.txt").read_text())
+
+    def test_a_retried_fix_continues_the_earlier_conversation_in_its_new_worktree(self):
+        repo = self._make_repo("repo-session", "https://example.invalid/mirror.git")
+        store = self.tmp / "sessions"
+        log = self.tmp / "argv.log"
+        # a harness that keeps its conversation under the store, in a folder named after its cwd
+        agent = write_executable(self.tmp / "keeping-agent", f"""#!/bin/sh
+echo "$@" >> {log}
+id=""; prev=""; for a in "$@"; do [ "$prev" = "--session-id" ] && id="$a"; prev="$a"; done
+if [ -n "$id" ]; then
+  dir={store}/$(pwd | sed 's/[^A-Za-z0-9]/-/g'); mkdir -p "$dir"; echo talk > "$dir/$id.jsonl"
+  echo edited >> README.md; echo '{CAPACITY}' >&2; exit 1
+fi
+exit 0
+""")
+        payload = self._payload(repo, "S-1", str(agent))
+        payload["agent"].update(session_store=str(store), session_args=["--session-id", "{session}"],
+                                resume_args=["--resume", "{session}"])
+        first = execute_job(payload, self.tmp / "job-s1")
+        session = first["session"]
+        self.assertFalse(session["resumed"])
+
+        second_payload = self._payload(repo, "S-2", str(agent))
+        second_payload["agent"].update(payload["agent"])
+        second_payload["cleanup_worktree"] = False
+        patch = (self.tmp / "job-s1" / first["wip"]["patch"]).read_bytes()
+        second_payload["resume"] = {"from_plan": "S-1", "base_sha": first["wip"]["base_sha"],
+                                    "files": first["wip"]["files"], "patch_b64": base64.b64encode(patch).decode(),
+                                    "note_applied": "carried: {files}", "note_unapplied": "not carried",
+                                    "session": session, "note_session": "Go on from where you stopped."}
+        second = execute_job(second_payload, self.tmp / "job-s2")
+        self.assertEqual(second["state"], "DONE")
+        self.assertTrue(second["session"]["resumed"])
+        self.assertIn(f"--resume {session['id']}", log.read_text().splitlines()[-1])
+        moved = store / "".join(c if c.isalnum() else "-" for c in second["worktree"]) / f"{session['id']}.jsonl"
+        self.assertEqual(moved.read_text(), "talk\n", "the conversation is found from the new worktree")
+        prompt = (self.tmp / "job-s2" / "prompt.txt").read_text()
+        self.assertTrue(prompt.startswith("Go on from where you stopped."))
+        self.assertIn("carried: README.md", prompt)
 
     def test_a_process_the_agent_detached_ends_with_the_job(self):
         repo = self._make_repo("repo-sweep", "https://example.invalid/mirror.git")
@@ -468,3 +508,62 @@ class TestJobScratch(ConfigDrivenTestCase):
         swept = job_sweep.sweep_kept_worktrees(str(self.tmp), str(space), str(self.tmp / "jobs"), 48, "", "")
         self.assertEqual(swept, ["scratch/faza3-old"])
         self.assertTrue(new.exists())
+
+
+class TestConversationHandOn(LoopCase):
+    def test_the_conversation_goes_on_only_on_the_same_machine_and_harness(self):
+        saved = {"plan_id": "P-1", "patch": None, "files": [], "session": {"id": "s1", "workdir": "/w"},
+                 "machine": "faza3", "agent": "claude"}
+        cfg = loop_adapters.settings()
+        for machine, agent, kept in (("faza3", "claude", True), ("jonny", "claude", False), ("faza3", "codex", False)):
+            plan = f"P-{machine}-{agent}"
+            loop_adapters._hand_on(self.coordinator, plan, saved, cfg, machine=machine, agent=agent)
+            path = self.coordinator.plan_dir(plan) / "J1" / "resume.json"
+            self.assertEqual(path.is_file(), kept, (machine, agent))
+
+
+class TestSoftwareTestRun(LoopCase):
+    """The fixer names its focused tests; software runs them beside the review (owner, 6 Dec 2026)."""
+
+    def review(self, tests_message: str, tests_state: str = "DONE"):
+        from types import SimpleNamespace
+        from unittest import mock
+        from tessallite_bot import issue_hub
+        folder = self.coordinator.plan_dir("P-t") / "reviews" / "J1"
+        folder.mkdir(parents=True)
+        (folder / "r.md").write_text("Review.\n\n- [MEDIUM] F1: a.py:3 - Name drifts. It drifts.\n\n"
+                                     "REVIEW_SEVERITIES: CRITICAL=0 HIGH=0 MEDIUM=1 LOW=0\nREVIEW_SHA: " + "a" * 40 + "\n")
+        jobs = [SimpleNamespace(id="P-t:J1", short_id="J1", purpose="review", state="DONE", machine="elkabeer"),
+                SimpleNamespace(id="P-t:J2", short_id="J2", purpose="tests", state=tests_state, machine="faza3")]
+        results = {"J1": {"output_artifact": str(folder / "r.md")}, "J2": {"agent_message": tests_message}}
+        with mock.patch.object(self.coordinator, "plan", lambda _id: SimpleNamespace(id="P-t", state="DONE", jobs=jobs)), \
+                mock.patch.object(self.coordinator, "job_result", lambda job: results[job.short_id]):
+            ok, evidence, facts = loop_adapters.collect_review(self.coordinator, "P-t", "a" * 40)
+        return ok, evidence, issue_hub.parse((folder / "r.md").read_text())
+
+    def test_a_failed_run_is_one_blocking_finding_of_the_report(self):
+        ok, evidence, findings = self.review("LANE-TESTS: failed\nFAILING: tests/unit/test_a.py\n"
+                                             "- shared (tests/unit/test_a.py): exit 1 in 30s\nE assert 1 == 2")
+        self.assertTrue(ok)
+        self.assertEqual(evidence["counts"], {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 1, "LOW": 0})
+        added = [f for f in findings if f.number == "F2"]
+        self.assertEqual((added[0].severity.upper(), added[0].location), ("HIGH", "tests/unit/test_a.py"))
+        self.assertIn("assert 1 == 2", added[0].explanation)
+
+    def test_a_passing_run_or_one_that_could_not_run_leaves_the_review_as_it_is(self):
+        for message, state, said in (("LANE-TESTS: passed\n- shared: exit 0 in 20s", "DONE", "passed"),
+                                     ("", "BLOCKED", "not run")):
+            shutil.rmtree(self.coordinator.plan_dir("P-t") / "reviews", ignore_errors=True)
+            ok, evidence, findings = self.review(message, state)
+            self.assertTrue(ok)
+            self.assertEqual((evidence["counts"]["HIGH"], evidence["lane_tests"], len(findings)), (0, said, 1))
+
+    def test_the_named_tests_go_to_the_review_plan(self):
+        named = loop_adapters.named_tests("Done.\nTESTS: query-router tests/test_a.py  tests/test_b.py\n"
+                                          "TESTS: none - docs only\nTESTS: nonsense x.py")
+        self.assertEqual(named, [{"job": "query-router", "paths": "tests/test_a.py tests/test_b.py"}])
+        job = loop_adapters._tests_job({"branch": "lane/x", "project": "default", "context": {"lane_tests": named}},
+                                       loop_adapters.settings())
+        self.assertEqual((job["purpose"], job["branch"], job["instructions"]),
+                         ("tests", "lane/x", "JOB query-router tests/test_a.py tests/test_b.py"))
+        self.assertIsNone(loop_adapters.named_tests("Done, no tests named."))

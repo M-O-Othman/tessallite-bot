@@ -369,7 +369,7 @@ class LoopDriver:
             conversation.state_set(self.coordinator.db, key, "1")
             self.coordinator.db.commit()
 
-    def _free_bot(self, project: str, scenario: str | None = None) -> str | None:
+    def _free_bot(self, project: str, scenario: str | None = None, prefer_machine: str = "") -> str | None:
         config = self.coordinator.config
         busy = self.busy_bots()
         definition = config.scenarios.get(scenario or "")
@@ -388,8 +388,11 @@ class LoopDriver:
         if not eligible:
             return None
         # a Bot with a harness no provider limit holds comes first, then the round-robin order
+        # then the Bot whose machine holds the run's earlier conversation, so it can go on with it
         return min(eligible, key=lambda name: (
-            not harness_limits.has_free_harness(config, config.operators[name]), self._bot_turns.get(name, 0)))
+            not harness_limits.has_free_harness(config, config.operators[name]),
+            config.operators[name].machine != prefer_machine if prefer_machine else False,
+            self._bot_turns.get(name, 0)))
 
     def _fixer_has_free_harness(self, task: dict[str, Any]) -> bool:
         config = self.coordinator.config
@@ -779,7 +782,8 @@ class LoopDriver:
                 self._track_plan(task, plan_id, {**facts, "loop_bot": None})   # no Bot works on a review
                 self._activity(task, f"review started as plan {plan_id}", plan_id=plan_id)
             elif adapter == "fixer_bot":
-                bot = self._free_bot(task["project"], task["scenario"])
+                bot = self._free_bot(task["project"], task["scenario"],
+                                     prefer_machine=str((task["context"].get("resume_from") or {}).get("machine") or ""))
                 if bot is None:
                     self._release(task, "no free fixer Bot")
                     return

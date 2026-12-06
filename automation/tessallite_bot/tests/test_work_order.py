@@ -123,8 +123,8 @@ class TestChangeRequest(LoopCase):
                     mock.patch.object(self.coordinator, "plan", lambda _id: plan), \
                     mock.patch.object(self.coordinator, "job_result", lambda _j: {
                         "end_sha": end_sha, "agent_message": message}), \
-                    mock.patch.object(loop_enrol, "enrol", lambda c, routine, project, branch: enrolled.append(
-                        (routine, branch))):
+                    mock.patch.object(loop_enrol, "enrol", lambda c, routine, project, branch, context=None:
+                                      enrolled.append((routine, branch, context))):
                 self.assertEqual(change_requests.follow(self.coordinator), 1)
             return task_ledger.get(self.coordinator.db, started["task"])
 
@@ -177,8 +177,11 @@ class TestChangeRequest(LoopCase):
         _git("commit", "-m", "Add the button", cwd=repo)
         _git("push", "origin", started["branch"], cwd=repo)
         plan = SimpleNamespace(id="P-c2", state="DONE", jobs=[job])
-        task = finish(loop_git.remote_sha(str(repo), started["branch"]), "STEP apply changes: done - button added")
-        self.assertEqual((task["state"], enrolled), ("COMPLETED", [("loop", started["branch"])]))
+        task = finish(loop_git.remote_sha(str(repo), started["branch"]), "STEP apply changes: done - button added\n"
+                      "TESTS: frontend src/toolbar.test.ts\nTESTS: none - the help page needs none")
+        # the tests the implementing Bot named go with the branch, for the loop to run beside its review
+        self.assertEqual((task["state"], enrolled), ("COMPLETED", [
+            ("loop", started["branch"], {"lane_tests": [{"job": "frontend", "paths": "src/toolbar.test.ts"}]})]))
         self.assertEqual(task["steps"][0]["step"], "apply changes")
 
         # a lane task that is already COMPLETED (lane/L12, 22 Nov 2026) is not reopened: a new task

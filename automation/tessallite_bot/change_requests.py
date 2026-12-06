@@ -208,7 +208,8 @@ def _launch(coordinator: "Coordinator", project: str, scenario: Any, name: str, 
            "agent": harness_limits.bot_harness(coordinator.config, operator)}
     with coordinator._lock:   # held across both steps: the job cannot start before its resume file exists
         plan_id = loop_adapters._start_plan(coordinator, project, text, job)
-        loop_adapters._hand_on(coordinator, plan_id, saved, cfg, notes="change_resume")
+        loop_adapters._hand_on(coordinator, plan_id, saved, cfg, notes="change_resume",
+                               machine=operator.machine, agent=job["agent"])
     context = {"repository": project, "branch": name, "source": source, "plan": plan_id,
                "commits": {"start_sha": start_sha}, "change": {"change_request": change},
                "routine": scenario.name if scenario else None}
@@ -269,7 +270,8 @@ def follow(coordinator: "Coordinator") -> int:
                                         str(result.get("agent_message") or ""))
         if pushed and context.get("routine"):
             try:
-                loop_enrol.enrol(coordinator, context["routine"], task["project"], task["branch"])
+                loop_enrol.enrol(coordinator, context["routine"], task["project"], task["branch"],
+                                 {"lane_tests": loop_adapters.named_tests(str(result.get("agent_message") or ""))})
                 enrolled = context["routine"]
             except ConfigError as exc:
                 text = f" It could not enter the {context['routine'].replace('_', ' ')}: {exc}."

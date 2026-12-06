@@ -67,7 +67,8 @@ Before your final message, stop every background command, watcher or scheduled c
 started that you no longer need: the job ends only when they end, and a late one reopens the
 session after your work is done.
 
-Tests: prove each fix by running a test for the issue, but do not add that test to the
+Tests: prove each fix with a test for the issue (a fixer names it on its TESTS line and the loop
+runs it after the push; a merge runs it), but do not add that test to the
 project's test suite unless the issue could come back through an ordinary later edit of the
 code as it is after your change.  A test you keep proves real behaviour, once.  Never add
 ceremonial or theatrical tests: asserting constants, prompt or configuration wording, page
@@ -118,13 +119,13 @@ starting, list what is running (docker ps, ss -ltn) and choose ports no running 
 process uses, a unique project name (docker compose -p) and your own volumes and networks.
 When testing ends, pass or fail, remove your stack with its containers, volumes and networks,
 and say in your report what you deployed and that it was removed.
-Test what you changed, not everything: run the focused tests, meaning the tests of the code you
-changed and of its direct callers and consumers, and the tests you added. Do not run full test
-suites or whole CI jobs unless the change carries a risk focused tests cannot cover: a shared
-module many services import, a database migration or schema change, a security, tenant or
-row-security boundary, configuration, build or dependency changes, or a change across several
-services. When you run a full suite, name in your report the risk that required it. To show a
-failure is not yours, run only that failing test on the base commit, not the whole suite.
+Do not run tests yourself (owner, 6 Dec 2026): name the focused tests, meaning the tests of the
+code you changed and of its direct callers and consumers, and the tests you added, on TESTS
+lines in your final message; the loop runs them after your push, beside the review, and a
+failure comes back as a finding. When the change carries a risk focused tests cannot cover (a
+shared module many services import, a database migration or schema change, a security, tenant
+or row-security boundary, configuration, build or dependency changes, or a change across several
+services), name that risk in your report: the full gate runs once at the merge.
 Every review finding within your branch's task is yours to fix, whatever its severity; MEDIUM and
 LOW findings do not block a merge, but they are not optional. Record a finding outside the task in
 the issue tracker as out of scope for the branch, with the reason, instead of fixing it there."""

@@ -349,10 +349,21 @@ its objects come from the bare store
 `/shared/repos/tessallite-workspace.git` (never delete or prune it). Reviews run through GPT and read
 the GitHub mirror (see **Reviews and the ChatGPT sign-in**).
 
-No CI runs here: on VM 1 the project's fixer rules (`[repositories.tessallite].instructions`)
-replace `run-like-ci.sh` with the smallest test that proves the fix, run in disposable
-containers (`docker run --rm`) on Deploy, with a throwaway `postgres:15` only when the tests
-need one. linuxOX keeps its own rules.
+No CI service runs here.
+
+### Lane tests
+
+Fixers do not run tests (owner, 6 Dec 2026). A fixer names the focused tests of its change on
+`TESTS: <CI job> <test files>` lines of its final message (`TESTS: none - <why>` for a change only
+to documentation, help pages or plain configuration). The next review plan of the branch then
+has a second job, `J2`, with the agent `lane_tests` (`/shared/bin/lane-tests`, installed by
+`setup.sh` from `lane-tests` here). It runs on a free fixer machine (`max_jobs = 2`: one fix and
+one test run), in a worktree of the pushed commit, at the same time as the GPT review. Each CI job
+runs through the project's CI runner in the test queue
+(`test-slot narrow -- ... scripts/run-like-ci.sh --profile narrow <job>`). A failed run becomes
+one HIGH finding of the review report, with the log, and goes to the next fixer like any other
+finding. A run that cannot start leaves the review as it is; the merge gate still runs the
+tests. The project's full gate runs once, at the Chief of Staff's merge stage.
 
 Move the loop here from linuxOX. Never run it on both: both would merge into `integration-work`.
 

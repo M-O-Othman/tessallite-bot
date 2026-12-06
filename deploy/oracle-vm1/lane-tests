@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# lane-tests — the focused tests of a lane, run by the review-and-fix loop after the fixer pushed
+# (owner, 6 Dec 2026: fixers no longer run tests; software runs them beside the review).
+#
+#   lane-tests            reads the job's prompt on stdin: one "JOB <CI job> <test files...>" a line
+#
+# Runs in the job's worktree (the branch at the pushed commit), each CI job through the project's
+# own CI runner in the test queue, one after another:
+#   /shared/bin/test-slot narrow -- env TESSALLITE_CI_CACHE_DIR=... TESSALLITE_GATE_PYTEST_PATHS=...
+#       bash scripts/run-like-ci.sh --profile narrow <job>
+# (frontend: TESSALLITE_GATE_VITEST_ARGS). Prints the result as the job's final message:
+#   LANE-TESTS: passed | failed
+#   FAILING: <first failing test file>          (when failed)
+#   - <job> (<files>): exit <code> in <seconds>s
+#   and the last lines of each failed job's log.
+# Exits 0 when it could run the tests, whatever they found; non-zero only when it could not.
+#
+# Installed to /srv/agents-shared/bin/lane-tests (seen as /shared/bin/lane-tests); see README.md.
+set -uo pipefail
+
+TAIL_LINES="${LANE_TESTS_TAIL_LINES:-80}"
+KNOWN=" shared model-service query-router optimizer scheduler agent-service gateway frontend "
+
+[ -f scripts/run-like-ci.sh ] || { echo "LANE-TESTS: not run - no scripts/run-like-ci.sh in $(pwd)"; exit 3; }
+cache="/shared/work/$(hostname)/ci-cache"
+mkdir -p "$cache"
+logs="${TMPDIR:-${TESSALLITE_BOT_SCRATCH:-.}}/lane-tests"
+mkdir -p "$logs"
+
+status=passed
+failing=""
+lines=()
+tails=()
+while read -r kind job paths; do
+  [ "$kind" = "JOB" ] || continue
+  case "$KNOWN" in *" $job "*) ;; *) lines+=("- $job: refused (not a CI job of the project)"); continue ;; esac
+  var=TESSALLITE_GATE_PYTEST_PATHS
+  [ "$job" = "frontend" ] && var=TESSALLITE_GATE_VITEST_ARGS
+  log="$logs/$job.log"
+  start=$(date +%s)
+  /shared/bin/test-slot narrow --label "lane-tests $job" -- \
+    env TESSALLITE_CI_CACHE_DIR="$cache" "$var=$paths" bash scripts/run-like-ci.sh --profile narrow "$job" \
+    >"$log" 2>&1
+  code=$?
+  took=$(( $(date +%s) - start ))
+  lines+=("- $job ($paths): exit $code in ${took}s")
+  if [ "$code" -ne 0 ]; then
+    status=failed
+    if [ -z "$failing" ]; then
+      failing=$(grep -oE '^(FAILED|ERROR) [^ :]+' "$log" | head -1 | awk '{print $2}')
+      [ -n "$failing" ] || failing="${paths%% *}"
+    fi
+    tails+=("--- $job: last $TAIL_LINES lines ---" "$(tail -n "$TAIL_LINES" "$log")")
+  fi
+done
+
+if [ "${#lines[@]}" -eq 0 ]; then
+  echo "LANE-TESTS: not run - the job named no tests"
+  exit 3
+fi
+echo "LANE-TESTS: $status"
+[ -n "$failing" ] && echo "FAILING: $failing"
+printf '%s\n' "${lines[@]}"
+[ "${#tails[@]}" -gt 0 ] && printf '%s\n' "${tails[@]}"
+exit 0

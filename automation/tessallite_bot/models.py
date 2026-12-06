@@ -46,6 +46,12 @@ class AgentConfig:
     # where the harness keeps its own default model and effort on each machine (a TOML file),
     # so a Bot without its own model shows what it really runs; empty keys = not readable
     defaults_file: str = ""
+    # a harness that keeps its conversations (Claude Code): ``session_args`` start one with the
+    # id {session}, ``resume_args`` continue it; ``session_store`` is where it keeps them, one
+    # folder per working directory (non-alphanumerics of the path as "-"); empty = no resume
+    session_args: tuple[str, ...] = ()
+    resume_args: tuple[str, ...] = ()
+    session_store: str = ""
     default_model_key: str = ""
     default_effort_key: str = ""
 

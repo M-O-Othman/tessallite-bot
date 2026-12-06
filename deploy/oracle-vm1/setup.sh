@@ -83,6 +83,8 @@ if [ ! -f /etc/ssh/sshd_config.d/10-cleo-link.conf ]; then
   sshd -t && systemctl reload sshd
 fi
 place "$SRC/test-slot" /srv/agents-shared/bin/test-slot 755
+# the loop's software run of a lane's focused tests, beside its review (README: "Lane tests")
+place "$SRC/lane-tests" /srv/agents-shared/bin/lane-tests 755
 # test-stack and excel-harness record their state for the fleet board (README: "Test stacks")
 place "$SRC/infra-note" /srv/agents-shared/bin/infra-note 755
 # real Excel and Power BI on roshmagicbook through Jonny (README: "The Windows test machine")

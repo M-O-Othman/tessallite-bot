@@ -10,8 +10,10 @@ if TYPE_CHECKING:
     from .coordinator import Coordinator
 
 
-def enrol(coordinator: "Coordinator", scenario: str, project: str, branch: str) -> dict[str, Any]:
-    """Queue a branch; a paused run resumes; the integration branch starts at its own review."""
+def enrol(coordinator: "Coordinator", scenario: str, project: str, branch: str,
+          context: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Queue a branch; a paused run resumes; the integration branch starts at its own review.
+    ``context`` joins a new run's context (the tests the implementing fixer named)."""
     resumed = scenario_runs.resume(coordinator, scenario, project, branch)
     if resumed is not None:
         return resumed
@@ -28,4 +30,4 @@ def enrol(coordinator: "Coordinator", scenario: str, project: str, branch: str) 
                                      start_event=definition.policy.integration_start_event,
                                      context={"enrolled_by": "chat", "review_base": trust.get("sha")})
     return scenario_runs.enqueue(coordinator, scenario, project, branch, sha=sha,
-                                 context={"enrolled_by": "chat"})
+                                 context={"enrolled_by": "chat", **(context or {})})

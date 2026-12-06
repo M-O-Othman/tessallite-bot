@@ -202,8 +202,9 @@ def _rules(policy: ScenarioPolicy | None) -> str:
 
 # -- review and fix jobs (coordinator plans) -----------------------------------
 
-def _start_plan(coordinator: "Coordinator", project: str, text: str, job: dict[str, Any]) -> str:
-    plan, interpretation = coordinator.create_plan(text, preview={"jobs": [job]}, default_repository=project)
+def _start_plan(coordinator: "Coordinator", project: str, text: str, job: dict[str, Any],
+                *more: dict[str, Any]) -> str:
+    plan, interpretation = coordinator.create_plan(text, preview={"jobs": [job, *more]}, default_repository=project)
     if interpretation.error:
         raise ConfigError(f"plan {plan.id} could not start: {interpretation.error}")
     return plan.id
@@ -272,7 +273,71 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
     job = {"id": "J1", "machine": "any", "agent": (tool.agent if tool and tool.agent else cfg["review_agent"]),
            "mode": cfg["review_mode"],
            "repository": task["project"], "instructions": text, "purpose": "review"}
-    return _start_plan(coordinator, task["project"], text, job), {"head_sha": head, "base_sha": base}
+    tests = _tests_job(task, cfg)
+    return (_start_plan(coordinator, task["project"], text, job, *([tests] if tests else [])),
+            {"head_sha": head, "base_sha": base})
+
+
+TESTS_LINE = re.compile(r"^\s*TESTS:\s*(.+?)\s*$", re.MULTILINE)
+
+
+def named_tests(message: str) -> list[dict[str, str]] | None:
+    """The focused tests a fixer names on its TESTS lines ("TESTS: <CI job> <test files>", or
+    "TESTS: none - <why>"); None when it names none at all."""
+    lines = TESTS_LINE.findall(message or "")
+    if not lines:
+        return None
+    jobs = settings().get("lane_test_jobs", [])
+    named = []
+    for line in lines:
+        job, _, paths = line.partition(" ")
+        job, paths = job.strip().rstrip(":"), " ".join(paths.split())
+        if job in jobs and paths:
+            named.append({"job": job, "paths": paths})
+    return named
+
+
+def _tests_job(task: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any] | None:
+    """The software run of the tests the last fixer named, beside the review (owner, 6 Dec 2026:
+    fixers no longer run tests; the bot runs them after the push, alongside the review)."""
+    tests = task["context"].get("lane_tests") or []
+    if not tests or not cfg.get("lane_tests_agent"):
+        return None
+    spec = "\n".join(f"JOB {t['job']} {t['paths']}" for t in tests)
+    return {"id": "J2", "machine": "any", "agent": cfg["lane_tests_agent"], "mode": cfg["fix_mode"],
+            "branch": task["branch"], "branch_rule": "fixed", "repository": task["project"],
+            "instructions": spec, "purpose": "tests"}
+
+
+TESTS_VERDICT = re.compile(r"^LANE-TESTS:\s*(passed|failed)\b", re.IGNORECASE | re.MULTILINE)
+FINDING_NUMBER = re.compile(r"\[\s*(?:CRITICAL|HIGH|MEDIUM|LOW)\s*\]\s*F(\d+)\s*:", re.IGNORECASE)
+
+
+def _fold_tests(coordinator: "Coordinator", plan: Any, saved: Path, head_sha: str | None) -> dict[str, Any]:
+    """Put the plan's test run into the review report: a failed run is one blocking finding of the
+    report (so it is registered and fixed like any other); what happened, for the evidence."""
+    job = next((j for j in plan.jobs if j.purpose == "tests"), None)
+    if job is None:
+        return {}
+    result = coordinator.job_result(job) or {}
+    message = str(result.get("agent_message") or "")
+    verdict = TESTS_VERDICT.search(message)
+    if job.state != "DONE" or not verdict:
+        # the run itself did not work (no machine, the queue): the merge gate still runs the tests
+        return {"lane_tests": "not run", "lane_tests_error": str(result.get("error") or message[-300:])}
+    if verdict.group(1).lower() == "passed":
+        return {"lane_tests": "passed"}
+    report = saved.read_text(encoding="utf-8", errors="replace")
+    number = max((int(n) for n in FINDING_NUMBER.findall(report)), default=0) + 1
+    failing = re.search(r"^FAILING:\s*(\S+)", message, re.MULTILINE)
+    finding = _render("lane_tests_finding", number=number, location=failing.group(1) if failing else "tests",
+                      sha=(head_sha or "")[:12], log="\n  ".join(message.strip().splitlines()))
+    counts = VERDICT.search(report)
+    if counts:
+        c, h, m, low = (int(n) for n in counts.groups())
+        report = VERDICT.sub(f"REVIEW_SEVERITIES: CRITICAL={c} HIGH={h + 1} MEDIUM={m} LOW={low}", report, count=1)
+    saved.write_text(report.rstrip() + "\n\n" + finding.strip() + "\n", encoding="utf-8")
+    return {"lane_tests": "failed"}
 
 
 def _goal(coordinator: "Coordinator", task: dict[str, Any]) -> str:
@@ -367,7 +432,8 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
     # held across both steps, so the job cannot be dispatched before its resume file exists
     with coordinator._lock:
         plan_id = _start_plan(coordinator, task["project"], text, job)
-        _hand_on(coordinator, plan_id, task["context"].get("resume_from"), cfg)
+        _hand_on(coordinator, plan_id, task["context"].get("resume_from"), cfg,
+                 machine=operator.machine, agent=job["agent"])
     return plan_id
 
 
@@ -429,23 +495,33 @@ def saved_work(coordinator: "Coordinator", plan_id: str, job: Any, result: dict[
     """The unfinished work ``job`` saved (wip_carry), as handed to a later attempt, or None."""
     wip = (result or {}).get("wip") or {}
     saved = coordinator.plan_dir(plan_id) / job.short_id / str(wip.get("patch") or "-")
-    if not saved.is_file():
+    # the agent's kept conversation, continued by the next attempt on the same machine and harness
+    session = (result or {}).get("session") or None
+    if not saved.is_file() and not session:
         return None
-    return {"plan_id": plan_id, "patch": str(saved), "base_sha": wip.get("base_sha"), "files": wip.get("files") or []}
+    return {"plan_id": plan_id, "patch": str(saved) if saved.is_file() else None, "base_sha": wip.get("base_sha"),
+            "files": wip.get("files") or [], "session": session, "machine": job.machine, "agent": job.agent}
 
 
 def _hand_on(coordinator: "Coordinator", plan_id: str, saved: dict[str, Any] | None, cfg: dict[str, Any],
-             notes: str = "fix_resume") -> None:
+             notes: str = "fix_resume", *, machine: str = "", agent: str = "") -> None:
     """Give the new job the unfinished work an earlier attempt saved (see wip_carry); ``notes``
-    names the prompts that tell the job about it (``<notes>_applied``, ``<notes>_unapplied``)."""
-    patch = Path(str((saved or {}).get("patch") or ""))
-    if not saved or not patch.is_file():
+    names the prompts that tell the job about it (``<notes>_applied``, ``<notes>_unapplied``).
+    The earlier conversation goes with it when the new job runs on the same machine and harness
+    (owner, 6 Dec 2026: "reuse the agent context and worktrees")."""
+    if not saved:
         return
-    resume = {"from_plan": saved.get("plan_id"), "base_sha": saved.get("base_sha"),
-              "files": list(saved.get("files") or []),
-              "patch_b64": base64.b64encode(patch.read_bytes()).decode("ascii"),
-              "note_applied": cfg["prompts"][f"{notes}_applied"].strip(),
-              "note_unapplied": cfg["prompts"][f"{notes}_unapplied"].strip()}
+    patch = Path(str(saved.get("patch") or ""))
+    resume: dict[str, Any] = {"from_plan": saved.get("plan_id"), "base_sha": saved.get("base_sha"),
+                              "files": list(saved.get("files") or [])}
+    if saved.get("patch") and patch.is_file():
+        resume.update(patch_b64=base64.b64encode(patch.read_bytes()).decode("ascii"),
+                      note_applied=cfg["prompts"][f"{notes}_applied"].strip(),
+                      note_unapplied=cfg["prompts"][f"{notes}_unapplied"].strip())
+    if saved.get("session") and machine and saved.get("machine") == machine and saved.get("agent") == agent:
+        resume.update(session=saved["session"], note_session=cfg["prompts"]["session_resume"].strip())
+    if "patch_b64" not in resume and "session" not in resume:
+        return
     folder = coordinator.plan_dir(plan_id) / "J1"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "resume.json").write_text(json.dumps(resume), encoding="utf-8")
@@ -494,10 +570,11 @@ def collect_review(coordinator: "Coordinator", plan_id: str, head_sha: str | Non
     the review, and ``tessallite-bot hub-sync`` registers the findings later.
     """
     plan = coordinator.plan(plan_id)
-    job = plan.jobs[0] if plan and plan.jobs else None
+    # the review job; a test run beside it (purpose "tests") is read into its report below
+    job = next((j for j in plan.jobs if j.purpose != "tests"), None) if plan and plan.jobs else None
     result = coordinator.job_result(job) if job else None
     evidence: dict[str, Any] = {"plan_id": plan_id, "plan_state": plan.state if plan else "missing"}
-    if not job or plan.state != "DONE" or not result:
+    if not job or job.state != "DONE" or not result:
         evidence["error"] = (result or {}).get("error") or "the review job did not finish"
         provider_error = transient_error(result or {})
         if provider_error:
@@ -515,7 +592,10 @@ def collect_review(coordinator: "Coordinator", plan_id: str, head_sha: str | Non
     if counts is None:
         evidence.update({"report": str(saved), "error": f"the review report is not readable: {problem}"})
         return False, evidence, {}
-    evidence.update({"report": str(saved), "counts": counts, "machine": job.machine})
+    tests = _fold_tests(coordinator, plan, saved, head_sha)
+    if tests.get("lane_tests") == "failed":
+        counts, _ = read_verdict(saved.read_text(encoding="utf-8", errors="replace"), head_sha)
+    evidence.update({"report": str(saved), "counts": counts, "machine": job.machine, **tests})
     facts: dict[str, Any] = {"report_path": str(saved), "counts": counts}
     if task is not None:
         records, problem = issue_hub.register_report(coordinator, task["project"], task["branch"], str(saved),
@@ -581,6 +661,7 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
              "fixer_question": None, "fixer_answer": None, "owner_change": None,
              "cycles": int(task["context"].get("cycles", 0)) + 1}
     facts.update(_handed_on(task["context"], str(result.get("agent_message") or "")))
+    facts["lane_tests"] = named_tests(str(result.get("agent_message") or ""))
     # a Redshift check on its DEFERRED-CHECKS line waits for the owner's confirmation (28 Nov 2026)
     deferred_checks.raise_cards(coordinator, task["project"], task["branch"], str(result.get("agent_message") or ""))
     if reviewed:
@@ -709,6 +790,12 @@ def transient_error(result: dict[str, Any]) -> str:
     view (its own last lines are still read, in case the error is the trace's own message).
     """
     cfg = settings()
+    # a harness missing on the Bot's machine is that machine's fact, not the step's fault: it is
+    # held like a limit, so the next allowed harness takes the step (6 Dec 2026: five runs were
+    # blocked "after 3 attempts" when Hagras, which has no agy, fell back to it)
+    error = str(result.get("error") or "")
+    if any(re.search(p, error, re.IGNORECASE) for p in cfg.get("missing_agent_errors", [])):
+        return error[:300]
     patterns = [re.compile(p, re.IGNORECASE) for p in cfg.get("transient_agent_errors", [])]
     outputs = [c.get("output") or "" for c in result.get("commands") or [] if (c.get("argv") or [""])[0] == "<agent>"]
     if not outputs or not patterns:

@@ -492,6 +492,17 @@ keep joining while the integration branch is still under review or fix. The batc
 created from the integration branch's tip, and the Chief of Staff attends each merge into it as
 before (conflicts, your decisions, focused tests).
 
+**Tests in the fix cycle.** Fixers do not run tests. A fixer names the focused tests of its change
+on TESTS lines of its final message, and the loop runs them after the push, through the project's
+CI runner, at the same time as the review. A failed run is added to the review report as one HIGH
+finding with its log, so the branch goes back to a fixer. A change only to documentation, help
+pages or plain configuration names no tests.
+
+**Going on after a limit.** When a fix stops on a usage or session limit, or runs out of time, its
+unfinished changes are saved and applied to the next attempt's worktree. With Claude Code, the
+next attempt also continues the earlier conversation (`--resume`) when it runs on the same Bot:
+the loop gives the retry to that Bot when it is free, and the Bot is told only how to go on.
+
 **Merge stages.** When the Chief of Staff starts a merge into the batch branch, it takes every
 branch waiting at the merge step at that moment and merges them together as one stage: one after
 another in one worktree, focused tests per branch, then one gate on the combined result (the full
