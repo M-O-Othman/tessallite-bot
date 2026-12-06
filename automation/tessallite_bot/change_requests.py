@@ -142,7 +142,7 @@ def _instructions(coordinator: "Coordinator", project: str, prompt: str, name: s
                                  repository=project, source=source, change=change, project_rules=rules,
                                  governing=loop_adapters.governing(coordinator.config))
     prompts = loop_adapters.settings()["prompts"]
-    return bot, text + "\n" + prompts["self_review"].strip() + "\n" + prompts["steps_report"].strip()
+    return bot, text + "\n" + "\n".join(prompts[k].strip() for k in ("tests_rule", "self_review", "steps_report"))
 
 
 def resume_change(coordinator: "Coordinator", project: str, branch: str, instruction: str) -> dict[str, Any]:

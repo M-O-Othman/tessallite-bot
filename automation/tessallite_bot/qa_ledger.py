@@ -255,14 +255,15 @@ def digest(db: sqlite3.Connection, project: str | None, *, entries: int, questio
 
 
 def project_decisions(db: sqlite3.Connection, project: str | None, *, question_chars: int,
-                      answer_chars: int) -> list[str]:
+                      answer_chars: int, skip: tuple[str, ...] = ()) -> list[str]:
     """Every answer the owner gave in this project's loop, oldest first, one line each with the
     branch it was asked on: the decisions every reviewer, Chief of Staff and fixer acts on, on
     any branch (owner, 2 Dec 2026: "i just want the decisions captured and acted upon"; "recorded
     decisions are project level (loop level) not branch level").  Until then an answer reached
     only the decision step that asked it, and the next review reported the decided behaviour
     again.  An answer that is only the label of the button pressed ("Queue", "Add it") carries no
-    instruction and is left out."""
+    instruction and is left out, and so is a question containing one of ``skip`` (a confirmation
+    such as starting a task or relaying an answer, not a product decision; owner, 6 Dec 2026)."""
     where, params = "state = ? AND answered_by = ?", [ANSWERED, OWNER]
     if project:
         where += " AND (project = ? OR project IS NULL)"
@@ -272,7 +273,7 @@ def project_decisions(db: sqlite3.Connection, project: str | None, *, question_c
     out = []
     for lid, answered, branch, question, words, choice, asker, card in rows:
         words = (words or "").strip()
-        if not words or (choice and words == choice.strip()):
+        if not words or (choice and words == choice.strip()) or any(s in (question or "") or s in words for s in skip):
             continue
         q = _first_line(question, asked_by=CHIEF if card else asker)[:question_chars]
         picked = f' chose "{choice}":' if choice else " answered:"

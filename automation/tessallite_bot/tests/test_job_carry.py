@@ -534,7 +534,7 @@ class TestSoftwareTestRun(LoopCase):
         from types import SimpleNamespace
         from unittest import mock
         from tessallite_bot import issue_hub
-        job = SimpleNamespace(id="P-t:J1", short_id="J1", purpose="tests", state=state, machine="faza3")
+        job = SimpleNamespace(id="P-t:J1", short_id="J1", purpose="test", state=state, machine="faza3")
         task = {"project": "default", "branch": "lane/x", "context": {"head_sha": "a" * 40}}
         with mock.patch.object(self.coordinator, "plan", lambda _id: SimpleNamespace(id="P-t", state=state, jobs=[job])), \
                 mock.patch.object(self.coordinator, "job_result", lambda _job: {"agent_message": message}), \
@@ -571,13 +571,19 @@ class TestSoftwareTestRun(LoopCase):
         self.assertEqual([t["path"] for t in tests["lane_temp_tests"]],
                          ["tessallite/services/query-router/tests/tmp_probe.py"], "a path leaving the repository is refused")
         task = {"branch": "lane/x", "project": "default", "context": tests}
+        real = loop_adapters.settings()
         with mock.patch.object(loop_adapters.loop_git, "local_checkout"), mock.patch.object(loop_adapters.loop_git, "fetch"), \
                 mock.patch.object(loop_adapters.loop_git, "remote_sha", return_value="b" * 40), \
-                mock.patch.object(loop_adapters, "_start_plan", return_value="P-9") as start:
-            self.assertEqual(loop_adapters.start_tests(self.coordinator, task), ("P-9", {"head_sha": "b" * 40}))
-        job = start.call_args.args[3]
-        self.assertEqual((job["purpose"], job["branch"]), ("tests", "lane/x"))
-        self.assertEqual(job["instructions"].splitlines(), [
+                mock.patch.object(loop_adapters, "settings", lambda: {**real, "lane_tests_agent": "fakeagent"}):
+            # the real planner: it refuses a writing job on a branch its plan text does not name
+            plan_id, facts = loop_adapters.start_tests(self.coordinator, task)
+        self.assertEqual(facts, {"head_sha": "b" * 40})
+        plan = self.coordinator.plan(plan_id)
+        job = plan.jobs[0]
+        self.assertEqual((job.purpose, job.branch), ("test", "lane/x"))
+        prompt = self.coordinator._build_prompt(plan, job, self.coordinator.plan_workplan_path(plan).read_text(encoding="utf-8"))
+        self.assertEqual(prompt.count("JOB query-router"), 1, "the worker does not send the tests twice")
+        self.assertEqual([l for l in self.coordinator._job_instructions(plan, job).splitlines()[1:]], [
             "JOB query-router tests/test_a.py tests/tmp_probe.py",
             "FILE tessallite/services/query-router/tests/tmp_probe.py", "def test_probe():", "    assert True",
             "END FILE tessallite/services/query-router/tests/tmp_probe.py"])

@@ -209,10 +209,6 @@ description = """
 - Title: {title}
 - Review finding {number} of review plan {plan_id}, branch {branch}, commit {head_sha}
 
-## Explanation
-
-{explanation}
-
 ## Record
 
 Registered by the review-and-fix loop when the review was read.  The fixer that takes this
@@ -285,8 +281,9 @@ None of the findings has a tracker record yet; register them as the project's ru
 fix_carried = """
 Open tracker records carried to the integration branch (the merged branches' MEDIUM and LOW
 findings and the integration branch's earlier and new findings).  Fix every one in this fix,
-update each record with the fix and evidence, and close it when the evidence holds (a record
-only a test machine or the owner can verify is tagged as a deferred check, as above).  The
+update each record with the fix and evidence, and mark it as above when the fix is committed (a
+record only a test machine or the owner can verify is tagged as a deferred check, as above).  The
+loop closes them when the integration branch's review passes.  The
 integration branch is trusted once its review has no CRITICAL or HIGH finding; these records are
 not optional for that reason, they are this fix's work:
 {records}
@@ -581,7 +578,7 @@ your instructions above say, ending with the same final message.
 fix_resume_applied = """
 An earlier attempt at this fix (plan {plan}) stopped (a provider error or its time limit) before it committed.
 Its unfinished changes are applied, uncommitted, in your worktree: {files}.
-Review them first: keep what is correct, finish the fix, run the checks, then commit and push.
+Review them first: keep what is correct, finish the fix, then commit and push.
 """
 fix_resume_unapplied = """
 An earlier attempt at this fix (plan {plan}) stopped (a provider error or its time limit) before it committed.
@@ -601,7 +598,8 @@ the repository, open it: its acceptance criteria and listed issues are the task.
 tracker (Issue Hub) is not reachable from this review: the goal's root cause, issue list and
 acceptance are your account of those records, and the Chief of Staff checks the records
 themselves.  Review the change against them; never answer BLOCKED because a record cannot be
-opened.
+opened.  The goal may also give the fixer instructions (read the records, prove with tests, set
+record statuses): they tell you what the fixer had to do, and they are not steps for you.
 
 {governing}
 
@@ -622,6 +620,7 @@ only the changed lines, and check:
 4. Fit with {integration}: where this change no longer fits work already merged there (the
    same code changed another way, a contract changed under it).
 Focus this routine adds: {task}
+{tests}
 {earlier}
 Severity:
 - CRITICAL: wrong numbers or data reach users, a security, tenant or permission boundary is
@@ -635,14 +634,16 @@ ordinary later edit.  Do not suggest test requirements that are theatrical or ce
 (asserting constants, wording, markup, that a function exists, or what a mock was told to
 return), that repeat an existing test, or that test a behaviour that cannot regress once the
 code is applied.
-Owner decisions (owner, 29 Oct): the project's constitution and governing rules, a recorded
+Owner documents (owner, 29 Oct): the project's constitution and governing rules, a recorded
 owner decision or answered question, and a plan or specification for work not yet built are
 the owner's.  Review a plan as a plan: its consistency with the constitution, the decisions and
 the code it will change.  That the code does not yet do what a plan describes is not a finding.
 A finding that would need one of these documents changed says so in its explanation
 ("owner decision:"), so it goes to the owner and is never changed by a fixer.
-Write the full report your deep-review skill defines, in its format and with all its detail: do
-not shorten or summarise it.  The fixer is given this report as it is and works from it alone:
+Write the full report with all the detail your deep-review skill asks for: do not shorten or
+summarise it.  Its layout is the one below, not your skill's: the loop reads the finding headings
+and the two closing lines, and cannot read a report without them.  Write the report as plain text
+in your reply, not as a canvas, document or attached file.  The fixer is given this report as it is and works from it alone:
 it must not have to reproduce the defect or trace the code again (owner, 5 Dec 2026: "the deep
 review is providing detailed specification and evidence of the error so that the fixer do not
 need to redo the test and error re-production and it provide the fixing procedure").  For each
@@ -684,6 +685,12 @@ The change:
 
 # What the reviewed change is measured from ({compared} in review_repository): the commit the
 # branch's previous review covered, or its fork point from a branch.  Placeholders: {base_sha} {branch}
+# First line of the test plan (lane-tests reads only its JOB and FILE lines): names the branch,
+# which the planner requires of a job that writes to its worktree.
+tests_plan = "Run the tests the fixer named on branch {branch} at commit {head_sha}."
+# What the review is told about the fixer's tests ({tests}): they ran before the review.
+tests_passed = "The focused tests the fixer named passed on this commit: the loop ran them through the project's CI runner before this review.  Do not report them as unverified; the project's full gate runs at the merge."
+tests_not_run = "The focused tests the fixer named could not be run before this review; the project's full gate runs them at the merge."
 compared_previous = "compared with {base_sha}, the commit its previous review covered"
 compared_fork = "compared with its fork point {base_sha} on {branch}"
 
@@ -701,7 +708,8 @@ the repository, open it: its acceptance criteria and listed issues are the task.
 tracker (Issue Hub) is not reachable from this review: the goal's root cause, issue list and
 acceptance are your account of those records, and the Chief of Staff checks the records
 themselves.  Review the change against them; never answer BLOCKED because a record cannot be
-opened.
+opened.  The goal may also give the fixer instructions (read the records, prove with tests, set
+record statuses): they tell you what the fixer had to do, and they are not steps for you.
 
 {governing}
 
@@ -722,6 +730,7 @@ only the changed lines, and check:
 4. Fit with {integration}: where this change no longer fits work already merged there (the
    same code changed another way, a contract changed under it).
 Focus this routine adds: {task}
+{tests}
 {earlier}
 Severity:
 - CRITICAL: wrong numbers or data reach users, a security, tenant or permission boundary is
@@ -735,14 +744,16 @@ ordinary later edit.  Do not suggest test requirements that are theatrical or ce
 (asserting constants, wording, markup, that a function exists, or what a mock was told to
 return), that repeat an existing test, or that test a behaviour that cannot regress once the
 code is applied.
-Owner decisions (owner, 29 Oct): the project's constitution and governing rules, a recorded
+Owner documents (owner, 29 Oct): the project's constitution and governing rules, a recorded
 owner decision or answered question, and a plan or specification for work not yet built are
 the owner's.  Review a plan as a plan: its consistency with the constitution, the decisions and
 the code it will change.  That the code does not yet do what a plan describes is not a finding.
 A finding that would need one of these documents changed says so in its explanation
 ("owner decision:"), so it goes to the owner and is never changed by a fixer.
-Write the full report your deep-review skill defines, in its format and with all its detail: do
-not shorten or summarise it.  The fixer is given this report as it is and works from it alone:
+Write the full report with all the detail your deep-review skill asks for: do not shorten or
+summarise it.  Its layout is the one below, not your skill's: the loop reads the finding headings
+and the two closing lines, and cannot read a report without them.  Write the report as plain text
+in your reply, not as a canvas, document or attached file.  The fixer is given this report as it is and works from it alone:
 it must not have to reproduce the defect or trace the code again (owner, 5 Dec 2026: "the deep
 review is providing detailed specification and evidence of the error so that the fixer do not
 need to redo the test and error re-production and it provide the fixing procedure").  For each
@@ -918,7 +929,6 @@ fix was pushed after the last one. Decide by the step task.
 
 fix = """
 You are {bot}, a fixer on branch {branch} of repository {repository}.
-(Your personality and working attitude are added below by the worker.)
 
 1. Bring the branch up to date first: git pull --ff-only origin {branch}
 2. Task: {task}
@@ -948,23 +958,9 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
    change for it, do not commit or push anything, and end your final message with the
    question for the owner: the finding, the change it would need, and the options.  The
    answer comes back to the next attempt with your saved work.
-4. Deep-review your own changes as described below and fix what it finds.
-   Do not run tests yourself (owner, 6 Dec 2026): software runs the focused tests after you
-   push, beside the review, and a failure comes back to the branch as a finding.  Write or update
-   the tests that prove your change: when the feature can practically regress even after your
-   change is applied, add the leanest and fastest form of that test to the permanent suite;
-   otherwise keep it out, and never add a ceremonial test.  Name the focused tests (the tests of
-   the code you changed, of its direct callers and consumers, and the ones you added) in your
-   final message, one line per CI job: "TESTS: <job> <test files>", the files relative to
-   tessallite/ for the job shared, else to the service directory, and the frontend's test files
-   for the job frontend (jobs: shared, model-service, query-router, optimizer, scheduler,
-   agent-service, gateway, frontend).  A change only to documentation, help pages or plain
-   configuration needs none: write "TESTS: none - <why>".  A temporary test you do not commit
-   goes in your final message as a block that opens with ```lane-test <path> (the path relative
-   to the repository) and closes with ```; name it on a TESTS line as well.  The loop runs the
-   named tests before the review; a failure comes back to the branch as a finding.  When your change is expected to affect
-   other areas, say so in your final message: the Chief of Staff runs the project's full gate
-   once at the merge.
+4. Deep-review your own changes as the "Self-review" section below says, and fix what it finds.
+   Write or update the tests that prove your change and name them as the "Tests" section
+   below says.
 5. Commit with a clear message, then push: git push origin {branch}
    Never force-push.  Never commit to, merge into or push any other branch.
 6. End your final message with your session handout for the next fixer of this branch,
@@ -1032,32 +1028,17 @@ change_continue = """
 You are {bot}, going on with the change on branch {branch} of repository {repository}.  An
 earlier attempt stopped before it pushed; the owner has said how to go on (at the end of the
 change below).
-(Your personality and working attitude are added below by the worker.)
 
 1. Bring the branch up to date first: git pull --ff-only origin {branch}
 2. Make this change, following the owner's added instruction:
 <<<
 {change}
 >>>
-3. Do not run tests yourself (owner, 6 Dec 2026): software runs the focused tests after you
-   push, beside the review, and a failure comes back to the branch as a finding.  Write or update
-   the tests that prove your change: when the feature can practically regress even after your
-   change is applied, add the leanest and fastest form of that test to the permanent suite;
-   otherwise keep it out, and never add a ceremonial test.  Name the focused tests (the tests of
-   the code you changed, of its direct callers and consumers, and the ones you added) in your
-   final message, one line per CI job: "TESTS: <job> <test files>", the files relative to
-   tessallite/ for the job shared, else to the service directory, and the frontend's test files
-   for the job frontend (jobs: shared, model-service, query-router, optimizer, scheduler,
-   agent-service, gateway, frontend).  A change only to documentation, help pages or plain
-   configuration needs none: write "TESTS: none - <why>".  A temporary test you do not commit
-   goes in your final message as a block that opens with ```lane-test <path> (the path relative
-   to the repository) and closes with ```; name it on a TESTS line as well.  The loop runs the
-   named tests before the review; a failure comes back to the branch as a finding.  When your change is expected to affect
-   other areas, say so in your final message: the Chief of Staff runs the project's full gate
-   once at the merge.
+3. Write or update the tests that prove your change and name them as the "Tests" section
+   below says.  Deep-review your work as the "Self-review" section says.
 4. Commit with a clear message, then push: git push origin {branch}
-   Never force-push.  Never commit to, merge into or push any other branch.  If the change still
-   cannot pass its checks, do not push: say in your final message what fails and why.
+   Never force-push.  Never commit to, merge into or push any other branch.  If you cannot finish
+   the change, do not push: say in your final message what blocks it and why.
 
 Project rules:
 {project_rules}
@@ -1075,32 +1056,17 @@ The earlier attempt (plan {plan}) kept its work unpushed, but it could not be ap
 
 change_request = """
 You are {bot}, working on the new branch {branch} of repository {repository}, made from {source}.
-(Your personality and working attitude are added below by the worker.)
 
 1. Bring the branch up to date first: git pull --ff-only origin {branch}
 2. Make this change the owner asked for:
 <<<
 {change}
 >>>
-3. Do not run tests yourself (owner, 6 Dec 2026): software runs the focused tests after you
-   push, beside the review, and a failure comes back to the branch as a finding.  Write or update
-   the tests that prove your change: when the feature can practically regress even after your
-   change is applied, add the leanest and fastest form of that test to the permanent suite;
-   otherwise keep it out, and never add a ceremonial test.  Name the focused tests (the tests of
-   the code you changed, of its direct callers and consumers, and the ones you added) in your
-   final message, one line per CI job: "TESTS: <job> <test files>", the files relative to
-   tessallite/ for the job shared, else to the service directory, and the frontend's test files
-   for the job frontend (jobs: shared, model-service, query-router, optimizer, scheduler,
-   agent-service, gateway, frontend).  A change only to documentation, help pages or plain
-   configuration needs none: write "TESTS: none - <why>".  A temporary test you do not commit
-   goes in your final message as a block that opens with ```lane-test <path> (the path relative
-   to the repository) and closes with ```; name it on a TESTS line as well.  The loop runs the
-   named tests before the review; a failure comes back to the branch as a finding.  When your change is expected to affect
-   other areas, say so in your final message: the Chief of Staff runs the project's full gate
-   once at the merge.
+3. Write or update the tests that prove your change and name them as the "Tests" section
+   below says.  Deep-review your work as the "Self-review" section says.
 4. Commit with a clear message, then push: git push origin {branch}
    Never force-push.  Never commit to, merge into or push any other branch.
-   When you stop without pushing (the change needs an owner decision, or its checks cannot pass),
+   When you stop without pushing (the change needs an owner decision, or it cannot be finished),
    end your final message with the reason: the finding, what it would need, and the options.
    The owner reads it and says how to go on.
 
@@ -1110,13 +1076,43 @@ Project rules:
 {governing}
 """
 
+# Added to every fix and change prompt, before the self-review: how a fixer handles tests (owner,
+# 6 Dec 2026: fixers do not run tests; the loop runs the named tests before the review).
+tests_rule = """
+Tests:
+- Do not run tests, build test containers or deploy stacks.  After you push, the loop runs the
+  tests you name through the project's CI runner, before the review.  If they fail, the failure
+  comes back to this branch as a finding and the review waits until they pass.
+- Write or update the tests that prove your change.  Keep a test in the permanent suite only when
+  the behaviour could break again through an ordinary later edit, in its leanest and fastest
+  form.  Never add a ceremonial test.
+- Name the tests in your final message, one line per CI job:
+  TESTS: <job> <test files>
+  The jobs are shared, model-service, query-router, optimizer, scheduler, agent-service, gateway
+  and frontend.  Test file paths are relative to tessallite/ for shared, to the service's
+  directory for a service, and to the frontend's directory for frontend.  Name the tests of the
+  code you changed, of its direct callers and consumers, and the tests you added.
+- A temporary test you do not commit: put it in your final message as a block that starts with
+  the line ```lane-test <path> (the path relative to the repository root) and ends with the line
+  ```, and name it on a TESTS line as well.  The loop writes it into its test worktree.
+- A change only to documentation, help pages or plain configuration needs no tests: write
+  TESTS: none - <why>.
+- A check you cannot run in this job (a running product stack, real Excel or Power BI, a cloud
+  source or a deployment): name it on one line, DEFERRED-CHECKS: <check>; <check>.  Write
+  DEFERRED-CHECKS: none when there is none.
+- When your change can affect other areas (a shared module many services import, a database
+  migration, a security, tenant or row-security boundary, build or dependency changes, several
+  services), say so in your final message: the Chief of Staff runs the project's full gate once,
+  at the merge.
+"""
+
 # Added to every fix and change prompt, before the steps report: the Bot deep-reviews its own
 # work and fixes what it finds before it delivers, and a step with nothing to change still ends
 # on a pushed record of that.  Owner, 27 Nov 2026: "the severity of issues left by the bots to be
 # picked by reviewer is not normal"; owner, 28 Nov 2026: the no-work record.
 self_review = """
-Before you commit and push, deep-review your own work the way the branch's reviewer will, and
-fix what you find.  Delivering work that the reviewer then sends back costs a full round.
+Self-review: before you commit and push, deep-review your own work the way the branch's
+reviewer will, and fix what you find.  Delivering work that the reviewer then sends back costs a full round.
 - Read the whole change against the integration branch the branch was made from
   (git diff origin/<that branch>...HEAD) and read every changed file in full, not only the
   changed lines.  Use the project's deep-review skill when your tool has it.
@@ -1127,12 +1123,13 @@ fix what you find.  Delivering work that the reviewer then sends back costs a fu
   user-visible text, translations, help and documentation the change affects; dead code and
   unused imports; and tests that prove behaviour rather than repeat the code.
 - Give each finding the review's severity.  Fix every finding within the branch's task, whatever
-  its severity, then run your narrow tests again.  Repeat the review on the result until it finds
-  nothing new.
+  its severity, and update the tests and your TESTS lines to match.  Repeat the review on the
+  result until it finds nothing new.
 - Fix the cause, not the one case.  For every finding, the reviewer's or your own, find each other
   path where the same cause applies (the reverse order, another entry point or protocol, another
-  caller, a fresh session or connection, another persona) and fix and test those as well.  A fix
-  for one case that leaves its sibling open comes back as the next round's finding.
+  caller, a fresh session or connection, another persona), fix those as well and cover them with
+  the tests you name.  A fix for one case that leaves its sibling open comes back as the next
+  round's finding.
 - In your final message, under SELF-REVIEW:, list what you checked, each finding with its
   severity and how you fixed it, and anything you left, with the reason.
 
@@ -1157,7 +1154,6 @@ your own words: STEP <step>: <done, failed or skipped> - <one short note>
 # {target} {change} {project_rules}
 fix_owner_change = """
 You are {bot}, a fixer on branch {branch} of repository {repository}.
-(Your personality and working attitude are added below by the worker.)
 
 {branch} has converged: its review found nothing that blocks a merge.  Merging it into
 {target} met a conflict the owner settled by asking for this change on {branch}:
@@ -1168,22 +1164,8 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
 1. Bring the branch up to date first: git pull --ff-only origin {branch}
 2. Make exactly this change on {branch}, nothing else.  Do not merge {target} or any other
    branch into {branch}, and do not work on review findings.
-3. Do not run tests yourself (owner, 6 Dec 2026): software runs the focused tests after you
-   push, beside the review, and a failure comes back to the branch as a finding.  Write or update
-   the tests that prove your change: when the feature can practically regress even after your
-   change is applied, add the leanest and fastest form of that test to the permanent suite;
-   otherwise keep it out, and never add a ceremonial test.  Name the focused tests (the tests of
-   the code you changed, of its direct callers and consumers, and the ones you added) in your
-   final message, one line per CI job: "TESTS: <job> <test files>", the files relative to
-   tessallite/ for the job shared, else to the service directory, and the frontend's test files
-   for the job frontend (jobs: shared, model-service, query-router, optimizer, scheduler,
-   agent-service, gateway, frontend).  A change only to documentation, help pages or plain
-   configuration needs none: write "TESTS: none - <why>".  A temporary test you do not commit
-   goes in your final message as a block that opens with ```lane-test <path> (the path relative
-   to the repository) and closes with ```; name it on a TESTS line as well.  The loop runs the
-   named tests before the review; a failure comes back to the branch as a finding.  When your change is expected to affect
-   other areas, say so in your final message: the Chief of Staff runs the project's full gate
-   once at the merge.
+3. Write or update the tests that prove your change and name them as the "Tests" section
+   below says.  Deep-review your work as the "Self-review" section says.
 4. Commit with a clear message, then push: git push origin {branch}
    Never force-push.  Never commit to, merge into or push any other branch.
 
@@ -1549,6 +1531,11 @@ entries = 40
 decision_chars = 4000      # one owner decision in every prompt (owner_decisions); all are given
 question_chars = 220
 answer_chars = 420
+# Answers to these questions are confirmations, not product decisions: they are left out of the
+# decisions every prompt carries (owner, 6 Dec 2026: the review prompt listed task starts, relayed
+# answers and deferred-check confirmations as decisions).
+not_decisions = ["Start this change as a task?", "Send this answer to the Bot", "left a check that runs only after you confirm it",
+                 "Taken out of the loop by the owner"]
 
 # The owner's decision card for a question (a fixer's, a merge's): {branch} {question} {what}
 # {details} {options} {recommended}; written by card_rules (owner, 5 Dec 2026).  The Bot's own

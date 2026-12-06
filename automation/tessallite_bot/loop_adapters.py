@@ -56,7 +56,8 @@ def owner_decisions(coordinator: Any, project: str | None) -> str:
     limits = settings()["ledger"]
     with coordinator._lock:
         lines = qa_ledger.project_decisions(coordinator.db, project, question_chars=int(limits["question_chars"]),
-                                            answer_chars=int(limits["decision_chars"]))
+                                            answer_chars=int(limits["decision_chars"]),
+                                            skip=tuple(limits.get("not_decisions", ())))
     if not lines:
         return settings()["prompts"]["owner_decisions_none"].strip()
     return _render("owner_decisions", decisions="\n".join(f"- {line}" for line in lines))
@@ -259,7 +260,8 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
                        task=task["task"], severities=severities, earlier=earlier, goal=goal,
                        integration=integration or repository.base_branch, scope_path=scope,
                        governing=governing(coordinator.config),
-                       owner_decisions=owner_decisions(coordinator, task["project"]))
+                       owner_decisions=owner_decisions(coordinator, task["project"]),
+                       tests=_tests_note(task, head))
     else:
         base, diff = loop_git.review_diff(repo, repository.base_branch, head, int(cfg["max_diff_chars"]),
                                           **base_args)
@@ -267,7 +269,8 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
                        base_sha=base, task=task["task"], severities=severities, diff=diff, earlier=earlier,
                        goal=goal, integration=integration or repository.base_branch, scope_path=scope,
                        governing=governing(coordinator.config),
-                       owner_decisions=owner_decisions(coordinator, task["project"]))
+                       owner_decisions=owner_decisions(coordinator, task["project"]),
+                       tests=_tests_note(task, head))
     text += "\n" + cfg["prompts"]["steps_report"].strip()
     tool = coordinator.config.tools.get(task["tool"])
     job = {"id": "J1", "machine": "any", "agent": (tool.agent if tool and tool.agent else cfg["review_agent"]),
@@ -338,8 +341,12 @@ def start_tests(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, 
         spec += [f"FILE {temp['path']}", temp["content"].rstrip("\n"), f"END FILE {temp['path']}"]
     job = {"id": "J1", "machine": "any", "agent": cfg["lane_tests_agent"], "mode": cfg["fix_mode"],
            "branch": task["branch"], "branch_rule": "fixed", "repository": task["project"],
-           "instructions": "\n".join(spec), "purpose": "tests"}
-    return _start_plan(coordinator, task["project"], "\n".join(spec), job), {"head_sha": head}
+           "purpose": "test"}
+    # the planner authorises a writing job only on a branch its plan text names; the job carries
+    # the same text, so the worker does not add the plan a second time (each test would run twice)
+    text = cfg["prompts"]["tests_plan"].format(branch=task["branch"], head_sha=head) + "\n" + "\n".join(spec)
+    job["instructions"] = text
+    return _start_plan(coordinator, task["project"], text, job), {"head_sha": head}
 
 
 TESTS_VERDICT = re.compile(r"^LANE-TESTS:\s*(passed|failed)\b", re.IGNORECASE | re.MULTILINE)
@@ -380,6 +387,16 @@ def collect_tests(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]
     evidence.update({"hub_records": records} if records else {})
     evidence.update({"hub_error": problem} if problem else {})
     return "failed", evidence, facts
+
+
+def _tests_note(task: dict[str, Any], head: str) -> str:
+    """What the review is told about the fixer's tests: they passed on this commit before the
+    review, or could not run; nothing when no tests were named for it."""
+    result = (task.get("context") or {}).get("lane_tests_result") or {}
+    if result.get("sha") != head:
+        return ""
+    texts = settings()["prompts"]
+    return {"passed": texts["tests_passed"], "not run": texts["tests_not_run"]}.get(result.get("verdict"), "")
 
 
 def _goal(coordinator: "Coordinator", task: dict[str, Any]) -> str:
@@ -465,6 +482,7 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
         by = coordinator.config.chief.display_name if by == "chief" else by
         text += "\n" + _render("fix_answer", question=answered.get("question", ""),
                                answer=answered.get("answer", ""), by=by)
+    text += "\n" + cfg["prompts"]["tests_rule"].strip()
     text += "\n" + cfg["prompts"]["self_review"].strip()
     text += "\n" + cfg["prompts"]["steps_report"].strip()
     job = {"id": "J1", "operator": bot, "mode": cfg["fix_mode"], "branch": task["branch"],
@@ -717,6 +735,8 @@ def _handed_on(context: dict[str, Any], message: str) -> dict[str, Any]:
     facts: dict[str, Any] = {}
     kept = dict(context.get("out_of_scope") or {})
     for match in OUT_OF_SCOPE_LINE.finditer(message):
+        if match.group(1).strip().rstrip(":.,").lower() in ("none", "-", "n/a"):
+            continue   # "OUT_OF_SCOPE: none ..." names no finding (6 Dec 2026: it reached a review as "- none: new.")
         kept[match.group(1).strip()[:40]] = match.group(2).strip()[:400]
     if kept:
         facts["out_of_scope"] = kept
