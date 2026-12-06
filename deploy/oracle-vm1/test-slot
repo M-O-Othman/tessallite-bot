@@ -196,8 +196,12 @@ STOPPED=""
 trap 'STOPPED=1; stop_tree "$CHILD"' TERM INT HUP
 if [ "$WHERE" = cleo ] && [ "${TEST_SLOT_IN_RUNNER:-}" = 1 ]; then
   PASS=(); for name in ${TEST_SLOT_RUNNER_ENV:-}; do PASS+=(-e "$name"); done
+  # A host name of its own: in the container the command is always PID 1 on host "cleo", and
+  # run-like-ci names its network and databases after hostname and PID, so two runs of one CI
+  # job collided on "network already exists" (6 Dec 2026)
+  RUNNER_HOST="run-$(hostname -s | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9-' | cut -c1-20)-$$-$RANDOM"
   launch env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" docker run --rm -i --network host \
-    --add-host deploy:127.0.0.1 -v "$SHARED:$SHARED" -v "$CLEO_HOST_SOCK:/var/run/docker.sock" \
+    --hostname "$RUNNER_HOST" --add-host deploy:127.0.0.1 -v "$SHARED:$SHARED" -v "$CLEO_HOST_SOCK:/var/run/docker.sock" \
     -w "$PWD" "${PASS[@]}" -e TESSALLITE_TEST_MACHINE=cleo -e TESSALLITE_CI_MAX_JOBS="$CLEO_CI_JOBS" tessbot-runner "$@"
 elif [ "$WHERE" = cleo ]; then
   launch env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" TESSALLITE_TEST_MACHINE=cleo TESSALLITE_CI_MAX_JOBS="$CLEO_CI_JOBS" "$@"
