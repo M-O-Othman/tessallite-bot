@@ -796,6 +796,21 @@ class TestReplyOnACard(ConversationCase):
         self.assertEqual((row["answered_by"], row["answer"], row["choice"]),
                          ("owner", "Option C: push it to a test branch", None))
 
+    def test_a_typed_choice_runs_the_options_action_like_its_button(self):
+        # 6 Dec 2026: the owner typed "drop the file and merge" on X19's card; the Chief could only
+        # close the card, said "Done", and the merge stayed paused
+        options = [{"id": "undo", "label": "Drop the plan", "action": {"type": "merge_owner_documents_undo", "run_id": 158}},
+                   {"id": "allow", "label": "Keep the plan", "action": {"type": "merge_owner_documents_allow", "run_id": 158}}]
+        card = conversation.append(self.db, "default", "decision", "Keep the plan file?", decision={"options": options})
+        self.db.commit()
+        with mock.patch.object(chief_actions.merge_owner, "undo_owner_documents", return_value="A fixer drops it.") as undo, \
+                mock.patch.object(chief_actions.merge_owner, "allow_owner_documents") as allow, \
+                self.model_says("Dropping it.", {"type": "choose_option", "card_id": card, "option": "undo"}):
+            chief_front.reply_to_card(self.coordinator, card, "drop the file and merge", background=False)
+        undo.assert_called_once_with(self.coordinator, 158)
+        allow.assert_not_called()
+        self.assertEqual(conversation.get(self.db, card)["decision"]["resolved"]["choice"], "undo")
+
     def test_a_typed_answer_on_a_lanes_decision_card_reaches_the_paused_lane(self):
         # 22 Nov 2026: the Chief closed L46's and L47's cards on the owner's typed answers, and both
         # lanes stayed paused for hours: no action carries a typed answer to a loop decision

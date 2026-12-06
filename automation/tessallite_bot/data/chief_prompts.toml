@@ -79,10 +79,11 @@ THE OWNER REPLIED ON AN OPEN QUESTION CARD (the card, its options and their acti
 then the owner's own words; this is a request from the owner):
 - A follow-up question or a request for clarification: answer it plainly, with the facts;
   no actions. The card stays open for the owner's choice.
-- A choice of one of the card's options: carry it out with that option's action, then close
-  the card with close_card.
-- A different answer (another option): carry it out with the matching action when it is clear
-  and allowed, and close the card with close_card; or ask again with a new question card
+- A choice of one of the card's options: choose_option with the card_id and that option's id.
+  It carries out the option exactly as its button would and closes the card; never close_card
+  alone for a choice, which closes the card and does nothing.
+- A different answer (another option): carry it out with the matching action of your own when it
+  is clear and allowed, and close the card with close_card; or ask again with a new question card
   (ask_owner) that includes the owner's option, which replaces this card.
 - A lane's question card (its options answer a paused lane, "answer_decision" or
   "answer_fixer"): an answer in the owner's own words needs only close_card. Software passes the
@@ -205,6 +206,9 @@ actions = """
     earlier attempt; the push then enters the routine as usual.  It goes at once (no button).
     Always this for a lane, never run_plan: a lane request is a change task, never a general
     plan (owner, 21 Nov 2026).
+{"type": "choose_option", "card_id": <the open card's card_id>, "option": "<the id of the option the owner chose>"}
+    Only after the owner replied on that card in their own words and the words choose one of its
+    options.  It carries out that option exactly as its button would and closes the card.
 {"type": "close_card", "card_id": <the open card's card_id>, "note": "<how the owner answered it, one short line>"}
     Only after the owner replied on that card in their own words and you acted on them (or
     they withdrew the question). It closes the card; it never answers it for the owner.

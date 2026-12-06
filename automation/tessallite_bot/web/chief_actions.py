@@ -399,6 +399,8 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
             _continue_change(coordinator, project, action)
         elif kind == "close_card":
             _close_card(coordinator, project, action)
+        elif kind == "choose_option":
+            _choose_option(coordinator, project, action)
 
 
 def _change_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
@@ -480,6 +482,31 @@ def _answer_lane_card(coordinator: "Coordinator", project: str | None, action: d
     with coordinator._lock:
         if conversation.close(coordinator.db, card_id, "Answered in your own words"):
             coordinator.db.commit()
+
+
+def _choose_option(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """The owner chose one of an open card's options in their own words: it is carried out as if
+    its button were pressed (6 Dec 2026: the Chief could only close the card, said "Done", and
+    X19's merge stayed paused, since no action of its own ran a card's option)."""
+    try:
+        entry_id = int(action.get("card_id"))
+    except (TypeError, ValueError):
+        return
+    with coordinator._lock:
+        card = conversation.get(coordinator.db, entry_id)
+        if not card or card["kind"] != "decision" or card["project"] not in (project, None):
+            return
+        try:
+            option = conversation.resolve(coordinator.db, entry_id, str(action.get("option") or ""))
+        except ValueError as exc:
+            coordinator.db.rollback()
+            say(coordinator, project, "chief", f"I could not carry out that choice: {exc}.")
+            return
+        coordinator.db.commit()
+    try:
+        carry_out(coordinator, project, option.get("action") or {})
+    except (ConfigError, ValueError, RuntimeError) as exc:
+        say(coordinator, project, "chief", f"I could not do that: {exc}.")
 
 
 def _close_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
