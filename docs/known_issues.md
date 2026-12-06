@@ -2067,6 +2067,16 @@ alone is used only when one question waits there; with more than one, the Chief 
 misrouted answer was undone on VM1 (card #77 waits again) and given to run 94. Guard:
 `test_loop_questions.py::test_an_answer_in_the_owners_words_reaches_the_card_named_not_an_older_parked_question`.
 
+## FIXED (2026-12-06): a refused fix attempt dropped the saved work the run carried
+
+integration-work's fix ran 2 hours on Faza3 (5-6 Dec) and timed out with its changes saved; the
+next attempts carried them on until a refused attempt that saved nothing (a provider limit or a
+harness missing on its machine) replaced the carried work with its own empty result. Later
+attempts, and the requeue after the limit, started from scratch. Fix:
+`loop_driver._retry_transient` keeps the run's carried work when the refused attempt saved none.
+The run's saved changes were reattached by hand (6 Dec 06:59). Guard:
+`test_job_carry.py::test_a_provider_error_keeps_the_attempts_and_hands_the_work_on`.
+
 ## FIXED (2026-12-06): a waiting batch landing stopped every lane from joining the batch
 
 A landing run queued while the integration branch was trusted then waited for it again through

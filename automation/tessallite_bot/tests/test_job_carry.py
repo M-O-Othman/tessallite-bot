@@ -125,6 +125,10 @@ class TestProviderErrorRetry(LoopCase):
         self.assertNotIn(f"attempts:{task['event']}", run["context"])
         self.assertGreater(driver._cooldown[task["run_id"]] - time.monotonic(),
                            float(loop_adapters.settings()["retry_after_seconds"]))
+        # a further refusal whose attempt saved nothing keeps the work the run carries
+        driver._cooldown.clear()
+        driver._retry_transient(scenario_runs.claim(self.coordinator, "review"), "refused", {"transient": CAPACITY})
+        self.assertEqual(scenario_runs.list_runs(self.coordinator, "default")[0]["context"]["resume_from"], saved)
         # an ordinary failure does not carry the work on
         driver._cooldown.clear()
         driver._retry_or_fail(scenario_runs.claim(self.coordinator, "review"), "review timed out")

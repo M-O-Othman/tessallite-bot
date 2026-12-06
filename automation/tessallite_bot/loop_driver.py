@@ -726,13 +726,17 @@ class LoopDriver:
         """A provider or machine error is not the step's fault: own budget, a pause, work carried on."""
         cfg = loop_adapters.settings()
         key = f"transient:{task['event']}"
+        # the attempt's own saved work, or else the work the run already carried: a refused attempt
+        # that saved nothing must not drop it (6 Dec 2026: two and a half hours of integration-work
+        # fixes were lost after an attempt that never started)
+        carried = evidence.get("wip") or (task.get("context") or {}).get("resume_from")
         kind = "machine error" if evidence.get("machine_fault") else "provider error"
         if (evidence.get("harness") and not evidence.get("machine_fault")
                 and self._adapter(task["tool"]) == "fixer_bot" and self._fixer_has_free_harness(task)):
             # another harness is free: no wait for the limit, and no attempt used
             try:
                 scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
-                                     {"resume_from": evidence.get("wip")})
+                                     {"resume_from": carried})
             except ConfigError:
                 return
             self._release(task, f"{kind}: {evidence['transient']}; {evidence['harness']} is limited, "
@@ -745,7 +749,7 @@ class LoopDriver:
             # hold is kept on the run, so a restart does not try again before then
             try:
                 scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
-                                     {"hold_until": until, "resume_from": evidence.get("wip")})
+                                     {"hold_until": until, "resume_from": carried})
             except ConfigError:
                 return
             # the acceptor checks the hold, and lets the run go early when another harness is free
@@ -757,7 +761,7 @@ class LoopDriver:
             self._machine_failed(task, evidence)
             try:
                 scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
-                                     {"resume_from": evidence.get("wip")})
+                                     {"resume_from": carried})
             except ConfigError:
                 return
             self._release(task, f"{kind}: {evidence['transient']}; trying again on a machine that answers",
@@ -770,10 +774,10 @@ class LoopDriver:
             return
         try:
             scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"],
-                                 {key: count, "resume_from": evidence.get("wip")})
+                                 {key: count, "resume_from": carried})
         except ConfigError:
             return   # no longer ours
-        kept = "; its unfinished work is kept for the next attempt" if evidence.get("wip") else ""
+        kept = "; its unfinished work is kept for the next attempt" if carried else ""
         pause = cfg.get("transient_retry_after_seconds", 1800)
         self._release(task, f"{kind}: {evidence['transient']}{kept}; trying again later "
                             f"({kind} {count} of {limit})", pause=float(pause))
