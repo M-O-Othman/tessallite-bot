@@ -644,9 +644,32 @@ RESETS_IN = re.compile(r"\bquota\b.*\bresets in "
                        r"(?=\d)(?:(\d+)d\s*)?(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)(?:\.\d+)?s)?", re.IGNORECASE)
 
 
+# Claude Code's wording: "You've hit your session limit · resets 12:50am (UTC)"
+RESETS_AT = re.compile(r"\bresets (\d{1,2})(?::(\d{2}))?\s*(am|pm)\s*\(([^)]+)\)", re.IGNORECASE)
+
+
+def _resets_at(line: str) -> datetime | None:
+    """The next moment at the clock time a limit message names, in the zone it names."""
+    found = RESETS_AT.search(line or "")
+    if not found:
+        return None
+    hour, minute, half, zone_name = int(found.group(1)) % 12, int(found.group(2) or 0), found.group(3), found.group(4)
+    try:
+        from zoneinfo import ZoneInfo
+        zone = timezone.utc if zone_name.strip().upper() == "UTC" else ZoneInfo(zone_name.strip())
+    except (KeyError, ValueError, ImportError):
+        return None
+    now = datetime.now(zone)
+    moment = now.replace(hour=hour + (12 if half.lower() == "pm" else 0), minute=minute, second=0, microsecond=0)
+    return (moment if moment > now else moment + timedelta(days=1)).astimezone(timezone.utc)
+
+
 def retry_at(line: str) -> datetime | None:
     """When a provider's limit message says to try again ("... try again at Nov 2nd, 2026 6:04 AM.",
     or in a duration: "... Resets in 4h32m10s.")."""
+    clock = _resets_at(line)
+    if clock:
+        return clock
     wait = RESETS_IN.search(line or "")
     if wait and any(wait.groups()):
         days, hours, minutes, seconds = (int(n or 0) for n in wait.groups())
@@ -688,7 +711,12 @@ def transient_error(result: dict[str, Any]) -> str:
     outputs = [c.get("output") or "" for c in result.get("commands") or [] if (c.get("argv") or [""])[0] == "<agent>"]
     if not outputs or not patterns:
         return ""
-    lines = [line.strip() for line in outputs[-1].splitlines() if line.strip()]
+    text = outputs[-1]
+    if result.get("agent_exit_code") not in (None, 0) and result.get("agent_message"):
+        # Claude Code prints its limit refusal as its final message, with no command output
+        # (5 Dec 2026: eleven lanes and integration-work stopped "after 3 attempts" on it)
+        text += "\n" + str(result["agent_message"])
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
     starts = tuple(cfg.get("teardown_trace_starts", []))
     cut = next((i for i, line in enumerate(lines) if starts and line.startswith(starts)), len(lines))
     count = int(cfg.get("transient_scan_lines", 12))

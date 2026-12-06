@@ -123,6 +123,18 @@ class TestAntigravityRefusals(HarnessCase):
         left = loop_adapters.retry_at(line) - datetime.now(timezone.utc)
         self.assertAlmostEqual(left.total_seconds(), 4 * 3600 + 32 * 60 + 10, delta=10)
 
+    def test_a_claude_session_limit_in_its_final_message_is_held_until_its_reset(self):
+        # 5 Dec 2026: Claude Code prints the refusal as its final message, not on its output
+        result = {"agent_exit_code": 1, "agent_message": "You've hit your session limit \u00b7 resets 12:50am (UTC)\n",
+                  "commands": [{"argv": ["<agent>", "claude"], "output": ""}]}
+        line = loop_adapters.transient_error(result)
+        self.assertIn("session limit", line)
+        until = loop_adapters.retry_at(line)
+        self.assertEqual((until.hour, until.minute), (0, 50))
+        self.assertTrue(timedelta(0) < until - datetime.now(timezone.utc) <= timedelta(days=1))
+        done = {**result, "agent_exit_code": 0, "agent_message": "Added a usage limit check."}
+        self.assertEqual(loop_adapters.transient_error(done), "", "a finished agent's message is its work")
+
     def test_a_machine_that_is_not_signed_in_waits_instead_of_failing_the_lane(self):
         self.assertTrue(loop_adapters._provider_line("Error: authentication required. Run 'agy' to log in, then retry.\n"
                                                      "error: authentication failed or timed out"))

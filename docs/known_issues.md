@@ -1,3 +1,13 @@
+## FIXED (2026-12-06): Claude Code's session limit stopped eleven lanes and integration-work as failures
+
+On 5 Dec 22:00-22:40 UTC every fixer hit Claude Code's session limit ("You've hit your session
+limit · resets 12:50am (UTC)").  Claude Code prints that refusal as its final message and
+nothing on its command output, and `loop_adapters.transient_error` read only the command
+output, so each refusal counted as a failed attempt and, after three, X08, X13, X16-X20, X22,
+X32, X04 and integration-work ended BLOCKED instead of waiting for the reset.  Now the agent's
+final message is read too when the agent failed, `retry_at` reads Claude's "resets 12:50am
+(UTC)" clock time, and limits are challenged every hour (limit_challenge_seconds 3600, owner).
+
 ## FIXED (2026-12-05): integration-work's findings that do not block a merge were never sure to be fixed
 
 With trust on convergence (no CRITICAL or HIGH), the MEDIUM and LOW findings must still be
