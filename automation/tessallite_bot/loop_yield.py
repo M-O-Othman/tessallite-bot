@@ -22,7 +22,7 @@ from . import conversation, events, loop_adapters, task_ledger, yield_history
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["MARK", "KIND", "HISTORY", "behind", "set_aside_subjects", "set_aside", "release"]
+__all__ = ["MARK", "KIND", "HISTORY", "behind", "fix_events_of", "set_aside_subjects", "set_aside", "release"]
 
 MARK = "behind_queue"   # run context: {"task": the queue item, "rounds": n, "marker": ..., "utc": when}
 KIND = "yield"          # change task context "kind": the queue place of a set-aside run
@@ -39,7 +39,7 @@ def behind(context: dict[str, Any] | None) -> bool:
     return bool((context or {}).get(MARK))
 
 
-def _fix_events(coordinator: "Coordinator", scenario: Any) -> list[str]:
+def fix_events_of(coordinator: "Coordinator", scenario: Any) -> list[str]:
     tools = coordinator.config.tools
     return [event for event, step in scenario.steps.items()
             if step.tool in tools and tools[step.tool].adapter == "fixer_bot"]
@@ -66,7 +66,7 @@ def set_aside(coordinator: "Coordinator", scenario: Any, project: str, lanes: li
     branches set aside.  ``lanes``: the routine's queued change tasks, ``stage`` their stage."""
     cfg = loop_adapters.settings()
     rounds_needed, marker = int(cfg["yield_after_fix_rounds"]), str(cfg["yield_marker"])
-    fix_events = _fix_events(coordinator, scenario)
+    fix_events = fix_events_of(coordinator, scenario)
     if rounds_needed <= 0 or not fix_events:
         return []
     marks = ",".join("?" * len(fix_events))

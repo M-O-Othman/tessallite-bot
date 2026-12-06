@@ -250,14 +250,23 @@ class TestChangeRequest(LoopCase):
                              ["QUEUED", "RUNNING", "QUEUED"])
             self.assertEqual(change_requests.advance(self.coordinator), 0)      # the cap is reached
 
-            # lane/a1 is pushed and under review: it still holds track A
+            # lane/a1 is pushed and under review: it still holds track A, but no place under the cap
+            # (owner, 6 Dec 2026: "Option A", the cap counts lanes being made or fixed), so lane/c1
+            # starts on track C
             first = task_of("lane/a1")
             task_ledger.change(db, first["id"], state="COMPLETED", outcome="pushed", completion="Pushed",
                                evidence={"plan": "P-1"})
             db.execute("UPDATE jobs SET state = 'DONE' WHERE id = 'P-1:J1'")
             run = scenario_runs.enqueue(self.coordinator, "loop", "default", "lane/a1", sha="a" * 40)
             db.commit()
-            self.assertEqual(change_requests.advance(self.coordinator), 0)
+            self.assertEqual(change_requests.advance(self.coordinator), 1)
+            self.assertEqual([task_of(b)["state"] for b in ("lane/a2", "lane/c1")], ["QUEUED", "RUNNING"])
+            self.assertEqual(change_requests.advance(self.coordinator), 0)      # lane/b1 and lane/c1 are being made
+            # lane/b1 is pushed and under review: its place is free again
+            task_ledger.change(db, task_of("lane/b1")["id"], state="COMPLETED", outcome="pushed", completion="Pushed",
+                               evidence={"plan": "P-2"})
+            db.execute("UPDATE jobs SET state = 'DONE' WHERE id = 'P-2:J1'")
+            db.commit()
             # lane/a1 converges and waits for its merge (Q12, owner 21 Nov 2026); integration moved on
             db.execute("UPDATE scenario_runs SET event = 'merge' WHERE id = ?", (run["id"],))
             db.commit()
@@ -272,16 +281,16 @@ class TestChangeRequest(LoopCase):
             routines.switch(self.coordinator, "loop", True)
             db.commit()
 
-            # track A is free once lane/a1 converged: its next lane starts before lane/c1, from
-            # integration as it is now, while lane/a1 waits for its merge
+            # track A is free once lane/a1 converged: its next lane starts from integration as it
+            # is now, while lane/a1 waits for its merge
             self.assertEqual(change_requests.advance(self.coordinator), 1)
-            self.assertEqual([task_of(b)["state"] for b in ("lane/a2", "lane/c1")], ["RUNNING", "QUEUED"])
+            self.assertEqual(task_of("lane/a2")["state"], "RUNNING")
             # (each lane's first commit is its scope file: compare the commit it was made from)
             self.assertEqual(_git("rev-parse", f"{tip('lane/a2')}^", cwd=repo), tip("loop-integration"))
             self.assertNotEqual(_git("rev-parse", f"{tip('lane/b1')}^", cwd=repo), tip("loop-integration"))
-        self.assertEqual([job["branch"] for job in sent], ["lane/a1", "lane/b1", "lane/a2"])
+        self.assertEqual([job["branch"] for job in sent], ["lane/a1", "lane/b1", "lane/c1", "lane/a2"])
         # a fixer whose job still waits to start is taken: lanes started together go to different Bots
-        first, second, third = (job["operator"] for job in sent)
+        first, second, third = (job["operator"] for job in sent[:3])
         self.assertNotEqual(first, second)
         self.assertEqual(third, first)       # lane/a1's Bot finished; lane/b1's is still on its job
 
@@ -449,7 +458,7 @@ class TestChangeRequest(LoopCase):
             self.assertEqual(loop_yield.set_aside(self.coordinator, self.coordinator.config.scenarios["loop"],
                                                   "default", lanes, change_requests._stage), [])
 
-    def test_a_lane_waiting_for_the_owner_at_its_merge_holds_no_place_under_the_cap(self):
+    def test_only_lanes_being_made_or_fixed_hold_a_place_under_the_cap(self):
         # 3 Dec 2026: X13 and X22 waited for the owner's answer at the merge and held two places
         run = scenario_runs.enqueue(self.coordinator, "loop", "default", "lane/waits", sha="b" * 40)
         self.coordinator.db.execute("UPDATE scenario_runs SET event = 'merge', state = 'PAUSED' WHERE id = ?", (run["id"],))
@@ -461,8 +470,15 @@ class TestChangeRequest(LoopCase):
         self.coordinator.db.commit()
         scenario = self.coordinator.config.scenarios["loop"]
         cap = change_requests._cap(self.coordinator, scenario, "default")
+        # 6 Dec 2026 (owner: "Option A"): a lane waiting for its review takes no fixer either; a
+        # lane waiting at its fix step does
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "lane/reviewed", sha="d" * 40)
         converged = scenario_runs.converged_subjects(self.coordinator, "loop", "default")
         self.assertEqual(change_requests._room(self.coordinator, scenario, "default", converged, set()), cap)
+        fixed = scenario_runs.enqueue(self.coordinator, "loop", "default", "lane/fixed", sha="e" * 40)
+        self.coordinator.db.execute("UPDATE scenario_runs SET event = 'fix' WHERE id = ?", (fixed["id"],))
+        self.coordinator.db.commit()
+        self.assertEqual(change_requests._room(self.coordinator, scenario, "default", converged, {"lane/made"}), cap - 2)
 
     def test_a_front_item_starts_before_every_waiting_item_in_the_open_stage(self):
         # lanes for open CRITICAL/HIGH records no lane owned go first (owner, 2 Dec 2026)

@@ -2165,3 +2165,9 @@ branch did not move, otherwise one attended merge) when the integration branch i
 lane is about to join; the batch branch is then deleted, the lanes' records close, and one review
 covers the batch. `merge_batch.py` (the open-review batch) is removed. Guard:
 `test_merge_batch.py` (`TestMergeBatches`, `TestBatchLanding`, `TestBatchBranchGit`).
+
+## Intermittent: parked integration question test (6 Dec 2026)
+
+`tests/test_loop_questions.py::TestParkedIntegrationQuestion::test_merges_go_on_while_the_question_waits_and_the_answer_starts_the_fix`
+failed once in a full suite run and passed in the next full run and in three runs of its file.
+Cause not yet found; likely timing-dependent.

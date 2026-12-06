@@ -481,13 +481,18 @@ def _cap(coordinator: "Coordinator", scenario: Any, project: str) -> int:
 
 
 def _room(coordinator: "Coordinator", scenario: Any, project: str, converged: set[str], making: set[str]) -> int:
-    """Places free under the cap.  A converged lane waits only for its merge, a paused lane waits
-    for the owner's answer (5 Dec 2026: X32 waited at its assessment and held one of the five places)
-    and a lane set aside waits behind the queue: none takes a fixer, so none holds a place."""
-    open_runs = (scenario_runs.active_subjects(coordinator, scenario.name, project, ("QUEUED", "RUNNING"))
-                 - {scenario.integration_branch}
-                 - converged - loop_yield.set_aside_subjects(coordinator, scenario.name, project))
-    return _cap(coordinator, scenario, project) - len(open_runs | making)
+    """Places free under the cap: the cap counts the lanes a fixer works on, those whose change is
+    being made (``making``) and those waiting at a fix step (owner, 6 Dec 2026: "Option A"; five
+    fixers sat idle while four lanes waited for their tests or review and held the three places).
+    A lane waiting for its tests, review, assessment, the owner's answer or its merge takes no
+    fixer, and a lane set aside waits behind the queue: none holds a place."""
+    fix_events = loop_yield.fix_events_of(coordinator, scenario)
+    with coordinator._lock:
+        fixing = {row["subject"] for row in coordinator.db.execute(
+            f"SELECT subject FROM scenario_runs WHERE scenario = ? AND project = ? AND state IN ('QUEUED', 'RUNNING') "
+            f"AND event IN ({','.join('?' * len(fix_events))})", (scenario.name, project, *fix_events))} if fix_events else set()
+    fixing -= {scenario.integration_branch} | converged | loop_yield.set_aside_subjects(coordinator, scenario.name, project)
+    return _cap(coordinator, scenario, project) - len(fixing | making)
 
 
 def _run_state(coordinator: "Coordinator", scenario: str, project: str, branch: str) -> str | None:
