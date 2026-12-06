@@ -527,47 +527,94 @@ class TestConversationHandOn(LoopCase):
 
 
 class TestSoftwareTestRun(LoopCase):
-    """The fixer names its focused tests; software runs them beside the review (owner, 6 Dec 2026)."""
+    """The fixer names its tests; software runs them before the review, and a failure goes to a
+    fixer without a review (owner, 6 Dec 2026)."""
 
-    def review(self, tests_message: str, tests_state: str = "DONE"):
+    def collect(self, message: str, state: str = "DONE"):
         from types import SimpleNamespace
         from unittest import mock
         from tessallite_bot import issue_hub
-        folder = self.coordinator.plan_dir("P-t") / "reviews" / "J1"
-        folder.mkdir(parents=True)
-        (folder / "r.md").write_text("Review.\n\n- [MEDIUM] F1: a.py:3 - Name drifts. It drifts.\n\n"
-                                     "REVIEW_SEVERITIES: CRITICAL=0 HIGH=0 MEDIUM=1 LOW=0\nREVIEW_SHA: " + "a" * 40 + "\n")
-        jobs = [SimpleNamespace(id="P-t:J1", short_id="J1", purpose="review", state="DONE", machine="elkabeer"),
-                SimpleNamespace(id="P-t:J2", short_id="J2", purpose="tests", state=tests_state, machine="faza3")]
-        results = {"J1": {"output_artifact": str(folder / "r.md")}, "J2": {"agent_message": tests_message}}
-        with mock.patch.object(self.coordinator, "plan", lambda _id: SimpleNamespace(id="P-t", state="DONE", jobs=jobs)), \
-                mock.patch.object(self.coordinator, "job_result", lambda job: results[job.short_id]):
-            ok, evidence, facts = loop_adapters.collect_review(self.coordinator, "P-t", "a" * 40)
-        return ok, evidence, issue_hub.parse((folder / "r.md").read_text())
+        job = SimpleNamespace(id="P-t:J1", short_id="J1", purpose="tests", state=state, machine="faza3")
+        task = {"project": "default", "branch": "lane/x", "context": {"head_sha": "a" * 40}}
+        with mock.patch.object(self.coordinator, "plan", lambda _id: SimpleNamespace(id="P-t", state=state, jobs=[job])), \
+                mock.patch.object(self.coordinator, "job_result", lambda _job: {"agent_message": message}), \
+                mock.patch.object(issue_hub, "register_report", return_value=({"F1": "Bug-1"}, "")) as hub:
+            verdict, evidence, facts = loop_adapters.collect_tests(self.coordinator, "P-t", task)
+        return verdict, evidence, facts, hub
 
-    def test_a_failed_run_is_one_blocking_finding_of_the_report(self):
-        ok, evidence, findings = self.review("LANE-TESTS: failed\nFAILING: tests/unit/test_a.py\n"
-                                             "- shared (tests/unit/test_a.py): exit 1 in 30s\nE assert 1 == 2")
-        self.assertTrue(ok)
-        self.assertEqual(evidence["counts"], {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 1, "LOW": 0})
-        added = [f for f in findings if f.number == "F2"]
-        self.assertEqual((added[0].severity.upper(), added[0].location), ("HIGH", "tests/unit/test_a.py"))
-        self.assertIn("assert 1 == 2", added[0].explanation)
+    def test_a_failed_run_is_the_rounds_report_with_one_blocking_finding(self):
+        from tessallite_bot import issue_hub
+        verdict, evidence, facts, hub = self.collect("LANE-TESTS: failed\nFAILING: tests/unit/test_a.py\n"
+                                                     "- shared (tests/unit/test_a.py): exit 1 in 30s\nE assert 1 == 2")
+        self.assertEqual(verdict, "failed")
+        self.assertEqual(facts["counts"], {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 0, "LOW": 0})
+        self.assertEqual(facts["hub_records"], {"F1": "Bug-1"})
+        hub.assert_called_once()
+        findings = issue_hub.parse(Path(facts["report_path"]).read_text())
+        self.assertEqual([(f.severity.upper(), f.location) for f in findings], [("HIGH", "tests/unit/test_a.py")])
+        self.assertIn("assert 1 == 2", findings[0].explanation)
 
-    def test_a_passing_run_or_one_that_could_not_run_leaves_the_review_as_it_is(self):
+    def test_a_passing_run_or_one_that_could_not_run_lets_the_review_go_ahead(self):
         for message, state, said in (("LANE-TESTS: passed\n- shared: exit 0 in 20s", "DONE", "passed"),
                                      ("", "BLOCKED", "not run")):
-            shutil.rmtree(self.coordinator.plan_dir("P-t") / "reviews", ignore_errors=True)
-            ok, evidence, findings = self.review(message, state)
-            self.assertTrue(ok)
-            self.assertEqual((evidence["counts"]["HIGH"], evidence["lane_tests"], len(findings)), (0, said, 1))
+            verdict, evidence, facts, hub = self.collect(message, state)
+            self.assertEqual((verdict, facts), (said, {}))
+            hub.assert_not_called()
 
-    def test_the_named_tests_go_to_the_review_plan(self):
-        named = loop_adapters.named_tests("Done.\nTESTS: query-router tests/test_a.py  tests/test_b.py\n"
-                                          "TESTS: none - docs only\nTESTS: nonsense x.py")
-        self.assertEqual(named, [{"job": "query-router", "paths": "tests/test_a.py tests/test_b.py"}])
-        job = loop_adapters._tests_job({"branch": "lane/x", "project": "default", "context": {"lane_tests": named}},
-                                       loop_adapters.settings())
-        self.assertEqual((job["purpose"], job["branch"], job["instructions"]),
-                         ("tests", "lane/x", "JOB query-router tests/test_a.py tests/test_b.py"))
+    def test_named_and_temporary_tests_go_to_the_test_plan(self):
+        from unittest import mock
+        message = ("Done.\nTESTS: query-router tests/test_a.py  tests/tmp_probe.py\nTESTS: none - docs only\n"
+                   "TESTS: nonsense x.py\n```lane-test tessallite/services/query-router/tests/tmp_probe.py\n"
+                   "def test_probe():\n    assert True\n```\n```lane-test ../outside.py\nx = 1\n```\n")
+        tests = loop_adapters.fixer_tests(message)
+        self.assertEqual(tests["lane_tests"], [{"job": "query-router", "paths": "tests/test_a.py tests/tmp_probe.py"}])
+        self.assertEqual([t["path"] for t in tests["lane_temp_tests"]],
+                         ["tessallite/services/query-router/tests/tmp_probe.py"], "a path leaving the repository is refused")
+        task = {"branch": "lane/x", "project": "default", "context": tests}
+        with mock.patch.object(loop_adapters.loop_git, "local_checkout"), mock.patch.object(loop_adapters.loop_git, "fetch"), \
+                mock.patch.object(loop_adapters.loop_git, "remote_sha", return_value="b" * 40), \
+                mock.patch.object(loop_adapters, "_start_plan", return_value="P-9") as start:
+            self.assertEqual(loop_adapters.start_tests(self.coordinator, task), ("P-9", {"head_sha": "b" * 40}))
+        job = start.call_args.args[3]
+        self.assertEqual((job["purpose"], job["branch"]), ("tests", "lane/x"))
+        self.assertEqual(job["instructions"].splitlines(), [
+            "JOB query-router tests/test_a.py tests/tmp_probe.py",
+            "FILE tessallite/services/query-router/tests/tmp_probe.py", "def test_probe():", "    assert True",
+            "END FILE tessallite/services/query-router/tests/tmp_probe.py"])
         self.assertIsNone(loop_adapters.named_tests("Done, no tests named."))
+        self.assertFalse(loop_adapters.tests_due({"context": {"lane_tests": None}}))
+
+    def test_the_review_starts_only_after_the_tests_pass_and_a_failure_skips_it(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        driver = LoopDriver(self.coordinator)
+        named = [{"job": "shared", "paths": "tests/unit/test_a.py"}]
+        for verdict in ("failed", "passed"):
+            scenario_runs.enqueue(self.coordinator, "loop", "default", f"demo-{verdict}", sha="a" * 40,
+                                  context={"lane_tests": named})
+            task = scenario_runs.claim(self.coordinator, "review")
+            event = task["event"]
+            with mock.patch.object(loop_adapters, "start_tests", return_value=("P-T", {"head_sha": "a" * 40})), \
+                    mock.patch.object(loop_adapters, "start_review") as review:
+                driver._launch("gpt_bridge", task)
+            review.assert_not_called()
+            self.assertEqual(driver._capacity("gpt_bridge"), 1, "the test run leaves the review slot free")
+            report = {"report_path": "r.md", "counts": {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 0, "LOW": 0}}
+            outcome = (verdict, {"plan_id": "P-T", "tests_sha": "a" * 40},
+                       report if verdict == "failed" else {})
+            with mock.patch.object(self.coordinator, "plan", return_value=SimpleNamespace(state="DONE", jobs=[])), \
+                    mock.patch.object(loop_adapters, "collect_tests", return_value=outcome):
+                driver._poll()
+            run = scenario_runs.get(self.coordinator, task["run_id"])
+            self.assertIsNone(run["context"]["lane_tests"])
+            if verdict == "passed":
+                self.assertEqual((run["state"], run["event"]), ("QUEUED", event), "back to its review step")
+                again = scenario_runs.claim(self.coordinator, "review")
+                with mock.patch.object(loop_adapters, "start_tests") as tests, \
+                        mock.patch.object(loop_adapters, "start_review", return_value=("P-R", {"head_sha": "a" * 40})) as review:
+                    driver._launch("gpt_bridge", again)
+                tests.assert_not_called()
+                review.assert_called_once()
+            else:
+                self.assertNotEqual(run["event"], event, "the failure is the round's report: no review")
+                self.assertEqual(run["context"]["counts"]["HIGH"], 1)

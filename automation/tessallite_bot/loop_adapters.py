@@ -273,9 +273,7 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
     job = {"id": "J1", "machine": "any", "agent": (tool.agent if tool and tool.agent else cfg["review_agent"]),
            "mode": cfg["review_mode"],
            "repository": task["project"], "instructions": text, "purpose": "review"}
-    tests = _tests_job(task, cfg)
-    return (_start_plan(coordinator, task["project"], text, job, *([tests] if tests else [])),
-            {"head_sha": head, "base_sha": base})
+    return _start_plan(coordinator, task["project"], text, job), {"head_sha": head, "base_sha": base}
 
 
 TESTS_LINE = re.compile(r"^\s*TESTS:\s*(.+?)\s*$", re.MULTILINE)
@@ -297,47 +295,91 @@ def named_tests(message: str) -> list[dict[str, str]] | None:
     return named
 
 
-def _tests_job(task: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any] | None:
-    """The software run of the tests the last fixer named, beside the review (owner, 6 Dec 2026:
-    fixers no longer run tests; the bot runs them after the push, alongside the review)."""
-    tests = task["context"].get("lane_tests") or []
-    if not tests or not cfg.get("lane_tests_agent"):
-        return None
-    spec = "\n".join(f"JOB {t['job']} {t['paths']}" for t in tests)
-    return {"id": "J2", "machine": "any", "agent": cfg["lane_tests_agent"], "mode": cfg["fix_mode"],
-            "branch": task["branch"], "branch_rule": "fixed", "repository": task["project"],
-            "instructions": spec, "purpose": "tests"}
+TEMP_TEST = re.compile(r"^```lane-test[ \t]+(\S+)[ \t]*\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL)
+
+
+def temporary_tests(message: str) -> list[dict[str, str]]:
+    """The temporary tests a fixer did not commit, each in a ```lane-test <path>``` block of its
+    final message (owner, 6 Dec 2026: a fixer may add temporary tests as well as permanent ones).
+    The path is relative to the repository; one leaving it is refused."""
+    limit = int(settings().get("lane_temp_test_chars", 20000))
+    tests = []
+    for path, content in TEMP_TEST.findall(message or ""):
+        if path.startswith("/") or ".." in path.split("/") or len(content) > limit:
+            continue
+        tests.append({"path": path, "content": content})
+    return tests
+
+
+def fixer_tests(message: str) -> dict[str, Any]:
+    """What the next review step tests first: the named tests and the temporary test files."""
+    return {"lane_tests": named_tests(message), "lane_temp_tests": temporary_tests(message)}
+
+
+def tests_due(task: dict[str, Any]) -> bool:
+    """The tests the last fixer named run before the review (owner, 6 Dec 2026: a review of a
+    change whose tests fail is wasted; the tests run first and a failure goes straight back to a
+    fixer)."""
+    return bool((task.get("context") or {}).get("lane_tests")) and bool(settings().get("lane_tests_agent"))
+
+
+def start_tests(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """A plan running the named tests on the branch's pushed head, the fixer's temporary tests
+    written into the worktree first (one ``FILE <path>`` ... ``END FILE <path>`` block each)."""
+    cfg = settings()
+    repo = loop_git.local_checkout(coordinator.config, task["project"])
+    loop_git.fetch(repo)
+    head = loop_git.remote_sha(repo, task["branch"])
+    if head is None:
+        raise ConfigError(f"branch {task['branch']} does not exist on origin")
+    context = task["context"]
+    spec = [f"JOB {t['job']} {t['paths']}" for t in context.get("lane_tests") or []]
+    for temp in context.get("lane_temp_tests") or []:
+        spec += [f"FILE {temp['path']}", temp["content"].rstrip("\n"), f"END FILE {temp['path']}"]
+    job = {"id": "J1", "machine": "any", "agent": cfg["lane_tests_agent"], "mode": cfg["fix_mode"],
+           "branch": task["branch"], "branch_rule": "fixed", "repository": task["project"],
+           "instructions": "\n".join(spec), "purpose": "tests"}
+    return _start_plan(coordinator, task["project"], "\n".join(spec), job), {"head_sha": head}
 
 
 TESTS_VERDICT = re.compile(r"^LANE-TESTS:\s*(passed|failed)\b", re.IGNORECASE | re.MULTILINE)
-FINDING_NUMBER = re.compile(r"\[\s*(?:CRITICAL|HIGH|MEDIUM|LOW)\s*\]\s*F(\d+)\s*:", re.IGNORECASE)
 
 
-def _fold_tests(coordinator: "Coordinator", plan: Any, saved: Path, head_sha: str | None) -> dict[str, Any]:
-    """Put the plan's test run into the review report: a failed run is one blocking finding of the
-    report (so it is registered and fixed like any other); what happened, for the evidence."""
-    job = next((j for j in plan.jobs if j.purpose == "tests"), None)
-    if job is None:
-        return {}
-    result = coordinator.job_result(job) or {}
+def collect_tests(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]
+                  ) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    """("passed" | "not run" | "failed", evidence, facts).  A failure is the round's report: one
+    HIGH finding with the log, registered like a review finding, so the branch goes to a fixer
+    without a GPT review."""
+    plan = coordinator.plan(plan_id)
+    job = plan.jobs[0] if plan and plan.jobs else None
+    result = (coordinator.job_result(job) if job else None) or {}
     message = str(result.get("agent_message") or "")
+    head = (task.get("context") or {}).get("head_sha")
+    evidence: dict[str, Any] = {"plan_id": plan_id, "tests_sha": head}
     verdict = TESTS_VERDICT.search(message)
-    if job.state != "DONE" or not verdict:
-        # the run itself did not work (no machine, the queue): the merge gate still runs the tests
-        return {"lane_tests": "not run", "lane_tests_error": str(result.get("error") or message[-300:])}
+    if not job or job.state != "DONE" or not verdict:
+        # the run itself did not work (no machine, the queue): the review goes ahead and the
+        # merge gate still runs the tests
+        return "not run", {**evidence, "lane_tests_error": str(result.get("error") or message[-300:])}, {}
     if verdict.group(1).lower() == "passed":
-        return {"lane_tests": "passed"}
-    report = saved.read_text(encoding="utf-8", errors="replace")
-    number = max((int(n) for n in FINDING_NUMBER.findall(report)), default=0) + 1
+        return "passed", evidence, {}
     failing = re.search(r"^FAILING:\s*(\S+)", message, re.MULTILINE)
-    finding = _render("lane_tests_finding", number=number, location=failing.group(1) if failing else "tests",
-                      sha=(head_sha or "")[:12], log="\n  ".join(message.strip().splitlines()))
-    counts = VERDICT.search(report)
-    if counts:
-        c, h, m, low = (int(n) for n in counts.groups())
-        report = VERDICT.sub(f"REVIEW_SEVERITIES: CRITICAL={c} HIGH={h + 1} MEDIUM={m} LOW={low}", report, count=1)
-    saved.write_text(report.rstrip() + "\n\n" + finding.strip() + "\n", encoding="utf-8")
-    return {"lane_tests": "failed"}
+    report = _render("lane_tests_finding", number=1, location=failing.group(1) if failing else "tests",
+                     sha=(head or "")[:12], log="\n  ".join(message.strip().splitlines()))
+    report = (report.strip() + "\n\nREVIEW_SEVERITIES: CRITICAL=0 HIGH=1 MEDIUM=0 LOW=0\n"
+              f"REVIEW_SHA: {head or ''}\n")
+    saved = coordinator.plan_dir(plan_id) / "reviews" / "J1" / "lane-tests.md"
+    saved.parent.mkdir(parents=True, exist_ok=True)
+    saved.write_text(report, encoding="utf-8")
+    counts, _ = read_verdict(report, head)
+    evidence.update({"report": str(saved), "counts": counts, "lane_tests": "failed"})
+    facts: dict[str, Any] = {"report_path": str(saved), "counts": counts}
+    records, problem = issue_hub.register_report(coordinator, task["project"], task["branch"], str(saved),
+                                                 plan_id=plan_id, head_sha=head)
+    facts["hub_records"] = records
+    evidence.update({"hub_records": records} if records else {})
+    evidence.update({"hub_error": problem} if problem else {})
+    return "failed", evidence, facts
 
 
 def _goal(coordinator: "Coordinator", task: dict[str, Any]) -> str:
@@ -570,8 +612,7 @@ def collect_review(coordinator: "Coordinator", plan_id: str, head_sha: str | Non
     the review, and ``tessallite-bot hub-sync`` registers the findings later.
     """
     plan = coordinator.plan(plan_id)
-    # the review job; a test run beside it (purpose "tests") is read into its report below
-    job = next((j for j in plan.jobs if j.purpose != "tests"), None) if plan and plan.jobs else None
+    job = plan.jobs[0] if plan and plan.jobs else None
     result = coordinator.job_result(job) if job else None
     evidence: dict[str, Any] = {"plan_id": plan_id, "plan_state": plan.state if plan else "missing"}
     if not job or job.state != "DONE" or not result:
@@ -592,10 +633,7 @@ def collect_review(coordinator: "Coordinator", plan_id: str, head_sha: str | Non
     if counts is None:
         evidence.update({"report": str(saved), "error": f"the review report is not readable: {problem}"})
         return False, evidence, {}
-    tests = _fold_tests(coordinator, plan, saved, head_sha)
-    if tests.get("lane_tests") == "failed":
-        counts, _ = read_verdict(saved.read_text(encoding="utf-8", errors="replace"), head_sha)
-    evidence.update({"report": str(saved), "counts": counts, "machine": job.machine, **tests})
+    evidence.update({"report": str(saved), "counts": counts, "machine": job.machine})
     facts: dict[str, Any] = {"report_path": str(saved), "counts": counts}
     if task is not None:
         records, problem = issue_hub.register_report(coordinator, task["project"], task["branch"], str(saved),
@@ -661,7 +699,7 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
              "fixer_question": None, "fixer_answer": None, "owner_change": None,
              "cycles": int(task["context"].get("cycles", 0)) + 1}
     facts.update(_handed_on(task["context"], str(result.get("agent_message") or "")))
-    facts["lane_tests"] = named_tests(str(result.get("agent_message") or ""))
+    facts.update(fixer_tests(str(result.get("agent_message") or "")))
     # a Redshift check on its DEFERRED-CHECKS line waits for the owner's confirmation (28 Nov 2026)
     deferred_checks.raise_cards(coordinator, task["project"], task["branch"], str(result.get("agent_message") or ""))
     if reviewed:

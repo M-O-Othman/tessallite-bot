@@ -17,12 +17,15 @@ review_agent = "gpt"
 review_mode = "read"
 fix_mode = "code"
 # Focused tests run by software, not by the fixer (owner, 6 Dec 2026): the fixer names them on
-# TESTS lines; the review plan runs them on a fixer machine with the agent lane_tests_agent
-# (deploy/oracle-vm1/lane-tests, through the project's CI runner) beside the review.  A failed run
-# is one HIGH finding of the report (prompts.lane_tests_finding).  Empty agent: no test run.
+# TESTS lines and gives its temporary tests in ```lane-test <path>``` blocks; the review step runs
+# them first, on a fixer machine with the agent lane_tests_agent (deploy/oracle-vm1/lane-tests,
+# through the project's CI runner), and starts the review only when they pass.  A failed run is
+# the round's report, one HIGH finding (prompts.lane_tests_finding), and goes to a fixer without a
+# review.  Empty agent: no test run.  lane_temp_test_chars: the largest temporary test taken.
 lane_tests_agent = "lane_tests"
 lane_test_jobs = ["shared", "model-service", "query-router", "optimizer", "scheduler", "agent-service",
                   "gateway", "frontend"]
+lane_temp_test_chars = 20000
 max_diff_chars = 90000
 # After a fix round a branch (the integration branch too) is reviewed from the commit reviewed
 # before; the earlier review's report goes with it, up to this many characters.
@@ -559,10 +562,10 @@ answer, and push when the project rules allow.
 # Added by the worker to a fix that continues an earlier attempt's work.  The worker fills
 # {plan} (the earlier plan), {files} (the files it changed) and {reason} (why the work
 # could not be applied).
-# The finding a failed software test run adds to the review report (loop_adapters._fold_tests),
-# in the report's finding format.  Placeholders: {number} {location} {sha} {log}
+# The report of a failed software test run (loop_adapters.collect_tests), in the report's
+# finding format.  Placeholders: {number} {location} {sha} {log}
 lane_tests_finding = """
-- [HIGH] F{number}: {location} - The focused tests the fixer named fail on {sha}. Software ran them after the push through the project's CI runner; fix the code (or the test, when the test is wrong) so they pass.
+- [HIGH] F{number}: {location} - The focused tests the fixer named fail on {sha}. Software ran them after the push through the project's CI runner, before the review; fix the code (or the test, when the test is wrong) so they pass.
   Test run:
   {log}
 """
@@ -956,7 +959,10 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
    tessallite/ for the job shared, else to the service directory, and the frontend's test files
    for the job frontend (jobs: shared, model-service, query-router, optimizer, scheduler,
    agent-service, gateway, frontend).  A change only to documentation, help pages or plain
-   configuration needs none: write "TESTS: none - <why>".  When your change is expected to affect
+   configuration needs none: write "TESTS: none - <why>".  A temporary test you do not commit
+   goes in your final message as a block that opens with ```lane-test <path> (the path relative
+   to the repository) and closes with ```; name it on a TESTS line as well.  The loop runs the
+   named tests before the review; a failure comes back to the branch as a finding.  When your change is expected to affect
    other areas, say so in your final message: the Chief of Staff runs the project's full gate
    once at the merge.
 5. Commit with a clear message, then push: git push origin {branch}
@@ -1043,7 +1049,10 @@ change below).
    tessallite/ for the job shared, else to the service directory, and the frontend's test files
    for the job frontend (jobs: shared, model-service, query-router, optimizer, scheduler,
    agent-service, gateway, frontend).  A change only to documentation, help pages or plain
-   configuration needs none: write "TESTS: none - <why>".  When your change is expected to affect
+   configuration needs none: write "TESTS: none - <why>".  A temporary test you do not commit
+   goes in your final message as a block that opens with ```lane-test <path> (the path relative
+   to the repository) and closes with ```; name it on a TESTS line as well.  The loop runs the
+   named tests before the review; a failure comes back to the branch as a finding.  When your change is expected to affect
    other areas, say so in your final message: the Chief of Staff runs the project's full gate
    once at the merge.
 4. Commit with a clear message, then push: git push origin {branch}
@@ -1083,7 +1092,10 @@ You are {bot}, working on the new branch {branch} of repository {repository}, ma
    tessallite/ for the job shared, else to the service directory, and the frontend's test files
    for the job frontend (jobs: shared, model-service, query-router, optimizer, scheduler,
    agent-service, gateway, frontend).  A change only to documentation, help pages or plain
-   configuration needs none: write "TESTS: none - <why>".  When your change is expected to affect
+   configuration needs none: write "TESTS: none - <why>".  A temporary test you do not commit
+   goes in your final message as a block that opens with ```lane-test <path> (the path relative
+   to the repository) and closes with ```; name it on a TESTS line as well.  The loop runs the
+   named tests before the review; a failure comes back to the branch as a finding.  When your change is expected to affect
    other areas, say so in your final message: the Chief of Staff runs the project's full gate
    once at the merge.
 4. Commit with a clear message, then push: git push origin {branch}
@@ -1166,7 +1178,10 @@ You are {bot}, a fixer on branch {branch} of repository {repository}.
    tessallite/ for the job shared, else to the service directory, and the frontend's test files
    for the job frontend (jobs: shared, model-service, query-router, optimizer, scheduler,
    agent-service, gateway, frontend).  A change only to documentation, help pages or plain
-   configuration needs none: write "TESTS: none - <why>".  When your change is expected to affect
+   configuration needs none: write "TESTS: none - <why>".  A temporary test you do not commit
+   goes in your final message as a block that opens with ```lane-test <path> (the path relative
+   to the repository) and closes with ```; name it on a TESTS line as well.  The loop runs the
+   named tests before the review; a failure comes back to the branch as a finding.  When your change is expected to affect
    other areas, say so in your final message: the Chief of Staff runs the project's full gate
    once at the merge.
 4. Commit with a clear message, then push: git push origin {branch}

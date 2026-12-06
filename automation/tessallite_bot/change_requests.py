@@ -271,7 +271,7 @@ def follow(coordinator: "Coordinator") -> int:
         if pushed and context.get("routine"):
             try:
                 loop_enrol.enrol(coordinator, context["routine"], task["project"], task["branch"],
-                                 {"lane_tests": loop_adapters.named_tests(str(result.get("agent_message") or ""))})
+                                 loop_adapters.fixer_tests(str(result.get("agent_message") or "")))
                 enrolled = context["routine"]
             except ConfigError as exc:
                 text = f" It could not enter the {context['routine'].replace('_', ' ')}: {exc}."

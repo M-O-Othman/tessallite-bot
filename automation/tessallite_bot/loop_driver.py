@@ -225,7 +225,8 @@ class LoopDriver:
             if plan is not None and this_step:
                 # only a fix occupies a Bot; a review keeps the Bot of an earlier fix in its context
                 fixing = self._adapter(task["tool"]) == "fixer_bot"
-                task.update(plan_id=plan_id, bot=task["context"].get("loop_bot") if fixing else None)
+                task.update(plan_id=plan_id, bot=task["context"].get("loop_bot") if fixing else None,
+                            stage=task["context"].get("loop_plan_stage"))
                 with self._mutex:
                     self._inflight[task["run_id"]] = task
             else:
@@ -249,6 +250,10 @@ class LoopDriver:
                 continue
             with self._mutex:
                 self._inflight.pop(task["run_id"], None)
+            if task.get("stage") == "tests":
+                self._after_tests(task)
+                changed += 1
+                continue
             try:
                 if self._adapter(task["tool"]) == "fixer_bot":
                     ok, evidence, patch = loop_adapters.collect_fix(self.coordinator, task["plan_id"], task)
@@ -272,6 +277,27 @@ class LoopDriver:
             changed += 1
         return changed
 
+    def _after_tests(self, task: dict[str, Any]) -> None:
+        """The fixer's tests ended: passed (or could not run), the run goes back to its review step
+        for the review; failed, the failure is the round's report and goes to a fixer."""
+        try:
+            verdict, evidence, facts = loop_adapters.collect_tests(self.coordinator, task["plan_id"], task)
+        except ConfigError as exc:
+            verdict, evidence, facts = "not run", {"plan_id": task["plan_id"], "lane_tests_error": str(exc)}, {}
+        cleared = {"lane_tests": None, "lane_temp_tests": None, "loop_plan_stage": None,
+                   "lane_tests_result": {"verdict": verdict, "sha": evidence.get("tests_sha"),
+                                         "plan_id": task["plan_id"]}}
+        if verdict == "failed":
+            self._finish(task, "ok", evidence, {**facts, **cleared})
+            return
+        try:
+            scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], {**cleared, "loop_plan": None})
+            scenario_runs.release(self.coordinator, task["run_id"], task["claim_token"],
+                                  f"tests {verdict}; the review is next")
+        except ConfigError:
+            return   # no longer ours
+        self._activity(task, f"tests {verdict}; the review is next", plan_id=task["plan_id"])
+
     def _record_steps(self, task: dict[str, Any]) -> None:
         """The steps the agent reported go on the step's task (its work order)."""
         steps = loop_adapters.reported_steps(self.coordinator, task["plan_id"])
@@ -285,7 +311,8 @@ class LoopDriver:
     def _capacity(self, adapter: str) -> int:
         limits = loop_adapters.settings().get("capacity", {})
         with self._mutex:
-            used = sum(1 for t in self._inflight.values() if self._adapter(t["tool"]) == adapter)
+            used = sum(1 for t in self._inflight.values()
+                       if self._adapter(t["tool"]) == adapter and t.get("stage") != "tests")
         return max(int(limits.get(adapter, 1)) - used, 0)
 
     def _lane_merge_running(self, scenario: Any, project: str) -> bool:
@@ -792,7 +819,14 @@ class LoopDriver:
 
     def _launch(self, adapter: str, task: dict[str, Any]) -> None:
         try:
-            if adapter == "gpt_bridge":
+            if adapter == "gpt_bridge" and loop_adapters.tests_due(task):
+                # the fixer's tests run first; the review starts only when they pass (owner, 6 Dec
+                # 2026); the test run does not take the review's place under its capacity
+                plan_id, facts = loop_adapters.start_tests(self.coordinator, task)
+                self._track_plan(task, plan_id, {**facts, "loop_bot": None}, stage="tests")
+                self._activity(task, f"tests started as plan {plan_id}; the review follows when they pass",
+                               plan_id=plan_id)
+            elif adapter == "gpt_bridge":
                 plan_id, facts = loop_adapters.start_review(self.coordinator, task)
                 self._track_plan(task, plan_id, {**facts, "loop_bot": None})   # no Bot works on a review
                 self._activity(task, f"review started as plan {plan_id}", plan_id=plan_id)
@@ -907,13 +941,14 @@ class LoopDriver:
         except Exception as exc:  # pragma: no cover - a thread must never die silently
             self._release(task, f"{type(exc).__name__}: {exc}")
 
-    def _track_plan(self, task: dict[str, Any], plan_id: str, facts: dict[str, Any], bot: str | None = None) -> None:
+    def _track_plan(self, task: dict[str, Any], plan_id: str, facts: dict[str, Any], bot: str | None = None,
+                    stage: str | None = None) -> None:
         # the plan is this step's: a restart reattaches it only while the run is still at this step
-        mine = {"loop_plan": plan_id, "loop_plan_step": task.get("step_index"), **facts}
+        mine = {"loop_plan": plan_id, "loop_plan_step": task.get("step_index"), "loop_plan_stage": stage, **facts}
         scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], mine)
         task["context"].update(mine)
         with self._mutex:
-            self._inflight[task["run_id"]] = {**task, "plan_id": plan_id, "bot": bot}
+            self._inflight[task["run_id"]] = {**task, "plan_id": plan_id, "bot": bot, "stage": stage}
 
     def _run_threaded(self, adapter: str, task: dict[str, Any]) -> None:
         try:

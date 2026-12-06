@@ -493,10 +493,12 @@ created from the integration branch's tip, and the Chief of Staff attends each m
 before (conflicts, your decisions, focused tests).
 
 **Tests in the fix cycle.** Fixers do not run tests. A fixer names the focused tests of its change
-on TESTS lines of its final message, and the loop runs them after the push, through the project's
-CI runner, at the same time as the review. A failed run is added to the review report as one HIGH
-finding with its log, so the branch goes back to a fixer. A change only to documentation, help
-pages or plain configuration names no tests.
+on TESTS lines of its final message, including tests it added; a temporary test it does not commit
+goes in its final message as a `lane-test` block. The loop runs these tests after the push,
+through the project's CI runner, before the review. When they pass, the review starts. When they
+fail, the failure goes back to a fixer as one HIGH finding with its log, without a review, so no
+review is spent on a change whose tests fail. A change only to documentation, help pages or plain
+configuration names no tests and goes straight to review.
 
 **Going on after a limit.** When a fix stops on a usage or session limit, or runs out of time, its
 unfinished changes are saved and applied to the next attempt's worktree. With Claude Code, the

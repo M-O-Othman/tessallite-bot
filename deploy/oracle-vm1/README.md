@@ -355,15 +355,18 @@ No CI service runs here.
 
 Fixers do not run tests (owner, 6 Dec 2026). A fixer names the focused tests of its change on
 `TESTS: <CI job> <test files>` lines of its final message (`TESTS: none - <why>` for a change only
-to documentation, help pages or plain configuration). The next review plan of the branch then
-has a second job, `J2`, with the agent `lane_tests` (`/shared/bin/lane-tests`, installed by
-`setup.sh` from `lane-tests` here). It runs on a free fixer machine (`max_jobs = 2`: one fix and
-one test run), in a worktree of the pushed commit, at the same time as the GPT review. Each CI job
-runs through the project's CI runner in the test queue
-(`test-slot narrow -- ... scripts/run-like-ci.sh --profile narrow <job>`). A failed run becomes
-one HIGH finding of the review report, with the log, and goes to the next fixer like any other
-finding. A run that cannot start leaves the review as it is; the merge gate still runs the
-tests. The project's full gate runs once, at the Chief of Staff's merge stage.
+to documentation, help pages or plain configuration). A temporary test the fixer does not commit
+goes in its final message as a block opening with ```` ```lane-test <path> ```` (path relative to
+the repository) and closing with ```` ``` ````. The branch's next review step runs these tests
+first, before the review: a plan with one job, the agent `lane_tests` (`/shared/bin/lane-tests`,
+installed by `setup.sh` from `lane-tests` here), on a free fixer machine (`max_jobs = 2`: one fix
+and one test run), in a worktree of the pushed commit, with the temporary tests written into it.
+Each CI job runs through the project's CI runner in the test queue
+(`test-slot narrow -- ... scripts/run-like-ci.sh --profile narrow <job>`). The test run does not
+take the review's place (one review at a time). Passed, or unable to run, the branch goes back to
+its review step and the review starts; the merge gate still runs the tests. Failed, the run is the
+round's report, one HIGH finding with the log, registered in the Issue Hub, and the branch goes to
+a fixer without a review. The project's full gate runs once, at the Chief of Staff's merge stage.
 
 Move the loop here from linuxOX. Never run it on both: both would merge into `integration-work`.
 

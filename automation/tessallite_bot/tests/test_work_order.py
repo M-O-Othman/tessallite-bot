@@ -181,7 +181,7 @@ class TestChangeRequest(LoopCase):
                       "TESTS: frontend src/toolbar.test.ts\nTESTS: none - the help page needs none")
         # the tests the implementing Bot named go with the branch, for the loop to run beside its review
         self.assertEqual((task["state"], enrolled), ("COMPLETED", [
-            ("loop", started["branch"], {"lane_tests": [{"job": "frontend", "paths": "src/toolbar.test.ts"}]})]))
+            ("loop", started["branch"], {"lane_tests": [{"job": "frontend", "paths": "src/toolbar.test.ts"}], "lane_temp_tests": []})]))
         self.assertEqual(task["steps"][0]["step"], "apply changes")
 
         # a lane task that is already COMPLETED (lane/L12, 22 Nov 2026) is not reopened: a new task
