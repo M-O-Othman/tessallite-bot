@@ -163,6 +163,9 @@ for c in "$ELK" "${TEAM[@]}"; do
       get File-Commander $SAMPLE_URL ''
       get tessallite-workspace $TESS_URL '--reference $TESS_STORE'
       get tessallite-bot $BOT_URL ''
+      # the two test-run slots' own checkouts (machines.tests-1, tests-2 in the template)
+      if [ \"$c\" = \"$ELK\" ]; then get tessallite-tests-1 $TESS_URL '--reference $TESS_STORE'
+        get tessallite-tests-2 $TESS_URL '--reference $TESS_STORE'; fi
       # the clones made before the move to /shared (setup.sh's own, nothing else)
       if [ $w != /root/work ] && [ -d /root/work/checkouts ]; then rm -rf /root/work; echo '   $c: removed /root/work'; fi"
 done

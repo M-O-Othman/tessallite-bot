@@ -15,7 +15,7 @@ answer.  Wording and limits: ``[case_file]`` in data/loop_prompts.toml.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 from .loop_adapters import settings
 
@@ -112,21 +112,57 @@ def owner_route(task: dict[str, Any], answer: dict[str, Any], findings: list[dic
     return {**card, "options": options, "kind": kind}
 
 
-def backstop(task: dict[str, Any], chosen: str, fallback: str, again: list[dict[str, Any]],
-             note: str, report: str | None) -> dict[str, Any] | None:
-    """A fallback (fix) decision on a blocking finding that survived the fix rounds, with no new
-    note to the fixer: the owner's card instead; None otherwise."""
-    context = task.get("context") or {}
-    limit = int(settings()["case_file"].get("backstop_reviews", 3))
-    stuck = [f for f in again if f["severity"] in BLOCKING and f["seen"] >= limit]
-    if (chosen != fallback or not stuck or not pausing(task.get("outcomes") or {})
-            or (context.get("owner_answer") or {}).get("report") == report
-            or (note and note != str(context.get("chief_note") or ""))):
-        return None
+def stuck(again: list[dict[str, Any]], grown: Callable[[dict[str, Any]], int]) -> list[dict[str, Any]]:
+    """The blocking findings a fixer can no longer be sent back for: seen in ``backstop_reviews``
+    reviews in a row, or in two while the fixes since they first appeared added more than
+    ``backstop_growth_lines`` lines (owner, 6 Dec 2026: X19 went 15 rounds on one finding met
+    by a new special case each round, its shared module growing from 755 to 2,276 lines).
+    Each carries ``grew`` (lines added since it first appeared, 0 when not measured) and
+    ``by_growth`` (stuck by growth rather than by the count)."""
     t = settings()["case_file"]
-    why = t["backstop_what"].format(findings="; ".join(f"{f['id']} [{f['severity']}] {f['title']}" for f in stuck),
-                                    seen=limit)
-    return {**_fallback_card(why, [f["id"].upper() for f in stuck]), "kind": "backstop"}
+    limit, growth = int(t.get("backstop_reviews", 3)), int(t.get("backstop_growth_lines", 0))
+    out = []
+    for f in again:
+        if f["severity"] not in BLOCKING:
+            continue
+        grew = grown(f) if growth else 0
+        by_growth = bool(growth and grew > growth)
+        if f["seen"] >= limit or by_growth:
+            out.append({**f, "grew": grew, "by_growth": by_growth})
+    return out
+
+
+def backstop(task: dict[str, Any], chosen: str, fallback: str, stuck_findings: list[dict[str, Any]],
+             note: str, report: str | None) -> dict[str, Any] | None:
+    """A fallback (fix) decision on findings ``stuck`` found: the owner's card instead; None
+    otherwise.  A new note to the fixer buys one more round, once: only while every stuck finding
+    was seen exactly ``backstop_reviews`` times and none is stuck by growth (6 Dec 2026: the Chief
+    wrote a new note every round, as its rules ask, and the backstop never fired on X19)."""
+    context = task.get("context") or {}
+    t = settings()["case_file"]
+    limit = int(t.get("backstop_reviews", 3))
+    if (chosen != fallback or not stuck_findings or not pausing(task.get("outcomes") or {})
+            or (context.get("owner_answer") or {}).get("report") == report):
+        return None
+    redirected = note and note != str(context.get("chief_note") or "")
+    if redirected and all(f["seen"] == limit and not f.get("by_growth") for f in stuck_findings):
+        return None
+    why = t["backstop_what"].format(findings="; ".join(_stuck_line(f) for f in stuck_findings))
+    return {**_fallback_card(why, [f["id"].upper() for f in stuck_findings]), "kind": "backstop"}
+
+
+def _stuck_line(f: dict[str, Any]) -> str:
+    t = settings()["case_file"]
+    line = t["stuck_line"].format(id=f["id"], severity=f["severity"], title=f["title"], seen=f["seen"])
+    return line + (t["stuck_grew"].format(lines=f["grew"]) if f.get("by_growth") else "")
+
+
+def must_ask(stuck_findings: list[dict[str, Any]]) -> str:
+    """The decision prompt's instruction when findings are stuck: ask the owner, not another fix."""
+    if not stuck_findings:
+        return ""
+    return settings()["case_file"]["must_ask"].strip().format(
+        findings="\n".join(f"- {_stuck_line(f)}" for f in stuck_findings))
 
 
 def owner_routes(scenario: Any, adapter_of: Any) -> dict[str, str]:

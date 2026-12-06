@@ -359,8 +359,8 @@ to documentation, help pages or plain configuration). A temporary test the fixer
 goes in its final message as a block opening with ```` ```lane-test <path> ```` (path relative to
 the repository) and closing with ```` ``` ````. The branch's next review step runs these tests
 first, before the review: a plan with one job, the agent `lane_tests` (`/shared/bin/lane-tests`,
-installed by `setup.sh` from `lane-tests` here), on a free fixer machine (`max_jobs = 2`: one fix
-and one test run), in a worktree of the pushed commit, with the temporary tests written into it.
+installed by `setup.sh` from `lane-tests` here), on one of the two test slots on Elkabeer
+(`machines.tests-1` and `tests-2`, each with its own checkout; Bots only fix, GPT only reviews), in a worktree of the pushed commit, with the temporary tests written into it.
 Each CI job runs through the project's CI runner in the test queue
 (`test-slot narrow -- ... scripts/run-like-ci.sh --profile narrow <job>`). The test run does not
 take the review's place (one review at a time). Passed, or unable to run, the branch goes back to

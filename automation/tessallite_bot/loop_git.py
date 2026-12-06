@@ -7,6 +7,7 @@ attends every merge in between (chief_merge.py).  Every function fails closed wi
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -98,6 +99,13 @@ def fetch(repo: str) -> None:
 def has_file(repo: str, sha: str, path: str) -> bool:
     """Whether commit ``sha`` holds the file ``path``."""
     return _git(repo, "cat-file", "-e", f"{sha}:{path}")[0] == 0
+
+
+def added_lines(repo: str, older: str, newer: str) -> int:
+    """Lines added from ``older`` to ``newer`` (0 when git cannot compare them)."""
+    code, out = _git(repo, "diff", "--shortstat", older, newer)
+    match = re.search(r"(\d+) insertion", out) if code == 0 else None
+    return int(match.group(1)) if match else 0
 
 
 def remote_sha(repo: str, branch: str) -> str | None:

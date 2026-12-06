@@ -283,19 +283,61 @@ sample = "/root/work/checkouts/File-Commander"
 tessallite = "/shared/work/Elkabeer/checkouts/tessallite-workspace"
 tessallite_bot = "/root/work/checkouts/tessallite-bot"
 
+# A test-run slot (owner, 6 Dec 2026: only GPT reviews and Bots only fix; a test run on a fixer's
+# machine held its checkout and the fix waited).  The tests run on cleo through test-slot, which
+# runs two at a time, so two slots, each with its own checkout under /shared (cleo mirrors it;
+# setup.sh clones it).
+[machines.tests-1]
+enabled = true
+local = true
+ssh = "localhost"
+ssh_user = "root"
+ssh_options = []
+agents = ["lane_tests"]
+python = "python3"
+remote_state_dir = "/root/.local/share/tessallite-bot/test-jobs-1"
+worktree_root = "/shared/work/Elkabeer/worktrees"
+create_worktree = true
+cleanup_worktree = true
+max_jobs = 1
+
+[machines.tests-1.checkouts]
+tessallite = "/shared/work/Elkabeer/checkouts/tessallite-tests-1"
+
+# A test-run slot (owner, 6 Dec 2026: only GPT reviews and Bots only fix; a test run on a fixer's
+# machine held its checkout and the fix waited).  The tests run on cleo through test-slot, which
+# runs two at a time, so two slots, each with its own checkout under /shared (cleo mirrors it;
+# setup.sh clones it).
+[machines.tests-2]
+enabled = true
+local = true
+ssh = "localhost"
+ssh_user = "root"
+ssh_options = []
+agents = ["lane_tests"]
+python = "python3"
+remote_state_dir = "/root/.local/share/tessallite-bot/test-jobs-2"
+worktree_root = "/shared/work/Elkabeer/worktrees"
+create_worktree = true
+cleanup_worktree = true
+max_jobs = 1
+
+[machines.tests-2.checkouts]
+tessallite = "/shared/work/Elkabeer/checkouts/tessallite-tests-2"
+
 [machines.faza3]
 enabled = true
 ssh = "faza3"                 # the container on the compose network (/root/.ssh/team.conf)
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude", "agy", "codex_review", "lane_tests"]
+agents = ["codex", "claude", "agy", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/shared/work/Faza3/worktrees"
 create_worktree = true
 cleanup_worktree = true
-max_jobs = 2   # one fix and one software test run (owner, 6 Dec 2026)
+max_jobs = 1   # test runs have their own slots on Elkabeer (machines.tests-1, tests-2)
 
 [machines.faza3.checkouts]
 sample = "/shared/work/Faza3/checkouts/File-Commander"
@@ -308,13 +350,13 @@ ssh = "hazal2om"                 # the container on the compose network (/root/.
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude", "agy", "codex_review", "lane_tests"]
+agents = ["codex", "claude", "agy", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/shared/work/Hazal2om/worktrees"
 create_worktree = true
 cleanup_worktree = true
-max_jobs = 2   # one fix and one software test run (owner, 6 Dec 2026)
+max_jobs = 1   # test runs have their own slots on Elkabeer (machines.tests-1, tests-2)
 
 [machines.hazal2om.checkouts]
 sample = "/shared/work/Hazal2om/checkouts/File-Commander"
@@ -327,13 +369,13 @@ ssh = "hagras"                 # the container on the compose network (/root/.ss
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude", "codex_review", "lane_tests"]   # agy is not installed on Hagras
+agents = ["codex", "claude", "codex_review"]   # agy is not installed on Hagras
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/shared/work/Hagras/worktrees"
 create_worktree = true
 cleanup_worktree = true
-max_jobs = 2   # one fix and one software test run (owner, 6 Dec 2026)
+max_jobs = 1   # test runs have their own slots on Elkabeer (machines.tests-1, tests-2)
 
 [machines.hagras.checkouts]
 sample = "/shared/work/Hagras/checkouts/File-Commander"
@@ -346,13 +388,13 @@ ssh = "jonny"                 # the container on the compose network (/root/.ssh
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude", "agy", "codex_review", "lane_tests"]
+agents = ["codex", "claude", "agy", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/shared/work/Jonny/worktrees"
 create_worktree = true
 cleanup_worktree = true
-max_jobs = 2   # one fix and one software test run (owner, 6 Dec 2026)
+max_jobs = 1   # test runs have their own slots on Elkabeer (machines.tests-1, tests-2)
 # roshmagicbook (codex) is reached only from Jonny: /shared/bin/excel-harness
 capabilities = ["windows-excel", "powerbi"]
 
@@ -367,13 +409,13 @@ ssh = "hadeya"                 # the container on the compose network (/root/.ss
 ssh_user = "root"
 ssh_options = []
 local = false
-agents = ["codex", "claude", "agy", "codex_review", "lane_tests"]
+agents = ["codex", "claude", "agy", "codex_review"]
 python = "python3"
 remote_state_dir = "/root/.local/share/tessallite-bot"
 worktree_root = "/shared/work/Hadeya/worktrees"
 create_worktree = true
 cleanup_worktree = true
-max_jobs = 2   # one fix and one software test run (owner, 6 Dec 2026)
+max_jobs = 1   # test runs have their own slots on Elkabeer (machines.tests-1, tests-2)
 
 [machines.hadeya.checkouts]
 sample = "/shared/work/Hadeya/checkouts/File-Commander"

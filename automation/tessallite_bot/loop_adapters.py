@@ -937,6 +937,27 @@ def current_review(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str
     return None
 
 
+def _review_sha(report: str | None) -> str | None:
+    """The commit a review report says it reviewed (its REVIEW_SHA line)."""
+    try:
+        text = Path(report).read_text(encoding="utf-8", errors="replace") if report else ""
+    except OSError:
+        return None
+    match = re.search(r"^REVIEW_SHA:\s*([0-9a-f]{7,40})", text, re.M)
+    return match.group(1) if match else None
+
+
+def _grown(coordinator: "Coordinator", task: dict[str, Any], since: str | None, report: str | None) -> int:
+    """Lines the fixes added from the review ``since`` to the review ``report`` (0 when unknown)."""
+    older, newer = _review_sha(since), _review_sha(report)
+    if not older or not newer or older == newer:
+        return 0
+    try:
+        return loop_git.added_lines(loop_git.local_checkout(coordinator.config, task["project"]), older, newer)
+    except ConfigError:
+        return 0
+
+
 def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """One Chief of Staff decision with its case file (owner, 21 Nov 2026, Q3/Q4): an outcome,
     and optionally a note to the fixer, findings set aside, or a card for the owner
@@ -954,6 +975,10 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
     integration = bool(scenario.integration_branch and task["branch"] == scenario.integration_branch)
     case, again = chief_case.case_file(coordinator, task)
     can_pause = chief_outcomes.pausing(task["outcomes"]) is not None
+    report_path = review["report_path"] if review else None
+    stuck = chief_outcomes.stuck(again, lambda f: _grown(coordinator, task, f.get("since"), report_path))
+    if stuck and can_pause and ((task["context"].get("owner_answer") or {}).get("report") != report_path):
+        case += "\n\n" + chief_outcomes.must_ask(stuck)
     prompt = _render(
         "decision", scenario=scenario.name, repository=task["project"], branch=task["branch"],
         integration_note=" (the scenario's integration branch)" if integration else "",
@@ -996,7 +1021,6 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
     # the strictest of the report's stated totals, its labelled lines and the Chief of Staff's count
     counts = {s: max(measured[s], int(stated.get(s, 0) or 0), int(claimed.get(s, 0) or 0))
               for s in ALL_SEVERITIES}
-    report_path = review["report_path"] if review else None
     findings = list(loop_history._findings(report_path)) if report_path else []
     counts, patch, refused = chief_outcomes.adjust(task, answer, findings, report_path, counts)
     fallback = scenario.policy.fallback_outcome if scenario.policy else ""
@@ -1011,7 +1035,7 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
     else:
         chosen, note = guard(scenario.policy, chosen, counts, reason)
     if not owner:
-        owner = chief_outcomes.backstop(task, chosen, fallback, again, to_fixer, report_path)
+        owner = chief_outcomes.backstop(task, chosen, fallback, stuck, to_fixer, report_path)
         if owner:
             chosen = chief_outcomes.pausing(task["outcomes"])
     (folder / "decision.json").write_text(json.dumps(answer, indent=2), encoding="utf-8")

@@ -47,19 +47,20 @@ def _reviews(history: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def recurring(history: dict[str, Any]) -> list[dict[str, Any]]:
-    """The newest review's findings with the number of reviews in a row they appear in (2 or more)."""
+    """The newest review's findings with the number of reviews in a row they appear in (2 or more)
+    and ``since``, the report of the first review of that run."""
     reviews = _reviews(history)
     if not reviews:
         return []
     found = []
     for finding in reviews[-1].get("findings") or []:
-        seen = 1
+        seen, since = 1, reviews[-1].get("report")
         for earlier in reversed(reviews[:-1]):
             if not any(_same(finding, other) for other in earlier.get("findings") or []):
                 break
-            seen += 1
+            seen, since = seen + 1, earlier.get("report")
         if seen > 1:
-            found.append({**finding, "seen": seen})
+            found.append({**finding, "seen": seen, "since": since})
     return found
 
 

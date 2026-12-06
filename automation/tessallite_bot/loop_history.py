@@ -91,6 +91,7 @@ def branch_history(coordinator: "Coordinator", project: str, scenario: str, bran
                  "evidence": {k: evidence[k] for k in SHOWN if evidence.get(k) not in (None, "", [], {})}}
         if row["outcome"] == "reported" and evidence.get("report"):
             entry["findings"] = list(_findings(str(evidence["report"])))
+            entry["report"] = str(evidence["report"])
         if evidence.get("work_task") in reported:
             entry["task_steps"] = reported[evidence["work_task"]]
         entries.append(entry)

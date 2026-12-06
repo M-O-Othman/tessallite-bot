@@ -170,21 +170,37 @@ class TestOwnerQuestion(ChiefCase):
 
 
 class TestBackstop(ChiefCase):
-    def test_a_high_finding_after_two_fix_rounds_goes_to_the_owner_unless_the_fix_changes(self):
-        self.reviewed(HIGH, counts={"HIGH": 1})
-        self.reviewed(HIGH, counts={"HIGH": 1})
-        latest = self.reviewed(HIGH, counts={"HIGH": 1})
+    def test_a_recurring_high_finding_gets_one_redirected_round_then_goes_to_the_owner(self):
+        for _ in range(3):
+            latest = self.reviewed(HIGH, counts={"HIGH": 1})
         task = self.at_assess(latest, {"HIGH": 1}, chief_note="filter in the binder")
-        outcome, evidence, _ = self.decide(task, {"outcome": "needs_fix", "reason": "again",
-                                                  "note": "filter in the binder"})
-        self.assertEqual(outcome, "unclear")
+        outcome, evidence, prompt = self.decide(task, {"outcome": "needs_fix", "reason": "again",
+                                                       "note": "filter in the binder"})
+        self.assertIn("FINDINGS THE FIX ROUNDS ARE NOT CLOSING", prompt)
+        self.assertEqual(outcome, "unclear", "the same instruction again goes to the owner")
         self.assertEqual(evidence["owner_card"]["kind"], "backstop")
         self.assertIn(["F1"], [o["waive"] for o in evidence["owner_card"]["options"]])
         scenario_runs.release(self.coordinator, self.run["id"], task["claim_token"], "test")
         outcome, _, _ = self.decide(self.at_assess(latest, {"HIGH": 1}, chief_note="filter in the binder"),
                                     {"outcome": "needs_fix", "reason": "again", "note": "move the filter into the query"})
-        self.assertEqual(outcome, "needs_fix", "a changed instruction is another real attempt")
+        self.assertEqual(outcome, "needs_fix", "a changed instruction buys one more round")
+        scenario_runs.release(self.coordinator, self.run["id"], scenario_runs.claimed(self.coordinator)[0]["claim_token"], "test")
+        latest = self.reviewed(HIGH, counts={"HIGH": 1})
+        outcome, evidence, _ = self.decide(self.at_assess(latest, {"HIGH": 1}, chief_note="move the filter into the query"),
+                                           {"outcome": "needs_fix", "reason": "again", "note": "a third approach"})
+        self.assertEqual((outcome, evidence["owner_card"]["kind"]), ("unclear", "backstop"),
+                         "after that round a new note no longer sends it back to a fixer")
 
+    def test_a_finding_met_by_growing_code_goes_to_the_owner_after_two_reviews(self):
+        self.reviewed(HIGH, "REVIEW_SHA: " + "a" * 40, counts={"HIGH": 1})
+        latest = self.reviewed(HIGH, "REVIEW_SHA: " + "b" * 40, counts={"HIGH": 1})
+        with mock.patch.object(loop_adapters.loop_git, "local_checkout", return_value=str(self.tmp)), \
+                mock.patch.object(loop_adapters.loop_git, "added_lines", return_value=900) as added:
+            outcome, evidence, _ = self.decide(self.at_assess(latest, {"HIGH": 1}),
+                                               {"outcome": "needs_fix", "reason": "again", "note": "one more case"})
+        added.assert_called_once_with(str(self.tmp), "a" * 40, "b" * 40)
+        self.assertEqual(outcome, "unclear")
+        self.assertIn("added 900 lines", evidence["owner_card"]["what"])
 
 
 class TestIntegrationGoal(ChiefCase):

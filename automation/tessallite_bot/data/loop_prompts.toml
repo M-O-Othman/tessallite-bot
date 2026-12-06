@@ -18,7 +18,7 @@ review_mode = "read"
 fix_mode = "code"
 # Focused tests run by software, not by the fixer (owner, 6 Dec 2026): the fixer names them on
 # TESTS lines and gives its temporary tests in ```lane-test <path>``` blocks; the review step runs
-# them first, on a fixer machine with the agent lane_tests_agent (deploy/oracle-vm1/lane-tests,
+# them first, on a test slot (machines.tests-1/2 on Elkabeer) with the agent lane_tests_agent (deploy/oracle-vm1/lane-tests,
 # through the project's CI runner), and starts the review only when they pass.  A failed run is
 # the round's report, one HIGH finding (prompts.lane_tests_finding), and goes to a fixer without a
 # review.  Empty agent: no test run.  lane_temp_test_chars: the largest temporary test taken.
@@ -1392,9 +1392,12 @@ max_decisions = 6
 max_questions = 8
 max_owner_answers = 5
 max_owner_messages = 5
-# a CRITICAL or HIGH finding seen in this many reviews in a row (two fix rounds) goes to the owner
-# when the decision is a plain fix with no new note
+# a CRITICAL or HIGH finding seen in this many reviews in a row (two fix rounds) goes to the owner;
+# a new note to the fixer buys one more round, once
 backstop_reviews = 3
+# ... or seen in two reviews in a row while the fixes since it first appeared added more than this
+# many lines (0 turns the growth check off)
+backstop_growth_lines = 800
 none = "None."
 reviews = "Reviews of this branch (findings by severity), oldest first:"
 recurring = "Findings of the newest review that earlier reviews also reported:"
@@ -1406,8 +1409,20 @@ owner_answer = "The owner's answer to your question about this review (follow it
 owner_elsewhere = "The owner's latest answers on other branches of this project:"
 owner_messages = "The owner's latest messages to the Chief of Staff:"
 backstop_what = """
-These findings were reported in {seen} reviews in a row; the fix rounds between them did not remove
-them, and the decision was another fix with no new instruction: {findings}
+The fix rounds did not remove these findings, and the decision was another fix: {findings}
+"""
+stuck_line = "{id} [{severity}] {title} (in {seen} reviews in a row)"
+stuck_grew = "; the fixes since it first appeared added {lines} lines"
+# Added to the case file when findings are stuck (chief_outcomes.stuck), at a step that can ask the owner
+must_ask = """
+FINDINGS THE FIX ROUNDS ARE NOT CLOSING (software sends these to the owner if you choose another fix):
+{findings}
+Another fix round with a new special case is not allowed for them.  Find what they share and
+answer "ask_owner" with a card whose first option is the simplest correct alternative by the
+repository's rules (for example: refuse the case with a clear error and document the limit, or
+narrow the change), recommended unless it would give users wrong results; or "stop" when the lane
+cannot reach its goal as written.  Only when one more round can clearly close them with a
+different approach may you choose the fix again, with a note that says what changes.
 """
 fallback_question = "How should this branch continue?"
 fallback_details = "The open findings and each fix round are in the branch's history; each option below says what happens to them."
@@ -1433,6 +1448,7 @@ owner_task = "You decide what the loop cannot settle. Your answer goes back to t
 limits = [
   {key = "max_attempts", label = "Attempts at a step before it stops", unit = ""},
   {key = "case_file.backstop_reviews", label = "Reviews in a row with the same CRITICAL or HIGH finding before you are asked", unit = ""},
+  {key = "case_file.backstop_growth_lines", label = "Lines added while a CRITICAL or HIGH finding recurs before you are asked", unit = "lines"},
   {key = "max_fixer_questions", label = "Fixer questions at one step before you are asked", unit = ""},
   {key = "merge_repair_rounds", label = "Repair rounds for a merge that fails its tests", unit = ""},
   {key = "retry_after_seconds", label = "Pause before a failed step is tried again", unit = "s"},
