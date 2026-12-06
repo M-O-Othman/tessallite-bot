@@ -1200,6 +1200,51 @@ Answer with one JSON object and nothing else:
 List every conflicted file in "files".
 """
 
+# A merge stage (owner, 6 Dec 2026): every lane waiting at the merge step merges into the batch
+# branch in one worktree, one after another, then one gate and one push.  chief_merge_stage_lane
+# is added to each lane's chief_merge prompt.  Placeholder: {lanes}
+chief_merge_stage_lane = """
+This merge is one lane of a merge stage: the lanes {lanes} merge together, one after another, in
+this worktree, and the result is pushed once.  Do not run the project's full gate for this lane:
+software asks you to run it once on the stage's combined result after the last lane.  Run only
+the focused tests of the files you changed here.
+"""
+# The stage's one gate, on the combined result of its merged lanes.  The worktree is clean; each
+# lane's merge is committed in it.  Placeholders: {lanes} {target} {start_sha} {progress_file}
+# {project_rules} {governing} {governing_files}
+chief_merge_stage_gate = """
+You are the Chief of Staff.  The current directory is a worktree of {target} where these
+converged lanes have just been merged, one commit each, on top of {target} at {start_sha}:
+{lanes}
+Assess the work of these lanes together: their goals and the files they changed
+("git log --first-parent {start_sha}..HEAD", "git diff --stat {start_sha}..HEAD").  When any of
+them can affect other areas (a shared contract or schema, security, persistence or migrations, a
+core engine, more than one service), or the lanes change code that depends on each other, run the
+project's full gate on this combined result ({governing_files} say how).  Otherwise run the
+focused tests of the files more than one lane changed.  A failure that also happens on {target}
+at {start_sha} without these lanes is older: prove it by running the same test there, keep it in
+the issue tracker and do not fix it here; when the issue tracker already holds that proof for the
+same test and error and these lanes change nothing it depends on, cite it instead of running it
+again.  A failure the combination causes: fix it in this worktree as an engineer would, stage the
+change with "git add" and list each file in "also_changed" with why.  Change nothing else.  Do
+not commit, merge, rebase or push: software does that after checking your work.
+
+Report your progress as you work: each time you finish a step, append one line to the file
+{progress_file}:
+STEP <what you did>: done, failed or skipped - <one short note>
+
+Project rules:
+{project_rules}
+
+{governing}
+
+Answer with one JSON object and nothing else:
+{{"also_changed": [{{"file": "<path>", "why": "<one sentence>"}}],
+  "tests": {{"run": "<the commands you ran>", "passed": true or false,
+            "summary": "<one sentence: full gate or focused, why, and the result>"}},
+  "reason": "<one or two plain sentences>"}}
+"""
+
 # A repair round of chief_merge: software's check of the Chief's work found a problem.  The
 # worktree still holds the Chief's work.  Placeholders: {problem} {branch} {target}
 # The owner's decision for a paused merge, given in the conversation (owner, 30 Oct).

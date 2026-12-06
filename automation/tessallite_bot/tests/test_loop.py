@@ -305,6 +305,7 @@ class FakeWork:
         self.plans: dict[str, str] = {}
         self.fixed_by: list[str] = []
         self.merged: list[str] = []
+        self.stages: list[list[str]] = []   # the lanes of each merge stage, in merge order
         self.counter = 0
 
     def plan(self, plan_id):
@@ -333,6 +334,10 @@ class FakeWork:
         outcome = self.decisions[task["branch"]].pop(0)
         return outcome, {"final": outcome, "reason": "test"}
 
+    def merge_stage(self, coordinator, tasks):
+        self.stages.append([t["branch"] for t in tasks])
+        return {t["run_id"]: self.merge(coordinator, t) for t in tasks}
+
     def merge(self, coordinator, task):
         self.merged.append(task["branch"])
         return {"merged_sha": "b" * 40}
@@ -344,6 +349,7 @@ class TestDriverFlow(LoopCase):
         patches = [mock.patch.object(loop_adapters, name, getattr(fake, name)) for name in
                    ("start_review", "start_fix", "collect_review", "collect_fix", "decide")]
         patches.append(mock.patch.object(chief_merge, "attend", fake.merge))
+        patches.append(mock.patch.object(chief_merge, "attend_stage", fake.merge_stage))
         patches.append(mock.patch.object(self.coordinator, "plan", fake.plan))
         # the integration branch's tip is the commit the loop last recorded (nobody pushes outside it)
         patches.append(mock.patch.object(

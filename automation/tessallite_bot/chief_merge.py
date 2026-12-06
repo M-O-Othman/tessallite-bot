@@ -44,7 +44,7 @@ from .planner import _extract_json
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["attend", "in_progress", "owner_documents"]
+__all__ = ["StageGateFailed", "attend", "attend_stage", "in_progress", "owner_documents"]
 
 MARKER = re.compile(r"^(<{7}|>{7})( |$)", re.MULTILINE)
 # problems that need judgement, not a mechanical fix: the owner confirms or refuses them
@@ -70,10 +70,6 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
     sha = task["context"].get("head_sha") or task["context"].get("submitted_sha")
     if not sha:
         raise ConfigError("the run has not recorded which state of the branch to merge")
-    decided = {f: side for f, side in (task["context"].get("merge_resolutions") or {}).items() if side in SIDES}
-    asked = task["context"].get("merge_reconcile") or []
-    saved = task["context"].get("merge_saved") or {}
-    accepted = task["context"].get("merge_accepted") or {}
     repo = loop_git.local_checkout(config, task["project"])
     # merge_in_batches: a lane merges into the batch branch; the batch's landing run merges it into
     # the integration branch (owner, 24 Nov 2026, batch_branch.py)
@@ -87,98 +83,112 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
     try:
         merge = loop_git.open_merge(config, task["project"], repo, work, source_branch=task["branch"],
                                     source_sha=sha, target=target, start_from=start_from)
-        facts = {"target": merge.target, "source_sha": sha, "start_sha": merge.start, "created": merge.created,
-                 "conflicts": merge.conflicted, "overlap": merge.overlap, "decided": decided}
-        if merge.already_merged:
-            return {**facts, "merged_sha": merge.start, "note": "the integration branch already has this commit"}
-        # a batch's lanes passed the owner-documents check when each merged into the batch
-        documents = [] if landing else owner_documents(config.repository(task["project"]).owner_documents,
-                                                       merge.changed)
-        if documents and task["context"].get("owner_documents_allowed") != sha:
-            # the owner's documents change only with the owner's say (owner, 22 Nov 2026: a fixer
-            # rewrote a lane's acceptance in the plan and it merged); nothing merges until they choose
-            # the change itself goes on the card (owner, 5 Dec 2026: a card asked to approve a rules
-            # change without saying what it was): the branch's diff of them since it left the target
-            changes = loop_git.document_diff(repo, merge.start, sha, documents)
-            return {**facts, "owner_decision": True, "owner_documents": documents, "files": [],
-                    "owner_documents_diff": changes}
-        for path, side in decided.items():
-            loop_git.take_side(merge, path, side)
-        # what an earlier attempt of this same merge resolved before the owner was asked
-        same_merge = saved.get("source_sha") == sha and saved.get("start_sha") == merge.start
-        kept = _restore(merge, saved) if same_merge else []
-        # the owner confirmed this merge's flagged state as it was: commit it without asking Elkabeer again
-        confirmed = bool(accepted) and same_merge and accepted.get("source_sha") == sha
-        facts["kept_from_earlier"] = kept
-        every = merge.conflicted + merge.overlap if loop_adapters.settings()["chief_reconciles_deep"] else []
-        reconcile = [f for f in dict.fromkeys(list(asked) + every) if f not in decided and f not in kept]
-        facts["reconciled"] = reconcile
-        before = loop_git.index_entries(merge)
-        guarded = {p: e for p, e in before.items()
-                   if p not in merge.conflicted and p not in decided and p not in reconcile and p not in kept}
-        if confirmed:
-            problem = _check(merge, guarded, decided, _confirmed_verdict(accepted), False, reconcile + kept)
-            if problem and not _needs_judgement(problem):
-                return {**facts, "owner_decision": True, "unfinished": True, "reason": problem,
-                        "files": [_unclassified(p, problem) for p in merge.conflicted if p not in decided]
-                        or [_unclassified(p, problem) for p in merge.overlap]}
-            message = f"Merge {task['branch']} ({sha[:12]}) into {merge.target} [{scenario.name}]"
-            return {**facts, "confirmed_by_owner": accepted.get("problem", ""),
-                    "merged_sha": loop_git.commit_and_push(merge, message), "resolved_by": "chief"}
-        try:
-            verdict = _ask_chief(coordinator, task, merge, decided, reconcile, kept=kept,
-                                 problem=task["context"].get("merge_fix") or "")
-        except ConfigError:   # ProviderError included
-            _keep_on_failure(coordinator, task, merge, kept, before)
-            raise
-        rounds = int(loop_adapters.settings()["merge_repair_rounds"])
-        while True:
-            facts.update(record=verdict["record"], tests=verdict["tests"], reason=verdict["reason"],
-                         also_changed=verdict["also_changed"])
-            if reconcile:
-                # only what the project's rules do not settle goes to the owner; the rest stays resolved
-                deep = [f for f in verdict["files"] if f["kind"] == "contradiction" and f["file"] not in decided]
-                if not deep and verdict["outcome"] != "merged":
-                    deep = _deep_files(verdict, [p for p in merge.conflicted if p not in kept], decided)
-            else:
-                # a file restored from an earlier attempt is settled, like an owner-decided one
-                deep = _deep_files(verdict, [p for p in merge.conflicted if p not in kept], decided)
-            if deep:
-                return {**facts, "owner_decision": True, "files": deep,
-                        "saved": _save(config, task, merge, {f["file"] for f in deep}, kept)}
-            # a file git merged that the Chief rewrote needs its tests as much as a conflicted one
-            rewritten = any(loop_git.index_entries(merge).get(p) != before.get(p)
-                            for p in reconcile if p not in merge.conflicted)
-            problem = _check(merge, guarded, decided, verdict, rewritten, reconcile + kept)
-            if not problem or rounds <= 0:
-                break
-            # as an engineer would: the Chief fixes what the check found, in the same worktree
-            rounds -= 1
-            facts.setdefault("repaired", []).append(problem)
-            try:
-                verdict = _ask_chief(coordinator, task, merge, decided, reconcile, problem=problem, kept=kept)
-            except ConfigError:
-                _keep_on_failure(coordinator, task, merge, kept, before)
-                raise
-        if problem and _needs_judgement(problem):
-            # still flagged after the repairs, and a judgement call: the owner confirms the merge
-            # as Elkabeer left it, or refuses it; never a silent block
-            return {**facts, "owner_decision": True, "confirm": True, "reason": problem,
-                    "chief_view": verdict["reason"], "files": [],
-                    "saved": _save(config, task, merge, set(), kept, since=before),
-                    "also_changed": verdict["also_changed"]}
-        if problem:
-            # the Chief could not settle it cleanly even after its repair rounds: the owner decides,
-            # nothing is merged
+        return _resolve(coordinator, task, merge, sha, landing, loop_git.commit_and_push)
+    finally:
+        loop_git.close_merge(repo, merge, work)
+
+
+def _resolve(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_git.OpenMerge", sha: str,
+             landing: bool, commit, stage_note: str = "") -> dict[str, Any]:
+    """The Chief's resolution of one opened merge, committed with ``commit`` (pushed, or kept in
+    the worktree for a merge stage); evidence, or ``owner_decision`` with the files."""
+    config = coordinator.config
+    scenario = config.scenarios[task["scenario"]]
+    decided = {f: side for f, side in (task["context"].get("merge_resolutions") or {}).items() if side in SIDES}
+    asked = task["context"].get("merge_reconcile") or []
+    saved = task["context"].get("merge_saved") or {}
+    accepted = task["context"].get("merge_accepted") or {}
+    facts = {"target": merge.target, "source_sha": sha, "start_sha": merge.start, "created": merge.created,
+             "conflicts": merge.conflicted, "overlap": merge.overlap, "decided": decided}
+    if merge.already_merged:
+        return {**facts, "merged_sha": merge.start, "note": "the integration branch already has this commit"}
+    # a batch's lanes passed the owner-documents check when each merged into the batch
+    documents = [] if landing else owner_documents(config.repository(task["project"]).owner_documents,
+                                                   merge.changed)
+    if documents and task["context"].get("owner_documents_allowed") != sha:
+        # the owner's documents change only with the owner's say (owner, 22 Nov 2026: a fixer
+        # rewrote a lane's acceptance in the plan and it merged); nothing merges until they choose
+        # the change itself goes on the card (owner, 5 Dec 2026: a card asked to approve a rules
+        # change without saying what it was): the branch's diff of them since it left the target
+        changes = loop_git.document_diff(str(merge.work), merge.start, sha, documents)
+        return {**facts, "owner_decision": True, "owner_documents": documents, "files": [],
+                "owner_documents_diff": changes}
+    for path, side in decided.items():
+        loop_git.take_side(merge, path, side)
+    # what an earlier attempt of this same merge resolved before the owner was asked
+    same_merge = saved.get("source_sha") == sha and saved.get("start_sha") == merge.start
+    kept = _restore(merge, saved) if same_merge else []
+    # the owner confirmed this merge's flagged state as it was: commit it without asking Elkabeer again
+    confirmed = bool(accepted) and same_merge and accepted.get("source_sha") == sha
+    facts["kept_from_earlier"] = kept
+    every = merge.conflicted + merge.overlap if loop_adapters.settings()["chief_reconciles_deep"] else []
+    reconcile = [f for f in dict.fromkeys(list(asked) + every) if f not in decided and f not in kept]
+    facts["reconciled"] = reconcile
+    before = loop_git.index_entries(merge)
+    guarded = {p: e for p, e in before.items()
+               if p not in merge.conflicted and p not in decided and p not in reconcile and p not in kept}
+    if confirmed:
+        problem = _check(merge, guarded, decided, _confirmed_verdict(accepted), False, reconcile + kept)
+        if problem and not _needs_judgement(problem):
             return {**facts, "owner_decision": True, "unfinished": True, "reason": problem,
                     "files": [_unclassified(p, problem) for p in merge.conflicted if p not in decided]
                     or [_unclassified(p, problem) for p in merge.overlap]}
         message = f"Merge {task['branch']} ({sha[:12]}) into {merge.target} [{scenario.name}]"
-        return {**facts, "merged_sha": loop_git.commit_and_push(merge, message),
-                "resolved_by": "chief" if set(merge.conflicted) - set(decided) else
-                               "owner" if decided else "none"}
-    finally:
-        loop_git.close_merge(repo, merge, work)
+        return {**facts, "confirmed_by_owner": accepted.get("problem", ""),
+                "merged_sha": commit(merge, message), "resolved_by": "chief"}
+    try:
+        verdict = _ask_chief(coordinator, task, merge, decided, reconcile, kept=kept,
+                             problem=task["context"].get("merge_fix") or "", stage_note=stage_note)
+    except ConfigError:   # ProviderError included
+        _keep_on_failure(coordinator, task, merge, kept, before)
+        raise
+    rounds = int(loop_adapters.settings()["merge_repair_rounds"])
+    while True:
+        facts.update(record=verdict["record"], tests=verdict["tests"], reason=verdict["reason"],
+                     also_changed=verdict["also_changed"])
+        if reconcile:
+            # only what the project's rules do not settle goes to the owner; the rest stays resolved
+            deep = [f for f in verdict["files"] if f["kind"] == "contradiction" and f["file"] not in decided]
+            if not deep and verdict["outcome"] != "merged":
+                deep = _deep_files(verdict, [p for p in merge.conflicted if p not in kept], decided)
+        else:
+            # a file restored from an earlier attempt is settled, like an owner-decided one
+            deep = _deep_files(verdict, [p for p in merge.conflicted if p not in kept], decided)
+        if deep:
+            return {**facts, "owner_decision": True, "files": deep,
+                    "saved": _save(config, task, merge, {f["file"] for f in deep}, kept)}
+        # a file git merged that the Chief rewrote needs its tests as much as a conflicted one
+        rewritten = any(loop_git.index_entries(merge).get(p) != before.get(p)
+                        for p in reconcile if p not in merge.conflicted)
+        problem = _check(merge, guarded, decided, verdict, rewritten, reconcile + kept)
+        if not problem or rounds <= 0:
+            break
+        # as an engineer would: the Chief fixes what the check found, in the same worktree
+        rounds -= 1
+        facts.setdefault("repaired", []).append(problem)
+        try:
+            verdict = _ask_chief(coordinator, task, merge, decided, reconcile, problem=problem, kept=kept,
+                                     stage_note=stage_note)
+        except ConfigError:
+            _keep_on_failure(coordinator, task, merge, kept, before)
+            raise
+    if problem and _needs_judgement(problem):
+        # still flagged after the repairs, and a judgement call: the owner confirms the merge
+        # as Elkabeer left it, or refuses it; never a silent block
+        return {**facts, "owner_decision": True, "confirm": True, "reason": problem,
+                "chief_view": verdict["reason"], "files": [],
+                "saved": _save(config, task, merge, set(), kept, since=before),
+                "also_changed": verdict["also_changed"]}
+    if problem:
+        # the Chief could not settle it cleanly even after its repair rounds: the owner decides,
+        # nothing is merged
+        return {**facts, "owner_decision": True, "unfinished": True, "reason": problem,
+                "files": [_unclassified(p, problem) for p in merge.conflicted if p not in decided]
+                or [_unclassified(p, problem) for p in merge.overlap]}
+    message = f"Merge {task['branch']} ({sha[:12]}) into {merge.target} [{scenario.name}]"
+    return {**facts, "merged_sha": commit(merge, message),
+            "resolved_by": "chief" if set(merge.conflicted) - set(decided) else
+                           "owner" if decided else "none"}
 
 
 def _fast_forward(repo: str, batch: str, sha: str, target: str) -> dict[str, Any] | None:
@@ -271,7 +281,7 @@ def _restore(merge: "loop_git.OpenMerge", saved: dict[str, Any]) -> list[str]:
 
 def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_git.OpenMerge",
                decided: dict[str, str], reconcile: list[str], problem: str = "",
-               kept: list[str] = ()) -> dict[str, Any]:
+               kept: list[str] = (), stage_note: str = "") -> dict[str, Any]:
     config = coordinator.config
 
     def listed(paths) -> str:
@@ -296,16 +306,39 @@ def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_gi
     if problem:
         prompt += loop_adapters._render("chief_merge_repair", problem=problem, branch=task["branch"],
                                         target=merge.target)
+    prompt += stage_note
     guidance = str(task["context"].get("merge_guidance") or "").strip()
     if guidance:   # the owner's decision for this merge, given in the conversation (owner, 30 Oct)
         prompt += loop_adapters._render("chief_merge_owner_guidance", guidance=guidance,
                                         branch=task["branch"], target=merge.target)
+    answer = _call_chief(coordinator, task, merge.work, folder, prompt)
+    tests = answer.get("tests") if isinstance(answer.get("tests"), dict) else {}
+    files = [f for f in answer.get("files") or [] if isinstance(f, dict) and str(f.get("file") or "").strip()]
+    also = [f for f in answer.get("also_changed") or [] if isinstance(f, dict) and str(f.get("file") or "").strip()]
+    return {
+        "outcome": str(answer.get("outcome") or ""),
+        "files": [{key: str(f.get(key) or "").strip()[:600]
+                   for key in ("file", "kind", "why", "branch_side", "integration_side")} for f in files],
+        "also_changed": [{"file": str(f["file"]).strip(), "why": str(f.get("why") or "").strip()[:600]}
+                         for f in also],
+        "tests": {"run": str(tests.get("run") or "")[:400], "passed": tests.get("passed") is True,
+                  "summary": str(tests.get("summary") or "")[:600]},
+        "reason": str(answer.get("reason") or "")[:1500],
+        "record": str(folder / "verdict.json"),
+    }
+
+
+def _call_chief(coordinator: "Coordinator", task: dict[str, Any], work_dir: Path, folder: Path,
+                prompt: str) -> dict[str, Any]:
+    """Run the Chief of Staff on ``prompt`` in ``work_dir``; its JSON answer (kept in ``folder``)."""
+    config = coordinator.config
+    progress = folder / "steps.txt"
     (folder / "prompt.txt").write_text(prompt, encoding="utf-8")
     if task.get("claim_token"):
         # where the merge's own log is, so the Chief in the chat can say what it is doing
         scenario_runs.attach(coordinator, task["run_id"], task["claim_token"],
                              {"merge_log": str(folder / "agent.log"), "merge_progress": str(progress)})
-    work = str(merge.work)
+    work = str(work_dir)
     # the merge's own temporary folder, removed when the call ends, as a job's scratch is
     # (owner, 30 Oct: merge test copies, databases and logs left in the service's temporary
     # folder filled the disk; nothing removed them)
@@ -334,20 +367,7 @@ def _ask_chief(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_gi
     except (ValueError, json.JSONDecodeError):
         raise ConfigError("the Chief of Staff did not answer the merge with a JSON object") from None
     (folder / "verdict.json").write_text(json.dumps(answer, indent=2), encoding="utf-8")
-    tests = answer.get("tests") if isinstance(answer.get("tests"), dict) else {}
-    files = [f for f in answer.get("files") or [] if isinstance(f, dict) and str(f.get("file") or "").strip()]
-    also = [f for f in answer.get("also_changed") or [] if isinstance(f, dict) and str(f.get("file") or "").strip()]
-    return {
-        "outcome": str(answer.get("outcome") or ""),
-        "files": [{key: str(f.get(key) or "").strip()[:600]
-                   for key in ("file", "kind", "why", "branch_side", "integration_side")} for f in files],
-        "also_changed": [{"file": str(f["file"]).strip(), "why": str(f.get("why") or "").strip()[:600]}
-                         for f in also],
-        "tests": {"run": str(tests.get("run") or "")[:400], "passed": tests.get("passed") is True,
-                  "summary": str(tests.get("summary") or "")[:600]},
-        "reason": str(answer.get("reason") or "")[:1500],
-        "record": str(folder / "verdict.json"),
-    }
+    return answer
 
 
 def _deep_files(verdict: dict[str, Any], conflicted: list[str], decided: dict[str, str]) -> list[dict[str, str]]:
@@ -453,3 +473,106 @@ def in_progress(coordinator: "Coordinator", project: str | None) -> list[dict[st
                       if log.is_file() else None,
                       "latest_activity": lines[-int(limits["lines"]):]})
     return found
+
+
+class StageGateFailed(ConfigError):
+    """The merge stage's one gate failed on the combined result; nothing was pushed."""
+
+
+def attend_stage(coordinator: "Coordinator", tasks: list[dict[str, Any]]) -> dict[int, Any]:
+    """Merge every lane waiting at the merge step together into the batch branch, in one worktree,
+    with one gate and one push (owner, 6 Dec 2026: "when the chief of staff starts a merge, it
+    looks at all available candidates at that point of time, merges them together, then merges
+    the resulting branch into integration work").  {run_id: evidence or the exception} per lane:
+    a lane that needs the owner or whose branch moved drops out alone, the others go on."""
+    config = coordinator.config
+    scenario = config.scenarios[tasks[0]["scenario"]]
+    project = tasks[0]["project"]
+    repo = loop_git.local_checkout(config, project)
+    work = config.paths.merges / f"stage-{uuid.uuid4().hex[:8]}"
+    results: dict[int, Any] = {}
+    merged: list[dict[str, Any]] = []
+    merge = None
+    note = loop_adapters._render("chief_merge_stage_lane", lanes=", ".join(t["branch"] for t in tasks))
+    try:
+        for task in tasks:
+            sha = task["context"].get("head_sha") or task["context"].get("submitted_sha")
+            if not sha:
+                results[task["run_id"]] = ConfigError("the run has not recorded which state of the branch to merge")
+                continue
+            target, start_from, _ = batch_branch.merge_target(scenario, task["branch"])
+            try:
+                if merge is None:
+                    loop_git.close_merge(repo, None, work)   # a first lane that failed to open
+                    merge = loop_git.open_merge(config, project, repo, work, source_branch=task["branch"],
+                                                source_sha=sha, target=target, start_from=start_from)
+                else:
+                    loop_git.merge_next(repo, merge, source_branch=task["branch"], source_sha=sha,
+                                        start_from=start_from)
+                evidence = _resolve(coordinator, task, merge, sha, False, loop_git.commit_local, stage_note=note)
+            except loop_adapters.ProviderError:
+                raise
+            except ConfigError as exc:   # BranchMoved included: this lane alone starts again
+                if merge is not None:
+                    loop_git.drop_merge(merge)
+                results[task["run_id"]] = exc
+                continue
+            if evidence.get("owner_decision"):
+                loop_git.drop_merge(merge)
+            else:
+                merged.append(task)
+            results[task["run_id"]] = evidence
+        if merged and merge is not None:
+            problem = _stage_gate(coordinator, merged, merge)
+            if problem:
+                failed = StageGateFailed(f"the merge stage's gate failed on the combined lanes: {problem}")
+                results.update({t["run_id"]: failed for t in merged})
+            else:
+                loop_git.push_stage(merge)
+    except loop_adapters.ProviderError as exc:
+        return {t["run_id"]: exc for t in tasks}
+    finally:
+        loop_git.close_merge(repo, merge, work)
+    return results
+
+
+def _stage_gate(coordinator: "Coordinator", merged: list[dict[str, Any]], merge: "loop_git.OpenMerge") -> str:
+    """One Chief call on the stage's combined result: the project's full gate when the lanes'
+    work calls for it, with the repairs the combination needs; '' when it may be pushed."""
+    config = coordinator.config
+    task = merged[-1]
+    lanes = "\n".join(f"- {t['branch']}" for t in merged)
+    problem = ""
+    rounds = int(loop_adapters.settings()["merge_repair_rounds"])
+    while True:
+        before = loop_git.index_entries(merge)
+        folder = config.paths.local_work_dir / "merge-decisions" / uuid.uuid4().hex
+        folder.mkdir(parents=True, mode=0o700)
+        prompt = loop_adapters._render(
+            "chief_merge_stage_gate", lanes=lanes, target=merge.target, start_sha=merge.opened_at,
+            progress_file=str(folder / "steps.txt"), project_rules=loop_adapters.project_rules(config, task["project"]),
+            governing=loop_adapters.governing(config),
+            governing_files=", ".join(config.worker.governing_files) or "the repository's governing files")
+        if problem:
+            prompt += loop_adapters._render("chief_merge_repair", problem=problem, branch="the merge stage",
+                                            target=merge.target)
+        answer = _call_chief(coordinator, task, merge.work, folder, prompt)
+        tests = answer.get("tests") if isinstance(answer.get("tests"), dict) else {}
+        declared = {str(f.get("file") or "").strip() for f in answer.get("also_changed") or []
+                    if isinstance(f, dict) and str(f.get("why") or "").strip()}
+        entries = loop_git.index_entries(merge)
+        changed = sorted(p for p in set(entries) | set(before) if entries.get(p) != before.get(p))
+        problem = ""
+        if loop_git.unstaged(merge):
+            problem = f"changes were left unstaged: {', '.join(loop_git.unstaged(merge)[:10])}"
+        elif undeclared := [p for p in changed if p not in declared]:
+            problem = f"files changed without being listed in also_changed: {', '.join(undeclared[:10])}"
+        elif tests.get("passed") is not True:
+            problem = "the gate did not pass" + (f": {tests.get('summary')}" if tests.get("summary") else "")
+        if not problem:
+            if changed:
+                loop_git.commit_repair(merge, "Merge stage repair: what the combined lanes need")
+            return ""
+        if rounds <= 0:
+            return problem
+        rounds -= 1

@@ -177,6 +177,9 @@ class OpenMerge:
     already_merged: bool = False
     # every file the branch itself changed since its merge base with the integration branch
     changed: tuple[str, ...] = ()
+    # the target's tip when the worktree was opened: a merge stage chains several branches on
+    # it and pushes once, leased on this tip (``start`` moves to each chained merge's base)
+    opened_at: str = ""
 
 
 def open_merge(config: Config, project: str, repo: str, work_dir: Path,
@@ -208,10 +211,33 @@ def open_merge(config: Config, project: str, repo: str, work_dir: Path,
         raise ConfigError(f"neither origin/{target} nor origin/{origin} exists")
     work_dir.parent.mkdir(parents=True, exist_ok=True)
     _must(repo, "worktree", "add", "--quiet", "--detach", str(work_dir), start)
-    opened = OpenMerge(work_dir, target, source_sha, start, existing is None, [], [])
+    opened = OpenMerge(work_dir, target, source_sha, start, existing is None, [], [], opened_at=start)
+    _begin(repo, opened, source_sha, start_from)
+    return opened
+
+
+def merge_next(repo: str, merge: OpenMerge, *, source_branch: str, source_sha: str,
+               start_from: str | None = None) -> None:
+    """Chain a further branch's merge in an open worktree whose earlier merges are committed
+    locally (a merge stage, owner 6 Dec 2026): the worktree's HEAD is the new ``start``."""
+    current = remote_sha(repo, source_branch)
+    if current != source_sha:
+        raise BranchMoved(
+            f"branch {source_branch} moved since this run recorded it ({source_sha[:12]} recorded, "
+            f"{(current or 'missing')[:12]} now); refusing to merge work the run has not seen"
+        )
+    merge.start = _must(str(merge.work), "rev-parse", "HEAD")
+    merge.source_sha, merge.already_merged = source_sha, False
+    merge.conflicted, merge.overlap, merge.changed = [], [], ()
+    _begin(repo, merge, source_sha, start_from)
+
+
+def _begin(repo: str, opened: OpenMerge, source_sha: str, start_from: str | None) -> None:
+    """Run ``git merge --no-commit`` of ``source_sha`` onto ``opened.start`` and record what it did."""
+    work_dir, start = opened.work, opened.start
     if is_ancestor(repo, source_sha, start):
         opened.already_merged = True   # nothing to merge: the integration branch has it already
-        return opened
+        return
     _git(str(work_dir), "merge", "--no-ff", "--no-commit", source_sha)
     opened.conflicted = _names(_git(str(work_dir), "diff", "--name-only", "--diff-filter=U")[1])
     base = _must(str(work_dir), "merge-base", start, source_sha)
@@ -225,7 +251,6 @@ def open_merge(config: Config, project: str, repo: str, work_dir: Path,
     opened.changed = tuple(_names(_must(str(work_dir), "diff", "--name-only", f"{own}..{source_sha}")))
     both = set(_names(_must(str(work_dir), "diff", "--name-only", f"{base}..{start}")))
     opened.overlap = sorted(both & set(opened.changed) - set(opened.conflicted))
-    return opened
 
 
 def _names(text: str) -> list[str]:
@@ -272,8 +297,8 @@ def unstaged(merge: OpenMerge) -> list[str]:
     return _names(_must(str(merge.work), "diff", "--name-only"))
 
 
-def commit_and_push(merge: OpenMerge, message: str) -> str:
-    """Commit the attended merge, check its parents, and push it only onto the tip it started from."""
+def commit_local(merge: OpenMerge, message: str) -> str:
+    """Commit the attended merge in its worktree and check its parents; nothing is pushed."""
     work = str(merge.work)
     if merge.already_merged:
         return merge.start
@@ -282,6 +307,45 @@ def commit_and_push(merge: OpenMerge, message: str) -> str:
     parents = _must(work, "rev-list", "--parents", "-n", "1", merged).split()[1:]
     if parents != [merge.start, merge.source_sha]:
         raise ConfigError("the merge commit's parents are not the integration tip and the reviewed commit")
+    return merged
+
+
+def drop_merge(merge: OpenMerge) -> None:
+    """Take an uncommitted merge out of the worktree: back to its ``start``, nothing left over."""
+    work = str(merge.work)
+    _git(work, "merge", "--abort")
+    _must(work, "reset", "--quiet", "--hard", merge.start)
+    _must(work, "clean", "-fdq")
+
+
+def commit_repair(merge: OpenMerge, message: str) -> str:
+    """Commit what the Chief staged on top of a stage's merges (a repair the combination needs)."""
+    _must(str(merge.work), "commit", "--no-edit", "-m", message)
+    return _must(str(merge.work), "rev-parse", "HEAD")
+
+
+def push_stage(merge: OpenMerge) -> str:
+    """Push the worktree's HEAD (a stage's chained merges) onto the tip the worktree opened at."""
+    work = str(merge.work)
+    head = _must(work, "rev-parse", "HEAD")
+    if head == merge.opened_at:
+        return head
+    if not merge.created and not is_ancestor(work, merge.opened_at, head):
+        raise ConfigError(f"the merge stage into {merge.target} is not a fast-forward of its tip")
+    lease = "" if merge.created else merge.opened_at
+    code, out = _git(work, "push", f"--force-with-lease=refs/heads/{merge.target}:{lease}",
+                     "origin", f"HEAD:refs/heads/{merge.target}")
+    if code != 0:
+        raise ConfigError(f"{merge.target} changed during the merge or refused the push: {out[-400:]}")
+    return head
+
+
+def commit_and_push(merge: OpenMerge, message: str) -> str:
+    """Commit the attended merge, check its parents, and push it only onto the tip it started from."""
+    work = str(merge.work)
+    if merge.already_merged:
+        return merge.start
+    merged = commit_local(merge, message)
     # compare-and-swap on the exact tip the merge started from: a branch deleted, rewound or
     # moved during the merge is refused, never recreated or overwritten (ported from bot-integration)
     if not merge.created and not is_ancestor(work, merge.start, merged):

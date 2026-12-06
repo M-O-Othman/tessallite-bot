@@ -87,6 +87,7 @@ class TestMergeBatches(LoopCase):
         fake = BatchWork({"loop-integration": ["waived"]})
         self.run_driver(fake)
         self.assertEqual(sorted(fake.merged[:3]), lanes)
+        self.assertEqual([sorted(s) for s in fake.stages], [lanes], "the waiting lanes merge as one stage")
         self.assertEqual(fake.merged[3:], [BATCH], "the batch lands once, after every lane joined it")
         self.assertEqual([r for r in fake.reviewed if r[0] == "loop-integration"], [("loop-integration", TRUSTED)])
         self.assertEqual(sorted(fake.review_lanes[0]), lanes, "every lane's findings follow it to the review")

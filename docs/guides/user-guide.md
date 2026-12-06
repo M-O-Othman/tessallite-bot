@@ -492,6 +492,15 @@ keep joining while the integration branch is still under review or fix. The batc
 created from the integration branch's tip, and the Chief of Staff attends each merge into it as
 before (conflicts, your decisions, focused tests).
 
+**Merge stages.** When the Chief of Staff starts a merge into the batch branch, it takes every
+branch waiting at the merge step at that moment and merges them together as one stage: one after
+another in one worktree, focused tests per branch, then one gate on the combined result (the full
+gate when the branches' work can affect other areas, repairs the combination needs) and one push.
+A branch that needs your decision or whose branch moved drops out of the stage alone; the others
+go on. When the stage's gate fails, nothing is pushed and each of its branches merges alone next
+time with its own gate. Branches that become ready during a stage form the next stage, on top of
+the batch.
+
 The batch lands when the integration branch is trusted at its tip and no branch is about to join
 it: none waiting at the merge step, none being merged, none whose merge waits for you, and none
 being decided with an outcome that goes straight to the merge step. A merge that waits for you

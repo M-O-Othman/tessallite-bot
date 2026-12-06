@@ -428,3 +428,56 @@ class TestConflicts(AttendedMerge):
         self.assertEqual(result["resolved_by"], "owner")
         self.assertIn("b.txt (integration)", self.prompts[0])
         self.assertEqual(_git("show", f"{result['merged_sha']}:b.txt", cwd=self.repo), "integration")
+
+
+class TestMergeStage(AttendedMerge):
+    """Every lane waiting at the merge step merges together: one worktree, one gate, one push."""
+
+    def lane(self, name: str, path: str) -> str:
+        _git("checkout", "-B", name, "main", cwd=self.repo)
+        (self.repo / path).write_text(f"{name}\n")
+        _git("add", ".", cwd=self.repo)
+        _git("commit", "-m", name, cwd=self.repo)
+        _git("push", "-f", "origin", name, cwd=self.repo)
+        return _git("rev-parse", "HEAD", cwd=self.repo)
+
+    def stage(self, *lanes: tuple[str, str]):
+        repository = SimpleNamespace(protected_branches=("main",), base_branch="main", instructions="",
+                                     owner_documents=())
+        tasks = [{"run_id": i, "scenario": "loop", "project": "default", "branch": branch,
+                  "context": {"head_sha": sha}} for i, (branch, sha) in enumerate(lanes, 1)]
+        with mock.patch.object(type(self.config), "repository", lambda _self, name: repository), \
+                mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)), \
+                mock.patch.object(harness_limits, "run_chief", self.chief):
+            return chief_merge.attend_stage(self.coordinator, tasks)
+
+    @staticmethod
+    def gate(passed: bool = True) -> dict:
+        return {"also_changed": [], "tests": {"run": "gate", "passed": passed, "summary": "gate"}, "reason": "ok"}
+
+    def test_the_waiting_lanes_merge_together_with_one_gate_and_one_push(self):
+        two = self.lane("task-two", "c.txt")
+        self.answers = [self.merged(), self.merged(), self.gate()]
+        results = self.stage(("task-one", self.sha), ("task-two", two))
+        tip = self.remote("loop-integration")
+        self.assertEqual(results[2]["merged_sha"], tip, "the last lane's merge is the pushed tip")
+        self.assertEqual(_git("rev-parse", f"{tip}^1", cwd=self.repo), results[1]["merged_sha"])
+        self.assertEqual(_git("show", f"{tip}:b.txt", cwd=self.repo), "task")
+        self.assertEqual(_git("show", f"{tip}:c.txt", cwd=self.repo), "task-two")
+        self.assertIn("Do not run the project's full gate for this lane", self.prompts[0])
+        self.assertIn("- task-one\n- task-two", self.prompts[2], "one gate over both lanes")
+
+    def test_a_lane_whose_branch_moved_drops_out_and_the_others_merge(self):
+        self.lane("task-two", "c.txt")
+        self.answers = [self.merged(), self.gate()]
+        results = self.stage(("task-two", "d" * 40), ("task-one", self.sha))
+        self.assertIsInstance(results[1], loop_git.BranchMoved)
+        self.assertEqual(self.remote("loop-integration"), results[2]["merged_sha"])
+
+    def test_a_failed_stage_gate_pushes_nothing(self):
+        two = self.lane("task-two", "c.txt")
+        self.answers = [self.merged(), self.merged(), self.gate(False), self.gate(False), self.gate(False)]
+        results = self.stage(("task-one", self.sha), ("task-two", two))
+        self.assertIsNone(self.remote("loop-integration"))
+        self.assertIsInstance(results[1], chief_merge.StageGateFailed)
+        self.assertIsInstance(results[2], chief_merge.StageGateFailed)

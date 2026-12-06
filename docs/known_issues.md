@@ -2067,6 +2067,40 @@ alone is used only when one question waits there; with more than one, the Chief 
 misrouted answer was undone on VM1 (card #77 waits again) and given to run 94. Guard:
 `test_loop_questions.py::test_an_answer_in_the_owners_words_reaches_the_card_named_not_an_older_parked_question`.
 
+## FIXED (2026-12-06): each lane merged into the batch branch as its own Chief merge with its own gate
+
+Lanes waiting at the merge step were merged one per Chief of Staff job, each with its own full
+gate assessment, so a queue of converged lanes took one merge cycle each. Owner, 6 Dec 2026: when
+the Chief starts a merge it takes every available candidate, merges them together, then merges
+the result into the integration branch. Fix: `loop_driver._merge_stage` claims every waiting lane
+merge of the routine with the first; `chief_merge.attend_stage` merges them in one worktree
+(`loop_git.merge_next`, `commit_local`), drops a lane that needs the owner or moved, runs one
+gate (`chief_merge_stage_gate`) and pushes once (`loop_git.push_stage`). A failed stage gate
+marks its lanes `merge_alone`. Guard: `test_chief_merge.py::TestMergeStage`,
+`test_merge_batch.py::test_ready_lanes_merge_into_the_batch_and_land_together_under_one_review`.
+
+## FIXED (2026-12-06): a merge closed only a lane's FIXED-PENDING-VERIFICATION records
+
+Each review round registers new records; fixers did not always update earlier rounds' records,
+and a merge closed only records set to FIXED-PENDING-VERIFICATION, so merged lanes left open
+records behind for the integration branch to carry. Owner, 6 Dec 2026: when a converged lane
+merges, only the remaining findings of its last review stay open; everything else closes. Fix:
+`issue_hub.close_fixed(open_too=True, keep=...)` with `scenario_runs.last_review_records`, called
+from the lane merge in `loop_driver`. 197 stale records of 122 merged lanes were closed by script
+the same day. Guard: `test_issue_hub.py` merge test.
+
+## FIXED (2026-12-06): merged_lanes counted lanes sent back for a change
+
+`scenario_runs.merged_lanes` took every lane in the batch record, including lanes whose latest
+run was sent back, so their records counted as merged. Fix: only lanes whose latest run is DONE.
+Guard: `test_merge_batch.py` merged-lanes test (sent-back lane case).
+
+## FIXED (2026-12-06): the integration branch carried records a waiting lane backfills
+
+`loop_adapters.carried_records` handed the integration branch records already named by a queued
+lane (X lanes), so two workers fixed the same records. Fix: `change_requests.laned_records`
+excluded from the carry. Guard: `test_merge_batch.py::test_a_record_a_waiting_lane_backfills_is_not_carried`.
+
 ## FIXED (2026-11-24): batch merging merged the lanes into the integration branch one at a time
 
 `merge_in_batches` saved only the integration review between merges. Each converged lane still

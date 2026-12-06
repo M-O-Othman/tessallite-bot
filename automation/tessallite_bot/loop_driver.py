@@ -787,6 +787,14 @@ class LoopDriver:
                 plan_id = loop_adapters.start_fix(self.coordinator, task, bot)
                 self._track_plan(task, plan_id, {"loop_bot": bot}, bot=bot)
                 self._activity(task, f"fix started as plan {plan_id}", plan_id=plan_id, bot=bot)
+            elif adapter == "chief_merge" and len(stage := self._merge_stage(task)) > 1:
+                future = self._pool.submit(self._run_stage, stage)
+                with self._mutex:
+                    for member in stage:
+                        self._inflight[member["run_id"]] = {**member, "future": future}
+                for member in stage:
+                    self._activity(member, f"{member['tool']} started in a merge stage of {len(stage)} lanes: "
+                                           f"{', '.join(m['branch'] for m in stage)}")
             else:
                 future = self._pool.submit(self._run_threaded, adapter, task)
                 with self._mutex:
@@ -801,6 +809,84 @@ class LoopDriver:
             # and its tool's capacity would count nothing, so the next run would be claimed too
             logging.getLogger(__name__).exception("step %s of run %s could not start", task["event"], task["run_id"])
             self._release(task, f"the step could not start: {exc.__class__.__name__}: {exc}")
+
+    def _merge_stage(self, task: dict[str, Any]) -> list[dict[str, Any]]:
+        """A lane's merge into the batch branch takes with it every other lane waiting at a merge
+        step at this moment: they merge together, one gate, one push (owner, 6 Dec 2026).  A lane
+        whose stage gate failed merges alone."""
+        scenario = self.coordinator.config.scenarios.get(task["scenario"])
+        if (not scenario or not batch_branch.enabled(scenario) or task["branch"] == batch_branch.name(scenario)
+                or task["context"].get("merge_alone")):
+            return [task]
+        accept = self._acceptor("chief_merge")
+
+        def companion(candidate: dict[str, Any]) -> bool:
+            if candidate["scenario"] != task["scenario"] or candidate["project"] != task["project"]:
+                return False
+            if candidate["branch"] == batch_branch.name(scenario):
+                return False
+            context = scenario_runs.get(self.coordinator, candidate["run_id"])["context"] or {}
+            return not context.get("merge_alone") and accept(candidate)
+
+        stage = [task]
+        merge_tools = {st.tool for st in scenario.steps.values() if self._adapter(st.tool) == "chief_merge"}
+        for tool in sorted(merge_tools):
+            while (more := scenario_runs.claim(self.coordinator, tool, project=task["project"], accept=companion)):
+                stage.append(more)
+        return stage
+
+    def _run_stage(self, stage: list[dict[str, Any]]) -> None:
+        try:
+            results = chief_merge.attend_stage(self.coordinator, stage)
+        except ConfigError as exc:   # the stage could not start: every lane is retried as one would be
+            results = {t["run_id"]: exc for t in stage}
+        except Exception as exc:  # pragma: no cover - a thread must never die silently
+            for task in stage:
+                self._release(task, f"{type(exc).__name__}: {exc}")
+            return
+        for task in stage:
+            self._apply_merge(task, results.get(task["run_id"],
+                                                ConfigError("the merge stage gave this lane no outcome")))
+
+    def _apply_merge(self, task: dict[str, Any], result: Any) -> None:
+        """What a merge attempt's outcome does to its run: evidence, or the exception it raised."""
+        try:
+            if isinstance(result, BaseException):
+                raise result
+            evidence = result
+            if evidence.get("owner_decision"):
+                merge_owner.ask_files(self.coordinator, task, evidence)
+                self._activity(task, "waiting for the owner to decide the merge conflict")
+                return
+            # untrust the integration branch and queue its review before the merge step is
+            # recorded done, so a crash in between can never leave it trusted
+            self._after_outcome(task, ADAPTER_OUTCOMES["chief_merge"][0], evidence, {})
+            self._finish(task, "ok", evidence, {"merged_sha": evidence["merged_sha"],
+                                                "merge_resolutions": None, "merge_question": None,
+                                                "merge_saved": None, "merge_accepted": None,
+                                                "merge_flag": None, "merge_fix": None,
+                                                "merge_guidance": None, "merge_alone": None},
+                         handled=True)
+        except loop_adapters.ProviderError as exc:
+            moment = loop_adapters.retry_at(exc.line)
+            self._retry_transient(task, str(exc), {"transient": exc.line,
+                                                   "retry_at": moment.isoformat() if moment else None})
+        except loop_git.BranchMoved as exc:
+            # new commits since the run recorded the branch: the routine starts again for
+            # them alone (a review reads only what is new), never the whole branch
+            definition = self.coordinator.config.scenarios[task["scenario"]]
+            scenario_runs.restart(self.coordinator, task["run_id"], task["claim_token"], str(exc),
+                                  definition.start_event, {
+                                      "review_base": task["context"].get("head_sha"),
+                                      "previous_report": task["context"].get("report_path")})
+        except chief_merge.StageGateFailed as exc:
+            # the combination failed: each of its lanes merges alone next time, with its own gate
+            scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], {"merge_alone": True})
+            self._retry_or_fail(task, str(exc))
+        except ConfigError as exc:
+            self._retry_or_fail(task, str(exc))
+        except Exception as exc:  # pragma: no cover - a thread must never die silently
+            self._release(task, f"{type(exc).__name__}: {exc}")
 
     def _track_plan(self, task: dict[str, Any], plan_id: str, facts: dict[str, Any], bot: str | None = None) -> None:
         # the plan is this step's: a restart reattaches it only while the run is still at this step
@@ -822,36 +908,18 @@ class LoopDriver:
                 if card:   # the Chief asks the owner (or the backstop does): the run waits for the choice
                     loop_questions.ask_decision(self.coordinator, task, card, evidence.get("report"))
             else:
-                evidence = chief_merge.attend(self.coordinator, task)
-                if evidence.get("owner_decision"):
-                    merge_owner.ask_files(self.coordinator, task, evidence)
-                    self._activity(task, "waiting for the owner to decide the merge conflict")
-                    return
-                # untrust the integration branch and queue its review before the merge step is
-                # recorded done, so a crash in between can never leave it trusted
-                self._after_outcome(task, ADAPTER_OUTCOMES["chief_merge"][0], evidence, {})
-                self._finish(task, "ok", evidence, {"merged_sha": evidence["merged_sha"],
-                                                    "merge_resolutions": None, "merge_question": None,
-                                                    "merge_saved": None, "merge_accepted": None,
-                                                    "merge_flag": None, "merge_fix": None,
-                                                    "merge_guidance": None},
-                             handled=True)
+                try:
+                    result: Any = chief_merge.attend(self.coordinator, task)
+                except ConfigError as exc:   # ProviderError and BranchMoved included
+                    result = exc
+                self._apply_merge(task, result)
         except loop_adapters.ProviderError as exc:
-            if adapter == "chief_of_staff" and self._decide_by_policy(task, exc.line):
+            if self._decide_by_policy(task, exc.line):
                 return
             moment = loop_adapters.retry_at(exc.line)
             self._retry_transient(task, str(exc), {"transient": exc.line,
                                                    "retry_at": moment.isoformat() if moment else None})
         except ConfigError as exc:
-            if adapter == "chief_merge" and isinstance(exc, loop_git.BranchMoved):
-                # new commits since the run recorded the branch: the routine starts again for
-                # them alone (a review reads only what is new), never the whole branch
-                definition = self.coordinator.config.scenarios[task["scenario"]]
-                scenario_runs.restart(self.coordinator, task["run_id"], task["claim_token"], str(exc),
-                                      definition.start_event, {
-                                          "review_base": task["context"].get("head_sha"),
-                                          "previous_report": task["context"].get("report_path")})
-            else:
-                self._retry_or_fail(task, str(exc))
+            self._retry_or_fail(task, str(exc))
         except Exception as exc:  # pragma: no cover - a thread must never die silently
             self._release(task, f"{type(exc).__name__}: {exc}")
