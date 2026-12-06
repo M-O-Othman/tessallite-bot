@@ -550,6 +550,21 @@ class TestCoordinatorLocks(ConfigDrivenTestCase):
         self.assertTrue((self.coordinator.plan_dir(plan.id) / "original-workplan.md").is_file())
         self.assertTrue((self.coordinator.plan_dir(plan.id) / "interpreted-jobs.json").is_file())
 
+    def test_the_workplan_is_sent_once(self):
+        plan, _ = self.coordinator.create_plan("On alpha use the fake agent.")
+        job = plan.jobs[0]
+        text = "Fix lane X: the review report and every rule."
+        path = self.coordinator.plan_dir(plan.id) / job.short_id / "instructions.txt"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("Task.\n" + text + "\nEnd.", encoding="utf-8")
+        prompt = self.coordinator._build_prompt(plan, job, text)
+        self.assertEqual(prompt.count(text), 1, "a task carrying the plan is not sent it again")
+        self.assertNotIn("USER WORKPLAN", prompt)
+        path.write_text("Only this job's part.", encoding="utf-8")
+        prompt = self.coordinator._build_prompt(plan, job, text)
+        self.assertIn("USER WORKPLAN", prompt)
+        self.assertIn(text, prompt)
+
 
 class TestRestartWithoutDoubleLaunch(ConfigDrivenTestCase):
     def setUp(self) -> None:

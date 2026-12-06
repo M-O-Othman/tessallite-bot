@@ -742,13 +742,17 @@ class Coordinator:
     def _build_prompt(self, plan: PlanView, job: JobView, plan_text: str) -> str:
         worker = self.config.worker
         parts: list[str] = []
-        if worker.include_full_plan:
+        instructions = self._job_instructions(plan, job)
+        # a task that already carries the whole workplan (every loop job: its plan is written
+        # into its task) is not sent the plan a second time (6 Dec 2026: fix prompts of 173 KB,
+        # 84 KB of them the same plan twice)
+        if worker.include_full_plan and plan_text.strip() not in instructions:
             parts.append("=== USER WORKPLAN (verbatim — this is your authority) ===")
             parts.append(plan_text)
             parts.append("=== END USER WORKPLAN ===")
             parts.append("")
         parts.append("=== YOUR ASSIGNED TASK ===")
-        parts.append(self._job_instructions(plan, job))
+        parts.append(instructions)
         parts.append("")
         if worker.governing_files:
             parts.append(
