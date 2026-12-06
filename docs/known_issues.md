@@ -1,4 +1,4 @@
-## FIXED (2026-12-06): Claude Code's session limit stopped eleven lanes and integration-work as failures
+## FIXED (2026-12-06): Claude Code's session limit stopped ten lanes and integration-work as failures
 
 On 5 Dec 22:00-22:40 UTC every fixer hit Claude Code's session limit ("You've hit your session
 limit · resets 12:50am (UTC)").  Claude Code prints that refusal as its final message and
