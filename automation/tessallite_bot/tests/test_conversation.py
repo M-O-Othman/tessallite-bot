@@ -414,6 +414,33 @@ class TestFrontDoor(ConversationCase):
             self.assertFalse(any(e["cards"] for e in self.entries()), message)
 
 
+class TestLimitFallback(ConversationCase):
+    def test_a_limited_model_gives_a_short_briefing_without_the_raw_error(self):
+        # owner, 6 Dec 2026: the fallback pasted the provider's JSON, prompt text and repeated lines
+        for branch in ("lane/X13-calculated", "lane/X19-dialect", "lane/X20-measures"):
+            run = scenario_runs.enqueue(self.coordinator, "loop", "default", branch, sha="a" * 40)
+            if branch != "lane/X20-measures":
+                with self.coordinator._lock:
+                    self.db.execute("UPDATE scenario_runs SET state = 'BLOCKED' WHERE id = ?", (run["id"],))
+                    self.db.execute(
+                        "INSERT INTO scenario_history (run_id, utc, event, tool, outcome, next_event, evidence_json) "
+                        "VALUES (?, '2026-12-06T05:00:00', 'review', 'fixer', 'fail', '$blocked', ?)",
+                        (run["id"], json.dumps({"error": "the agent 'agy' is not installed on host 'hagras' "
+                                                         "(after 3 attempts)"})))
+                    self.db.commit()
+        raw = 'AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429)"} Resets in 1h54m17s.'
+        with mock.patch.object(chief_front, "ask_model", side_effect=chief_front.ProviderError(raw)):
+            chief_front.submit(self.coordinator, "default", "How are we doing?", background=False)
+        text = self.entries()[-1]["text"]
+        self.assertNotIn("AGY_ERROR", text)
+        self.assertNotIn("RESOURCE_EXHAUSTED", text)
+        self.assertIn("usage limit until", text)
+        self.assertIn("- Stopped, needs attention: X13, X19. Reason: the agent 'agy' is not installed on host "
+                      "'hagras'.", text)
+        self.assertNotIn("after 3 attempts", text)
+        self.assertIn("Waiting to start: 1 in the loop", text)
+
+
 class TestFrontDoorSafety(ConversationCase):
     def runs(self):
         return scenario_runs.list_runs(self.coordinator, "default")
@@ -504,7 +531,7 @@ class TestFrontDoorSafety(ConversationCase):
         with mock.patch.object(harness_limits, "run_agent", side_effect=refused):
             chief_front.submit(self.coordinator, "default", "retry enhancement", background=False)
         reply = self.entries()[-1]["text"]
-        self.assertIn("unavailable until 02 Nov 2026 06:04", reply)
+        self.assertIn("usage limit until 06:04 UTC on 02 Nov", reply)
         self.assertIn("usage limit", reply)
         self.assertNotIn("Send it again in a moment", reply)
 

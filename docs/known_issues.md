@@ -2067,6 +2067,16 @@ alone is used only when one question waits there; with more than one, the Chief 
 misrouted answer was undone on VM1 (card #77 waits again) and given to run 94. Guard:
 `test_loop_questions.py::test_an_answer_in_the_owners_words_reaches_the_card_named_not_an_older_parked_question`.
 
+## FIXED (2026-12-06): the Chief's limit message pasted raw errors and prompt text
+
+When the Chief's model hit a usage limit, its reply quoted the provider's raw error (JSON) and
+appended the general task summary, which names loop tasks by their prompt text and repeats one
+line per blocked task. Fix: the limit line gives the harness and reset time only (the raw error
+goes to the log), and `web/records_brief.py` writes a short briefing: running work by kind,
+waiting counts, stopped runs grouped by reason, each branch by its short name. Wording in
+`[fallback]` of `data/chief_prompts.toml`. Guard:
+`test_conversation.py::TestLimitFallback`.
+
 ## FIXED (2026-12-06): a refused fix attempt dropped the saved work the run carried
 
 integration-work's fix ran 2 hours on Faza3 (5-6 Dec) and timed out with its changes saved; the

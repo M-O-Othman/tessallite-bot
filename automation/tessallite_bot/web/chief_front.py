@@ -47,7 +47,7 @@ from ..config import ConfigError
 from ..loop_adapters import ProviderError, earlier_answers, retry_at
 from ..content import load_toml
 from ..scenario_defs import describe_scenario
-from . import chat
+from . import chat, records_brief
 from .chief_chat import _snapshot, ask_model, finished_work
 from .chief_actions import apply, carry_out, say
 
@@ -195,12 +195,22 @@ def _fallback(coordinator: "Coordinator", project: str | None, message: str, pro
         reply = chat.answer(coordinator, message, project)
     words = _prompts()["fallback"]
     if provider:
+        # the provider's own words stay in the log, not in the chat (owner, 6 Dec 2026)
+        LOG.info("the Chief of Staff's model refused: %s", provider)
         until = retry_at(provider)
+        left = ""
+        if until:
+            minutes = max(0, int((until - datetime.now(timezone.utc)).total_seconds() // 60))
+            left = words["left"].format(hours=minutes // 60, minutes=minutes % 60)
         lead = words["provider"].format(
-            line=provider, until=until.strftime(words["until_format"]) if until else words["until_unknown"])
+            agent=coordinator.config.planner.agent,
+            until=until.strftime(words["until_format"]) if until else words["until_unknown"], left=left)
     else:
         lead = words["unavailable"]
-    text = lead + "\n\n" + str(reply.get("text") or "")
+    # a status question gets the short briefing; a question about one plan or machine its answer
+    body = records_brief.brief(coordinator, project, words) if reply.get("intent") == "overview" \
+        else str(reply.get("text") or "")
+    text = lead + "\n\n" + body
     # text only: the status cards carry plan ids, hosts and paths the owner has no use for
     say(coordinator, project, "chief", text)
 
