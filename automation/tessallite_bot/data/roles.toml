@@ -63,6 +63,9 @@ agent_rules = """
 Work alone. Do not create, start or use subagents, sub-tasks, background agents, parallel
 agents or any other agent sessions, and do not create or switch to other git worktrees or
 clones. Do all of this task yourself, in this working directory, in this one session.
+Before your final message, stop every background command, watcher or scheduled check you
+started that you no longer need: the job ends only when they end, and a late one reopens the
+session after your work is done.
 
 Tests: prove each fix by running a test for the issue, but do not add that test to the
 project's test suite unless the issue could come back through an ordinary later edit of the
