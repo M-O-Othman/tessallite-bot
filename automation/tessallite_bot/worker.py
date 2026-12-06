@@ -73,6 +73,20 @@ def _git(repo: str, *args: str, check: bool = False) -> tuple[int, str]:
     return completed.returncode, output
 
 
+
+def write_seed_files(workdir: str, files: dict[str, str]) -> list[str]:
+    """Write each seed file into the worktree; a path that is absolute or leaves it is skipped."""
+    root = Path(workdir).resolve()
+    written = []
+    for name, text in files.items():
+        target = (root / name).resolve()
+        if Path(name).is_absolute() or root not in target.parents:
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+        written.append(name)
+    return written
+
 def _acquire_lock(lock_path: Path, wait_seconds: float):
     """Take the machine lock; return the open handle (kept alive) or None."""
     lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -497,6 +511,9 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         resume = payload.get("resume") or None
         if resume and use_worktree and writes and resume.get("patch_b64"):
             result["resume"] = apply_resume(workdir, result.get("start_sha"), resume, job_dir)
+        # files the job commits with its change (the owner's decisions file), written last
+        if use_worktree and writes and payload.get("seed_files"):
+            result["seeded"] = write_seed_files(workdir, payload["seed_files"])
 
         # -- 2c. pre-flight: the agent must exist, and the host must be free ---
         agent_command = agent_cfg.get("command") or ""

@@ -6,7 +6,7 @@ import hashlib
 import json
 from unittest import mock
 
-from tessallite_bot import batch_branch, chief_merge, issue_hub, loop_driver, loop_git, merge_owner, scenario_runs
+from tessallite_bot import batch_branch, chief_merge, issue_hub, loop_adapters, loop_driver, loop_git, merge_owner, scenario_runs
 from tessallite_bot.config import load_config
 from tessallite_bot.tests import test_loop
 from tessallite_bot.tests.test_loop import SHA, FakeWork, LoopCase, _git, git_origin
@@ -229,6 +229,35 @@ class TestBatchBranchGit(LoopCase):
         try:
             self.assertEqual(merge.changed, ("c.txt",))
             self.assertEqual((merge.conflicted, merge.overlap), ([], []))
+        finally:
+            loop_git.close_merge(str(self.repo), merge, work)
+
+
+    def test_the_decisions_file_never_conflicts_and_is_written_fresh_in_a_merge(self):
+        path = loop_adapters.decisions_path()
+        _git("checkout", "-b", "integ", "origin/loop-integration", cwd=self.repo)
+        (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / path).write_text("the integration branch's copy\n")
+        _git("add", ".", cwd=self.repo)
+        _git("commit", "-m", "decisions on integration", cwd=self.repo)
+        _git("push", "origin", "integ:loop-integration", cwd=self.repo)
+        _git("checkout", "-b", "task-three", "HEAD~1", cwd=self.repo)
+        (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / path).write_text("the lane's older copy\n")
+        (self.repo / "d.txt").write_text("the lane's own work\n")
+        _git("add", ".", cwd=self.repo)
+        _git("commit", "-m", "lane", cwd=self.repo)
+        _git("push", "origin", "task-three", cwd=self.repo)
+        lane = _git("rev-parse", "HEAD", cwd=self.repo)
+        work = self.tmp / "wt3"
+        merge = loop_git.open_merge(self.coordinator.config, "default", str(self.repo), work,
+                                    source_branch="task-three", source_sha=lane, target="loop-integration")
+        try:
+            self.assertIn(path, merge.conflicted, "both sides added the file differently")
+            chief_merge._refresh_decisions(self.coordinator, "default", merge)
+            self.assertEqual((merge.conflicted, merge.changed), ([], ("d.txt",)))
+            self.assertEqual((work / path).read_text(), loop_adapters.decisions_file(self.coordinator, "default"))
+            self.assertEqual(_git("diff", "--name-only", "--diff-filter=U", cwd=work), "")
         finally:
             loop_git.close_merge(str(self.repo), merge, work)
 

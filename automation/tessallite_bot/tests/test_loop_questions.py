@@ -325,8 +325,10 @@ class TestParkedIntegrationQuestion(LoopCase):
         reply = "Your previous attempt stopped before pushing and asked"
         self.assertIn(reply, start.call_args_list[0].args[2])
         self.assertNotIn(reply, start.call_args_list[1].args[2])
-        decisions = start.call_args_list[1].args[2].split("The owner's decisions in this project's loop", 1)[1]
-        self.assertIn("Stage the transition", decisions.split(">>>", 1)[0])
+        # the decisions reach the fix as the file the worker writes into its worktree
+        seed = json.loads((self.coordinator.plan_dir("P-2") / "J1" / "seed.json").read_text())
+        self.assertIn("Stage the transition", seed[loop_adapters.decisions_path()])
+        self.assertIn(loop_adapters.decisions_path(), start.call_args_list[1].args[2])
 
     def test_an_answer_during_a_merge_waits_for_the_fix_after_it(self):
         self.ask()

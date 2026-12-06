@@ -378,6 +378,38 @@ plan conflicts with a decision, the decision wins.
 
 owner_decisions_none = "The owner has made no decisions in this project's loop yet."
 
+# In place of the list, when the commit carries the decisions file the bot keeps on every branch
+# (owner, 6 Dec 2026: "you can just refer to the constitution and decision files in the repo,
+# why include in the prompt?"; the file is on the branch being reviewed, written by the bot
+# before each commit).  {path}
+owner_decisions_ref = """
+The owner's decisions in this project's loop are in {path} in this commit: read it in full
+before you start.  They are settled and bind all work in this project, on every branch, as the
+governing documents do.  Act on each one wherever it applies, not only on the branch that asked
+it; a later decision replaces an earlier one where they differ.  Behaviour a decision asks for is
+not a defect: do not report it, do not undo it, and do not ask the owner about it again.  Where a
+finding, a note or a plan conflicts with a decision, the decision wins.
+"""
+
+# The decisions file itself ({decisions}: one line each, or owner_decisions_none).  The bot
+# rewrites it from its records before every fix and merge commit; nobody edits it by hand.
+decisions_file_text = """
+# The owner's decisions in this project's loop
+
+Written by the review-and-fix loop from its records before every commit; do not edit it by hand.
+Oldest first, each with the branch it was asked on (#n is the number on the Questions page).
+They bind all work in this project, on every branch; a later decision replaces an earlier one
+where they differ.
+
+{decisions}
+"""
+
+# Told to a fixer whose worktree the bot wrote the decisions file into.  {path}
+decisions_file_commit = """
+The bot has written {path} into your worktree: the owner's current decisions.  Commit it with
+your change exactly as it is; do not edit or delete it.
+"""
+
 # How every owner card is written, in each prompt that writes one (fixer_question,
 # owner_card_writer, decision_owner_kinds).  Owner, 5 Dec 2026: "the card usually has too much
 # text and too little information"; "the chief of staff is passing on the bot question without
@@ -1533,6 +1565,9 @@ activity = "the fixer's question waits for the owner; its findings are parked an
 [ledger]
 entries = 40
 decision_chars = 4000      # one owner decision in every prompt (owner_decisions); all are given
+# The file the bot keeps on every branch, written before each fix and merge commit; prompts refer
+# to it in place of the list.  Outside the owner's documents: it copies records, it decides nothing.
+decisions_file = "work/loop-owner-decisions.md"
 question_chars = 220
 answer_chars = 420
 # Answers to these questions are confirmations, not product decisions: they are left out of the

@@ -50,17 +50,45 @@ def earlier_answers(coordinator: Any, project: str | None) -> str:
     return settings()["prompts"]["earlier_answers"].strip().format(digest=digest)
 
 
-def owner_decisions(coordinator: Any, project: str | None) -> str:
-    """The owner's decisions in this project's loop, for every prompt that works on any of its
-    branches (prompts.owner_decisions, limits in [ledger])."""
+def _decision_lines(coordinator: Any, project: str | None) -> list[str]:
     limits = settings()["ledger"]
     with coordinator._lock:
-        lines = qa_ledger.project_decisions(coordinator.db, project, question_chars=int(limits["question_chars"]),
-                                            answer_chars=int(limits["decision_chars"]),
-                                            skip=tuple(limits.get("not_decisions", ())))
+        return qa_ledger.project_decisions(coordinator.db, project, question_chars=int(limits["question_chars"]),
+                                           answer_chars=int(limits["decision_chars"]),
+                                           skip=tuple(limits.get("not_decisions", ())))
+
+
+def decisions_path() -> str:
+    """The decisions file the bot keeps on every branch ([ledger] decisions_file)."""
+    return str(settings()["ledger"]["decisions_file"])
+
+
+def decisions_file(coordinator: Any, project: str | None) -> str:
+    """The decisions file's text, written into a worktree before each fix and merge commit."""
+    lines = _decision_lines(coordinator, project)
+    body = "\n".join(f"- {line}" for line in lines) or settings()["prompts"]["owner_decisions_none"].strip()
+    return _render("decisions_file_text", decisions=body).strip() + "\n"
+
+
+def owner_decisions(coordinator: Any, project: str | None, *, in_file: bool = False) -> str:
+    """The owner's decisions in this project's loop, for every prompt that works on any of its
+    branches (prompts.owner_decisions, limits in [ledger]); with ``in_file``, the commit carries
+    the decisions file, and the prompt refers to it in place of the list (owner, 6 Dec 2026)."""
+    if in_file:
+        return _render("owner_decisions_ref", path=decisions_path())
+    lines = _decision_lines(coordinator, project)
     if not lines:
         return settings()["prompts"]["owner_decisions_none"].strip()
     return _render("owner_decisions", decisions="\n".join(f"- {line}" for line in lines))
+
+
+def seed_decisions(coordinator: Any, plan_id: str, project: str | None) -> None:
+    """Give a writing job the current decisions file: the worker writes it into the worktree,
+    and the job commits it with its change (seed.json next to the job's resume.json)."""
+    folder = coordinator.plan_dir(plan_id) / "J1"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "seed.json").write_text(json.dumps({decisions_path(): decisions_file(coordinator, project)}),
+                                      encoding="utf-8")
 
 
 def scope_path(branch: str) -> str:
@@ -230,6 +258,8 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
     head = loop_git.remote_sha(repo, task["branch"])
     if head is None:
         raise ConfigError(f"branch {task['branch']} does not exist on origin")
+    # the commit carries the decisions file (a fix or merge wrote it): the prompt refers to it
+    in_file = loop_git.has_file(repo, head, decisions_path())
     repository = coordinator.config.repository(task["project"])
     policy = coordinator.config.scenarios[task["scenario"]].policy
     severities = ", ".join((policy.blocking_severities + policy.minor_severities) if policy else ALL_SEVERITIES) or "LOW"
@@ -260,7 +290,7 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
                        task=task["task"], severities=severities, earlier=earlier, goal=goal,
                        integration=integration or repository.base_branch, scope_path=scope,
                        governing=governing(coordinator.config),
-                       owner_decisions=owner_decisions(coordinator, task["project"]),
+                       owner_decisions=owner_decisions(coordinator, task["project"], in_file=in_file),
                        tests=_tests_note(task, head))
     else:
         base, diff = loop_git.review_diff(repo, repository.base_branch, head, int(cfg["max_diff_chars"]),
@@ -269,7 +299,7 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
                        base_sha=base, task=task["task"], severities=severities, diff=diff, earlier=earlier,
                        goal=goal, integration=integration or repository.base_branch, scope_path=scope,
                        governing=governing(coordinator.config),
-                       owner_decisions=owner_decisions(coordinator, task["project"]),
+                       owner_decisions=owner_decisions(coordinator, task["project"], in_file=in_file),
                        tests=_tests_note(task, head))
     text += "\n" + cfg["prompts"]["steps_report"].strip()
     tool = coordinator.config.tools.get(task["tool"])
@@ -467,7 +497,8 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
                        project_rules=rules, hub_records=_records_note(coordinator, task),
                        handout=_render("fix_handout", handout=handout) if handout else "",
                        governing=governing(coordinator.config),
-                       owner_decisions=owner_decisions(coordinator, task["project"]))
+                       owner_decisions=owner_decisions(coordinator, task["project"], in_file=True))
+    text += "\n" + _render("decisions_file_commit", path=decisions_path())
     if task["context"].get("yield_history"):
         # a lane that went to the end of the queue for looping: what worked, was tried and failed
         text += "\n" + _render("fix_yield_history", history=task["context"]["yield_history"])
@@ -494,6 +525,7 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
         plan_id = _start_plan(coordinator, task["project"], text, job)
         _hand_on(coordinator, plan_id, task["context"].get("resume_from"), cfg,
                  machine=operator.machine, agent=job["agent"])
+        seed_decisions(coordinator, plan_id, task["project"])
     return plan_id
 
 

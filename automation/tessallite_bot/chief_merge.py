@@ -83,9 +83,26 @@ def attend(coordinator: "Coordinator", task: dict[str, Any]) -> dict[str, Any]:
     try:
         merge = loop_git.open_merge(config, task["project"], repo, work, source_branch=task["branch"],
                                     source_sha=sha, target=target, start_from=start_from)
+        _refresh_decisions(coordinator, task["project"], merge)
         return _resolve(coordinator, task, merge, sha, landing, loop_git.commit_and_push)
     finally:
         loop_git.close_merge(repo, merge, work)
+
+
+def _refresh_decisions(coordinator: "Coordinator", project: str, merge: "loop_git.OpenMerge") -> None:
+    """The owner's decisions file is the bot's own (loop_adapters.decisions_file): every merge
+    writes it fresh from the records, so its copies on two branches never conflict and the Chief
+    never sees it (owner, 6 Dec 2026)."""
+    if merge.already_merged:
+        return
+    path = loop_adapters.decisions_path()
+    target = merge.work / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(loop_adapters.decisions_file(coordinator, project), encoding="utf-8")
+    loop_git.stage(merge, path)
+    merge.conflicted = [p for p in merge.conflicted if p != path]
+    merge.overlap = [p for p in merge.overlap if p != path]
+    merge.changed = tuple(p for p in merge.changed if p != path)
 
 
 def _resolve(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_git.OpenMerge", sha: str,
@@ -509,6 +526,7 @@ def attend_stage(coordinator: "Coordinator", tasks: list[dict[str, Any]]) -> dic
                 else:
                     loop_git.merge_next(repo, merge, source_branch=task["branch"], source_sha=sha,
                                         start_from=start_from)
+                _refresh_decisions(coordinator, project, merge)
                 evidence = _resolve(coordinator, task, merge, sha, False, loop_git.commit_local, stage_note=note)
             except loop_adapters.ProviderError:
                 raise

@@ -142,6 +142,7 @@ def _instructions(coordinator: "Coordinator", project: str, prompt: str, name: s
                                  repository=project, source=source, change=change, project_rules=rules,
                                  governing=loop_adapters.governing(coordinator.config))
     prompts = loop_adapters.settings()["prompts"]
+    text += "\n" + loop_adapters._render("decisions_file_commit", path=loop_adapters.decisions_path())
     return bot, text + "\n" + "\n".join(prompts[k].strip() for k in ("tests_rule", "self_review", "steps_report"))
 
 
@@ -210,6 +211,7 @@ def _launch(coordinator: "Coordinator", project: str, scenario: Any, name: str, 
         plan_id = loop_adapters._start_plan(coordinator, project, text, job)
         loop_adapters._hand_on(coordinator, plan_id, saved, cfg, notes="change_resume",
                                machine=operator.machine, agent=job["agent"])
+        loop_adapters.seed_decisions(coordinator, plan_id, project)
     context = {"repository": project, "branch": name, "source": source, "plan": plan_id,
                "commits": {"start_sha": start_sha}, "change": {"change_request": change},
                "routine": scenario.name if scenario else None}

@@ -95,6 +95,11 @@ def fetch(repo: str) -> None:
     _must(repo, "fetch", "--prune", "origin")
 
 
+def has_file(repo: str, sha: str, path: str) -> bool:
+    """Whether commit ``sha`` holds the file ``path``."""
+    return _git(repo, "cat-file", "-e", f"{sha}:{path}")[0] == 0
+
+
 def remote_sha(repo: str, branch: str) -> str | None:
     code, out = _git(repo, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}")
     return out if code == 0 and len(out) == 40 else None

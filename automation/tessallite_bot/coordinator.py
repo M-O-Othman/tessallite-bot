@@ -849,6 +849,7 @@ class Coordinator:
             },
             # an earlier attempt's unfinished work, left by the loop in the job folder
             "resume": self._resume_work(plan, job),
+            "seed_files": self._seed_files(plan, job),
             # where the job keeps its temporary files (data/roles.toml [workspace])
             "scratch_note": roles.scratch_note(),
             # every agent works alone (data/roles.toml [workspace] agent_rules)
@@ -873,6 +874,18 @@ class Coordinator:
             "mode_allows_branch_creation": mode_cfg.allows_branch_creation,
             "mode_allows_main": mode_cfg.allows_main,
         }
+
+    def _seed_files(self, plan: PlanView, job: JobView) -> dict[str, str] | None:
+        """Files the worker writes into a writing job's worktree before the agent starts (the
+        owner's decisions file, loop_adapters.seed_decisions)."""
+        path = self.plan_dir(plan.id) / job.short_id / "seed.json"
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return None
+        return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else None
 
     def _resume_work(self, plan: PlanView, job: JobView) -> dict[str, Any] | None:
         path = self.plan_dir(plan.id) / job.short_id / "resume.json"
