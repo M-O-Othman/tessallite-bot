@@ -9,7 +9,7 @@
 #
 # Runs before the review (owner, 6 Dec 2026), in the job's worktree (the branch at the pushed commit), each CI job through the project's
 # own CI runner in the test queue, one after another:
-#   /shared/bin/test-slot narrow -- env TESSALLITE_CI_CACHE_DIR=... TESSALLITE_GATE_PYTEST_PATHS=...
+#   TEST_SLOT_IN_RUNNER=1 /shared/bin/test-slot narrow -- env TESSALLITE_CI_CACHE_DIR=... TESSALLITE_GATE_PYTEST_PATHS=...
 #       bash scripts/run-like-ci.sh --profile narrow <job>
 # (frontend: TESSALLITE_GATE_VITEST_ARGS). Prints the result as the job's final message:
 #   LANE-TESTS: passed | failed
@@ -59,7 +59,10 @@ for spec in "${specs[@]}"; do
   [ "$job" = "frontend" ] && var=TESSALLITE_GATE_VITEST_ARGS
   log="$logs/$job.log"
   start=$(date +%s)
-  /shared/bin/test-slot narrow --label "lane-tests $job" -- \
+  # the whole CI runner on cleo (TEST_SLOT_IN_RUNNER): it creates folders it mounts into its test
+  # containers (the XMLA grammar sources), and run here they existed only on this machine, so cleo
+  # mounted empty folders and the grammar build failed before any test ran (6 Dec 2026)
+  TEST_SLOT_IN_RUNNER=1 /shared/bin/test-slot narrow --label "lane-tests $job" -- \
     env TESSALLITE_CI_CACHE_DIR="$cache" "$var=$paths" bash scripts/run-like-ci.sh --profile narrow "$job" \
     >"$log" 2>&1
   code=$?
