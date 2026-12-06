@@ -753,7 +753,15 @@ def merged_lanes(coordinator: "Coordinator", scenario: str, project: str, integr
     for (context,) in rows:
         for lane in json.loads(context or "{}").get("batch_branches") or []:
             found[str(lane)] = None
-    return list(found)
+    # a batch also lists lanes its merge sent back to their fixer (6 Dec 2026: X13's open records
+    # went to the integration fixer while X13's own fixer worked on them): only a lane whose
+    # latest run is DONE has merged
+    with coordinator._lock:
+        done = {subject for subject, state in coordinator.db.execute(
+            "SELECT subject, state FROM scenario_runs r WHERE scenario = ? AND project = ? AND id = "
+            "(SELECT MAX(id) FROM scenario_runs WHERE scenario = r.scenario AND project = r.project "
+            "AND subject = r.subject)", (scenario, project)).fetchall() if state == "DONE"}
+    return [lane for lane in found if lane in done]
 
 
 def set_trust(

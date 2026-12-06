@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from unittest import mock
 
 from tessallite_bot import batch_branch, chief_merge, issue_hub, loop_driver, loop_git, merge_owner, scenario_runs
@@ -546,6 +547,14 @@ class TestOpenFindingsAfterTrust(LoopCase):
         with self.coordinator._lock:
             self.coordinator.db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (old["id"],))
             self.coordinator.db.commit()
+        for lane, state in (("task-old", "DONE"), ("task-sent-back", "QUEUED")):
+            run = scenario_runs.enqueue(self.coordinator, "loop", "default", lane, sha=TRUSTED,
+                                        start_event="integration_review", context={})
+            with self.coordinator._lock:
+                self.coordinator.db.execute("UPDATE scenario_runs SET state = ? WHERE id = ?", (state, run["id"]))
+                self.coordinator.db.execute("UPDATE scenario_runs SET context_json = ? WHERE id = ?",
+                                            (json.dumps({"batch_branches": ["task-old", "task-sent-back"]}), old["id"]))
+                self.coordinator.db.commit()
         seen = {}
         task = {"scenario": "loop", "project": "default", "branch": "loop-integration",
                 "context": {"batch_branches": ["task-new"]}}
