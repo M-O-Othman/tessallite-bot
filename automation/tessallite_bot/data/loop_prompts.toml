@@ -1273,7 +1273,11 @@ Assess the work of these lanes together: their goals and the files they changed
 them can affect other areas (a shared contract or schema, security, persistence or migrations, a
 core engine, more than one service), or the lanes change code that depends on each other, run the
 project's full gate on this combined result ({governing_files} say how).  Otherwise run the
-focused tests of the files more than one lane changed.  A failure that also happens on {target}
+focused tests of the files more than one lane changed.  You run these tests yourself: the rule
+that fixers do not run tests does not apply to this gate.  Run them through the test queue the
+project rules name (it runs them on another machine; this one has no test containers of its own).
+If the queue cannot run them, do not set up another way to test: answer "passed": false and say
+why in the summary.  A failure that also happens on {target}
 at {start_sha} without these lanes is older: prove it by running the same test there, keep it in
 the issue tracker and do not fix it here; when the issue tracker already holds that proof for the
 same test and error and these lanes change nothing it depends on, cite it instead of running it

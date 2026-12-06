@@ -174,7 +174,9 @@ BUILDX_VERSION=0.35.0
 BUILDX_URL=https://github.com/docker/buildx/releases/download/v$BUILDX_VERSION
 (cd "$AGENTS" && docker compose up -d deploy)
 for _ in $(seq 1 30); do docker exec Deploy docker info >/dev/null 2>&1 && break; sleep 2; done
-for c in "${TEAM[@]}"; do
+# Elkabeer as well: the Chief of Staff runs the merge stage's full gate there through test-slot,
+# which needs the docker client to reach cleo (6 Dec 2026: without it every batch gate failed).
+for c in "${TEAM[@]}" Elkabeer; do
     in_c "$c" "set -e
       if ! /usr/local/bin/docker --version 2>/dev/null | grep -q ' $DOCKER_CLI_VERSION,'; then
         curl -fsSL https://download.docker.com/linux/static/stable/aarch64/docker-$DOCKER_CLI_VERSION.tgz \
