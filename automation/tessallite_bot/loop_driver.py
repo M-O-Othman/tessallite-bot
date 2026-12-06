@@ -288,6 +288,12 @@ class LoopDriver:
             used = sum(1 for t in self._inflight.values() if self._adapter(t["tool"]) == adapter)
         return max(int(limits.get(adapter, 1)) - used, 0)
 
+    def _lane_merge_running(self, scenario: Any, project: str) -> bool:
+        with self._mutex:
+            return any(self._adapter(t["tool"]) == "chief_merge" and t.get("scenario") == scenario.name
+                       and t.get("project") == project and t.get("branch") != batch_branch.name(scenario)
+                       for t in self._inflight.values())
+
     def _merge_allowed(self, candidate: dict[str, Any]) -> bool:
         scenario = self.coordinator.config.scenarios.get(candidate["scenario"])
         if not scenario or not scenario.integration_branch:
@@ -296,9 +302,14 @@ class LoopDriver:
             return True
         project, target = candidate["project"], scenario.integration_branch
         if batch_branch.enabled(scenario) and candidate["branch"] != batch_branch.name(scenario):
-            # a lane merges into the batch branch whatever the integration branch's state, but not
-            # while the batch is landing: its tip must not move under the landing merge
-            return batch_branch.landing_run(self.coordinator, scenario, project) is None
+            # a lane merges into the batch branch whatever the integration branch's state, and
+            # while the batch's landing only waits in the queue (it then lands the new tip:
+            # batch_branch.note_lane); not while the landing runs or waits for the owner, when
+            # the batch's tip must not move under it
+            landing = batch_branch.landing_run(self.coordinator, scenario, project)
+            return landing is None or landing["state"] == "QUEUED"
+        if batch_branch.enabled(scenario) and self._lane_merge_running(scenario, project):
+            return False   # the landing waits for a merge stage into the batch to finish
         if target in scenario_runs.active_subjects(self.coordinator, scenario.name, project):
             return False
         tip = self._integration_tip(project, target)

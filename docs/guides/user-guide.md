@@ -520,7 +520,9 @@ step: a fast-forward of the integration branch when it did not move since the ba
 otherwise one merge the Chief attends (only conflicts with the integration fixes made meanwhile).
 The batch branch is then deleted and one integration review covers every branch of the batch,
 from the last trusted commit; their open findings follow them (`batch_branches`). While a batch
-lands no branch merges into the batch branch; the next ones start a new batch. Without the
+lands no branch merges into the batch branch; the next ones start a new batch. A landing that only
+waits in the queue for the integration branch's trust does not hold branches back: they keep
+joining the batch, and the landing takes the batch's newest state. Without the
 setting, each branch merges into the integration branch and is reviewed before the next.
 
 **Changing a routine reaches its open runs.** When a routine's saved definition changes, the

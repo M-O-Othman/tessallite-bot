@@ -2067,6 +2067,16 @@ alone is used only when one question waits there; with more than one, the Chief 
 misrouted answer was undone on VM1 (card #77 waits again) and given to run 94. Guard:
 `test_loop_questions.py::test_an_answer_in_the_owners_words_reaches_the_card_named_not_an_older_parked_question`.
 
+## FIXED (2026-12-06): a waiting batch landing stopped every lane from joining the batch
+
+A landing run queued while the integration branch was trusted then waited for it again through
+its fix cycle (queued 5 Dec 20:22). `loop_driver._merge_allowed` refused every lane merge while
+any landing run existed, so four converged lanes (X06, X16, X22, D02) waited for hours. Fix:
+lanes join while the landing only waits in the queue, and `batch_branch.note_lane` moves the
+queued landing to the batch's new tip and lanes; a running or paused landing still holds them,
+and a landing waits while a lane merge stage runs. Guard:
+`test_merge_batch.py::test_lanes_join_a_waiting_landing_but_not_one_that_runs`.
+
 ## FIXED (2026-12-06): a fix fell back to a harness its machine does not have
 
 When Claude reached its session limit on Hagras, `harness_limits.bot_harness` chose the next

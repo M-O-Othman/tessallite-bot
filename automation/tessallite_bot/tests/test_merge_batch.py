@@ -152,13 +152,20 @@ class TestBatchLanding(LoopCase):
         self._pause(run["id"])
         self.assertTrue(self.land())
 
-    def test_no_lane_merges_into_the_batch_while_it_lands(self):
+    def test_lanes_join_a_waiting_landing_but_not_one_that_runs(self):
         driver = loop_driver.LoopDriver(self.coordinator)
         lane = {"scenario": "loop", "project": "default", "branch": "task-b", "run_id": 0}
         self.assertTrue(driver._merge_allowed(lane), "a lane merges whatever the integration branch's trust")
-        batch_branch.enqueue_landing(self.coordinator, self.scenario, "default", "merge")
-        self.assertFalse(driver._merge_allowed(lane))
+        landing = batch_branch.enqueue_landing(self.coordinator, self.scenario, "default", "merge")
         self.assertFalse(self.land(), "one landing at a time")
+        # the landing waits for the integration branch's trust: the lane joins and the landing takes it
+        self.assertTrue(driver._merge_allowed(lane))
+        batch_branch.note_lane(self.coordinator, self.scenario, "default", branch="task-b", merged_sha="e" * 40)
+        context = scenario_runs.get(self.coordinator, landing["id"])["context"]
+        self.assertEqual((context["head_sha"], context["batch_lanes"]), ("e" * 40, ["task-a", "task-b"]))
+        # once the landing runs, the batch's tip must not move under it
+        self._pause(landing["id"])
+        self.assertFalse(driver._merge_allowed(lane))
 
     def _pause(self, run_id):
         with self.coordinator._lock:

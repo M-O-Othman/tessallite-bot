@@ -86,6 +86,11 @@ def note_lane(coordinator: "Coordinator", scenario: "ScenarioDefinition", projec
         batch["lanes"].append(branch)
     batch["tip"] = merged_sha
     _save(coordinator, scenario, project, batch)
+    landing = landing_run(coordinator, scenario, project)
+    if landing and landing["state"] == "QUEUED":
+        # a landing still waiting for the integration branch's trust takes the lane with it
+        # (owner, 6 Dec 2026: merge all candidates together); it lands the batch's new tip
+        scenario_runs.note(coordinator, landing["id"], {"head_sha": merged_sha, "batch_lanes": batch["lanes"]})
 
 
 def landing_run(coordinator: "Coordinator", scenario: "ScenarioDefinition", project: str) -> dict[str, Any] | None:
