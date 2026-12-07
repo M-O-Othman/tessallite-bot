@@ -26,7 +26,7 @@ TAIL_LINES="${LANE_TESTS_TAIL_LINES:-80}"
 # a job that failed on the machine, before any test ran, is "not run", never a failure of the
 # branch: a full disk on cleo, then the fallback's Docker without BuildKit, failed integration-work's
 # tests and sent it to a fixer as a HIGH finding (7 Dec 2026).  Matched only when no test ran.
-MACHINE_FAULT="${LANE_TESTS_MACHINE_FAULT:-No space left on device|requires BuildKit|Cannot connect to the Docker daemon|error during connect|failed to solve|no space left on device}"
+MACHINE_FAULT="${LANE_TESTS_MACHINE_FAULT:-No space left on device|requires BuildKit|Cannot connect to the Docker daemon|error during connect|failed to solve|no space left on device|pull access denied}"
 TESTS_RAN='^=+ .*[0-9]+ (passed|failed|error|errors|skipped|deselected)|^ *Test Files +[0-9]'
 not_run=()
 KNOWN=" shared model-service query-router optimizer scheduler agent-service gateway frontend "
