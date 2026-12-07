@@ -169,6 +169,31 @@ class TestOwnerQuestion(ChiefCase):
         self.assertIn("the review stopped early", evidence["owner_card"]["what"])
 
 
+class TestApprovalWithoutBlocking(ChiefCase):
+    """Owner, 7 Dec 2026: a converged lane merges with its MEDIUM and LOW findings."""
+
+    def test_a_complete_review_with_only_minor_findings_approves_without_the_chief(self):
+        latest = self.reviewed(MEDIUM, "REVIEW_SEVERITIES: CRITICAL=0 HIGH=0 MEDIUM=1 LOW=0", f"REVIEW_SHA: {SHA}",
+                               counts={"MEDIUM": 1})
+        task = self.at_assess(latest, {"MEDIUM": 1})
+        with mock.patch.object(harness_limits, "run_chief", side_effect=AssertionError("the Chief was asked")):
+            outcome, evidence = loop_adapters.decide(self.coordinator, task)
+        self.assertEqual(outcome, "ready")
+        self.assertEqual((evidence["decided_by"], evidence["counts"]["MEDIUM"]), ("policy", 1))
+
+    def test_a_blocking_finding_or_an_incomplete_review_still_goes_to_the_chief(self):
+        latest = self.reviewed(HIGH, "REVIEW_SEVERITIES: CRITICAL=0 HIGH=1 MEDIUM=0 LOW=0", f"REVIEW_SHA: {SHA}",
+                               counts={"HIGH": 1})
+        outcome, _, prompt = self.decide(self.at_assess(latest, {"HIGH": 1}), {"outcome": "needs_fix", "reason": "F1"})
+        self.assertEqual(outcome, "needs_fix")
+        self.assertIn("Review report:", prompt)
+        scenario_runs.release(self.coordinator, self.run["id"], scenario_runs.claimed(self.coordinator)[0]["claim_token"], "test")
+        # no stated totals: not a complete review, so it is never taken as clean
+        latest = self.reviewed(MEDIUM, counts={"MEDIUM": 1})
+        outcome, _, _ = self.decide(self.at_assess(latest, {"MEDIUM": 1}), {"outcome": "needs_fix", "reason": "F2"})
+        self.assertEqual(outcome, "needs_fix")
+
+
 class TestBackstop(ChiefCase):
     def test_a_recurring_high_finding_gets_one_redirected_round_then_goes_to_the_owner(self):
         for _ in range(3):

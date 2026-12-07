@@ -23,10 +23,15 @@ CLEO_IP="${CLEO_IP:-192.168.1.188}"   # where ad-up.sh publishes the domain cont
 BASE_DN="DC=tessallite,DC=local"
 USERS_DN="CN=Users,$BASE_DN"
 REALM=tessallite
-ISSUER="http://tessallite-idp:8080/realms/$REALM"
-# the test stack's address (test-stack.env FRONTEND_URL) and the SAML SP entity id Tessallite derives
-# from it (PUBLIC_BASE_URL + /api/v1/auth/saml/metadata)
-STACK_URL="${STACK_URL:-http://deploy:3000}"
+ISSUER="http://tessallite-idp:8080/realms/$REALM"   # OIDC: Core fetches it inside Docker
+# SAML: the browser-side addresses must have a dot or be localhost (python3-saml rejects
+# single-label hosts, Bug-15776), so SAML uses localhost: Keycloak on its own published port, and
+# the stack at the address a loop job's runner reaches it (test-slot maps deploy to 127.0.0.1)
+KC_SAML_PORT="${KC_SAML_PORT:-18080}"
+SAML_HOST="localhost:$KC_SAML_PORT"
+# the test stack's public address and the SAML SP entity id Tessallite derives from it
+# (PUBLIC_BASE_URL + /api/v1/auth/saml/metadata)
+STACK_URL="${STACK_URL:-http://localhost:3000}"
 SP_ENTITY_ID="$STACK_URL/api/v1/auth/saml/metadata"
 
 umask 077
@@ -57,7 +62,7 @@ keytab="$(cat)"
 [ -n "$keytab" ] || { echo "idp-up.sh: no keytab on stdin (did ad-up.sh fail?)" >&2; exit 1; }
 printf '%s' "$keytab" | base64 -d > "$SECRETS/http.keytab"
 
-CLEO_IP="$CLEO_IP" docker compose --env-file "$CREDS" up -d --wait
+CLEO_IP="$CLEO_IP" KC_SAML_PORT="$KC_SAML_PORT" docker compose --env-file "$CREDS" up -d --wait
 
 # ---- Keycloak realm: LDAP federation, OIDC client, SAML client ---------------------------------
 kc() { docker exec tessallite-idp /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config; }
@@ -150,7 +155,7 @@ protocol_mapper "$saml_id" groups saml saml-group-membership-mapper attribute.na
   attribute.nameformat=Basic full.path=false single=true
 
 # ---- settings for a Tessallite test stack ------------------------------------------------------
-docker exec tessallite-idp bash -c "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /realms/$REALM/protocol/saml/descriptor HTTP/1.0\r\nHost: tessallite-idp:8080\r\n\r\n' >&3 && cat <&3" \
+docker exec tessallite-idp bash -c "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /realms/$REALM/protocol/saml/descriptor HTTP/1.0\r\nHost: $SAML_HOST\r\n\r\n' >&3 && cat <&3" \
   | tr -d '\r' | sed '1,/^$/d' > "$SECRETS/saml-idp-metadata.xml"
 grep -q 'EntityDescriptor' "$SECRETS/saml-idp-metadata.xml" || { echo "up.sh: SAML descriptor not served" >&2; exit 1; }
 {
@@ -177,4 +182,4 @@ print(json.dumps({
 }, indent=2))
 PY
 
-echo "provider up: tessallite-idp (11.0.8.20) on network tessallite_identity; settings in $SECRETS"
+echo "provider up: tessallite-idp (11.0.8.20) on network tessallite_identity, SAML at http://$SAML_HOST; settings in $SECRETS"

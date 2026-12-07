@@ -10,7 +10,7 @@ the workspace's `docs/guides/guides_ldap-ad-sso-test-rig.md` for loop work.
 | Container | Docker | Address | Serves |
 |---|---|---|---|
 | `tessallite-ad-dc` (`nowsci/samba-domain`, pinned) | oz's Docker on cleo | `cleo.mynet` (192.168.1.188): 88 tcp/udp, 389, 464, 636 | realm `TESSALLITE.LOCAL`, base DN `DC=tessallite,DC=local`, LDAP and LDAPS (self-signed), Kerberos KDC |
-| `tessallite-idp` (Keycloak 26.0.7) | tessbot's rootless Docker | `http://tessallite-idp:8080` on network `tessallite_identity` (11.0.8.20) | realm `tessallite`: OIDC client `tessallite` (code flow and password grant, `groups` claim), SAML client named after the stack's SP entity id (signed assertions; `email`, `displayName`, `groups`) |
+| `tessallite-idp` (Keycloak 26.0.7) | tessbot's rootless Docker | OIDC: `http://tessallite-idp:8080` on network `tessallite_identity` (11.0.8.20); SAML: `http://localhost:18080` (published on loopback, `KC_SAML_PORT`) | realm `tessallite`: OIDC client `tessallite` (code flow and password grant, `groups` claim), SAML client named after the stack's SP entity id (signed assertions; `email`, `displayName`, `groups`) |
 
 Why two Dockers:
 - Samba cannot provision in rootless Docker: its security-context switches panic under a user
@@ -19,6 +19,11 @@ Why two Dockers:
   globally routable addresses (SSRF guard), so the stack's Core container joins the rig's
   11.0.8.0/24 network, which Docker routes internally (the webhook receiver fixture uses
   11.0.0.0/24-11.0.3.0/24 the same way).
+- SAML uses `localhost` addresses: the SAML library (python3-saml) rejects single-label hosts
+  such as `tessallite-idp` and `deploy`, so every SAML sign-in failed with HTTP 500 (Bug-15776).
+  Keycloak is published on `127.0.0.1:18080`, a port of its own beside the stack's 3000 and 8080,
+  and the stack's `PUBLIC_BASE_URL` is `http://localhost:3000`.  Keycloak has no fixed hostname,
+  so it answers OIDC as `tessallite-idp:8080` and SAML as `localhost:18080`.
 - Keycloak reaches the directory at cleo's address through the tessbot firewall rule for ports
   88, 389, 464 and 636 (`deploy/cleo/setup-cleo.sh`).
 
@@ -76,9 +81,9 @@ read them.  Never print them or put them in a tracked file.
    `/shared/identity-rig/tenant-sso-config.json`.
 3. Sign in:
    - LDAP: through the ordinary login with a test user's mail address and `TEST_USER_PASSWORD`.
-   - OIDC or SAML: from a client container on the stack's network that can resolve
-     `tessallite-idp` (`docker network connect tessallite_identity <container>`, or
-     `--network tessallite_identity`).
+   - OIDC or SAML: from a client container on the host network (`--network host`, as
+     `test-slot` runs), with `--add-host tessallite-idp:11.0.8.20`. It reaches the stack at
+     `http://localhost:3000` and SAML sign-in at `http://localhost:18080`.
    - For tokens without a browser, use the OIDC password grant at
      `http://tessallite-idp:8080/realms/tessallite/protocol/openid-connect/token`.
 4. Change group membership (for revoke and elevation tests) over LDAPS as

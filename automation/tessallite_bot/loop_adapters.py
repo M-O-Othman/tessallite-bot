@@ -958,6 +958,34 @@ def _grown(coordinator: "Coordinator", task: dict[str, Any], since: str | None, 
         return 0
 
 
+def _approved_without_blocking(policy: ScenarioPolicy | None, outcomes: list[str], review: dict[str, Any] | None,
+                               report: str) -> tuple[str, dict[str, Any]] | None:
+    """A standing review with no blocking finding approves the step without the Chief of Staff
+    (owner, 7 Dec 2026: a converged lane merges with its MEDIUM and LOW findings; waiting for a
+    clean review wastes rounds).  The minor findings stay registered in the issue tracker, and
+    the integration branch's next fix round carries them.  None when no review stands, a finding
+    blocks, or the rules leave no single approving outcome."""
+    if policy is None or review is None:
+        return None
+    # only a complete review approves on its own: totals stated once and the reviewed commit
+    # named; a review that stopped early, or a BLOCKED answer, goes to the Chief of Staff
+    verdict, _ = read_verdict(report, review.get("head_sha"))
+    if verdict is None:
+        return None
+    stated = review.get("counts") or {}
+    measured = severity_counts(report)
+    counts = {s: max(verdict[s], measured[s], int(stated.get(s, 0) or 0)) for s in ALL_SEVERITIES}
+    outcome = policy_outcome(policy, outcomes, counts)
+    if outcome is None or outcome == policy.fallback_outcome:
+        return None
+    minor = sum(counts.get(s, 0) for s in policy.minor_severities)
+    reason = settings()["prompts"]["approved_without_blocking_reason"].format(outcome=outcome, minor=minor)
+    return outcome, {"decision": outcome, "final": outcome, "reason": reason, "counts": counts,
+                     "overridden": None, "record": None, "report": review["report_path"], "note": None,
+                     "set_aside": None, "owner_card": None, "decided_by": "policy",
+                     "patch": {"chief_note": None}}
+
+
 def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """One Chief of Staff decision with its case file (owner, 21 Nov 2026, Q3/Q4): an outcome,
     and optionally a note to the fixer, findings set aside, or a card for the owner
@@ -973,6 +1001,11 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
     report = (Path(review["report_path"]).read_text(encoding="utf-8", errors="replace") if review
               else settings()["prompts"]["decision_no_report"].strip())
     integration = bool(scenario.integration_branch and task["branch"] == scenario.integration_branch)
+    approved = _approved_without_blocking(scenario.policy, outcomes, review, report)
+    if approved:
+        if review["report_path"] != task["context"].get("report_path"):
+            approved[1]["carried"] = review   # an earlier run's review stands for this run
+        return approved
     case, again = chief_case.case_file(coordinator, task)
     can_pause = chief_outcomes.pausing(task["outcomes"]) is not None
     report_path = review["report_path"] if review else None

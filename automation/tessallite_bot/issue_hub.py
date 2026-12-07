@@ -16,6 +16,7 @@ import json
 import re
 import subprocess
 import tempfile
+import textwrap
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -57,6 +58,8 @@ FINDING = re.compile(
 ADJACENT = re.compile(
     r"^\s*(?:[-*]\s*)?ADJACENT\s*\[\s*(CRITICAL|HIGH|MEDIUM|LOW)\s*\]\s*(A\d+)\s*:\s*(\S+)\s+[-–—]\s+(.+?)\s*$",
     re.IGNORECASE | re.MULTILINE)
+# a section heading ('## 4. Tests') or the report's closing lines end a finding's detail
+SECTION_END = re.compile(r"^\s{0,3}#{1,6}\s|^\s*REVIEW_(?:SEVERITIES|SHA)\s*:", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -81,18 +84,24 @@ def _words(text: str) -> str:
 def parse(report: str, *, adjacent: bool = False) -> list[Finding]:
     """The report's findings of this change; with ``adjacent``, its ADJACENT defects instead."""
     found = []
+    # every finding heading, of either kind, and every section heading or closing line ends the
+    # detail of the finding before it
+    ends = sorted({m.start() for m in FINDING.finditer(report)} | {m.start() for m in ADJACENT.finditer(report)}
+                  | {m.start() for m in SECTION_END.finditer(report)})
+    limit = int(_settings().get("detail_max_chars", 0) or 0)
     for match in (ADJACENT if adjacent else FINDING).finditer(report):
         severity, number, location, rest = match.groups()
         title, _, explanation = rest.partition(". ")
-        # the indented detail under the heading (where, reproduction, evidence, cause, fix, proof)
-        # goes into the record with it (owner, 5 Dec 2026: the full deep review, not a summary)
-        detail = []
-        for line in report[match.end():].splitlines()[1:]:
-            if not line.strip() or not line[:1].isspace():
-                break
-            detail.append(line.strip())
+        # the whole detail under the heading (where, reproduction, evidence, cause, fix, proof) goes
+        # into the record with it (owner, 5 Dec 2026: the full deep review, not a summary).  It runs
+        # to the next heading, across blank lines and unindented paragraphs: reports write it that
+        # way, and taking only the indented lines left every record with its title alone (7 Dec 2026)
+        stop = next((e for e in ends if e > match.end()), len(report))
+        detail = textwrap.dedent(report[match.end():stop]).strip()
+        if limit and len(detail) > limit:
+            detail = detail[:limit].rstrip() + "\n\n(The rest is in the review report.)"
         found.append(Finding(severity.upper(), number.upper(), location.strip("`"),
-                             title.strip().rstrip(".")[:200], "\n".join([explanation.strip(), *detail]).strip()))
+                             title.strip().rstrip(".")[:200], "\n\n".join(x for x in (explanation.strip(), detail) if x)))
     return found
 
 

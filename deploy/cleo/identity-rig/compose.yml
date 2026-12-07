@@ -14,13 +14,18 @@ services:
     command: ["start-dev"]
     restart: unless-stopped
     environment:
-      KC_HOSTNAME: http://tessallite-idp:8080
+      # no fixed hostname: Keycloak names itself after each request's address, so OIDC answers as
+      # http://tessallite-idp:8080 inside Docker and SAML as http://localhost:<KC_SAML_PORT>.  The
+      # SAML library rejects single-label hosts such as tessallite-idp and deploy (Bug-15776);
+      # localhost on its own port (the stack holds 3000 and 8080) passes.
       KC_HEALTH_ENABLED: "true"
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:?run up.sh}
       JAVA_OPTS_KC_HEAP: "-Xms64m -Xmx512m"
     extra_hosts:
       - "tessallite-ad-dc:${CLEO_IP:?run up.sh}"
+    ports:
+      - "127.0.0.1:${KC_SAML_PORT:-18080}:8080"
     volumes:
       - idp-data:/opt/keycloak/data
     networks:

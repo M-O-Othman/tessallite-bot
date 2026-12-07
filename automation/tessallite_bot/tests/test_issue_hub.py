@@ -103,6 +103,28 @@ class TestRegistration(HubCase):
                                             plan_id="P-2", head_sha=SHA)["F7"], "Bug-1")
         self.assertEqual(len(self.records()), 2)
 
+    def test_the_whole_detail_of_a_deep_review_finding_reaches_the_record(self):
+        # deep reviews put a blank line after the heading and write the detail as plain paragraphs;
+        # only the indented lines used to be taken, so records carried their title alone (7 Dec 2026)
+        report = (
+            "## 3. Findings\n\n"
+            "- [CRITICAL] F1: shared/functions.py:747 - LN discards decimal digits. Totals change.\n\n"
+            "Affected locations:\n    shared/functions.py:747 - the cast.\n\n"
+            "Reproduction:\n    LN(1.000000000000000001) gives 0.\n\n"
+            "Required proof:\n    a native check of the three values.\n\n"
+            "- [HIGH] F2: help/functions.md:227 - The help omits the limitation. Modellers cannot avoid it.\n\n"
+            "Fixing procedure: describe when the refusal appears.\n\n"
+            "## 4. Tests\n\nNot part of a finding.\n\n"
+            "REVIEW_SEVERITIES: CRITICAL=1 HIGH=1 MEDIUM=0 LOW=0\n")
+        first, second = issue_hub.parse(report)
+        self.assertTrue(first.explanation.startswith("Totals change."))
+        for part in ("Affected locations:", "shared/functions.py:747 - the cast.", "Reproduction:",
+                     "LN(1.000000000000000001) gives 0.", "Required proof:"):
+            self.assertIn(part, first.explanation)
+        self.assertNotIn("The help omits", first.explanation, "a finding's detail stops at the next finding")
+        self.assertIn("Fixing procedure: describe when the refusal appears.", second.explanation)
+        self.assertNotIn("Not part of a finding", second.explanation, "and at the next section")
+
     def test_an_adjacent_defect_is_registered_outside_the_branchs_work_and_never_counted(self):
         # owner, 22 Nov 2026: the review is wide enough to find defects next to the change; they
         # are recorded, but neither block the branch nor become its fixer's or integration's work

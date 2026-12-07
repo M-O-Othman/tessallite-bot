@@ -180,6 +180,8 @@ batch_branch_suffix = "-batch"
 [issue_hub]
 timeout_seconds = 60
 tags = ["loop-review"]
+# the most of a finding's detail a record takes; the rest stays in the review report (0: all of it)
+detail_max_chars = 20000
 # A fixer marks the records it fixed as pending verification; the loop closes them on the
 # evidence that verifies them (owner, 22 Nov 2026): a lane's at its merge (the merge gate passed),
 # the integration branch's when a review passes and the branch is trusted.  {branch} {evidence}
@@ -877,6 +879,7 @@ report again, with its severity, every one that is not fixed; do not report one 
 # The integration branch was trusted with open findings (owner, 5 Dec 2026) and no batch waits
 # to land: one fix round for them runs now, and landings wait for its review.
 minor_round_reason = "trusted with {count} open finding(s); a fix round for them runs and landings wait for its review"
+approved_without_blocking_reason = "Decided by the routine's rules ({outcome}): the review has no CRITICAL or HIGH finding; its {minor} MEDIUM or LOW finding(s) stay registered and the next integration fix round carries them (owner, 7 Dec 2026)"
 minor_round_enrolled = "loop driver: integration fix round for the open findings after trust"
 
 decision = """
