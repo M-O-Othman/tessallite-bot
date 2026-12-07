@@ -16,12 +16,19 @@
 #   FAILING: <first failing test file>          (when failed)
 #   - <job> (<files>): exit <code> in <seconds>s
 #   and the last lines of each failed job's log.
-# Exits 0 when it could run the tests, whatever they found; non-zero only when it could not.
+# Exits 0 when it could run the tests, whatever they found; non-zero only when it could not
+# (also when the only failures were machine faults before any test ran: LANE_TESTS_MACHINE_FAULT).
 #
 # Installed to /srv/agents-shared/bin/lane-tests (seen as /shared/bin/lane-tests); see README.md.
 set -uo pipefail
 
 TAIL_LINES="${LANE_TESTS_TAIL_LINES:-80}"
+# a job that failed on the machine, before any test ran, is "not run", never a failure of the
+# branch: a full disk on cleo, then the fallback's Docker without BuildKit, failed integration-work's
+# tests and sent it to a fixer as a HIGH finding (7 Dec 2026).  Matched only when no test ran.
+MACHINE_FAULT="${LANE_TESTS_MACHINE_FAULT:-No space left on device|requires BuildKit|Cannot connect to the Docker daemon|error during connect|failed to solve|no space left on device}"
+TESTS_RAN='^=+ .*[0-9]+ (passed|failed|error|errors|skipped|deselected)|^ *Test Files +[0-9]'
+not_run=()
 KNOWN=" shared model-service query-router optimizer scheduler agent-service gateway frontend "
 
 [ -f scripts/run-like-ci.sh ] || { echo "LANE-TESTS: not run - no scripts/run-like-ci.sh in $(pwd)"; exit 3; }
@@ -68,7 +75,10 @@ for spec in "${specs[@]}"; do
   code=$?
   took=$(( $(date +%s) - start ))
   lines+=("- $job ($paths): exit $code in ${took}s")
-  if [ "$code" -ne 0 ]; then
+  if [ "$code" -ne 0 ] && ! grep -qE "$TESTS_RAN" "$log" && grep -qE "$MACHINE_FAULT" "$log"; then
+    not_run+=("$job: $(grep -m1 -oE "$MACHINE_FAULT" "$log")")
+    tails+=("--- $job (not run): last $TAIL_LINES lines ---" "$(tail -n "$TAIL_LINES" "$log")")
+  elif [ "$code" -ne 0 ]; then
     status=failed
     if [ -z "$failing" ]; then
       failing=$(grep -oE '^(FAILED|ERROR) [^ :]+' "$log" | head -1 | awk '{print $2}')
@@ -80,6 +90,14 @@ done
 
 if [ "${#lines[@]}" -eq 0 ]; then
   echo "LANE-TESTS: not run - the job named no tests"
+  exit 3
+fi
+if [ "$status" = passed ] && [ "${#not_run[@]}" -gt 0 ]; then
+  # nothing failed, but some job could not run: the loop's "not run" (the review goes ahead and
+  # the merge gate runs the tests)
+  echo "LANE-TESTS: not run - machine fault: ${not_run[*]}"
+  printf '%s\n' "${lines[@]}"
+  printf '%s\n' "${tails[@]}"
   exit 3
 fi
 echo "LANE-TESTS: $status"
