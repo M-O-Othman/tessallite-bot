@@ -226,6 +226,20 @@ class TestNarration(LoopCase):
 
 
 class TestConfiguration(LoopCase):
+    def test_the_integration_branchs_jobs_take_free_machines_first(self):
+        # owner, 7 Dec 2026: integration-work's tests and review waited behind lane jobs and held every merge
+        from types import SimpleNamespace as NS
+        lane = NS(id="P-1", jobs=[NS(branch="lane/a")])
+        review = NS(id="P-2", jobs=[NS(branch=None)])          # a review job names no branch
+        tests = NS(id="P-3", jobs=[NS(branch="loop-integration")])
+        other = NS(id="P-4", jobs=[NS(branch=None)])
+        self.coordinator.db.execute(
+            "INSERT INTO scenario_runs (scenario, project, subject, state, event, context_json, snapshot_json, created_utc, updated_utc) "
+            "VALUES ('loop', 'default', 'loop-integration', 'RUNNING', 'integration_review', ?, '{}', '', '')",
+            ('{"loop_plan": "P-2"}',))
+        order = [p.id for p in self.coordinator._dispatch_order([lane, review, tests, other])]
+        self.assertEqual(order, ["P-2", "P-3", "P-1", "P-4"])
+
     def test_a_routine_may_cap_its_fixers_LOOP_10(self):
         text = self.coordinator.config.source.read_text().replace(
             'integration_branch = "loop-integration"', 'integration_branch = "loop-integration"\nmax_fixers = 1', 1)

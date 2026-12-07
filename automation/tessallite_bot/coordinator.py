@@ -631,6 +631,21 @@ class Coordinator:
             saved_plan=row["saved_plan"],
         )
 
+    def _dispatch_order(self, plans: list[PlanView]) -> list[PlanView]:
+        """Plans in the order their jobs may take a free machine: the integration branch's first
+        (its tests and review hold every merge; owner, 7 Dec 2026: integration-work waited behind
+        lane tests and lane reviews), then the rest oldest first.  A review job names no branch,
+        so the plan is known by the run that started it (its context's ``loop_plan``)."""
+        targets = {s.integration_branch for s in self.config.scenarios.values() if s.integration_branch}
+        if not targets:
+            return plans
+        marks = ",".join("?" * len(targets))
+        first = {row[0] for row in self.db.execute(
+            f"SELECT json_extract(context_json, '$.loop_plan') FROM scenario_runs "
+            f"WHERE state = 'RUNNING' AND subject IN ({marks})", tuple(targets)) if row[0]}
+        first |= {p.id for p in plans if any(j.branch in targets for j in p.jobs)}
+        return sorted(plans, key=lambda p: p.id not in first)   # stable: oldest first within each
+
     def plans(self) -> list[PlanView]:
         ids = [r["id"] for r in self.db.execute("SELECT id FROM plans ORDER BY created_utc")]
         return [p for p in (self.plan(i) for i in ids) if p is not None]
@@ -993,7 +1008,7 @@ class Coordinator:
                 return 0
             with self._lock:
                 changed = 0
-                for plan in self.plans():
+                for plan in self._dispatch_order(self.plans()):
                     if plan.state != "RUNNING":
                         continue
                     changed += self._collect_results(plan)
