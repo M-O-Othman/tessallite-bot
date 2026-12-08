@@ -865,11 +865,10 @@ class LoopDriver:
 
     def _merge_stage(self, task: dict[str, Any]) -> list[dict[str, Any]]:
         """A lane's merge into the batch branch takes with it every other lane waiting at a merge
-        step at this moment: they merge together, one gate, one push (owner, 6 Dec 2026).  A lane
-        whose stage gate failed merges alone."""
+        step at this moment: they merge together, pushed lane by lane, with one gate (owner, 6 and
+        8 Dec 2026)."""
         scenario = self.coordinator.config.scenarios.get(task["scenario"])
-        if (not scenario or not batch_branch.enabled(scenario) or task["branch"] == batch_branch.name(scenario)
-                or task["context"].get("merge_alone")):
+        if not scenario or not batch_branch.enabled(scenario) or task["branch"] == batch_branch.name(scenario):
             return [task]
         accept = self._acceptor("chief_merge")
 
@@ -878,8 +877,7 @@ class LoopDriver:
                 return False
             if candidate["branch"] == batch_branch.name(scenario):
                 return False
-            context = scenario_runs.get(self.coordinator, candidate["run_id"])["context"] or {}
-            return not context.get("merge_alone") and accept(candidate)
+            return accept(candidate)
 
         stage = [task]
         merge_tools = {st.tool for st in scenario.steps.values() if self._adapter(st.tool) == "chief_merge"}
@@ -918,7 +916,7 @@ class LoopDriver:
                                                 "merge_resolutions": None, "merge_question": None,
                                                 "merge_saved": None, "merge_accepted": None,
                                                 "merge_flag": None, "merge_fix": None,
-                                                "merge_guidance": None, "merge_alone": None},
+                                                "merge_guidance": None},
                          handled=True)
         except loop_adapters.ProviderError as exc:
             moment = loop_adapters.retry_at(exc.line)
@@ -932,10 +930,6 @@ class LoopDriver:
                                   definition.start_event, {
                                       "review_base": task["context"].get("head_sha"),
                                       "previous_report": task["context"].get("report_path")})
-        except chief_merge.StageGateFailed as exc:
-            # the combination failed: each of its lanes merges alone next time, with its own gate
-            scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], {"merge_alone": True})
-            self._retry_or_fail(task, str(exc))
         except ConfigError as exc:
             self._retry_or_fail(task, str(exc))
         except Exception as exc:  # pragma: no cover - a thread must never die silently

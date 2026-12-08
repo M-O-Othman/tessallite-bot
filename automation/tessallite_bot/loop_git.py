@@ -193,6 +193,9 @@ class OpenMerge:
     # the target's tip when the worktree was opened: a merge stage chains several branches on
     # it and pushes once, leased on this tip (``start`` moves to each chained merge's base)
     opened_at: str = ""
+    # the target's tip before the stage's first lane: what the stage gate compares with
+    # (``opened_at`` moves to each pushed lane, owner 8 Dec 2026)
+    stage_start: str = ""
 
 
 def open_merge(config: Config, project: str, repo: str, work_dir: Path,
@@ -224,7 +227,8 @@ def open_merge(config: Config, project: str, repo: str, work_dir: Path,
         raise ConfigError(f"neither origin/{target} nor origin/{origin} exists")
     work_dir.parent.mkdir(parents=True, exist_ok=True)
     _must(repo, "worktree", "add", "--quiet", "--detach", str(work_dir), start)
-    opened = OpenMerge(work_dir, target, source_sha, start, existing is None, [], [], opened_at=start)
+    opened = OpenMerge(work_dir, target, source_sha, start, existing is None, [], [], opened_at=start,
+                       stage_start=start)
     _begin(repo, opened, source_sha, start_from)
     return opened
 
@@ -338,7 +342,7 @@ def commit_repair(merge: OpenMerge, message: str) -> str:
 
 
 def push_stage(merge: OpenMerge) -> str:
-    """Push the worktree's HEAD (a stage's chained merges) onto the tip the worktree opened at."""
+    """Push the worktree's HEAD (a stage's chained merges) onto ``opened_at``, the tip last pushed."""
     work = str(merge.work)
     head = _must(work, "rev-parse", "HEAD")
     if head == merge.opened_at:

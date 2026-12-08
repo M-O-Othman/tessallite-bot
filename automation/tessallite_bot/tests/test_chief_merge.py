@@ -33,7 +33,10 @@ class AttendedMerge(LoopCase):
             self.prompts.append(handle.read())
         if self.edits:
             self.edits(cwd)
-        return agent, AgentRun([], 0, "", "", json.dumps(self.answers.pop(0)), False)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer   # a provider limit during the call
+        return agent, AgentRun([], 0, "", "", json.dumps(answer), False)
 
     def attend(self, branch: str = "task-one", sha: str | None = None, context: dict | None = None,
                claim: str | None = None, owner_documents: tuple[str, ...] = ()):
@@ -466,6 +469,8 @@ class TestMergeStage(AttendedMerge):
         self.assertEqual(_git("show", f"{tip}:c.txt", cwd=self.repo), "task-two")
         self.assertIn("Do not run the project's full gate for this lane", self.prompts[0])
         self.assertIn("- task-one\n- task-two", self.prompts[2], "one gate over both lanes")
+        start = _git("rev-parse", f"{results[1]['merged_sha']}^1", cwd=self.repo)
+        self.assertIn(f"at {start}", self.prompts[2], "the gate compares with the tip before the stage's first lane")
 
     def test_a_lane_whose_branch_moved_drops_out_and_the_others_merge(self):
         self.lane("task-two", "c.txt")
@@ -474,10 +479,25 @@ class TestMergeStage(AttendedMerge):
         self.assertIsInstance(results[1], loop_git.BranchMoved)
         self.assertEqual(self.remote("loop-integration"), results[2]["merged_sha"])
 
-    def test_a_failed_stage_gate_pushes_nothing(self):
+    def test_a_failed_stage_gate_keeps_the_pushed_lanes_and_records_the_failure(self):
+        # owner, 8 Dec 2026: lanes are pushed one by one, so a failed gate no longer discards them
         two = self.lane("task-two", "c.txt")
         self.answers = [self.merged(), self.merged(), self.gate(False), self.gate(False), self.gate(False)]
+        registered = []
+        with mock.patch.object(chief_merge.issue_hub, "register",
+                               lambda coordinator, project, branch, report, **kw: registered.append((branch, report))
+                               or {"F1": "Bug-9"}):
+            results = self.stage(("task-one", self.sha), ("task-two", two))
+        self.assertEqual(self.remote("loop-integration"), results[2]["merged_sha"])
+        self.assertIn("the gate did not pass", results[1]["stage_gate_problem"])
+        self.assertIn("Bug-9", results[2]["note"])
+        self.assertEqual(len(registered), 1)
+        self.assertIn("[HIGH] F1: loop-integration", registered[0][1])
+        self.assertIn("task-one, task-two", registered[0][1])
+
+    def test_each_lane_is_pushed_before_the_next_and_a_limit_keeps_the_pushed_ones(self):
+        two = self.lane("task-two", "c.txt")
+        self.answers = [self.merged(), loop_adapters.ProviderError("You've hit your session limit")]
         results = self.stage(("task-one", self.sha), ("task-two", two))
-        self.assertIsNone(self.remote("loop-integration"))
-        self.assertIsInstance(results[1], chief_merge.StageGateFailed)
-        self.assertIsInstance(results[2], chief_merge.StageGateFailed)
+        self.assertEqual(self.remote("loop-integration"), results[1]["merged_sha"], "the first lane was pushed")
+        self.assertIsInstance(results[2], loop_adapters.ProviderError)

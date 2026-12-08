@@ -37,14 +37,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import batch_branch, harness_limits, job_sweep, loop_adapters, loop_git, scenario_runs, task_ledger
+from . import batch_branch, harness_limits, issue_hub, job_sweep, loop_adapters, loop_git, scenario_runs, task_ledger
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
 
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["StageGateFailed", "attend", "attend_stage", "in_progress", "owner_documents"]
+__all__ = ["attend", "attend_stage", "in_progress", "owner_documents"]
 
 MARKER = re.compile(r"^(<{7}|>{7})( |$)", re.MULTILINE)
 # problems that need judgement, not a mechanical fix: the owner confirms or refuses them
@@ -492,13 +492,9 @@ def in_progress(coordinator: "Coordinator", project: str | None) -> list[dict[st
     return found
 
 
-class StageGateFailed(ConfigError):
-    """The merge stage's one gate failed on the combined result; nothing was pushed."""
-
-
 def attend_stage(coordinator: "Coordinator", tasks: list[dict[str, Any]]) -> dict[int, Any]:
     """Merge every lane waiting at the merge step together into the batch branch, in one worktree,
-    with one gate and one push (owner, 6 Dec 2026: "when the chief of staff starts a merge, it
+    pushing after each lane (owner, 8 Dec 2026), with one gate at the end (owner, 6 Dec 2026: "when the chief of staff starts a merge, it
     looks at all available candidates at that point of time, merges them together, then merges
     the resulting branch into integration work").  {run_id: evidence or the exception} per lane:
     a lane that needs the owner or whose branch moved drops out alone, the others go on."""
@@ -537,21 +533,49 @@ def attend_stage(coordinator: "Coordinator", tasks: list[dict[str, Any]]) -> dic
                 continue
             if evidence.get("owner_decision"):
                 loop_git.drop_merge(merge)
-            else:
-                merged.append(task)
+                results[task["run_id"]] = evidence
+                continue
+            # pushed lane by lane (owner, 8 Dec 2026): the stage's progress shows on the batch
+            # branch, and a provider limit later in the stage no longer discards merged lanes
+            try:
+                merge.opened_at, merge.created = loop_git.push_stage(merge), False   # the next push leases this tip
+            except ConfigError as exc:   # the batch branch moved under the stage: stop here
+                results[task["run_id"]] = exc
+                break
+            merged.append(task)
             results[task["run_id"]] = evidence
         if merged and merge is not None:
             problem = _stage_gate(coordinator, merged, merge)
             if problem:
-                failed = StageGateFailed(f"the merge stage's gate failed on the combined lanes: {problem}")
-                results.update({t["run_id"]: failed for t in merged})
+                # the lanes are in the batch already: they stay merged, and the combined failure
+                # becomes a record of the integration branch, which its next fix round carries
+                note = _register_gate_failure(coordinator, scenario, merged, merge, problem)
+                for t in merged:
+                    results[t["run_id"]] = {**results[t["run_id"]], "stage_gate_problem": problem, "note": note}
             else:
-                loop_git.push_stage(merge)
+                loop_git.push_stage(merge)   # the gate's repairs, when it made any
     except loop_adapters.ProviderError as exc:
-        return {t["run_id"]: exc for t in tasks}
+        pushed = {t["run_id"] for t in merged}
+        return {t["run_id"]: results[t["run_id"]] if t["run_id"] in pushed else exc for t in tasks}
     finally:
         loop_git.close_merge(repo, merge, work)
     return results
+
+
+def _register_gate_failure(coordinator: "Coordinator", scenario: Any, merged: list[dict[str, Any]],
+                           merge: "loop_git.OpenMerge", problem: str) -> str:
+    """Register a failed stage gate as a HIGH record of the integration branch (its fix rounds
+    carry its open records); the note for the lanes' evidence."""
+    head = merge.opened_at   # the last pushed tip: every lane of the stage
+    report = loop_adapters._render("stage_gate_finding", target=merge.target, sha=head[:12], problem=problem,
+                                   lanes=", ".join(t["branch"] for t in merged))
+    report = report.strip() + f"\n\nREVIEW_SEVERITIES: CRITICAL=0 HIGH=1 MEDIUM=0 LOW=0\nREVIEW_SHA: {head}\n"
+    try:
+        records = issue_hub.register(coordinator, merged[-1]["project"], scenario.integration_branch, report,
+                                     plan_id=None, head_sha=head)
+    except issue_hub.HubError as exc:
+        return f"the merge stage's gate failed and the tracker could not record it: {exc}"
+    return f"the merge stage's gate failed; recorded as {', '.join(records.values()) or 'no record'}"
 
 
 def _stage_gate(coordinator: "Coordinator", merged: list[dict[str, Any]], merge: "loop_git.OpenMerge") -> str:
@@ -567,7 +591,7 @@ def _stage_gate(coordinator: "Coordinator", merged: list[dict[str, Any]], merge:
         folder = config.paths.local_work_dir / "merge-decisions" / uuid.uuid4().hex
         folder.mkdir(parents=True, mode=0o700)
         prompt = loop_adapters._render(
-            "chief_merge_stage_gate", lanes=lanes, target=merge.target, start_sha=merge.opened_at,
+            "chief_merge_stage_gate", lanes=lanes, target=merge.target, start_sha=merge.stage_start,
             progress_file=str(folder / "steps.txt"), project_rules=loop_adapters.project_rules(config, task["project"]),
             governing=loop_adapters.governing(config),
             governing_files=", ".join(config.worker.governing_files) or "the repository's governing files")

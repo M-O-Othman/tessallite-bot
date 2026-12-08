@@ -595,6 +595,12 @@ answer, and push when the project rules allow.
 # could not be applied).
 # The report of a failed software test run (loop_adapters.collect_tests), in the report's
 # finding format.  Placeholders: {number} {location} {sha} {log}
+# A merge stage's gate that failed after its lanes were pushed to the batch branch (owner, 8 Dec
+# 2026): one HIGH record of the integration branch, which its next fix round carries.
+stage_gate_finding = """
+- [HIGH] F1: {target} - The merge stage's gate failed on the combined lanes at {sha}. The lanes ({lanes}) are merged and pushed; the combination needs a fix so the gate passes.
+  Gate result: {problem}
+"""
 lane_tests_finding = """
 - [HIGH] F{number}: {location} - The focused tests the fixer named fail on {sha}. Software ran them after the push through the project's CI runner, before the review; fix the code (or the test, when the test is wrong) so they pass.
   Test run:
@@ -1288,11 +1294,12 @@ List every conflicted file in "files".
 """
 
 # A merge stage (owner, 6 Dec 2026): every lane waiting at the merge step merges into the batch
-# branch in one worktree, one after another, then one gate and one push.  chief_merge_stage_lane
+# branch in one worktree, one after another, each pushed when merged (owner, 8 Dec 2026), then one
+# gate on the combined result.  chief_merge_stage_lane
 # is added to each lane's chief_merge prompt.  Placeholder: {lanes}
 chief_merge_stage_lane = """
 This merge is one lane of a merge stage: the lanes {lanes} merge together, one after another, in
-this worktree, and the result is pushed once.  Do not run the project's full gate for this lane:
+this worktree, each pushed to the batch branch once merged.  Do not run the project's full gate for this lane:
 software asks you to run it once on the stage's combined result after the last lane.  Run only
 the focused tests of the files you changed here.
 """

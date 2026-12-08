@@ -24,8 +24,11 @@ then merge the resulting branch into integration work"
      of the worktree and waits for the owner; a lane whose branch moved restarts alone; the others
      continue.
 3. After the last lane, one Chief call runs the project's full gate on the combined result (when the
-   stage's changes call for it) and repairs what it finds; then one push to the batch branch, with
-   a lease on the tip the stage started from.
+   stage's changes call for it) and repairs what it finds.  Since 8 Dec 2026 (owner) each lane is
+   pushed to the batch branch as soon as it is merged, leased on the tip last pushed: the stage's
+   progress is visible, and a provider limit no longer discards merged lanes.  A failed stage gate
+   keeps the lanes and registers one HIGH record on the integration branch, which its next fix
+   round carries.
 4. Every merged lane's run is finished as merged (records close under the 6 Dec closing rule; the
    batch records the lane). The batch lands in the integration branch as today, with one
    integration review for the whole batch. The next stage merges the next candidates onto the batch.
