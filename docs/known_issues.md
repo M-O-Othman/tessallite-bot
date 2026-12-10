@@ -2183,3 +2183,21 @@ skips that work and moves on; the session that pushed it fixes it. Fix: routine 
 `review_outside_pushes` (default true); with false, as on the VM 1 tessallite loop, a push from
 outside the loop makes the loop trust the new tip and merges go on; the loop still reviews its own
 merges. Guard: `test_loop.py::test_a_push_outside_the_loop_is_trusted_when_the_routine_does_not_review_them`.
+
+## FIXED (2026-12-10): cleo kept a copy of every test-run job's work tree and every merge scratch folder
+
+Found on 10 Dec 2026 (Bug-17630): cleo's `/work` was filling up. 270 work trees (110 GB) sat in
+`/shared/work/Elkabeer/worktrees` on cleo, with 262 scratch folders beside them and 130
+`merge-scratch-*` folders (30 GB) in `/shared/work/Elkabeer` and `/shared`. VM 1 had none of
+them: every job's result showed its work tree removed. Cause: test-slot copies a job's folders to
+cleo and later removes cleo's copies of folders gone from VM 1, but only in the folders it
+listed: a Bot's job space (`worktrees/bots/<bot>`) and the merges folder. The test-run slots
+tests-1 and tests-2 (6 Dec 2026) keep their jobs in the machine's own space (`worktrees`), and a
+merge's scratch folder sits beside the merges folder (before 5 Dec at the top of `/shared`);
+neither was compared, so their copies stayed. The job sweep on VM 1
+(`job_sweep.sweep_kept_worktrees`) was not at fault. Fix: `prune_cleo` also compares
+`worktrees` and `worktrees/scratch`, and compares only the `merge-scratch-*` entries of `/shared`
+and `/shared/work/<bot>`, with anchored patterns (an unanchored exclude protects the files inside
+a scratch folder and rsync then refuses to delete it). Guard:
+`test_test_queue.py::test_cleo_loses_its_copies_of_finished_job_and_merge_folders` (real rsync
+against a stand-in cleo disk; fails on the previous script with all four folders left).

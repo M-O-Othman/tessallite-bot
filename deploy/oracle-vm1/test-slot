@@ -96,6 +96,8 @@ to_cleo() {   # to_cleo DIR: mirror DIR to the same path on cleo
 # merges) were never removed: by 22 Nov 2026 they filled cleo's disk and every run fell back to the
 # Deploy machine. rsync -d --delete with --existing --ignore-existing transfers nothing; it only
 # removes the entries cleo has and this side no longer has. At most once every 10 minutes.
+# The test-run slots' job folders and the merges' scratch folders were left out until 10 Dec 2026:
+# 270 work trees and 130 merge scratch folders, 140 GB, filled cleo's disk again (Bug-17630).
 prune_cleo() {
   local stamp="$QDIR/cleo/pruned" parent
   mkdir -p "$QDIR/cleo"
@@ -104,11 +106,25 @@ prune_cleo() {
   (
     exec 5>"$QDIR/cleo/prune.lock"
     flock 5   # alone: never while a copy is in progress
-    # merges: the Chief of Staff's merge worktrees (paths.merge_work_dir, one folder per merge)
-    for parent in "$SHARED/work" "$SHARED"/work/*/worktrees/bots/* "$SHARED"/work/*/worktrees/bots/*/scratch \
+    # job spaces, each with its scratch folder: a machine's own (worktrees, used by the test-run
+    # slots tests-1 and tests-2 since 6 Dec 2026) and a Bot's (worktrees/bots/<id>); merges: the
+    # Chief of Staff's merge worktrees (paths.merge_work_dir, one folder per merge)
+    for parent in "$SHARED/work" "$SHARED"/work/*/worktrees "$SHARED"/work/*/worktrees/scratch \
+                  "$SHARED"/work/*/worktrees/bots/* "$SHARED"/work/*/worktrees/bots/*/scratch \
                   "$SHARED"/work/*/merges; do
       [ -d "$parent" ] || continue
       timeout 120 rsync -d --delete --existing --ignore-existing --blocking-io -e "$RSH" \
+        "$parent/" "$CLEO_SYNC:$parent/" >/dev/null 2>&1 || true
+    done
+    # a merge's scratch folder sits beside its merges folder (loop_git.merge_scratch_root; before
+    # 5 Dec 2026 at the top of the shared root): there only merge-scratch-* entries are compared,
+    # so nothing else cleo keeps in those folders is touched. The patterns are anchored ("/"): an
+    # unanchored exclude also matches the files inside a scratch folder, and rsync then refuses to
+    # delete the folder ("cannot delete non-empty directory")
+    for parent in "$SHARED" "$SHARED"/work/*; do
+      [ -d "$parent" ] || continue
+      timeout 120 rsync -d --delete --existing --ignore-existing --blocking-io \
+        --include='/merge-scratch-*' --exclude='/*' -e "$RSH" \
         "$parent/" "$CLEO_SYNC:$parent/" >/dev/null 2>&1 || true
     done
   )

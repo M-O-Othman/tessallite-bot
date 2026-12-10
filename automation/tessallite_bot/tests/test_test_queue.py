@@ -156,6 +156,51 @@ class TestQueue(unittest.TestCase):
                                  env=env, cwd=work, stdout=subprocess.PIPE, text=True) for _ in range(3)]
         self.assertEqual([r.communicate(timeout=30)[0].strip() for r in runs], ["cleo"] * 3)
 
+    @unittest.skipUnless(shutil.which("rsync"), "needs rsync")
+    def test_cleo_loses_its_copies_of_finished_job_and_merge_folders(self):
+        """A test-run slot's work tree and scratch folder and a merge's scratch folder, gone here, go
+        from cleo too; the running job's folders and what cleo keeps of its own stay (Bug-17630)."""
+        cleo = self.dir / "cleo-disk"   # cleo's disk: each folder at its own path below this one
+        fake = self.dir / "bin"
+        fake.mkdir()
+        # "docker exec [-i] tessbot-sync COMMAND..." runs COMMAND here with its last argument (the
+        # folder rsync or mkdir works on) moved onto cleo's disk; the real rsync does the work
+        (fake / "docker").write_text(
+            '#!/bin/bash\n[ "$1" = exec ] || exit 0\nshift; [ "$1" = -i ] && shift; shift\n'
+            f'[ $# -gt 1 ] && set -- "${{@:1:$#-1}}" "{cleo}${{@: -1}}"\nexec "$@"\n')
+        (fake / "docker").chmod(0o755)
+        sock = socket.socket(socket.AF_UNIX)
+        sock.bind(str(self.dir / "cleo.sock"))
+        self.addCleanup(sock.close)
+        bot = self.dir / "work" / "Elkabeer"
+        live = bot / "worktrees" / "P-2_J1"   # the test-run slot's job now running
+        for folder in (live, bot / "worktrees" / "scratch" / "P-2_J1", bot / "merges",
+                       bot / "merge-scratch-running"):
+            folder.mkdir(parents=True)
+        (live / "code.py").write_text("now\n")
+
+        def on_cleo(path: Path) -> Path:
+            return Path(f"{cleo}{path}")
+
+        gone = [bot / "worktrees" / "P-1_J1", bot / "worktrees" / "scratch" / "P-1_J1",
+                bot / "merge-scratch-finished", self.dir / "merge-scratch-before-5-dec"]
+        kept = [live, bot / "worktrees" / "scratch" / "P-2_J1", bot / "merge-scratch-running",
+                bot / "ci-cache", self.dir / "identity-rig"]   # the last two exist only on cleo
+        for folder in gone + kept:
+            on_cleo(folder).mkdir(parents=True)
+            (on_cleo(folder) / "file").write_text("copy\n")
+        env = {**self.env, "TESSALLITE_CLEO_DOCKER": str(self.dir / "cleo.sock"),
+               "PATH": f"{fake}:{os.environ['PATH']}"}
+        ran = subprocess.run(["bash", str(SCRIPT), "narrow", "--", "true"], env=env, cwd=live,
+                             timeout=60, capture_output=True, text=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertIn("running on cleo", ran.stderr)
+        self.assertEqual([f.name for f in gone if on_cleo(f).exists()], [])
+        self.assertEqual([f.name for f in kept if not on_cleo(f).exists()], [])
+        # the running job's work tree is mirrored as before
+        self.assertEqual((on_cleo(live) / "code.py").read_text(), "now\n")
+        self.assertFalse((on_cleo(live) / "file").exists())
+
     def test_no_queue_is_shown_where_none_is_configured(self):
         os.environ.pop("TESSALLITE_TEST_QUEUE_DIR", None)
         self.assertIsNone(test_queue.status())

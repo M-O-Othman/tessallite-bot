@@ -87,9 +87,11 @@ uses about 1.1 GB of Deploy's 6 GB; the two CPUs are the limit.
 work tree, git folder and scratch folder there, runs the command with `DOCKER_HOST` on cleo and
 copies newer files back. When cleo is off it uses Deploy as above. `TEST_SLOT_TARGET=deploy`
 keeps an arm64 check on Deploy. Setup, containment and repairs: `deploy/cleo/README.md`.
-Before copying, test-slot removes cleo's copies of folders that no longer exist on VM 1 (finished
-jobs' work trees and scratch folders, finished merges), at most every 10 minutes and never during
-a copy. Without this cleanup, cleo's disk filled up and every run fell back to Deploy.
+Before copying, test-slot removes cleo's copies of folders that no longer exist on VM 1, at most
+every 10 minutes and never during a copy: finished jobs' work trees and scratch folders (a Bot's,
+under `worktrees/bots/<bot>`, and a test-run slot's, under `worktrees`), finished merges' work
+trees and their `merge-scratch-*` folders. Without this cleanup, cleo's disk filled up and every
+run fell back to Deploy.
 
 **The command owns no slot.** The command does not inherit test-slot's lock and record files, so
 a slot is free as soon as test-slot ends. Stopping test-slot (TERM, INT or HUP) stops the
