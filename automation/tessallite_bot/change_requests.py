@@ -17,7 +17,9 @@ owner, 21 Nov 2026, Q12): merges go one at a time, and the fixers do not wait fo
 Stages (owner, 27 Nov 2026: a full review "at the end of the current loop", then phase 3 after
 it): an item marked ``after_queue`` and the items listed after it wait until every item queued
 before it has merged.  An item of kind ``review`` reviews the routine's integration branch as a
-whole instead of making a change (``queue_review``).
+whole instead of making a change (``queue_review``).  A lane that failed, could not start or
+waits for the owner, and the items queued behind it on its track, hold back only that track,
+not the next stage (owner, 10 Dec 2026).
 """
 from __future__ import annotations
 
@@ -92,9 +94,16 @@ def start(coordinator: "Coordinator", project: str, change: str, *, branch: str 
     source = (scenario.integration_branch if scenario and scenario.integration_branch
               else coordinator.config.repository(project).base_branch)
     name = (branch or "").strip() or _branch_name(change)
-    bot, text = _instructions(coordinator, project, "change_request", name, source, change)
     if task_id:
-        _drop_unworked_branch(coordinator, project, name, task_id)
+        tip = _drop_unworked_branch(coordinator, project, name, task_id)
+        if tip:
+            # its branch holds an earlier attempt's commits: the change goes on with them, on that
+            # branch (owner, 10 Dec 2026: a failed lane queued again "continues on its own
+            # branch"; lane/X55 stayed blocked from 7 Dec on "branch already exists")
+            change = f"{change}\n\nThe owner adds:\n{loop_adapters._render('change_requeued')}"
+            return _launch(coordinator, project, scenario, name, name, tip, change, task_id,
+                           prompt="change_continue", saved=_newest_saved(coordinator, name, tip))
+    bot, text = _instructions(coordinator, project, "change_request", name, source, change)
     created = loop_git.copy_branch(coordinator.config, project, source, name,
                                    first_file=_scope_file(coordinator, project, name, source, bot, scenario,
                                                           change, text))
@@ -102,20 +111,22 @@ def start(coordinator: "Coordinator", project: str, change: str, *, branch: str 
                    prompt="change_request", prepared=(bot, text))
 
 
-def _drop_unworked_branch(coordinator: "Coordinator", project: str, branch: str, task_id: str) -> None:
+def _drop_unworked_branch(coordinator: "Coordinator", project: str, branch: str, task_id: str) -> str | None:
     """A queued change starting again after an attempt that pushed nothing: its branch still
     holds only the scope commit, cut from an older integration branch, and is made again from
     the current one (24 Nov 2026: 33 lanes stopped on a provider limit before any work).  A
-    branch that moved past that commit is left alone, and ``copy_branch`` refuses it."""
+    branch that moved past that commit is left alone.  Returns the branch's remote tip when it
+    stays, None when there is no branch (any more)."""
     with coordinator._lock:
         task = task_ledger.get(coordinator.db, task_id)
     start_sha = ((task or {}).get("context", {}).get("commits") or {}).get("start_sha")
-    if not start_sha:
-        return
     repo = loop_git.local_checkout(coordinator.config, project)
     loop_git.fetch(repo)
-    if loop_git.remote_sha(repo, branch) == start_sha:
+    tip = loop_git.remote_sha(repo, branch)
+    if tip and tip == start_sha:
         loop_git.delete_branch(repo, branch, start_sha)
+        return None
+    return tip
 
 
 def _scope_file(coordinator: "Coordinator", project: str, branch: str, source: str, bot: str, scenario: Any,
@@ -329,6 +340,7 @@ def _on_remote(coordinator: "Coordinator", project: str, branch: str, sha: str) 
 
 QUEUE = f"{SOURCE}:queue"
 HOLDING_RUN = {"QUEUED", "RUNNING", "PAUSED", "BLOCKED", "FAILED", "STOPPED"}   # not merged yet
+STOPPED_RUN = HOLDING_RUN - {"QUEUED", "RUNNING"}   # waits for the owner, or failed or stopped
 
 
 def _change_tasks(coordinator: "Coordinator", project: str | None = None) -> list[dict[str, Any]]:
@@ -464,8 +476,25 @@ def _stage(task: dict[str, Any]) -> int:
 
 
 def _gate(coordinator: "Coordinator", lanes: list[dict[str, Any]], scenario: str) -> int:
-    """The stage that may start: the lowest one that still has unfinished items."""
-    return min((_stage(t) for t in lanes if not _finished(coordinator, t, scenario)), default=0)
+    """The stage that may start: the lowest one that still has unfinished work under way or
+    waiting its turn.  A stopped lane (``_stopped``) and the items queued behind it on its track
+    hold back only that track (owner, 10 Dec 2026: "Open stage, retry 8 later"; eight failed or
+    blocked lanes of stage 0 held 172 queued lanes for two days while the chat said only their
+    tracks wait)."""
+    unfinished = [t for t in lanes if not _finished(coordinator, t, scenario)]
+    stopped = {t["id"]: t["context"]["queue"]["track"] for t in unfinished if _stopped(coordinator, t, scenario)}
+    return min((_stage(t) for t in unfinished if t["id"] not in stopped
+                and not (t["state"] == "QUEUED" and t["context"]["queue"]["track"] in stopped.values())), default=0)
+
+
+def _stopped(coordinator: "Coordinator", task: dict[str, Any], scenario: str) -> bool:
+    """A lane that failed, could not start, or whose run waits for the owner or stopped: it goes
+    on only when the owner or the Chief of Staff acts."""
+    if task["context"].get("kind") in {queue_review.REVIEW, loop_yield.KIND}:
+        return False
+    if task["state"] in {"FAILED", "BLOCKED"}:
+        return True
+    return task["state"] == "COMPLETED" and _run_state(coordinator, scenario, task["project"], task["branch"]) in STOPPED_RUN
 
 
 def _finished(coordinator: "Coordinator", task: dict[str, Any], scenario: str) -> bool:

@@ -43,8 +43,9 @@ branch, commits, review findings). The loop assigns them; one Bot works one task
 change you ask for ("add a button") is a task on a new branch that then enters its routine
 (`change_requests.py`). A list of changes can be queued at once: the loop starts them in turn,
 one per track and within the routine's fixer limit. Part of a list can wait in a later stage until
-everything queued before it has merged, and a queue item can be a full review of the integration
-branch (`queue_review.py`).
+everything queued before it has merged (a failed change, or one waiting for the owner, holds back
+only its own track), and a queue item can be a full review of the integration branch
+(`queue_review.py`).
 
 ## Quick start
 

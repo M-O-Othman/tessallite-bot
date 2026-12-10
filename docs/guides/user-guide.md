@@ -341,9 +341,13 @@ starts them by itself (`change_requests.queue` and `advance`):
 review of integration-work after the current queue, then the phase 3 lanes"). The Chief of Staff
 marks the first item that waits with `after_queue`; the card shows it as "after everything
 queued before it". That item, and the items listed after it, start only when every change queued
-before it has merged (a failed or stopped change keeps them waiting until you deal with it).
-A second marked item further down the list opens the next stage. A change queued again without
-the mark keeps its stage; a new change without it joins the last stage.
+before it has merged. A change that failed, could not start or waits for your answer does not
+hold the next stage back: it and the changes queued behind it on its track wait until you or the
+Chief of Staff deal with it, and the next stage starts without them. A second marked item further
+down the list opens the next stage. A change queued again without the mark keeps its stage; a new
+change without it joins the last stage. A change queued again whose branch already holds an
+earlier attempt's commits goes on from that branch; a branch that holds only its scope commit is
+made again from the integration branch.
 
 A queue item of kind `review` is a full review of the routine's integration branch (`queue_review.py`).
 It makes no branch and takes no fixer. When its turn comes and the integration branch has no

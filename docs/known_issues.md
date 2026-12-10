@@ -2201,3 +2201,19 @@ and `/shared/work/<bot>`, with anchored patterns (an unanchored exclude protects
 a scratch folder and rsync then refuses to delete it). Guard:
 `test_test_queue.py::test_cleo_loses_its_copies_of_finished_job_and_merge_folders` (real rsync
 against a stand-in cleo disk; fails on the previous script with all four folders left).
+
+## FIXED (2026-12-10): eight failed lanes held 172 queued lanes for two days
+
+From 9 Dec midday the fixers ran 0-3 jobs an hour instead of 40-60. The M lanes (172, queued on
+27 Nov) wait in stage 2, and `change_requests._gate` opened a stage only when every item of the
+stages before it had finished. Seven stage-0 lanes had failed ("the change was not pushed": L94,
+L97, X14, X15, X38, X48, D01), X55 was blocked on "branch already exists", and L100 waited for the
+owner, so stage 2 never opened, while the chat said only each failed lane's track waits. X55's
+block had its own cause: its fixer pushed a commit, then stopped on a provider session limit; the
+lane went back to the queue, and `start` made only untouched branches again and refused one that
+held work. Owner, 10 Dec 2026 ("Open stage, retry 8 later"): a failed, blocked or owner-paused
+lane, and the items queued behind it on its track, hold back only that track; a queued lane whose
+branch already holds commits goes on from that branch (`change_continue` with `change_requeued`).
+The eight lanes were queued again at the end of the last stage. Guard:
+`test_work_order.py::test_a_failed_lane_holds_back_its_track_not_the_next_stage_and_goes_on_from_its_own_branch`
+(fails on the previous code: the next stage does not start).

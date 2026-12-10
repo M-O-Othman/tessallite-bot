@@ -375,6 +375,80 @@ class TestChangeRequest(LoopCase):
             self.assertEqual(task_of("lane/a1")["state"], "RUNNING")
         self.assertEqual([j["branch"] for j in sent], ["lane/a1", "lane/a1", "lane/a1"])
 
+    def test_a_failed_lane_holds_back_its_track_not_the_next_stage_and_goes_on_from_its_own_branch(self):
+        """Owner, 10 Dec 2026 ("Open stage, retry 8 later"): eight failed or blocked lanes of the
+        first stage held 172 queued lanes for two days; and lane/X55, queued again after a provider
+        limit, stayed blocked on "branch already exists" because its branch held its first commit."""
+        repo, _ = git_origin(self.tmp)
+        _git("checkout", "-B", "loop-integration", "main", cwd=repo)
+        _git("push", "origin", "loop-integration", cwd=repo)
+        real = self.coordinator.config.repository("default")
+        repository = SimpleNamespace(name=real.name, protected_branches=("main",), base_branch="main", instructions="", owner_documents=())
+        db, config, sent, results = self.coordinator.db, self.coordinator.config, [], {}
+
+        def start_plan(coordinator, project, text, job):
+            sent.append(job)
+            return f"P-{len(sent)}"
+
+        def plan_of(plan_id):
+            job = sent[int(plan_id.split("-")[1]) - 1]
+            return SimpleNamespace(id=plan_id, state="FAILED", jobs=[SimpleNamespace(
+                id=f"{plan_id}:J1", short_id="J1", machine=config.operators[job["operator"]].machine,
+                agent=job["agent"], plan_id=plan_id)])
+
+        def task_of(branch):
+            return [t for t in change_requests._change_tasks(self.coordinator, "default") if t["branch"] == branch][-1]
+
+        def tip(branch):
+            _git("fetch", "origin", cwd=repo)
+            return loop_git.remote_sha(str(repo), branch)
+
+        with mock.patch.object(type(config), "repository", lambda _self, name: repository), \
+                mock.patch.object(loop_git, "local_checkout", lambda config, project: str(repo)), \
+                mock.patch.object(loop_adapters, "_start_plan", start_plan), \
+                mock.patch.object(self.coordinator, "plan", plan_of), \
+                mock.patch.object(self.coordinator, "job_result", lambda job: results[job.plan_id]):
+            change_requests.queue(self.coordinator, "default", [
+                {"branch": "lane/a1", "change": "Lane one", "track": "A"},
+                {"branch": "lane/a2", "change": "Lane two", "track": "A"},
+                {"branch": "lane/b1", "change": "Lane three", "track": "B"},
+                {"branch": "lane/m1", "change": "Next stage", "track": "M", "after_queue": True}], routine="loop")
+            self.assertEqual(change_requests.advance(self.coordinator), 2)   # lane/a1 and lane/b1
+
+            # lane/b1 is pushed and its run waits for the owner's answer; lane/a1's attempt fails
+            task_ledger.change(db, task_of("lane/b1")["id"], state="COMPLETED", outcome="pushed",
+                               completion="Pushed", evidence={"plan": "P-2"})
+            paused = scenario_runs.enqueue(self.coordinator, "loop", "default", "lane/b1", sha="b" * 40)
+            db.execute("UPDATE scenario_runs SET state = 'PAUSED' WHERE id = ?", (paused["id"],))
+            db.commit()
+            results["P-1"] = {"error": "agent exited with code 1",
+                              "commands": [{"argv": ["<agent>"], "output": "tests failed"}]}
+            self.assertEqual(change_requests.follow(self.coordinator), 1)
+            self.assertEqual(task_of("lane/a1")["state"], "FAILED")
+
+            # the next stage starts: lane/a1 failed, lane/a2 waits behind it on track A and
+            # lane/b1 waits for the owner; none of them is work under way
+            self.assertEqual(change_requests.advance(self.coordinator), 1)
+            self.assertEqual([task_of(b)["state"] for b in ("lane/a2", "lane/m1")], ["QUEUED", "RUNNING"])
+
+            # the failed attempt left a commit on lane/a1: queued again, the lane goes on from its
+            # own branch instead of stopping on "branch already exists"
+            _git("checkout", "-B", "attempt", "origin/lane/a1", cwd=repo)
+            (repo / "attempt.txt").write_text("first attempt\n")
+            _git("add", ".", cwd=repo)
+            _git("commit", "-m", "first attempt", cwd=repo)
+            _git("push", "origin", "HEAD:lane/a1", cwd=repo)
+            _git("checkout", "loop-integration", cwd=repo)
+            worked = tip("lane/a1")
+            change_requests.queue(self.coordinator, "default", [
+                {"branch": "lane/a1", "change": "Lane one", "track": "A"}], routine="loop")
+            self.assertEqual(change_requests.advance(self.coordinator), 1)
+            self.assertEqual(task_of("lane/a1")["state"], "RUNNING")
+            self.assertEqual(tip("lane/a1"), worked)   # its branch kept, not made again
+        self.assertEqual([j["branch"] for j in sent], ["lane/a1", "lane/b1", "lane/m1", "lane/a1"])
+        self.assertIn("going on with the change on branch lane/a1", sent[-1]["instructions"])
+        self.assertIn("queued again after an earlier attempt", sent[-1]["instructions"])
+
     def test_a_looping_lane_goes_to_the_end_of_its_queue_group_marked_and_comes_back_on_its_turn(self):
         """Owner, 3 Dec 2026: X08, X19, X01 and X02 went round fix and review for ten hours and
         held every place under the cap, so the lanes queued first never started; looping lanes go

@@ -1086,6 +1086,12 @@ Project rules:
 
 {governing}
 """
+# A queued lane whose branch already holds an earlier attempt's commits goes on with them
+# (change_requests.start; owner, 10 Dec 2026: a failed lane queued again "continues on its own branch").
+change_requeued = """
+This lane was queued again after an earlier attempt that did not finish. Start from what this
+branch already holds: keep what is correct, finish the change, and push.
+"""
 change_resume_applied = """
 The earlier attempt (plan {plan}) kept its work unpushed.  Its changes are applied, uncommitted,
 in your worktree: {files}.  Review them first: keep what is correct and finish from there.
