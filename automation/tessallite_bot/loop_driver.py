@@ -367,6 +367,12 @@ class LoopDriver:
             return False
         if trust["trusted"] and trust["sha"] == tip:
             return True
+        if trust["trusted"] and scenario.policy and not scenario.policy.review_outside_pushes:
+            # it moved outside the loop, and whoever pushed it reviews their own work (owner,
+            # 10 Dec 2026): the new tip is trusted and merges go on; the loop reviews its own merges
+            scenario_runs.set_trust(self.coordinator, scenario.name, project, target, trusted=True,
+                                    sha=tip, reason="changed outside the loop; reviewed by whoever pushed it")
+            return True
         if trust["trusted"]:
             # it moved outside the loop since it was trusted: review what arrived first
             scenario_runs.set_trust(self.coordinator, scenario.name, project, target, trusted=False,

@@ -2171,3 +2171,15 @@ covers the batch. `merge_batch.py` (the open-review batch) is removed. Guard:
 `tests/test_loop_questions.py::TestParkedIntegrationQuestion::test_merges_go_on_while_the_question_waits_and_the_answer_starts_the_fix`
 failed once in a full suite run and passed in the next full run and in three runs of its file.
 Cause not yet found; likely timing-dependent.
+
+## FIXED (2026-12-10): a push to the integration branch from outside the loop stopped every merge
+
+A session working outside the loop pushed optimizer commits to integration-work. The trust gate
+marked the branch untrusted ("changed outside the loop since it was trusted") and queued a review
+of those commits (run 228). The review raised HIGH findings and the Chief asked the owner (cards
+240 and 241) about work the pushing session was already handling with the owner; while the run
+waited, the batch landing (run 227) and every later merge stopped. Owner, 10 Dec 2026: the loop
+skips that work and moves on; the session that pushed it fixes it. Fix: routine policy
+`review_outside_pushes` (default true); with false, as on the VM 1 tessallite loop, a push from
+outside the loop makes the loop trust the new tip and merges go on; the loop still reviews its own
+merges. Guard: `test_loop.py::test_a_push_outside_the_loop_is_trusted_when_the_routine_does_not_review_them`.

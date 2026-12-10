@@ -56,6 +56,9 @@ class ScenarioPolicy:
     merge_requires_trusted_integration: bool = True
     # every ready branch merges while the integration review waits; one review covers the batch
     merge_in_batches: bool = False
+    # false: a push to the integration branch from outside the loop is reviewed by whoever pushed
+    # it; the loop trusts the new tip and merges go on (owner, 10 Dec 2026)
+    review_outside_pushes: bool = True
 
 
 def parse_scenarios(raw: dict[str, Any]) -> dict[str, ScenarioDefinition]:
@@ -178,9 +181,12 @@ def _parse_policy(where: str, raw: Any, steps: dict[str, ScenarioStep]) -> Scena
     batches = raw.get("merge_in_batches", False)
     if not isinstance(batches, bool):
         raise ConfigError(f"[{ref}].merge_in_batches must be true or false")
+    outside = raw.get("review_outside_pushes", True)
+    if not isinstance(outside, bool):
+        raise ConfigError(f"[{ref}].review_outside_pushes must be true or false")
     known = {"blocking_severities", "minor_severities", "fallback_outcome",
              "integration_start_event", "merge_requires_trusted_integration", "merge_in_batches",
-             *_OUTCOME_LISTS}
+             "review_outside_pushes", *_OUTCOME_LISTS}
     extra = sorted(set(raw) - known)
     if extra:
         raise ConfigError(f"[{ref}] has unknown key(s): {', '.join(extra)}")
@@ -191,6 +197,7 @@ def _parse_policy(where: str, raw: Any, steps: dict[str, ScenarioStep]) -> Scena
         integration_start_event=start,
         merge_requires_trusted_integration=gate,
         merge_in_batches=batches,
+        review_outside_pushes=outside,
         **{key: names(key, outcomes=True) for key in _OUTCOME_LISTS},
     )
     guarded = policy.approving_outcomes + policy.clean_outcomes + policy.waiver_outcomes
@@ -209,6 +216,7 @@ def policy_dict(policy: ScenarioPolicy | None) -> dict[str, Any] | None:
         "integration_start_event": policy.integration_start_event,
         "merge_requires_trusted_integration": policy.merge_requires_trusted_integration,
         "merge_in_batches": policy.merge_in_batches,
+        "review_outside_pushes": policy.review_outside_pushes,
         **{key: list(getattr(policy, key)) for key in _OUTCOME_LISTS},
     }
 

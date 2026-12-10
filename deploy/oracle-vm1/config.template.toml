@@ -751,6 +751,9 @@ integration_start_event = "integration_review"
 # converged branches merge into the batch branch, which lands at once; one integration review covers it
 merge_in_batches = true
 merge_requires_trusted_integration = true
+# owner, 10 Dec 2026: work pushed to integration-work from outside the loop is reviewed by the
+# session that pushed it; the loop trusts the new tip and goes on
+review_outside_pushes = false
 
 [scenarios.tessallite_loop.steps.branch_queued]
 task = "GPT deep review of the exact pushed commit. Review changed producers and consumers for wrong answers, lost filters, tenant and security boundaries, numerical correctness, compatibility, migrations and tests; read the repository's governing instructions; give every finding a stable id, severity, file:line evidence, impact, root cause, suggested fix and verification. Do not suggest test requirements that are theatrical or ceremonial (asserting constants, wording, markup, that a function exists, or what a mock was told to return), that repeat an existing test, or that test a behaviour that cannot regress once the code is applied."

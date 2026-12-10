@@ -816,6 +816,22 @@ class TestRecovery(LoopCase):
         self.assertEqual((run["subject"], run["event"], run["context"]["review_base"]),
                          ("loop-integration", "integration_review", "c" * 40))
 
+    def test_a_push_outside_the_loop_is_trusted_when_the_routine_does_not_review_them(self):
+        # owner, 10 Dec 2026: whoever pushes outside the loop reviews their own work; merges go on
+        config = self.coordinator.config
+        loop = config.scenarios["loop"]
+        policy = dataclasses.replace(loop.policy, review_outside_pushes=False)
+        self.coordinator.config = dataclasses.replace(
+            config, scenarios={**config.scenarios, "loop": dataclasses.replace(loop, policy=policy)})
+        candidate = {"scenario": "loop", "project": "default"}
+        scenario_runs.set_trust(self.coordinator, "loop", "default", "loop-integration",
+                                trusted=True, sha="c" * 40, reason="owner")
+        with mock.patch.object(loop_driver.LoopDriver, "_integration_tip", lambda d, p, b: "d" * 40):
+            self.assertTrue(self.driver._merge_allowed(candidate))
+        trust = scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")
+        self.assertEqual((trust["trusted"], trust["sha"]), (True, "d" * 40))
+        self.assertEqual(scenario_runs.list_runs(self.coordinator, "default"), [])
+
     def test_a_deleted_integration_branch_stops_merges_instead_of_being_recreated(self):
         # ported from bot-integration: a recorded integration branch that vanished is never
         # recreated from the base branch; the owner is told once
