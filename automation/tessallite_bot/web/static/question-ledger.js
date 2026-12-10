@@ -30,6 +30,7 @@ function task(branch) {
 function status(row) {
   if (row.state === 'open') return ['open', 'Waiting for an answer'];
   if (row.state === 'replaced') return ['replaced', 'Replaced by a newer question'];
+  if (row.state === 'withdrawn') return ['replaced', 'Withdrawn: what it asked about changed'];
   return ['answered', `Answered by ${row.answered_by || 'unknown'}, ${when(row.answered_utc)}`];
 }
 
@@ -100,7 +101,7 @@ export function openQuestionLedger() {
   const FILTERS = [['all', 'All', () => true], ['open', 'Waiting', (r) => r.state === 'open'],
     ['owner', 'Answered by you', (r) => r.state === 'answered' && r.answered_by === 'You'],
     ['others', 'Answered by the Chief of Staff', (r) => r.state === 'answered' && r.answered_by !== 'You'],
-    ['replaced', 'Replaced', (r) => r.state === 'replaced']];
+    ['replaced', 'Replaced or withdrawn', (r) => r.state === 'replaced' || r.state === 'withdrawn']];
 
   function paint() {
     if (!rows) return;

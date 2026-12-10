@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import shutil
 import threading
@@ -14,7 +15,7 @@ from unittest import mock
 from starlette.testclient import TestClient
 
 from tessallite_bot import (conversation, events, harness_limits, loop_questions, narrator, qa_ledger, routines,
-                           scenario_runs, team_names)
+                           scenario_runs, scheduler, team_names)
 from tessallite_bot.config import load_config
 from tessallite_bot.models import ConfigError
 from tessallite_bot.coordinator import Coordinator
@@ -714,6 +715,37 @@ class TestQuestionLedger(ConversationCase):
         prompt = chief_front._prompt(self.coordinator, "default", "hello")
         self.assertIn(f"#{row['id']} (", prompt)
         self.assertIn("WAITING for the owner: Fix hosting now or wait?", prompt)
+
+    def test_a_question_about_machines_is_withdrawn_once_one_is_switched(self):
+        # owner, 10 Dec 2026: a card asked to switch the fixers on after a settings change had
+        # switched them on, and its later answer "keep them off" stood as an owner decision
+        chief_actions.apply(self.coordinator, "default", [
+            {"type": "ask_owner", "question": "Ada's machine is on. Switch it off to save usage?",
+             "machines": ["Ada"], "options": [{"label": "Switch off", "say": "Switch Ada's machine off"},
+                                              {"label": "Keep on", "say": "Keep Ada's machine on"}]},
+            {"type": "ask_owner", "question": "Fix hosting now or wait?",
+             "options": [{"label": "Fix now", "say": "Fix hosting now"},
+                         {"label": "Wait", "say": "Wait for the hosting change"}]}], "")
+        about_machine, other = [e for e in conversation.entries(self.db, "default") if e.get("decision")]
+        self.assertEqual(about_machine["decision"]["machines"], {"localtest": True}, "named through its Bot")
+        scheduler._withdraw_outdated(self.coordinator)
+        self.assertIsNone(conversation.get(self.db, about_machine["id"])["decision"].get("resolved"),
+                          "nothing changed yet")
+
+        machine = self.coordinator.config.machines["localtest"]
+        self.coordinator.config.machines["localtest"] = dataclasses.replace(machine, enabled=False)
+        scheduler._withdraw_outdated(self.coordinator)
+
+        resolved = conversation.get(self.db, about_machine["id"])["decision"]["resolved"]
+        self.assertEqual((resolved["choice"], resolved["withdrawn"]), (None, True))
+        self.assertIn("localtest is off", resolved["note"])
+        self.assertIsNone(conversation.get(self.db, other["id"])["decision"].get("resolved"))
+        rows = {row["question"]: row for row in qa_ledger.rows(self.db)}
+        withdrawn = rows["Ada's machine is on. Switch it off to save usage?"]
+        self.assertEqual((withdrawn["state"], withdrawn["answered_by"]), ("withdrawn", "chief"))
+        self.assertEqual(rows["Fix hosting now or wait?"]["state"], "open")
+        self.assertEqual(qa_ledger.project_decisions(self.db, "default", question_chars=500, answer_chars=500), [],
+                         "a withdrawn question is no owner decision")
 
     def test_the_page_reads_the_ledger_with_names_and_earlier_questions_are_filled_in_once(self):
         conversation.append(self.db, "default", "decision", "[[chief]] asks: keep the scope?", decision={

@@ -174,7 +174,7 @@ actions = """
     preview the owner can start with one click. Do not use it for questions. Put every
     detail you promised the owner (for example "GPT review", the branch, "the whole code")
     in "understood": the team plans from the owner's words and that, and nothing else.
-{"type": "ask_owner", "question": "<the choice, in one or two sentences>", "details": "<exactly what the owner decides on: for a change to a document or a rule, each changed passage quoted as it reads now and as it would read; for a product or design choice, what each option concretely does, with one example>", "work": "<the branch or task it is about; empty only when it is about none>", "earlier": [<numbers of earlier owner answers it builds on>], "options": [{"label": "<button text>", "impact": "<what this choice changes for users, and its cost or risk>", "say": "<what the owner would write to choose it, naming the branch or Bot>"}]}
+{"type": "ask_owner", "question": "<the choice, in one or two sentences>", "details": "<exactly what the owner decides on: for a change to a document or a rule, each changed passage quoted as it reads now and as it would read; for a product or design choice, what each option concretely does, with one example>", "work": "<the branch or task it is about; empty only when it is about none>", "earlier": [<numbers of earlier owner answers it builds on>], "machines": [<the machines or Bots whose being on or off the question is about; empty otherwise>], "options": [{"label": "<button text>", "impact": "<what this choice changes for users, and its cost or risk>", "say": "<what the owner would write to choose it, naming the branch or Bot>"}]}
     When the next step is the owner's choice between two to four routes, ask it this way
     instead of only in text: each option becomes a button, and pressing it sends its "say"
     words to you as the owner's message. Make each "say" a complete instruction you can act
@@ -193,6 +193,9 @@ actions = """
     read the facts first; when a Bot's question is unclear to you, do not pass it on.
     Short and full of facts: at most about 150 words outside quoted passages, no sentence
     without a fact, nothing said twice.
+    When the question depends on machines being on or off (switching fixers on or off, waiting
+    for a machine), name them in "machines": the card is withdrawn as soon as one of them is
+    switched, because the question no longer fits.
 {"type": "request_change", "change": "<the change, in the owner's words and any detail you agreed>", "branch": "<optional new branch name>", "routine": "<optional routine id>"}
     A change to the project's code the owner asks for ("add a button"): it becomes a task. A
     fixer Bot makes it on a new branch from the routine's integration branch (or the base

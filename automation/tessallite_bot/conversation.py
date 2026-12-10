@@ -111,6 +111,29 @@ def _supersede(db: sqlite3.Connection, project: str | None, entry_id: int, decis
             qa_ledger.card_closed(db, row[0], earlier["resolved"]["note"], superseded_by=entry_id)
 
 
+def withdraw_outdated(db: sqlite3.Connection, machines: dict[str, bool]) -> list[int]:
+    """Close the open cards asked while named machines were on or off, once one of them has been
+    switched (owner, 10 Dec 2026: a card asked to switch the fixers back on after a settings change
+    had switched them on, and its later answer "keep them off" stood as a decision).  A machine no
+    longer configured counts as off.  Returns the closed card ids; the caller commits."""
+    closed = []
+    for entry_id, raw in db.execute(f"SELECT id, decision_json FROM conversation_entries WHERE {_OPEN_DECISION}"
+                                    " AND json_extract(decision_json, '$.machines') IS NOT NULL").fetchall():
+        decision = json.loads(raw or "{}")
+        asked = decision.get("machines") or {}
+        changed = sorted(name for name, on in asked.items() if machines.get(name, False) != bool(on))
+        if not changed:
+            continue
+        now = ", ".join(f"{name} is {'on' if machines.get(name, False) else 'off'}" for name in changed)
+        note = f"Withdrawn: the machines changed since this was asked ({now})"[:200]
+        decision["resolved"] = {"choice": None, "utc": _utc(), "note": note, "withdrawn": True}
+        db.execute("UPDATE conversation_entries SET decision_json = ? WHERE id = ?",
+                   (json.dumps(decision, sort_keys=True, default=str), entry_id))
+        qa_ledger.card_withdrawn(db, entry_id, note)
+        closed.append(entry_id)
+    return closed
+
+
 def _row(row: sqlite3.Row) -> dict[str, Any]:
     item = dict(row)
     item["details"] = json.loads(item.pop("details_json") or "{}")

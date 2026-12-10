@@ -20,10 +20,10 @@ from datetime import datetime, timezone
 from typing import Any
 
 __all__ = ["QA_SCHEMA", "CHIEF", "OWNER", "keep_end", "ask", "answer", "answer_run", "note", "card_posted", "work_of", "digest", "project_decisions", "card_resolved",
-           "card_closed", "card_thread", "rows", "backfill"]
+           "card_closed", "card_withdrawn", "card_thread", "rows", "backfill"]
 
 CHIEF, OWNER = "chief", "owner"
-OPEN, ANSWERED, REPLACED = "open", "answered", "replaced"
+OPEN, ANSWERED, REPLACED, WITHDRAWN = "open", "answered", "replaced", "withdrawn"
 
 QA_SCHEMA = """
 CREATE TABLE IF NOT EXISTS qa_ledger (
@@ -179,6 +179,14 @@ def card_resolved(db: sqlite3.Connection, entry_id: int, option: dict[str, Any])
     lid = _by_card(db, entry_id)
     if lid:
         answer(db, lid, OWNER, _option_words(option), choice=str(option.get("label") or ""))
+
+
+def card_withdrawn(db: sqlite3.Connection, entry_id: int, why: str) -> None:
+    """A card closed because what it asked about changed before an answer: the Chief records why,
+    and the row never counts as an owner decision."""
+    lid = _by_card(db, entry_id)
+    if lid:
+        answer(db, lid, CHIEF, why, state=WITHDRAWN)
 
 
 def card_closed(db: sqlite3.Connection, entry_id: int, why: str, superseded_by: int | None = None) -> None:

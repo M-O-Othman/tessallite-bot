@@ -648,11 +648,24 @@ def _question_card(coordinator: "Coordinator", project: str | None, action: dict
     text = "\n\n".join(part for part in (
         question, details, "\n".join(f"- **{label}**: {impact}" for label, _, impact in options if impact)) if part)
     work = str(action.get("work") or "").strip()[:120]   # the ledger names the work (owner, 22 Nov 2026)
+    machines = _machines_asked_about(coordinator.config, action.get("machines"))
     say(coordinator, project, "decision", text,
-        decision={"work": work or None, "earlier": earlier,
+        decision={"work": work or None, "earlier": earlier, **({"machines": machines} if machines else {}),
                   "options": [{"id": f"o{n}", "label": label, "action": {"type": "owner_says", "text": words}}
                               for n, (label, words, _) in enumerate(options, 1)]},
         details={"asked": question})
+
+
+def _machines_asked_about(config: Any, named: Any) -> dict[str, bool]:
+    """The machines a question depends on, named directly or through their Bots, with their state
+    when it was asked; conversation.withdraw_outdated closes the card once one is switched."""
+    if not isinstance(named, list):
+        return {}
+    names = {str(n).strip().lower() for n in named if str(n).strip()}
+    for bot_id, bot in config.operators.items():
+        if bot.machine and names & {bot_id.lower(), bot.display_name.lower()}:
+            names.add(bot.machine.lower())
+    return {name: machine.enabled for name, machine in config.machines.items() if name.lower() in names}
 
 
 def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
