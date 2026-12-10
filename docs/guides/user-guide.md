@@ -592,7 +592,9 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
   merge (owner, 22 Nov 2026). Your documents are the path patterns in the project's
   `owner_documents` setting (Setup, Projects): for the Tessallite project the constitution, the
   rules of engagement, the agent instructions, recorded decisions and questions, and the plans.
-  Only files the branch itself changed count, never the integration branch's own commits. One
+  Only files the branch itself changed count, never the integration branch's own commits, and
+  only when the merge would change their text on the integration branch: a change already there
+  word for word does not ask (owner, 10 Dec 2026). One
   card lists the files; choose one of: undo these changes on the branch and keep the rest (a
   fixer restores the files, then only that change is reviewed), allow them and merge (for that
   commit only: a later commit on the branch is asked about again), or send the branch back with

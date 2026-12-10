@@ -167,6 +167,15 @@ class TestOwnerDocuments(AttendedMerge):
         self.assertNotIn("owner_decision", result)
         self.assertEqual(self.remote("loop-integration"), result["merged_sha"])
 
+    def test_a_branch_whose_owner_document_change_is_already_on_the_integration_branch_merges(self):
+        # 10 Dec 2026: lane/L100 carried the owner's own rules commit, already word for word on
+        # integration-work, and waited for the owner although the merge changed no rule text
+        self.integration_with("b.txt", "task\n")   # what task-one writes
+        self.answers = [self.merged()]
+        result = self.attend(owner_documents=("b.txt",))
+        self.assertNotIn("owner_decision", result)
+        self.assertEqual(self.remote("loop-integration"), result["merged_sha"])
+
 
 class TestConflicts(AttendedMerge):
     def setUp(self):

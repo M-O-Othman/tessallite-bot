@@ -2217,3 +2217,16 @@ branch already holds commits goes on from that branch (`change_continue` with `c
 The eight lanes were queued again at the end of the last stage. Guard:
 `test_work_order.py::test_a_failed_lane_holds_back_its_track_not_the_next_stage_and_goes_on_from_its_own_branch`
 (fails on the previous code: the next stage does not start).
+
+## FIXED (2026-12-10): a lane carrying the owner's own rules commit waited for the owner although the merge changed no rule
+
+The owner's 9 Dec rules commit (optimizer work is logical analysis; background work counts its
+calls) went onto every lane branch and onto integration-work. At its merge, lane/L100 stopped on
+an owner-documents card from 20:25 to 22:40: `chief_merge._resolve` counted every owner document
+the branch changed since it forked (`OpenMerge.changed`), not what the merge changes on the
+target, and integration-work already held the three passages word for word. X38, X55, L94 and
+the other older lanes carry the same commit and would each have stopped the same way. Owner,
+10 Dec 2026: an owner document counts only when the merge changes its text on the target
+(`loop_git.merge_changes`: the merged index differs from the target's tip, or the file is in
+conflict; every file when git cannot tell). Guard:
+`test_chief_merge.py::test_a_branch_whose_owner_document_change_is_already_on_the_integration_branch_merges`.

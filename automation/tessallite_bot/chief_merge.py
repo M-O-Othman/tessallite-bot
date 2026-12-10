@@ -122,6 +122,9 @@ def _resolve(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_git.
     # a batch's lanes passed the owner-documents check when each merged into the batch
     documents = [] if landing else owner_documents(config.repository(task["project"]).owner_documents,
                                                    merge.changed)
+    # only a merge that changes an owner's document on the target asks (owner, 10 Dec 2026: lanes
+    # carrying the owner's own 9 Dec rules commit, already word for word on integration-work, asked)
+    documents = loop_git.merge_changes(merge, documents)
     if documents and task["context"].get("owner_documents_allowed") != sha:
         # the owner's documents change only with the owner's say (owner, 22 Nov 2026: a fixer
         # rewrote a lane's acceptance in the plan and it merged); nothing merges until they choose

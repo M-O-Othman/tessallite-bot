@@ -154,6 +154,18 @@ def document_diff(repo: str, target_sha: str, head_sha: str, paths: list[str]) -
     return out if code == 0 else ""
 
 
+def merge_changes(merge: "OpenMerge", paths: list[str]) -> list[str]:
+    """The ``paths`` an open merge changes on its target: the merged content differs from the
+    target's tip (``start``), or the file is in conflict.  All of them when git cannot tell."""
+    if not paths:
+        return []
+    code, out = _git(str(merge.work), "diff", "--cached", "--name-only", merge.start, "--", *paths)
+    if code != 0:
+        return list(paths)
+    differ = set(_names(out))
+    return [path for path in paths if path in differ or path in merge.conflicted]
+
+
 def review_diff(repo: str, base_branch: str, head_sha: str, limit: int, *, also: str | None = None,
                 since: str | None = None) -> tuple[str, str]:
     """The change a branch brings, measured from ``review_base``: (base_sha, diff)."""
