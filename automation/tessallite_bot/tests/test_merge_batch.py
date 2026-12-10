@@ -97,6 +97,8 @@ class TestMergeBatches(LoopCase):
         merged = [(b, e) for b, e in self.closed if b in lanes]
         self.assertEqual(sorted(b for b, _ in merged), lanes, "each lane's records close once, at landing")
         self.assertTrue(all("loop-integration" in e and BATCH not in e for _, e in merged))
+        # the batch's own fix rounds' records close at landing too (10 Dec 2026: 14 stayed pending)
+        self.assertEqual([b for b, _ in self.closed if b == BATCH], [BATCH])
         self.assertEqual(self.states()["loop-integration"], ("DONE", "integration_assess"))
         self.assertTrue(scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")["trusted"])
 

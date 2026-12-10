@@ -525,7 +525,9 @@ holds the whole batch; a branch paused at a decision for your answer does not. L
 step: a fast-forward of the integration branch when it did not move since the batch was cut, or
 otherwise one merge the Chief attends (only conflicts with the integration fixes made meanwhile).
 The batch branch is then deleted and one integration review covers every branch of the batch,
-from the last trusted commit; their open findings follow them (`batch_branches`). While a batch
+from the last trusted commit; their open findings follow them (`batch_branches`). The landing
+closes the records pending verification of each landed branch and of the batch branch's own fix
+rounds. While a batch
 lands no branch merges into the batch branch; the next ones start a new batch. A landing that only
 waits in the queue for the integration branch's trust does not hold branches back: they keep
 joining the batch, and the landing takes the batch's newest state. Without the

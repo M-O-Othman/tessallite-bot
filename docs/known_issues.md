@@ -2230,3 +2230,15 @@ the other older lanes carry the same commit and would each have stopped the same
 (`loop_git.merge_changes`: the merged index differs from the target's tip, or the file is in
 conflict; every file when git cannot tell). Guard:
 `test_chief_merge.py::test_a_branch_whose_owner_document_change_is_already_on_the_integration_branch_merges`.
+
+## FIXED (2026-12-10): a landed batch left its own fix rounds' records pending verification
+
+When integration-work-batch landed on integration-work at 20:24 on 10 Dec, the loop closed each
+landed lane's records (`LoopDriver._after_outcome`, `closed_merge`), but not the records the
+batch branch's own fix rounds had marked FIXED-PENDING-VERIFICATION: they are registered under
+the batch branch, which is deleted at landing, so no later merge or trusted review ever covered
+them. Fourteen records (Bug-17514 to Bug-17637) stayed pending. Now the landing also closes the
+batch branch's pending records (its open findings stay open and are carried to the integration
+fixes), and the fourteen were closed by hand with the same note. Guard:
+`test_merge_batch.py::test_ready_lanes_merge_into_the_batch_and_land_together_under_one_review`
+(fails on the previous code: the batch branch's records are not closed).

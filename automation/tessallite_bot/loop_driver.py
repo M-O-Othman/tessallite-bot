@@ -190,6 +190,11 @@ class LoopDriver:
                 self._close_fixed(task, lane, "closed_merge", target=target, sha=merged_sha, open_too=True,
                                   keep=scenario_runs.last_review_records(self.coordinator, scenario.name,
                                                                          task["project"], lane))
+            if landing:
+                # the batch's own fixes passed its review and the landing gate too (10 Dec 2026: 14
+                # records of the batch's fix rounds stayed pending after it landed); its open
+                # findings stay open, carried to the integration fixes
+                self._close_fixed(task, task["branch"], "closed_merge", target=target, sha=merged_sha)
             if merged_sha == evidence.get("start_sha"):
                 return   # the integration branch already had it: nothing new to review
             scenario_runs.set_trust(self.coordinator, scenario.name, task["project"], target,
