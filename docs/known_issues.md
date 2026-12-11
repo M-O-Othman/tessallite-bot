@@ -2242,3 +2242,13 @@ batch branch's pending records (its open findings stay open and are carried to t
 fixes), and the fourteen were closed by hand with the same note. Guard:
 `test_merge_batch.py::test_ready_lanes_merge_into_the_batch_and_land_together_under_one_review`
 (fails on the previous code: the batch branch's records are not closed).
+
+## OPEN (2026-12-11): step task records stay RUNNING after their run has finished
+
+On 11 Dec 2026 eight work_tasks of lanes whose runs are DONE and merged still said RUNNING,
+with no job behind them: scenario steps of X09, X26 and X22 (3 Dec), X11 and X13 (3 Dec), D02
+(4 Dec), X19 (6 Dec) and X54 (10 Dec, scenario:209:9). Fifteen BLOCKED step records of merged
+lanes (L11, L26, L35, L43, L46, L47, L52, L57, L58, L61, L75, L86, L89, bug-15159) are left the
+same way. Nothing reads them to start work, but the board and any count of running tasks
+overstate what the loop is doing. Root cause not yet traced: the step's task is not closed
+when the run moves on or finishes (`LoopDriver` step completion, `task_ledger.change`).
