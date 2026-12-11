@@ -1008,11 +1008,14 @@ class Coordinator:
                 return 0
             with self._lock:
                 changed = 0
-                for plan in self._dispatch_order(self.plans()):
-                    if plan.state != "RUNNING":
-                        continue
+                running = [p for p in self._dispatch_order(self.plans()) if p.state == "RUNNING"]
+                # every finished job is collected before any job starts, so a machine freed in this
+                # pass goes to the first plan in dispatch order, not to the plan after the one that
+                # freed it (11 Dec 2026: integration-work's tests waited ten hours behind lane tests)
+                for plan in running:
                     changed += self._collect_results(plan)
                     changed += self._block_unreachable_dependents(plan)
+                for plan in running:
                     changed += self._dispatch_ready(plan)
                     # reflect reality first, so a slow follow-up pass cannot leave a
                     # finished plan looking active

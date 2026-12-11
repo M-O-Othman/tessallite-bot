@@ -240,6 +240,32 @@ class TestConfiguration(LoopCase):
         order = [p.id for p in self.coordinator._dispatch_order([lane, review, tests, other])]
         self.assertEqual(order, ["P-2", "P-3", "P-1", "P-4"])
 
+    def test_a_machine_freed_in_a_pass_goes_to_the_first_plan_in_order(self):
+        # 11 Dec 2026: the integration tests (first in order) waited ten hours, because a lane test
+        # that finished on the one test machine was collected after their turn and the machine went
+        # to the next lane's tests in the same pass
+        from types import SimpleNamespace as NS
+        from unittest import mock
+        first, finishing, later = (NS(id=i, state="RUNNING", jobs=[]) for i in ("P-1", "P-2", "P-3"))
+        machine = {"holder": "P-2"}
+
+        def collect(plan):
+            if plan is finishing:
+                machine["holder"] = None
+            return 0
+
+        def dispatch(plan):
+            if plan is not finishing and machine["holder"] is None:
+                machine["holder"] = plan.id
+            return 0
+
+        with mock.patch.multiple(self.coordinator, plans=lambda: [first, finishing, later],
+                                 _dispatch_order=lambda plans: plans, _collect_results=collect,
+                                 _block_unreachable_dependents=lambda plan: 0, _dispatch_ready=dispatch,
+                                 _sync_plan_state=lambda plan: 0, _maybe_follow_up=lambda plan: 0):
+            self.coordinator.tick()
+        self.assertEqual(machine["holder"], "P-1")
+
     def test_a_routine_may_cap_its_fixers_LOOP_10(self):
         text = self.coordinator.config.source.read_text().replace(
             'integration_branch = "loop-integration"', 'integration_branch = "loop-integration"\nmax_fixers = 1', 1)
