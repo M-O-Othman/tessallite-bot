@@ -600,8 +600,13 @@ class TestOpenFindingsAfterTrust(LoopCase):
         with mock.patch.object(issue_hub, "carried",
                                lambda coordinator, project, **k: seen.update(k) or []):
             self.assertEqual(loop_driver.loop_adapters.carried_records(self.coordinator, task), [])
-        self.assertEqual(seen["merged"], ["task-old", "task-new"])
-        self.assertEqual(set(seen["severities"]), {"CRITICAL", "HIGH", "MEDIUM", "LOW"})
+            # the landed batch branch's own open findings are carried too (11 Dec 2026)
+            self.assertEqual(seen["merged"], ["task-old", "task-new", batch_branch.name(self.scenario)])
+            self.assertEqual(set(seen["severities"]), {"CRITICAL", "HIGH", "MEDIUM", "LOW"})
+            # a batch still waiting to land fixes its own records
+            batch_branch.note_lane(self.coordinator, self.scenario, "default", branch="task-b", merged_sha="d" * 40)
+            loop_driver.loop_adapters.carried_records(self.coordinator, task)
+            self.assertEqual(seen["merged"], ["task-old", "task-new"])
 
     def test_a_record_a_waiting_lane_backfills_is_not_carried(self):
         # owner, 6 Dec 2026: the X lanes backfill the records merged lanes left open

@@ -294,6 +294,36 @@ class TestChangeRequest(LoopCase):
         self.assertNotEqual(first, second)
         self.assertEqual(third, first)       # lane/a1's Bot finished; lane/b1's is still on its job
 
+    def test_a_queued_change_needing_a_machine_capability_goes_to_a_fixer_on_such_a_machine(self):
+        """11 Dec 2026: lane D01's Excel checks went to a machine without the Windows link key."""
+        import dataclasses
+
+        config = self.coordinator.config
+        self.assertEqual(change_requests._fixers(self.coordinator, "default", ("windows-excel",)), [])
+        excel = dataclasses.replace(config.machines["localtest"], capabilities=("windows-excel",))
+        self.coordinator.config = dataclasses.replace(config, machines={**config.machines, "localtest": excel})
+        self.assertEqual(change_requests._fixers(self.coordinator, "default", ("windows-excel",)),
+                         change_requests._fixers(self.coordinator, "default"))
+        change_requests.queue(self.coordinator, "default", [
+            {"branch": "lane/d1", "change": "Run the Excel checks", "requires": ["windows-excel"]}], routine="loop")
+        task = next(t for t in change_requests._change_tasks(self.coordinator, "default") if t["branch"] == "lane/d1")
+        self.assertEqual(task["context"]["queue"]["requires"], ["windows-excel"])
+
+        repo, _ = git_origin(self.tmp)
+        _git("checkout", "-B", "loop-integration", "main", cwd=repo)
+        _git("push", "origin", "loop-integration", cwd=repo)
+        asked = []
+
+        def bot(coordinator, project, requires=()):
+            asked.append(tuple(requires))
+            raise ConfigError("stop here")
+
+        with mock.patch.object(loop_git, "local_checkout", lambda config, project: str(repo)), \
+                mock.patch.object(change_requests, "_bot", bot), self.assertRaises(ConfigError):
+            change_requests.start(self.coordinator, "default", "Run the Excel checks", branch="lane/d1",
+                                  routine="loop", task_id=task["id"])
+        self.assertEqual(asked, [("windows-excel",)], "the fixer is chosen among machines with the capability")
+
     def test_a_queued_lane_stopped_by_a_provider_limit_starts_again_once_the_limit_ends(self):
         """24 Nov 2026: 33 lanes failed on the Codex usage limit, were never started again and held
         their tracks; the owner reset the limit and nothing ran."""

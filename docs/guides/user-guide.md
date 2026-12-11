@@ -873,6 +873,10 @@ time and the lane's attempt is not used. The interval is `limit_challenge_second
 item waiting, in the stage now open. It is used for lanes of open CRITICAL and HIGH records no
 lane owned.
 
+**Lanes that need a particular machine.** A queue item can name machine capabilities in
+`"requires"`, for example `["windows-excel"]` for checks on the Windows test machine. Its fixer Bot
+is then chosen only among Bots whose machine has every capability listed.
+
 **What a review checks.** The governing documents are the standard for every finding. The
 reviewer reads the code at the reviewed commit, not only the changed lines. It checks four things:
 1. **The task.** It opens the plan entry, lane or issue named in the goal and checks every

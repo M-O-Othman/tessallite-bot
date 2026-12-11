@@ -2252,3 +2252,21 @@ lanes (L11, L26, L35, L43, L46, L47, L52, L57, L58, L61, L75, L86, L89, bug-1515
 same way. Nothing reads them to start work, but the board and any count of running tasks
 overstate what the loop is doing. Root cause not yet traced: the step's task is not closed
 when the run moves on or finishes (`LoopDriver` step completion, `task_ledger.change`).
+
+## FIXED (2026-12-11): a landed batch branch's open findings reached no fixer
+
+`loop_adapters.carried_records` carried the open records of integration-work and of every lane
+merged into it, but not those of integration-work-batch itself: the batch branch is not a lane
+of any run's `batch_branches`. After the 10 Dec landing, Bug-17368 (CRITICAL) and Bug-17369 of
+the batch's fix rounds stayed open with no fixer, although the landing's comment said they were
+carried. Now the batch branch's records are carried once no batch waits to land (a waiting batch
+fixes its own). Guard: `test_merge_batch.py::test_records_of_lanes_merged_by_earlier_runs_stay_carried`.
+
+## FIXED (2026-12-11): a lane's Excel checks went to a machine without the Windows link key
+
+Lane D01 (deferred machine checks) was started on faza3 on 3 Dec; `excel-harness status` exited 2
+there ("no link key here"), because only Jonny's machine holds the key, and its Excel checks never
+ran. A queued change chose any free fixer. Now a queue item may name machine capabilities in
+`requires` (for example `windows-excel`), and its fixer is chosen among Bots whose machine has
+them (`change_requests._fixers`). Guard:
+`test_work_order.py::test_a_queued_change_needing_a_machine_capability_goes_to_a_fixer_on_such_a_machine`.

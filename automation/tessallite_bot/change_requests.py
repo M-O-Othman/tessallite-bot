@@ -60,11 +60,14 @@ def _branch_name(change: str) -> str:
                                        date=datetime.now(timezone.utc).strftime("%Y%m%d"))
 
 
-def _fixers(coordinator: "Coordinator", project: str) -> list[str]:
+def _fixers(coordinator: "Coordinator", project: str, requires: tuple[str, ...] = ()) -> list[str]:
+    """Fixer Bots whose machine can work on ``project`` and has every capability ``requires`` names
+    (11 Dec 2026: lane D01's Excel checks went to a machine without the Windows link key)."""
     config = coordinator.config
     return [name for name, op in sorted(config.operators.items())
             if roles.can_fix(config, op) and op.machine in config.machines
-            and config.machines[op.machine].enabled and config.checkout(config.machines[op.machine], project)]
+            and config.machines[op.machine].enabled and config.checkout(config.machines[op.machine], project)
+            and set(requires) <= set(config.machines[op.machine].capabilities)]
 
 
 def _free_fixers(coordinator: "Coordinator", fixers: list[str]) -> list[str]:
@@ -76,11 +79,12 @@ def _free_fixers(coordinator: "Coordinator", fixers: list[str]) -> list[str]:
             if name not in taken and harness_limits.has_free_harness(config, config.operators[name])]
 
 
-def _bot(coordinator: "Coordinator", project: str) -> str:
+def _bot(coordinator: "Coordinator", project: str, requires: tuple[str, ...] = ()) -> str:
     """A fixer Bot for the change: one without a task now first, then any that may fix."""
-    fixers = _fixers(coordinator, project)
+    fixers = _fixers(coordinator, project, requires)
     if not fixers:
-        raise ConfigError(f"no fixer Bot can work on {project}")
+        raise ConfigError(f"no fixer Bot can work on {project}"
+                          + (f" on a machine with {', '.join(requires)}" if requires else ""))
     return (_free_fixers(coordinator, fixers) or fixers)[0]   # a busy Bot's job waits for its current task
 
 
@@ -94,7 +98,11 @@ def start(coordinator: "Coordinator", project: str, change: str, *, branch: str 
     source = (scenario.integration_branch if scenario and scenario.integration_branch
               else coordinator.config.repository(project).base_branch)
     name = (branch or "").strip() or _branch_name(change)
+    requires: tuple[str, ...] = ()
     if task_id:
+        with coordinator._lock:
+            queued = task_ledger.get(coordinator.db, task_id)
+        requires = tuple(((queued or {}).get("context", {}).get("queue") or {}).get("requires") or ())
         tip = _drop_unworked_branch(coordinator, project, name, task_id)
         if tip:
             # its branch holds an earlier attempt's commits: the change goes on with them, on that
@@ -102,8 +110,9 @@ def start(coordinator: "Coordinator", project: str, change: str, *, branch: str 
             # branch"; lane/X55 stayed blocked from 7 Dec on "branch already exists")
             change = f"{change}\n\nThe owner adds:\n{loop_adapters._render('change_requeued')}"
             return _launch(coordinator, project, scenario, name, name, tip, change, task_id,
-                           prompt="change_continue", saved=_newest_saved(coordinator, name, tip))
-    bot, text = _instructions(coordinator, project, "change_request", name, source, change)
+                           prompt="change_continue", saved=_newest_saved(coordinator, name, tip),
+                           requires=requires)
+    bot, text = _instructions(coordinator, project, "change_request", name, source, change, requires)
     created = loop_git.copy_branch(coordinator.config, project, source, name,
                                    first_file=_scope_file(coordinator, project, name, source, bot, scenario,
                                                           change, text))
@@ -145,9 +154,9 @@ def _scope_file(coordinator: "Coordinator", project: str, branch: str, source: s
 
 
 def _instructions(coordinator: "Coordinator", project: str, prompt: str, name: str, source: str,
-                  change: str) -> tuple[str, str]:
+                  change: str, requires: tuple[str, ...] = ()) -> tuple[str, str]:
     """(the free fixer Bot that takes the change, its instructions)."""
-    bot = _bot(coordinator, project)
+    bot = _bot(coordinator, project, requires)
     rules = loop_adapters.project_rules(coordinator.config, project, "None beyond the repository's own instructions.")
     text = loop_adapters._render(prompt, bot=coordinator.config.operators[bot].display_name, branch=name,
                                  repository=project, source=source, change=change, project_rules=rules,
@@ -209,10 +218,12 @@ def _newest_saved(coordinator: "Coordinator", branch: str, tip: str) -> dict[str
 
 def _launch(coordinator: "Coordinator", project: str, scenario: Any, name: str, source: str, start_sha: str,
             change: str, task_id: str | None, *, prompt: str, saved: dict[str, Any] | None = None,
-            queue: dict[str, Any] | None = None, prepared: tuple[str, str] | None = None) -> dict[str, Any]:
+            queue: dict[str, Any] | None = None, prepared: tuple[str, str] | None = None,
+            requires: tuple[str, ...] = ()) -> dict[str, Any]:
     """Give the change on ``name`` to a free fixer Bot and record it in the ledger (a new task
-    takes ``queue``: its track and order; ``prepared`` is the Bot and instructions already chosen)."""
-    bot, text = prepared or _instructions(coordinator, project, prompt, name, source, change)
+    takes ``queue``: its track and order; ``prepared`` is the Bot and instructions already chosen;
+    ``requires``: capabilities the Bot's machine must have)."""
+    bot, text = prepared or _instructions(coordinator, project, prompt, name, source, change, requires)
     operator = coordinator.config.operators[bot]
     cfg = loop_adapters.settings()
     job = {"id": "J1", "operator": bot, "mode": cfg["fix_mode"], "branch": name,
@@ -383,7 +394,10 @@ def queue(coordinator: "Coordinator", project: str, items: list[dict[str, Any]],
     the routine's integration branch and reviews it whole (``queue_review``).
 
     ``front``: the item starts before every item waiting, in the stage now open (lanes for open
-    CRITICAL and HIGH records no lane owned; owner, 2 Dec 2026)."""
+    CRITICAL and HIGH records no lane owned; owner, 2 Dec 2026).
+
+    ``requires``: machine capabilities its fixer Bot's machine must have, such as
+    ``windows-excel`` for checks on the Windows test machine (11 Dec 2026)."""
     from .branches import sanitize_ref
 
     scenario = _routine(coordinator, project, routine)
@@ -415,17 +429,21 @@ def queue(coordinator: "Coordinator", project: str, items: list[dict[str, Any]],
         if item.get("after_queue") is True:
             stage, behind = stage + 1, True
         front = item.get("front") is True
+        requires = [str(r).strip() for r in item.get("requires") or [] if str(r).strip()]
         entries.append((order - FRONT if front else order, kind, branch, change,
-                        str(item.get("track") or "").strip() or branch, gate if front else stage if behind else None))
+                        str(item.get("track") or "").strip() or branch, gate if front else stage if behind else None,
+                        requires))
     existing = {t["branch"]: t for t in tasks}   # newest per branch
     queued, attached = [], []
     with coordinator._lock:
-        for order, kind, branch, change, track, staged in entries:
+        for order, kind, branch, change, track, staged, requires in entries:
             task = existing.get(branch)
             if staged is None:
                 prior = (task or {}).get("context", {}).get("queue")
                 staged = int(prior.get("stage", 0)) if prior else base
             facts = {"track": track, "order": order, "routine": scenario.name, "stage": staged}
+            if requires:
+                facts["requires"] = requires
             if kind == queue_review.REVIEW:
                 _queue_review(coordinator, project, scenario, task, branch, change, facts)
                 queued.append(branch)

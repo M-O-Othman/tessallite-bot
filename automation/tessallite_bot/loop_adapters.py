@@ -29,6 +29,7 @@ from .planner import _extract_json
 from .scenario_defs import ScenarioPolicy
 
 if TYPE_CHECKING:
+    from .config import Config
     from .coordinator import Coordinator
 
 PROMPTS_FILE = Path(__file__).parent / "data" / "loop_prompts.toml"
@@ -573,6 +574,12 @@ def carried_records(coordinator: "Coordinator", task: dict[str, Any]) -> list[di
     merged = list(dict.fromkeys([*scenario_runs.merged_lanes(coordinator, scenario.name, task["project"],
                                                              task["branch"]),
                                  *(task["context"].get("batch_branches") or [])]))
+    from . import batch_branch   # batch_branch imports this module
+    if batch_branch.enabled(scenario) and not batch_branch.lanes(coordinator, scenario, task["project"]):
+        # the landed batch branch's own open findings (11 Dec 2026: Bug-17368 and Bug-17369 of the
+        # batch's fix rounds stayed open with no fixer after it landed); a batch still waiting to
+        # land fixes its own records
+        merged.append(batch_branch.name(scenario))
     found = issue_hub.carried(coordinator, task["project"], integration=task["branch"],
                               merged=merged, severities=ALL_SEVERITIES)
     if not found:
