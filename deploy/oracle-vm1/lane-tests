@@ -23,6 +23,7 @@
 set -uo pipefail
 
 TAIL_LINES="${LANE_TESTS_TAIL_LINES:-80}"
+TEST_SLOT="${LANE_TESTS_TEST_SLOT:-/shared/bin/test-slot}"   # the queue (its own tests: a stand-in)
 # a job that failed on the machine, before any test ran, is "not run", never a failure of the
 # branch: a full disk on cleo, then the fallback's Docker without BuildKit, failed integration-work's
 # tests and sent it to a fixer as a HIGH finding (7 Dec 2026).  Matched only when no test ran.
@@ -42,6 +43,7 @@ failing=""
 lines=()
 tails=()
 specs=()
+temps=()   # the temporary tests written here: the only uncommitted files the CI runner may read
 file=""
 while IFS= read -r line || [ -n "$line" ]; do
   if [ -n "$file" ]; then
@@ -54,11 +56,16 @@ while IFS= read -r line || [ -n "$line" ]; do
       case "/$file/" in
         //*|*/../*) echo "LANE-TESTS: not run - temporary test path leaves the repository: $file"; exit 3 ;;
       esac
-      mkdir -p "$(dirname "$file")" && : > "$file" ;;
+      mkdir -p "$(dirname "$file")" && : > "$file"; temps+=("${file#./}") ;;
     "JOB "*) specs+=("${line#JOB }") ;;
   esac
 done
 
+# The project's CI runner refuses a work tree with uncommitted files unless they are named
+# (TESSALLITE_GATE_SCOPE, scripts/check_worktree_scope.py): until 11 Dec 2026 a lane with a
+# temporary test failed before any test ran, and the "failure" went back to its fixers (M04-03)
+scope=""
+[ "${#temps[@]}" -gt 0 ] && scope="$(printf '%s\n' "${temps[@]}")"
 for spec in "${specs[@]}"; do
   read -r job paths <<< "$spec"
   case "$KNOWN" in *" $job "*) ;; *) lines+=("- $job: refused (not a CI job of the project)"); continue ;; esac
@@ -69,8 +76,11 @@ for spec in "${specs[@]}"; do
   # the whole CI runner on cleo (TEST_SLOT_IN_RUNNER): it creates folders it mounts into its test
   # containers (the XMLA grammar sources), and run here they existed only on this machine, so cleo
   # mounted empty folders and the grammar build failed before any test ran (6 Dec 2026)
-  TEST_SLOT_IN_RUNNER=1 /shared/bin/test-slot narrow --label "lane-tests $job" -- \
-    env TESSALLITE_CI_CACHE_DIR="$cache" "$var=$paths" bash scripts/run-like-ci.sh --profile narrow "$job" \
+  # TEST_SLOT_GIT: cleo fetches the pushed commit's branch instead of a copy of this work tree
+  # (owner, 11 Dec 2026); the temporary tests written above go over it
+  TEST_SLOT_GIT=1 TEST_SLOT_IN_RUNNER=1 "$TEST_SLOT" narrow --label "lane-tests $job" -- \
+    env TESSALLITE_CI_CACHE_DIR="$cache" "$var=$paths" TESSALLITE_GATE_SCOPE="$scope" \
+    bash scripts/run-like-ci.sh --profile narrow "$job" \
     >"$log" 2>&1
   code=$?
   took=$(( $(date +%s) - start ))

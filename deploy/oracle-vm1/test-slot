@@ -42,7 +42,15 @@ done
 [ $# -ge 1 ] || usage
 
 QDIR="${TESSALLITE_TEST_QUEUE_DIR:-/shared/test-queue}"
-SLOTS="${TEST_SLOTS:-2}"
+# Slots per machine, from test-slot.env beside this script (owner, 11 Dec 2026: four at once on
+# cleo, whose 8 threads ran two narrow runs at a time and stood three-quarters idle; two on the
+# Deploy machine's two CPUs). Every caller reads the same file, so a full run takes them all.
+# TEST_SLOTS in the environment sets both (the queue's own tests).
+SETTINGS="${TEST_SLOT_SETTINGS:-$(dirname "$(readlink -f "$0")")/test-slot.env}"
+setting() { [ -f "$SETTINGS" ] && sed -n "s/^$1=\([0-9][0-9]*\)$/\1/p" "$SETTINGS" | tail -1; }
+SLOTS_CLEO="${TEST_SLOTS:-$(setting TEST_SLOTS_CLEO)}"; SLOTS_CLEO="${SLOTS_CLEO:-2}"
+SLOTS_DEPLOY="${TEST_SLOTS:-$(setting TEST_SLOTS_DEPLOY)}"; SLOTS_DEPLOY="${SLOTS_DEPLOY:-2}"
+SLOTS="$SLOTS_DEPLOY"
 POLL="${TEST_SLOT_POLL_SECONDS:-2}"
 mkdir -p "$QDIR/records"
 WHO="$(hostname)"
@@ -132,6 +140,42 @@ prune_cleo() {
 from_cleo() {   # from_cleo DIR: bring back what the run changed; never older or deleted files
   copy "$1" -a --update --blocking-io "${EXCLUDES[@]}" -e "$RSH" "$CLEO_SYNC:$1/" "$1/"
 }
+# A pushed commit is fetched on cleo instead of copied (owner, 11 Dec 2026: "why copy, why not push
+# to git and clone"; "only fetch the branch required"): copying a work tree and its git folder took
+# 30 to 80 s a run (476 MB, 20,600 files); a fetch of the branch alone, one commit deep, into the
+# slot's own clone takes a few seconds once the clone exists. The read-only sign-in is in cleo's
+# volume CLEO_GIT_READ, never under /shared (deploy/cleo/README.md). Files the caller has not
+# committed (a fixer's temporary tests) are copied over the checkout. Non-zero on any failure:
+# the caller then copies as before.
+CLEO_GIT_READ="${TESSALLITE_CLEO_GIT_READ:-tessbot-git-read}"
+from_git() {   # from_git TOP CLONE: CLONE on cleo at TOP's commit, with TOP's uncommitted files
+  local top="$1" clone="$2" sha branch url list rc
+  sha="$(git -C "$top" rev-parse HEAD 2>/dev/null)" || return 1
+  url="$(git -C "$top" remote get-url origin 2>/dev/null)" || return 1
+  case "$url" in https://*) ;; *) return 1 ;; esac
+  branch="$(git -C "$top" rev-parse --abbrev-ref HEAD 2>/dev/null)"; [ "$branch" = HEAD ] && branch=""
+  timeout 300 env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" docker run --rm \
+    -v "$SHARED:$SHARED" -v "$CLEO_GIT_READ:/run/git-read:ro" --entrypoint bash tessbot-runner -c '
+      set -e; clone="$1"; url="$2"; branch="$3"; sha="$4"
+      git config --global credential.helper \
+        "!f() { test \"\$1\" = get && exec git credential-store --file=/run/git-read/credentials get; }; f"
+      mkdir -p "$clone"; cd "$clone"
+      [ -d .git ] || git init -q
+      git remote remove origin 2>/dev/null || true
+      git remote add origin "$url"
+      [ -z "$branch" ] || git fetch -q --depth 1 --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch" || true
+      git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch -q --depth 1 --no-tags origin "$sha"
+      git checkout -q -f --detach "$sha"
+      git clean -q -ffdx
+      git gc --auto --quiet' _ "$clone" "$url" "$branch" "$sha" >&2 || return 1
+  list="$(mktemp)"
+  git -C "$top" ls-files -z -m -o --exclude-standard > "$list" || { rm -f "$list"; return 1; }
+  rc=0
+  [ -s "$list" ] && { copy "$clone" -a --from0 --files-from="$list" --blocking-io -e "$RSH" \
+                        "$top/" "$CLEO_SYNC:$clone/" || rc=1; }
+  rm -f "$list"
+  return "$rc"
+}
 
 # the gate keeps the order: a full run holds it until it ends, so nothing overtakes it
 take() {   # take LOCKDIR: wait for this run's share of that machine; sets HELD
@@ -161,7 +205,7 @@ release() { exec 8>&-; for i in $(seq 1 "$SLOTS"); do eval "exec $((8 + i))>&-";
 
 # the Deploy machine keeps the queue's original lock files; cleo's are in their own folder
 WHERE=deploy; LOCKS="$QDIR"
-if cleo_up; then WHERE=cleo; LOCKS="$QDIR/cleo"
+if cleo_up; then WHERE=cleo; LOCKS="$QDIR/cleo"; SLOTS="$SLOTS_CLEO"
 elif [ "$TARGET" = cleo ]; then echo "test-slot: cleo does not answer (TEST_SLOT_TARGET=cleo)" >&2; exit 75; fi
 
 # the record exists, and is locked by this process, for as long as it waits or holds
@@ -171,30 +215,35 @@ flock -s 7
 trap 'rm -f "$RECORD"' EXIT
 take "$LOCKS"
 
+WORKDIR="$PWD"   # where the command runs; in a fetched clone on cleo, the same place inside it
 if [ "$WHERE" = cleo ]; then
-  MIRROR=()
-  if TOP="$(git rev-parse --show-toplevel 2>/dev/null)"; then
-    MIRROR+=("$TOP" "$(cd "$TOP" && cd "$(git rev-parse --git-common-dir)" && pwd)")
+  MIRROR=(); BACK=()
+  ok=1; start=$(date +%s); how="folders copied"
+  prune_cleo
+  TOP="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  # TEST_SLOT_GIT=1 (lane-tests): a narrow run in cleo's runner tests a pushed commit; fetch it
+  if [ -n "$TOP" ] && [ "${TEST_SLOT_GIT:-}" = 1 ] && [ "$KIND" = narrow ] && [ "${TEST_SLOT_IN_RUNNER:-}" = 1 ] \
+      && from_git "$TOP" "$SHARED/cleo-clones/slot-$HELD"; then
+    WORKDIR="$SHARED/cleo-clones/slot-$HELD${PWD#"$TOP"}"; how="branch fetched from git"
+  elif [ -n "$TOP" ]; then
+    MIRROR+=("$TOP" "$(cd "$TOP" && cd "$(git rev-parse --git-common-dir)" && pwd)"); BACK+=("$TOP")
   else
-    MIRROR+=("$PWD")
+    MIRROR+=("$PWD"); BACK+=("$PWD")
   fi
   SCRATCH=""   # the job's scratch folder; a TMPDIR outside /shared is never mounted, so not copied
-  case "${TMPDIR:-}" in "$SHARED"/*) SCRATCH="$(dirname "$TMPDIR")"; MIRROR+=("$SCRATCH") ;; esac
-  IFS=: read -r -a EXTRA <<< "${TEST_SLOT_MIRROR:-}"; MIRROR+=("${EXTRA[@]}")
-  BACK=("${MIRROR[0]}"); [ -n "$SCRATCH" ] && BACK+=("$SCRATCH"); BACK+=("${EXTRA[@]}")
-  ok=1; start=$(date +%s)
-  prune_cleo
+  case "${TMPDIR:-}" in "$SHARED"/*) SCRATCH="$(dirname "$TMPDIR")"; MIRROR+=("$SCRATCH"); BACK+=("$SCRATCH") ;; esac
+  IFS=: read -r -a EXTRA <<< "${TEST_SLOT_MIRROR:-}"; MIRROR+=("${EXTRA[@]}"); BACK+=("${EXTRA[@]}")
   for d in "${MIRROR[@]}"; do
     [ -n "$d" ] || continue
     case "$d" in "$SHARED"/*) ;; *) echo "test-slot: $d is not under $SHARED; using the Deploy machine" >&2; ok=0; break ;; esac
     to_cleo "$d" || { echo "test-slot: copying $d to cleo failed; using the Deploy machine" >&2; ok=0; break; }
   done
   if [ "$ok" = 1 ]; then
-    echo "test-slot: running on cleo (folders copied in $(( $(date +%s) - start )) s)" >&2
+    echo "test-slot: running on cleo ($how in $(( $(date +%s) - start )) s)" >&2
   elif [ "$TARGET" = cleo ]; then
     exit 75
   else
-    release; WHERE=deploy; json waiting ""; take "$QDIR"
+    release; WHERE=deploy; SLOTS="$SLOTS_DEPLOY"; WORKDIR="$PWD"; json waiting ""; take "$QDIR"
   fi
 fi
 json holding "$HELD"
@@ -218,7 +267,7 @@ if [ "$WHERE" = cleo ] && [ "${TEST_SLOT_IN_RUNNER:-}" = 1 ]; then
   RUNNER_HOST="run-$(hostname -s | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9-' | cut -c1-20)-$$-$RANDOM"
   launch env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" docker run --rm -i --network host \
     --hostname "$RUNNER_HOST" --add-host deploy:127.0.0.1 -v "$SHARED:$SHARED" -v "$CLEO_HOST_SOCK:/var/run/docker.sock" \
-    -w "$PWD" "${PASS[@]}" -e TESSALLITE_TEST_MACHINE=cleo -e TESSALLITE_CI_MAX_JOBS="$CLEO_CI_JOBS" tessbot-runner "$@"
+    -w "$WORKDIR" "${PASS[@]}" -e TESSALLITE_TEST_MACHINE=cleo -e TESSALLITE_CI_MAX_JOBS="$CLEO_CI_JOBS" tessbot-runner "$@"
 elif [ "$WHERE" = cleo ]; then
   launch env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" TESSALLITE_TEST_MACHINE=cleo TESSALLITE_CI_MAX_JOBS="$CLEO_CI_JOBS" "$@"
 else

@@ -18,6 +18,20 @@ the fallback when cleo is off, and stays the machine for arm64 checks.
 4. The command runs with `DOCKER_HOST` pointed at cleo, so its containers run there and mount
    cleo's copy. Newer files come back to VM 1 afterwards; the exit code is the command's.
 
+A lane's tests (`lane-tests`, `TEST_SLOT_GIT=1`) skip step 3's copy of the work tree and its git
+folder (owner, 11 Dec 2026): cleo fetches the pushed commit's branch alone, one commit deep, into
+the slot's own clone `/shared/cleo-clones/slot-<n>` (cleo's own folder; nothing on VM 1 mirrors
+it), checks the commit out clean, and the files the job has not committed (the fixer's temporary
+tests) are copied over it. A first fetch into an empty clone takes about 20 s, later ones a few
+seconds; a copy took 30 to 80 s. When the fetch fails, the run copies as in step 3. The fetch signs
+in read-only from cleo's Docker volume `tessbot-git-read` (file `credentials`, a git credential
+line for the Forgejo user `tessallite-agents`, token scope `read:repository`), never from
+`/shared`. VM 1 keeps the same line, root only, in Elkabeer's
+`/root/.config/tessallite-bot/cleo-git-read.credentials` (Setup, step 4).
+
+Narrow runs at once: four on cleo, two on the Deploy machine (`test-slot.env` beside test-slot;
+owner, 11 Dec 2026: two left cleo's 8 threads three-quarters idle). A full run takes them all.
+
 `TEST_SLOT_TARGET=deploy` keeps a run on the Deploy machine (arm64 checks). The board's "test
 machine" tooltip says where each run is.
 
@@ -84,6 +98,16 @@ The tests are Bot-written code, so they run under their own account:
    `restrict,port-forwarding,permitopen="127.0.0.1:1",permitlisten="127.0.0.1:1" <key>`.
    VM 1's `setup.sh` creates `/srv/agents-shared/cleo` and the SSH setting that lets a
    reconnecting link replace its old socket.
+4. The read-only sign-in for lane-test fetches. On the Forgejo machine (`tessallite-db`), make a
+   token with only `read:repository` and write it, never printed, as
+   `https://tessallite-agents:<token>@git.tessallite.io` to Elkabeer's
+   `/root/.config/tessallite-bot/cleo-git-read.credentials` (mode 600):
+   `sudo -u git env HOME=/home/git FORGEJO_WORK_DIR=/var/lib/forgejo /usr/local/bin/forgejo admin
+   user generate-access-token --config /etc/forgejo/app.ini --username tessallite-agents
+   --token-name cleo-test-fetch-read-only --scopes read:repository --raw`. Then, in Elkabeer:
+   `DOCKER_HOST=unix:///shared/cleo/docker.sock docker volume create tessbot-git-read` and
+   `docker run --rm -i -v tessbot-git-read:/c --entrypoint sh tessbot-runner -c 'umask 077; cat
+   > /c/credentials' < /root/.config/tessallite-bot/cleo-git-read.credentials`.
 
 ## Checks and repairs
 

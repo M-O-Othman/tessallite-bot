@@ -71,12 +71,14 @@ bring it back: set `enabled = true` and `cd /opt/agents && sudo docker compose u
 shared in turn instead of all at once:
 
 ```bash
-/shared/bin/test-slot narrow -- docker run --rm ... pytest <files>   # one of 2 shared slots
+/shared/bin/test-slot narrow -- docker run --rm ... pytest <files>   # one of the shared slots
 /shared/bin/test-slot full -- <full gate or stack deploy>            # the whole machine
 ```
 
 It waits first come, first served and returns the command's exit code; a full run waits for the
-running narrow ones and holds the machine until it ends. The rule for fixers and the Chief of
+running narrow ones and holds the machine until it ends. The number of narrow slots is per
+machine, in `test-slot.env` (installed beside it): two on Deploy, four on cleo (owner,
+11 Dec 2026). The rule for fixers and the Chief of
 Staff is in the project's `instructions` (`[repositories.tessallite]`). The fleet board's "test
 machine" figure reads the queue when Elkabeer's `.env` sets
 `TESSALLITE_TEST_QUEUE_DIR=/shared/test-queue`. Measured on 21 Nov 2026: one idle product stack
@@ -85,7 +87,8 @@ uses about 1.1 GB of Deploy's 6 GB; the two CPUs are the limit.
 **Tests run on cleo** (owner, 21 Nov 2026, Q10): when cleo's Docker answers at
 `/shared/cleo/docker.sock`, test-slot queues the run for cleo (its own queue), copies the job's
 work tree, git folder and scratch folder there, runs the command with `DOCKER_HOST` on cleo and
-copies newer files back. When cleo is off it uses Deploy as above. `TEST_SLOT_TARGET=deploy`
+copies newer files back. A lane's tests copy no work tree: cleo fetches the pushed branch, one
+commit deep, into the slot's own clone (`deploy/cleo/README.md`, "How a test reaches cleo"). When cleo is off it uses Deploy as above. `TEST_SLOT_TARGET=deploy`
 keeps an arm64 check on Deploy. Setup, containment and repairs: `deploy/cleo/README.md`.
 Before copying, test-slot removes cleo's copies of folders that no longer exist on VM 1, at most
 every 10 minutes and never during a copy: finished jobs' work trees and scratch folders (a Bot's,
@@ -361,8 +364,8 @@ to documentation, help pages or plain configuration). A temporary test the fixer
 goes in its final message as a block opening with ```` ```lane-test <path> ```` (path relative to
 the repository) and closing with ```` ``` ````. The branch's next review step runs these tests
 first, before the review: a plan with one job, the agent `lane_tests` (`/shared/bin/lane-tests`,
-installed by `setup.sh` from `lane-tests` here), on one of the two test slots on Elkabeer
-(`machines.tests-1` and `tests-2`, each with its own checkout; Bots only fix, GPT only reviews), in a worktree of the pushed commit, with the temporary tests written into it.
+installed by `setup.sh` from `lane-tests` here), on one of the four test slots on Elkabeer
+(`machines.tests-1` to `tests-4`, each with its own checkout; Bots only fix, GPT only reviews), in a worktree of the pushed commit, with the temporary tests written into it.
 Each CI job runs through the project's CI runner in the test queue
 (`test-slot narrow -- ... scripts/run-like-ci.sh --profile narrow <job>`). The test run does not
 take the review's place (one review at a time). Passed, or unable to run, the branch goes back to

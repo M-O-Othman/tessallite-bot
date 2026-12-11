@@ -83,6 +83,7 @@ if [ ! -f /etc/ssh/sshd_config.d/10-cleo-link.conf ]; then
   sshd -t && systemctl reload sshd
 fi
 place "$SRC/test-slot" /srv/agents-shared/bin/test-slot 755
+place "$SRC/test-slot.env" /srv/agents-shared/bin/test-slot.env 644   # slots per machine
 # the loop's software run of a lane's focused tests, beside its review (README: "Lane tests")
 place "$SRC/lane-tests" /srv/agents-shared/bin/lane-tests 755
 # test-stack and excel-harness record their state for the fleet board (README: "Test stacks")
@@ -163,9 +164,9 @@ for c in "$ELK" "${TEAM[@]}"; do
       get File-Commander $SAMPLE_URL ''
       get tessallite-workspace $TESS_URL '--reference $TESS_STORE'
       get tessallite-bot $BOT_URL ''
-      # the two test-run slots' own checkouts (machines.tests-1, tests-2 in the template)
-      if [ \"$c\" = \"$ELK\" ]; then get tessallite-tests-1 $TESS_URL '--reference $TESS_STORE'
-        get tessallite-tests-2 $TESS_URL '--reference $TESS_STORE'; fi
+      # the four test-run slots' own checkouts (machines.tests-1 to tests-4 in the template)
+      if [ \"$c\" = \"$ELK\" ]; then for n in 1 2 3 4; do
+        get tessallite-tests-\$n $TESS_URL '--reference $TESS_STORE'; done; fi
       # the clones made before the move to /shared (setup.sh's own, nothing else)
       if [ $w != /root/work ] && [ -d /root/work/checkouts ]; then rm -rf /root/work; echo '   $c: removed /root/work'; fi"
 done
