@@ -582,8 +582,9 @@ def _register_gate_failure(coordinator: "Coordinator", scenario: Any, merged: li
 
 
 def _stage_gate(coordinator: "Coordinator", merged: list[dict[str, Any]], merge: "loop_git.OpenMerge") -> str:
-    """One Chief call on the stage's combined result: the project's full gate when the lanes'
-    work calls for it, with the repairs the combination needs; '' when it may be pushed."""
+    """One Chief call on the stage's combined result: the focused tests of what the lanes share
+    (never the full gate; owner, 11 Dec 2026), with the repairs the combination needs; '' when it
+    may be pushed."""
     config = coordinator.config
     task = merged[-1]
     lanes = "\n".join(f"- {t['branch']}" for t in merged)

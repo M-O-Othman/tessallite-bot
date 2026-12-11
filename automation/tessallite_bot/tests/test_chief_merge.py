@@ -477,6 +477,10 @@ class TestMergeStage(AttendedMerge):
         self.assertEqual(_git("show", f"{tip}:b.txt", cwd=self.repo), "task")
         self.assertEqual(_git("show", f"{tip}:c.txt", cwd=self.repo), "task-two")
         self.assertIn("Do not run the project's full gate for this lane", self.prompts[0])
+        # owner, 11 Dec 2026: merges run narrow tests only; full gates held cleo and stalled lane tests
+        for prompt in (self.prompts[0], self.prompts[2]):
+            self.assertIn("Never run the project's full gate or a whole service suite", prompt)
+            self.assertNotIn("run the project's full gate on", prompt)
         self.assertIn("- task-one\n- task-two", self.prompts[2], "one gate over both lanes")
         start = _git("rev-parse", f"{results[1]['merged_sha']}^1", cwd=self.repo)
         self.assertIn(f"at {start}", self.prompts[2], "the gate compares with the tip before the stage's first lane")

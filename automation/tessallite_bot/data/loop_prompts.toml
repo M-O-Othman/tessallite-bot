@@ -729,8 +729,8 @@ The change:
 # which the planner requires of a job that writes to its worktree.
 tests_plan = "Run the tests the fixer named on branch {branch} at commit {head_sha}."
 # What the review is told about the fixer's tests ({tests}): they ran before the review.
-tests_passed = "The focused tests the fixer named passed on this commit: the loop ran them through the project's CI runner before this review.  Do not report them as unverified; the project's full gate runs at the merge."
-tests_not_run = "The focused tests the fixer named could not be run before this review; the project's full gate runs them at the merge."
+tests_passed = "The focused tests the fixer named passed on this commit: the loop ran them through the project's CI runner before this review.  Do not report them as unverified; the merge runs focused tests again on the combined result."
+tests_not_run = "The focused tests the fixer named could not be run before this review; the merge runs them on the combined result."
 compared_previous = "compared with {base_sha}, the commit its previous review covered"
 compared_fork = "compared with its fork point {base_sha} on {branch}"
 
@@ -1149,8 +1149,8 @@ Tests:
   DEFERRED-CHECKS: none when there is none.
 - When your change can affect other areas (a shared module many services import, a database
   migration, a security, tenant or row-security boundary, build or dependency changes, several
-  services), say so in your final message: the Chief of Staff runs the project's full gate once,
-  at the merge.
+  services), say so in your final message: the Chief of Staff runs the focused tests of the code
+  that uses what you changed, at the merge.
 """
 
 # Added to every fix and change prompt, before the steps report: the Bot deep-reviews its own
@@ -1268,10 +1268,11 @@ caused by the merge, and name the proven older failures in the summary (owner, 3
 were repeated to repair failures the merge had already proved were older).
 Before you report, assess the kind of work {branch} did: its goal, its review and the files it
 changed.  When it can affect other areas (a shared contract or schema, security, persistence or
-migrations, a core engine, more than one service), run the project's full gate on the merged
-result as well (owner, 21 Nov 2026; {governing_files} say how); the same rule for older failures
-applies.  Otherwise the focused tests are enough.  Say in the tests summary which you chose and
-why.  Do not commit, merge, rebase or
+migrations, a core engine, more than one service), add the focused tests of the code that
+directly uses what it changed; the same rule for older failures applies.
+Never run the project's full gate or a whole service suite (owner, 11 Dec 2026: only narrow
+tests; the rules of engagement, "Test scope": full suites never follow a stage, and full
+verification runs only when the owner asks for it).  Say in the tests summary which tests you ran and why.  Do not commit, merge, rebase or
 push: software does that after checking your work.
 
 {deep_rule}
@@ -1306,7 +1307,7 @@ List every conflicted file in "files".
 chief_merge_stage_lane = """
 This merge is one lane of a merge stage: the lanes {lanes} merge together, one after another, in
 this worktree, each pushed to the batch branch once merged.  Do not run the project's full gate for this lane:
-software asks you to run it once on the stage's combined result after the last lane.  Run only
+software asks you to test the stage's combined result once after the last lane.  Run only
 the focused tests of the files you changed here.
 """
 # The stage's one gate, on the combined result of its merged lanes.  The worktree is clean; each
@@ -1317,11 +1318,14 @@ You are the Chief of Staff.  The current directory is a worktree of {target} whe
 converged lanes have just been merged, one commit each, on top of {target} at {start_sha}:
 {lanes}
 Assess the work of these lanes together: their goals and the files they changed
-("git log --first-parent {start_sha}..HEAD", "git diff --stat {start_sha}..HEAD").  When any of
-them can affect other areas (a shared contract or schema, security, persistence or migrations, a
-core engine, more than one service), or the lanes change code that depends on each other, run the
-project's full gate on this combined result ({governing_files} say how).  Otherwise run the
-focused tests of the files more than one lane changed.  You run these tests yourself: the rule
+("git log --first-parent {start_sha}..HEAD", "git diff --stat {start_sha}..HEAD").  Run the
+focused tests of the files more than one lane changed and, where one lane changes code another
+lane uses, the focused tests of that code.
+Never run the project's full gate or a whole service suite (owner, 11 Dec 2026: only narrow
+tests; the rules of engagement, "Test scope": full suites never follow a stage, and full
+verification runs only when the owner asks for it); when no file
+or code is shared between the lanes, the lanes' own tests already ran and you answer
+"passed": true with "run" empty.  You run these tests yourself: the rule
 that fixers do not run tests does not apply to this gate.  Run them through the test queue the
 project rules name (it runs them on another machine; this one has no test containers of its own).
 If the queue cannot run them, do not set up another way to test: answer "passed": false and say
@@ -1345,7 +1349,7 @@ Project rules:
 Answer with one JSON object and nothing else:
 {{"also_changed": [{{"file": "<path>", "why": "<one sentence>"}}],
   "tests": {{"run": "<the commands you ran>", "passed": true or false,
-            "summary": "<one sentence: full gate or focused, why, and the result>"}},
+            "summary": "<one sentence: which tests, why, and the result>"}},
   "reason": "<one or two plain sentences>"}}
 """
 
