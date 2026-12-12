@@ -253,7 +253,7 @@ function renderAttention(data) {
     if(p.since) row.appendChild(el('span','live-item-meta','elapsed: '+duration(since(p.since))));
     box.appendChild(row);
   }
-  overflowList(box,'stuck',stuck.map(entry=>()=>loopRow(entry,true)),data,()=>renderAttention(data));
+  for(const entry of stuck) box.appendChild(loopRow(entry,true));   // waiting for you: always listed
   if(waiting){
     const row=el('div','live-item urgency');
     row.appendChild(el('strong','',waiting+' task'+(waiting===1?' is':'s are')+' waiting for your approval'));
@@ -284,6 +284,7 @@ function renderAttention(data) {
 // A list shows its first [web] visible_cards rows (Settings; 0 shows every row) and opens the rest
 // from its "+N more" button; an opened list stays open across refreshes (owner, 12 Dec 2026: the
 // cap is on the cards visible, the rest is in the overflow).  rows: functions that draw one row.
+// Lanes at work or waiting for an event are never in it: they are always listed (owner, 12 Dec 2026).
 const openLists=new Set();
 function overflowList(box,name,rows,data,redraw) {
   const limit=Math.max(Number(data.visible_cards)||0,0);
@@ -323,8 +324,10 @@ function renderRunning(data) {
     row.appendChild(line);
     return row;
   };
-  overflowList(box,'running',[...made.map(task=>()=>makingRow(task)),...active.map(entry=>()=>loopRow(entry,false,data)),
-    ...busy.map(bot=>()=>botRow(bot))],data,()=>renderRunning(data));
+  // at work now: always listed
+  for(const task of made) box.appendChild(makingRow(task));
+  for(const entry of active) box.appendChild(loopRow(entry,false,data));
+  for(const bot of busy) box.appendChild(botRow(bot));
 }
 function renderQueue(data) {
   const box=$('queueFeed');box.replaceChildren();
@@ -340,7 +343,8 @@ function renderQueue(data) {
     box.appendChild(opens(line,'Open the task list',openTaskBoard));
   }
   if(!rest.length){box.appendChild(empty((data.loop||[]).length?'Every branch in the loop is shown above.':'No branches in a routine yet. Ask the Chief of Staff to add one.'));return;}
-  overflowList(box,'queue',rest.map(entry=>()=>loopRow(entry,false)),data,()=>renderQueue(data));
+  for(const entry of rest.filter(e=>e.tone==='waiting')) box.appendChild(loopRow(entry,false));   // waiting: always listed
+  overflowList(box,'queue-done',rest.filter(e=>e.tone==='done').map(entry=>()=>loopRow(entry,false)),data,()=>renderQueue(data));
 }
 // Up next: the next change in each track of the queue (the board lists them in queue order),
 // then other work waiting to be picked up.  A queued change names its branch before it is made,

@@ -247,18 +247,33 @@ get('routineSave').addEventListener('click', async () => {
 });
 
 // ------------------------------------------------------------------ branches
+// Open runs (at work or waiting) are always listed; finished ones show [web] visible_cards rows and
+// open the rest from "+N more" (owner, 12 Dec 2026).
+const FINISHED = new Set(['DONE', 'SUPERSEDED']);
+let finishedOpen = false;
 function showRuns() {
   const host = get('scenarioRuns');
   const relevant = state.runs.filter(r => r.scenario === savedId);
   host.replaceChildren();
   if (!savedId) { host.textContent = 'Save the routine before adding branches.'; return; }
   if (!relevant.length) { host.textContent = 'No branches in this routine.'; return; }
-  for (const run of relevant) {
+  const ended = relevant.filter(r => FINISHED.has(r.state));
+  const limit = Math.max(Number(state.visible_cards) || 0, 0);
+  const extra = limit ? Math.max(ended.length - limit, 0) : 0;
+  const shown = [...relevant.filter(r => !FINISHED.has(r.state)), ...(extra && !finishedOpen ? ended.slice(0, limit) : ended)];
+  for (const run of shown) {
     const row = document.createElement('div');
     row.className = 'scenario-run';
     row.innerHTML = `<strong>${esc(run.subject)}</strong><span>${esc(words(run.event))}</span><span class="scenario-state">${esc(run.state)}</span>`;
     host.appendChild(row);
   }
+  if (!extra) return;
+  const more = document.createElement('button');
+  more.type = 'button'; more.className = 'link-button live-more';
+  more.textContent = finishedOpen ? 'Show fewer' : `+${extra} more`;
+  more.setAttribute('aria-expanded', String(finishedOpen));
+  more.addEventListener('click', () => { finishedOpen = !finishedOpen; showRuns(); });
+  host.appendChild(more);
 }
 get('scenarioEnroll').addEventListener('submit', async e => {
   e.preventDefault();
@@ -292,5 +307,5 @@ refresh().then(() => {
 });
 setInterval(async () => {
   if (document.hidden) return;
-  try { const updated = await api('/api/scenarios'); state.runs = updated.runs; showRuns(); } catch (e) { /* keep the last view */ }
+  try { const updated = await api('/api/scenarios'); state.runs = updated.runs; state.visible_cards = updated.visible_cards; showRuns(); } catch (e) { /* keep the last view */ }
 }, 5000);

@@ -2,9 +2,11 @@
 // who is doing what, what is running and what is planning ... attractive and eye catching";
 // "be creative about the visualisation").  Drawn as a transit map:
 //   * the stages are stations on one line (Queue, Making, In review, Fixing, Merging, Merged), each
-//     lane a token at its station; a station shows the first [web] visible_cards tokens, the next
-//     lanes and the latest merges first, and opens the rest from its "+N more" button (owner,
-//     12 Dec 2026: the cap is on the cards visible, the rest is in the overflow);
+//     lane a token at its station.  A lane at work or waiting for an event is always shown; the
+//     queued and merged lanes show the first [web] visible_cards tokens and open the rest from
+//     the station's "+N more" button (owner, 12 Dec 2026: "give all lanes the +N, but make sure
+//     the lanes being attended now or waiting for event are always visible");
+//   * a waiting lane carries the member it waits for with a waiting mark (owner, 12 Dec 2026);
 //   * each member at work sits on the top edge of the lane token it works on (owner, 20 Nov
 //     2026), its ring in the colour of its work, with a tooltip of who, what and how long;
 //   * the crew (Chief of Staff, Bots, GPT reviewer) stands below the line;
@@ -27,6 +29,10 @@ const VERB = { implement: 'Making', fix: 'Fixing', review: 'Reviewing', merge: '
 const TONE = { implement: 'making', fix: 'fixing', review: 'review', merge: 'merging', test: 'making' };
 const drawn = new WeakMap();
 const opened = new Set();   // stations the owner opened: every token shown, across redraws
+// the waiting mark: a monochrome hourglass
+const WAIT_MARK = '<span class="fleet-wait-mark" aria-hidden="true"><svg viewBox="0 0 12 12">'
+  + '<path d="M3 1.5h6M3 10.5h6M3.6 1.5C3.6 4 6 4.4 6 6S3.6 8 3.6 10.5M8.4 1.5C8.4 4 6 4.4 6 6s2.4 2 2.4 4.5"/></svg></span>';
+const CHIEF_STEPS = { chief_merge: 'Merging', chief_of_staff: 'Assessing' };
 
 // one chip per elapsed time: "elapsed: HH:MM", ticking in place (see the interval at the end)
 const elapsed = (utc) => `elapsed: ${duration(since(utc))}`;
@@ -45,7 +51,7 @@ export function lanes(data) {
     const last = (t.stages?.review?.history || []).at(-1);
     if (t.state === 'planned') out.set(t.branch, { branch: t.branch, stage: 'queued', track: t.track, order: t.order ?? 0 });
     else if (['running', 'waiting'].includes(make.state)) {
-      out.set(t.branch, { branch: t.branch, stage: 'making', since: make.since, waiting: make.state === 'waiting' });
+      out.set(t.branch, { branch: t.branch, stage: 'making', since: make.since, waiting: make.state === 'waiting', bot: make.bot_id || null });
     } else if (t.state === 'done' && merge.state === 'done') {
       out.set(t.branch, { branch: t.branch, stage: 'merged', since: merge.utc, findings: last?.counts || null });
     }
@@ -53,7 +59,8 @@ export function lanes(data) {
   for (const e of data.loop || []) {
     if (out.get(e.branch)?.stage === 'making') continue;
     const lane = { branch: e.branch, since: e.updated, line: e.line, integration: e.integration,
-      findings: (e.series || []).at(-1) || null, waiting: e.waiting || e.state === 'QUEUED', adapter: e.adapter };
+      findings: (e.series || []).at(-1) || null, waiting: e.waiting || e.state === 'QUEUED', adapter: e.adapter,
+      bot: e.bot || null };
     if (e.merged || e.tone === 'done') lane.stage = 'merged';
     else if (e.tone === 'attention' || STOPPED.has(e.state)) lane.stage = 'attention';
     else if (e.adapter === 'fixer_bot') lane.stage = 'fixing';
@@ -62,6 +69,18 @@ export function lanes(data) {
     out.set(e.branch, lane);
   }
   return [...out.values()];
+}
+
+// whom a waiting lane waits for: its Bot when one is chosen, the GPT reviewer, the Chief of Staff,
+// or a free fixer Bot (a fix lane gets its Bot when one takes it)
+function awaited(lane, crew) {
+  if (!lane.waiting || !LIVE.has(lane.stage)) return null;
+  const bot = lane.bot && crew.find(m => m.id === lane.bot);
+  if (bot) return bot;
+  if (lane.adapter === 'gpt_bridge') return crew.find(m => m.reviewer) || null;
+  if (CHIEF_STEPS[lane.adapter]) return crew.find(m => m.chief) || null;
+  if (lane.adapter === 'fixer_bot') return { id: 'free-fixer', name: 'Fixer Bot', label: 'a free fixer Bot' };
+  return null;
 }
 
 // what one crew member does now, and the branch it works on
@@ -106,6 +125,13 @@ function riders(workers) {
     `<span class="fleet-rider tone-${m.now.tone}" tabindex="0" role="img" title="" aria-label="${esc(tip(m))}" data-tip="${esc(tip(m))}">${portrait(m)}</span>`).join('')}</div>`;
 }
 
+// the member a waiting lane waits for, on the lane's top edge with the waiting mark
+function waiter(member, lane) {
+  const text = `Waiting for ${member.label || member.name}${lane.line ? ': ' + lane.line : ''}`
+    + (lane.since ? ` · ${elapsed(lane.since)}` : '');
+  return `<div class="fleet-riders"><span class="fleet-rider is-waiting" tabindex="0" role="img" title="" aria-label="${esc(text)}" data-tip="${esc(text)}">${portrait(member)}${WAIT_MARK}</span></div>`;
+}
+
 function crewMember(member, now) {
   const lane = now.branch ? nameParts(now.branch)[0] : null;
   const runtime = member.reviewer ? 'web GPT · Extra High' : runtimeLine(member);
@@ -119,13 +145,14 @@ function crewMember(member, now) {
   </div>`;
 }
 
-function token(lane, workers) {
+function token(lane, workers, waitsFor) {
   const [id, title] = nameParts(lane.branch);
   const live = LIVE.has(lane.stage) && !lane.waiting;
   const tone = workers?.length ? ` tone-${workers[0].now.tone}` : '';
-  return `<div class="fleet-token${live ? ' is-live' : ''}${lane.waiting ? ' is-waiting' : ''}${lane.integration ? ' is-integration' : ''}${workers?.length ? ' has-riders' : ''}${tone}"
+  const seated = workers?.length || waitsFor;
+  return `<div class="fleet-token${live ? ' is-live' : ''}${lane.waiting ? ' is-waiting' : ''}${lane.integration ? ' is-integration' : ''}${seated ? ' has-riders' : ''}${tone}"
       data-lane="${esc(lane.branch)}" title="${esc(lane.branch + (lane.line ? ': ' + lane.line : lane.waiting ? ': waiting for its turn' : ''))}">
-    ${riders(workers)}
+    ${workers?.length ? riders(workers) : waitsFor ? waiter(waitsFor, lane) : ''}
     <div class="fleet-token-head"><b>${esc(lane.integration ? 'INT' : id)}</b></div>
     <div class="fleet-token-title">${esc(lane.integration ? lane.branch : title || lane.branch)}</div>
     <div class="fleet-token-foot">${lane.stage === 'merged' ? (lane.since ? `<span class="fleet-timer">merged ${esc(clock(lane.since))}</span>` : '')
@@ -137,20 +164,30 @@ function token(lane, workers) {
 function stations(all, crew, visible) {
   const on = new Map();   // branch -> the members working on it
   for (const m of crew) if (m.now.working && m.now.branch) on.set(m.now.branch, [...(on.get(m.now.branch) || []), m]);
+  // the Chief of Staff works on every lane of its running step (a merge stage takes several lanes)
+  const chief = crew.find(m => m.chief);
+  for (const l of all) {
+    if (!chief || l.waiting || !LIVE.has(l.stage) || !CHIEF_STEPS[l.adapter]) continue;
+    const here = on.get(l.branch) || [];
+    if (!here.some(m => m.chief)) on.set(l.branch, [...here, { ...chief, now: { ...chief.now, verb: CHIEF_STEPS[l.adapter], branch: l.branch, since: l.since } }]);
+  }
+  const pinned = l => LIVE.has(l.stage) || l.stage === 'attention';   // at work or waiting for an event
   const list = STAGES.concat(all.some(l => l.stage === 'attention') ? [['attention', 'Needs attention']] : []);
   return `<div class="fleet-line" style="--stations:${list.length}">${list.map(([stage, title]) => {
     const here = all.filter(l => l.stage === stage);
     if (stage === 'queued') here.sort((a, b) => a.order - b.order);
     else if (stage === 'merged') here.sort((a, b) => Date.parse(b.since || 0) - Date.parse(a.since || 0));
     else here.sort((a, b) => (on.has(b.branch) - on.has(a.branch)) || (!!a.waiting - !!b.waiting));   // lanes at work first
-    const open = !visible || opened.has(stage);
-    const shown = open ? here : here.slice(0, visible);
-    const more = visible && here.length > visible
-      ? `<button type="button" class="link-button fleet-more" data-station="${stage}" aria-expanded="${open}">${open ? 'Show fewer' : `+${here.length - visible} more`}</button>` : '';
+    const extra = visible ? Math.max(here.filter(l => !pinned(l)).length - visible, 0) : 0;   // behind +N
+    const open = opened.has(stage);
+    let kept = 0;
+    const shown = here.filter(l => pinned(l) || open || !extra || kept++ < visible);
+    const more = extra
+      ? `<button type="button" class="link-button fleet-more" data-station="${stage}" aria-expanded="${open}">${open ? 'Show fewer' : `+${extra} more`}</button>` : '';
     const live = here.some(l => LIVE.has(l.stage) && !l.waiting);
     return `<section class="fleet-station is-${stage}${live ? ' is-live' : ''}">
       <div class="fleet-stop"><span class="fleet-stop-dot"><b>${here.length}</b></span><span class="fleet-stop-name">${esc(title)}</span></div>
-      <div class="fleet-tokens">${shown.map(l => token(l, on.get(l.branch))).join('')}${more}</div>
+      <div class="fleet-tokens">${shown.map(l => token(l, on.get(l.branch), on.has(l.branch) ? null : awaited(l, crew))).join('')}${more}</div>
     </section>`;
   }).join('')}</div>`;
 }
@@ -252,7 +289,7 @@ export function renderFleet(container, data, chief, options = {}) {
     ...(data.bots || []).filter(b => b.configured),
     ...(reviewer ? [{ ...reviewer, reviewer: true, label: 'GPT reviewer' }] : []),
   ].map(m => ({ ...m, now: activity(m, all) }));
-  const key = JSON.stringify([size, all.map(l => [l.branch, l.stage, l.waiting, l.since, l.findings]),
+  const key = JSON.stringify([size, all.map(l => [l.branch, l.stage, l.waiting, l.since, l.findings, l.adapter, l.bot, l.line]),
     crew.map(m => [m.id, m.now.verb, m.now.branch, m.now.since, m.machine_reachable]), data.service?.mode,
     data.test_queue, data.test_infra, data.visible_cards, [...opened]]);
   if (drawn.get(container)?.key === key) return;

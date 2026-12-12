@@ -83,18 +83,14 @@ def _definition(run: sqlite3.Row) -> dict[str, Any]:
     return json.loads(run["snapshot_json"])
 
 
-def list_runs(coordinator: "Coordinator", project: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
-    """The Routines page's run history: every run not yet finished, and the newest ``limit`` runs,
-    newest first.  An open run is always listed.  The live views read ``current_runs``."""
+def list_runs(coordinator: "Coordinator", project: str | None = None) -> list[dict[str, Any]]:
+    """Every run, newest first: the Routines page's run history (it shows a set number of finished
+    runs and opens the rest from its "+N more" button).  The live views read ``current_runs``."""
     with coordinator._lock:
         if project:
             coordinator.config.repository(project)
-        scope, args = ("project = ?", (project,)) if project else ("1 = 1", ())
         rows = coordinator.db.execute(
-            f"SELECT * FROM scenario_runs WHERE {scope} AND (state NOT IN ('DONE', 'SUPERSEDED') "
-            f"OR id IN (SELECT id FROM scenario_runs WHERE {scope} ORDER BY id DESC LIMIT ?)) ORDER BY id DESC",
-            (*args, *args, min(max(limit, 1), 500)),
-        )
+            "SELECT * FROM scenario_runs WHERE (? IS NULL OR project = ?) ORDER BY id DESC", (project, project))
         return [_row(row) for row in rows.fetchall()]
 
 

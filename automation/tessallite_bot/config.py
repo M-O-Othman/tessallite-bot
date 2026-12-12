@@ -224,7 +224,7 @@ class WebConfig:
     cors_origins: tuple[str, ...] = ()
     background_tick: bool = True
     background_tick_interval_seconds: float = 5.0
-    # cards a fleet station or side panel list shows before its "+N more" button; 0 shows all
+    # cards a list shows before its "+N more" button (lanes at work or waiting always show); 0 shows all
     visible_cards: int = 5
 
 

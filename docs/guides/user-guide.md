@@ -221,11 +221,16 @@ adds and updates; it never deletes anything, and running work is unaffected.
   under way has a moving halo. In review covers the GPT review and the Chief of Staff reading
   it; Merging holds the lanes at the merge step, dashed while they wait for their turn, and the
   lanes merged together in one merge stage stay there until the stage ends. A merged lane
-  stays under Merged with the time it was merged. Every lane in the loop is on the line. A
-  station, and each list in the side panel, shows its first cards (Settings, Limits and pacing,
-  "Cards shown in a fleet station or side panel list"; default 5, 0 shows all): the lanes at work
-  first, the next queued lanes, the latest merges. Its **+N more** button opens the rest, and
-  **Show fewer** closes them; an opened list stays open while the page refreshes. Under the line the Chief of Staff and every member at work have a
+  stays under Merged with the time it was merged. Every lane in the loop is on the line. A lane at
+  work or waiting for an event (its review, the Chief of Staff, a fixer Bot, a merge) is always
+  shown. A waiting lane carries the member it waits for, greyed, with a dashed ring and an
+  hourglass mark; point at it for who it waits for, why, and for how long. A fix lane waits for
+  "a free fixer Bot" until a Bot takes it. The Chief of Staff sits on every lane of a merge it is
+  running. The Queue and Merged stations, the finished lanes in the side panel, the next changes,
+  failed jobs, unreachable machines and the finished runs on the Routines page show their first
+  cards (Settings, Limits and pacing, "Cards shown in a fleet station or side panel list"; default
+  5, 0 shows all). Their **+N more** button opens the rest, and **Show fewer** closes them; an
+  opened list stays open while the page refreshes. Under the line the Chief of Staff and every member at work have a
   card: a coloured ring (green making, blue reviewing, gold fixing or coordinating), the lane id
   and the time in the step as one chip, elapsed: HH:MM (every elapsed time in the pages uses
   this format). Idle members share one row. **Open the fleet board** shows the whole

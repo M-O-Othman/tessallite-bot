@@ -124,6 +124,15 @@ class TestScenarioApi(ScenarioCase):
         })
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(len(self.client.get("/api/scenarios").json()["runs"]), 1)
+        # every run is listed, not the newest 100: the page shows a set number of finished ones
+        # and opens the rest from +N more (owner, 12 Dec 2026)
+        for n in range(120):
+            run = scenario_runs.enqueue(self.coordinator, "review_flow", "default", f"feature-{n}")
+            self.coordinator.db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (run["id"],))
+        listed = self.client.get("/api/scenarios").json()
+        self.assertEqual(len(listed["runs"]), 121)
+        self.assertNotIn("context", listed["runs"][0], "the page shows a run's branch, step and state only")
+        self.assertEqual(listed["visible_cards"], self.coordinator.config.web.visible_cards)
 
     def test_save_scenario_as_one_validated_config_table(self):
         payload = {"enabled": True, "projects": ["default"], "start_event": "start",

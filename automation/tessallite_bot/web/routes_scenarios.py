@@ -56,7 +56,10 @@ def list_scenarios(request: Request, project: str | None = Query(default=None)) 
         "tools": [{**describe_tool(t), "performed_by": performer(coordinator.config, t.name)}
                   for t in coordinator.config.tools.values()],
         "catalogue": routine_design.catalogue(coordinator, project),
-        "runs": scenario_runs.list_runs(coordinator, project),
+        # every run with what the page shows of it; open runs always listed, finished ones behind +N
+        "runs": [{k: run[k] for k in ("id", "scenario", "project", "subject", "state", "event", "updated_utc")}
+                 for run in scenario_runs.list_runs(coordinator, project)],
+        "visible_cards": coordinator.config.web.visible_cards,
         # the loop flowchart: where the owner comes in and why, and the limits in force (Q5)
         "owner": {**chief_outcomes.flowchart_texts(), "routes": {
             s.name: chief_outcomes.owner_routes(s, lambda tool: getattr(coordinator.config.tools.get(tool), "adapter", ""))

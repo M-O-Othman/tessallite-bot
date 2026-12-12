@@ -346,8 +346,9 @@ Only one scheduler works at a time: a cycle takes an exclusive lock
 
 ### Cards shown in the live views
 
-The fleet chart and the side panel read every lane in the loop. Each fleet station and side
-panel list shows its first `visible_cards` cards and opens the rest from its "+N more" button.
+The fleet chart, the side panel and the Routines page read every lane in the loop. A lane at work
+or waiting for an event is always shown. The queued and finished lanes, and the other lists of the
+side panel, show their first `visible_cards` cards and open the rest from a "+N more" button.
 
 ```toml
 [web]

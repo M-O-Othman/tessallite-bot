@@ -2193,15 +2193,17 @@ lanes, six of them in the merge, were not shown anywhere. The same kind of fixed
 places: the Chief's status line counted lanes from the newest 100 runs; the day's counts (panel
 and Chief) read the newest 500 events (11 Dec had 6190); the side panel dropped rows past 5, 4, 3
 or 8 without saying so; the fleet chart showed 4 queued and 4 merged lanes with a "+N more" that
-did not open. None of these numbers came from the owner. Fix (owner, 12 Dec 2026: "the cap is on
+did not open; the Routines page listed the newest 100 runs. None of these numbers came from the owner. Fix (owner, 12 Dec 2026: "the cap is on
 the number of cards visible, then the rest is in overflow"): the feed carries every lane once
 (`scenario_runs.current_runs`, the newest run of each branch, without its context); the day's
 counts read every event of the day (`events.on_day`); each fleet station and side panel list shows
-`[web] visible_cards` cards (Settings, default 5, 0 shows all), the lanes at work first, and opens
-the rest from its "+N more" button. Guards: `test_loop.py::TestLiveNetworkFeed::test_the_feed_carries_every_lane_once_however_many_the_loop_holds`
+`[web] visible_cards` cards (Settings, default 5, 0 shows all) and opens the rest from its "+N
+more" button, but a lane at work or waiting for an event is always shown (owner, 12 Dec 2026); a
+waiting lane carries the member it waits for with an hourglass mark, and the Chief sits on every
+lane of a merge it runs. The Routines page lists every run the same way. Guards: `test_loop.py::TestLiveNetworkFeed::test_the_feed_carries_every_lane_once_however_many_the_loop_holds`
 and `::test_the_days_counts_read_every_event_of_the_day` (both fail on the old code).
-Still bounded by a number: history lists, not current work (the Routines page's run history, the
-newest 100 runs plus every open run; the recent activity feed; the Chief's briefing of next tasks).
+Still bounded by a number, as they are not lane lists: the recent activity feed (newest events) and
+the Chief's briefing of next tasks.
 
 ## FIXED (2026-12-12): a branch's tests started only when it reached the front of the review queue
 

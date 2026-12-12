@@ -130,7 +130,7 @@ intro = "Every limit, timeout and interval in one place. Each value is kept wher
     { group = "Intervals", label = "Dispatch poll interval (seconds)", table = "dispatch", key = "poll_interval_seconds", type = "float" },
     { group = "Intervals", label = "Result poll interval (seconds)", table = "dispatch", key = "result_poll_seconds", type = "float" },
     { group = "Intervals", label = "Scheduler interval in the web server (seconds)", table = "web", key = "background_tick_interval_seconds", type = "float" },
-    { group = "Display", label = "Cards shown in a fleet station or side panel list", table = "web", key = "visible_cards", type = "int", help = "The rest open from the list's +N more button. 0 shows every card. Default: 5." },
+    { group = "Display", label = "Cards shown in a fleet station or side panel list", table = "web", key = "visible_cards", type = "int", help = "Lanes at work or waiting are always shown; the rest open from the list's +N more button. 0 shows every card. Default: 5." },
     { group = "Intervals", label = "Chief of Staff watch, every (minutes)", table = "chief", key = "watch_interval_minutes", type = "int", help = "It also runs at once when a job fails. 0 turns the watch off. Default: 60." },
     { group = "Watch", label = "Report a routine waiting for you after (minutes)", table = "watch", key = "paused_after_minutes", type = "int" },
     { group = "Watch", label = "Report a job this long past its time limit (minutes)", table = "watch", key = "overdue_grace_minutes", type = "int" },
