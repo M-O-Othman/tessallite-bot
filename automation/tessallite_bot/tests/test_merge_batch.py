@@ -2,6 +2,7 @@
 (owner, 24 Nov 2026, batch_branch.py)."""
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from unittest import mock
@@ -139,6 +140,25 @@ class TestBatchLanding(LoopCase):
     def test_the_batch_lands_only_on_a_trusted_integration_branch(self):
         self.assertFalse(self.land(trusted=False))
         self.assertTrue(self.land())
+
+    def test_the_batch_lands_after_a_push_from_outside_the_loop_that_its_pusher_reviews(self):
+        # 11 Dec 2026: a session pushed to the integration branch (owner, 10 Dec: whoever pushes
+        # outside the loop reviews their own work); the batch then never landed and its lanes'
+        # records stayed pending for hours
+        config = self.coordinator.config
+        loop = config.scenarios["loop"]
+        policy = dataclasses.replace(loop.policy, review_outside_pushes=False)
+        self.coordinator.config = dataclasses.replace(
+            config, scenarios={**config.scenarios, "loop": dataclasses.replace(loop, policy=policy)})
+        scenario_runs.set_trust(self.coordinator, "loop", "default", "loop-integration",
+                                trusted=True, sha="c" * 40, reason="test")
+        with mock.patch.object(loop_driver.LoopDriver, "_integration_tip", lambda d, p, b: "f" * 40):
+            loop_driver.LoopDriver(self.coordinator)._land_batches()
+        landing = batch_branch.landing_run(self.coordinator, self.scenario, "default")
+        self.assertIsNotNone(landing, "the batch lands")
+        self.assertEqual(scenario_runs.get(self.coordinator, landing["id"])["context"]["batch_lanes"], ["task-a"])
+        trust = scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")
+        self.assertEqual((bool(trust["trusted"]), trust["sha"]), (True, "f" * 40))
 
     def test_the_whole_batch_waits_for_a_lane_merge_that_waits_for_the_owner(self):
         run = scenario_runs.enqueue(self.coordinator, "loop", "default", "task-b", sha=SHA, start_event="merge")

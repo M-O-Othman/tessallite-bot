@@ -2184,6 +2184,20 @@ skips that work and moves on; the session that pushed it fixes it. Fix: routine 
 outside the loop makes the loop trust the new tip and merges go on; the loop still reviews its own
 merges. Guard: `test_loop.py::test_a_push_outside_the_loop_is_trusted_when_the_routine_does_not_review_them`.
 
+## FIXED (2026-12-12): after a push from outside the loop the merge batch never landed
+
+Found on 12 Dec 2026: 575 Issue Hub records stood at FIXED-PENDING-VERIFICATION. The batch
+branch had not landed in integration-work since 11 Dec 12:36 and was 60 commits ahead of it, so
+no merged lane's records were closed (they close when the batch lands). Cause: at about 14:55 on
+11 Dec a session pushed optimizer commits to integration-work. The 10 Dec fix above trusts such a
+push, but only in `_merge_allowed`, which runs for a queued landing. `_land_batches`, which decides
+whether to queue the landing, compared the trusted commit with the tip directly. The two never
+matched again, so the landing was never queued and the step that would trust the new tip never
+ran. Fix: one rule, `LoopDriver._trusted_at_tip`, used by both the lane merges and the batch
+landing. Guard:
+`test_merge_batch.py::TestBatchLanding::test_the_batch_lands_after_a_push_from_outside_the_loop_that_its_pusher_reviews`
+(fails on the old code: no landing is queued).
+
 ## FIXED (2026-12-10): cleo kept a copy of every test-run job's work tree and every merge scratch folder
 
 Found on 10 Dec 2026 (Bug-17630): cleo's `/work` was filling up. 270 work trees (110 GB) sat in

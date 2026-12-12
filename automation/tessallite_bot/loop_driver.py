@@ -370,6 +370,15 @@ class LoopDriver:
         if trust["sha"] is None:
             self._ask_for_baseline(scenario.name, project, target)
             return False
+        return self._trusted_at_tip(scenario, project, target, tip)
+
+    def _trusted_at_tip(self, scenario: Any, project: str, target: str, tip: str) -> bool:
+        """The integration branch is trusted at its tip.  A tip moved outside the loop since it was
+        trusted is trusted again when whoever pushed it reviews their own work, and is otherwise
+        queued for review first.  Lane merges and the batch landing both ask here (11 Dec 2026:
+        the landing compared the trusted commit with the tip alone, so after a push from outside
+        the loop the batch never landed and its lanes' records stayed pending)."""
+        trust = scenario_runs.trust(self.coordinator, scenario.name, project, target)
         if trust["trusted"] and trust["sha"] == tip:
             return True
         if trust["trusted"] and scenario.policy and not scenario.policy.review_outside_pushes:
@@ -570,9 +579,9 @@ class LoopDriver:
                     continue
                 target = scenario.integration_branch
                 tip = self._integration_tip(project, target)
-                trust = scenario_runs.trust(self.coordinator, scenario.name, project, target)
-                trusted = (bool(trust["trusted"]) and tip is not None and trust["sha"] == tip
-                           and target not in scenario_runs.active_subjects(self.coordinator, scenario.name, project))
+                trusted = (tip is not None
+                           and target not in scenario_runs.active_subjects(self.coordinator, scenario.name, project)
+                           and self._trusted_at_tip(scenario, project, target, tip))
                 if not batch_branch.should_land(self.coordinator, scenario, project, trusted_at_tip=trusted,
                                                 merge_steps=merge_steps, deciding_steps=deciding):
                     continue
