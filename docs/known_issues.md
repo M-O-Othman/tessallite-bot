@@ -2184,6 +2184,18 @@ skips that work and moves on; the session that pushed it fixes it. Fix: routine 
 outside the loop makes the loop trust the new tip and merges go on; the loop still reviews its own
 merges. Guard: `test_loop.py::test_a_push_outside_the_loop_is_trusted_when_the_routine_does_not_review_them`.
 
+## FIXED (2026-12-12): the fleet chart and side panel left out open lanes older than the newest 40 runs
+
+Found on 12 Dec 2026: seven lanes were in one merge stage, but the fleet chart showed only
+V-X57-deferred-checks under Merging. 53 loop lanes were open; the operations summary that feeds
+the fleet chart and the side panel read the newest 40 runs by number (runs 280 to 319), so 25 open
+lanes, six of them in the merge, were not shown anywhere. The Chief's status line counted queued
+and stopped lanes from the same kind of list (newest 100). Cause: `scenario_runs.list_runs` took
+the newest `limit` runs whatever their state. Fix: it returns every run not yet finished plus the
+newest `limit` runs; the limit bounds the finished history only. Guard:
+`test_loop.py::TestLiveNetworkFeed::test_the_feed_shows_every_open_lane_however_many_newer_runs_there_are`
+(fails on the old code: 40 of 41 open lanes).
+
 ## FIXED (2026-12-12): a branch's tests started only when it reached the front of the review queue
 
 Found on 12 Dec 2026: after 15:45 on 11 Dec, a pushed branch's tests started a median 211 minutes

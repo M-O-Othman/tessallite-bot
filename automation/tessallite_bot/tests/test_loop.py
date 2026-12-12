@@ -336,6 +336,21 @@ class TestLiveNetworkFeed(LoopCase):
         bots = {b["id"]: b for b in feed["operators"]}
         self.assertEqual(bots["ada"]["personality"], "Calm")
 
+    def test_the_feed_shows_every_open_lane_however_many_newer_runs_there_are(self):
+        from tessallite_bot import operations
+        finished = scenario_runs.enqueue(self.coordinator, "loop", "default", "task-done", sha=SHA)
+        self.coordinator.db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (finished["id"],))
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "task-oldest", sha=SHA)
+        scenario_runs.claim(self.coordinator, "review")
+        for n in range(40):   # newer lanes queued behind it: the feed reads the newest 40 runs
+            scenario_runs.enqueue(self.coordinator, "loop", "default", f"task-{n}", sha=SHA)
+        feed = operations.summary(self.coordinator, "default")
+        runs = {r["subject"]: r for r in feed["scenario_runs"]}
+        self.assertEqual(len(runs), 41, "every open lane is in the feed")
+        self.assertEqual((runs["task-oldest"]["state"], runs["task-oldest"]["adapter"]), ("RUNNING", "gpt_bridge"))
+        self.assertIn("task-oldest", {e["branch"] for e in feed["loop"]}, "the fleet chart and side panel show it")
+        self.assertNotIn("task-done", runs, "finished history stays bounded by the newest 40")
+
 
 class FakeWork:
     """Stands in for review/fix plans and the Chief of Staff; the driver logic is real."""

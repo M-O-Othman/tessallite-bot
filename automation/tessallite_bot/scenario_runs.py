@@ -84,18 +84,19 @@ def _definition(run: sqlite3.Row) -> dict[str, Any]:
 
 
 def list_runs(coordinator: "Coordinator", project: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+    """Every run not yet finished, and the newest ``limit`` runs, newest first.  ``limit`` bounds
+    the finished history only: an open lane older than the newest ``limit`` runs is still current
+    work (12 Dec 2026: with 53 lanes open the fleet chart showed one of the seven lanes being
+    merged, because it read the newest 40 runs only)."""
     with coordinator._lock:
         if project:
             coordinator.config.repository(project)
-            rows = coordinator.db.execute(
-                "SELECT * FROM scenario_runs WHERE project = ? ORDER BY id DESC LIMIT ?",
-                (project, min(max(limit, 1), 500)),
-            )
-        else:
-            rows = coordinator.db.execute(
-                "SELECT * FROM scenario_runs ORDER BY id DESC LIMIT ?",
-                (min(max(limit, 1), 500),),
-            )
+        scope, args = ("project = ?", (project,)) if project else ("1 = 1", ())
+        rows = coordinator.db.execute(
+            f"SELECT * FROM scenario_runs WHERE {scope} AND (state NOT IN ('DONE', 'SUPERSEDED') "
+            f"OR id IN (SELECT id FROM scenario_runs WHERE {scope} ORDER BY id DESC LIMIT ?)) ORDER BY id DESC",
+            (*args, *args, min(max(limit, 1), 500)),
+        )
         return [_row(row) for row in rows.fetchall()]
 
 
