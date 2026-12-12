@@ -2184,6 +2184,19 @@ skips that work and moves on; the session that pushed it fixes it. Fix: routine 
 outside the loop makes the loop trust the new tip and merges go on; the loop still reviews its own
 merges. Guard: `test_loop.py::test_a_push_outside_the_loop_is_trusted_when_the_routine_does_not_review_them`.
 
+## FIXED (2026-12-12): a branch's tests started only when it reached the front of the review queue
+
+Found on 12 Dec 2026: after 15:45 on 11 Dec, a pushed branch's tests started a median 211 minutes
+(at most 267) after its push, and 13 of 45 runs then failed and went back to a fixer. Cause: the
+review step claims its runs only while the reviewer has room (`_start_new` looped only while
+`_capacity("gpt_bridge") > 0`). The tests run under the review step but take no review capacity,
+yet a run whose tests were due was not even claimed while a review ran, so its tests waited for
+its turn in the review queue. Fix: while the reviewer is busy, the loop still claims the runs whose
+tests are due and starts their tests (`_acceptor(..., tests_only=True)`); no second review
+starts. Guard:
+`test_job_carry.py::TestSoftwareTestRun::test_tests_start_while_the_reviewer_is_busy_and_no_second_review_does`
+(fails on the old code: no test run starts).
+
 ## FIXED (2026-12-12): after a push from outside the loop the merge batch never landed
 
 Found on 12 Dec 2026: 575 Issue Hub records stood at FIXED-PENDING-VERIFICATION. The batch

@@ -590,6 +590,24 @@ class TestSoftwareTestRun(LoopCase):
         self.assertIsNone(loop_adapters.named_tests("Done, no tests named."))
         self.assertFalse(loop_adapters.tests_due({"context": {"lane_tests": None}}))
 
+    def test_tests_start_while_the_reviewer_is_busy_and_no_second_review_does(self):
+        # 11 Dec 2026: a branch's tests started a median 3.5 hours after its push, only when it
+        # reached the front of the review queue
+        from unittest import mock
+        driver = LoopDriver(self.coordinator)
+        driver._inflight[0] = {"tool": "review", "run_id": 0}   # a review is running
+        self.assertEqual(driver._capacity("gpt_bridge"), 0)
+        ready = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-ready", sha="a" * 40, context={})
+        pushed = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-pushed", sha="a" * 40,
+                                       context={"lane_tests": [{"job": "shared", "paths": "tests/unit/test_a.py"}]})
+        with mock.patch.object(loop_adapters, "start_tests", return_value=("P-T", {"head_sha": "a" * 40})) as tests, \
+                mock.patch.object(loop_adapters, "start_review") as review:
+            driver._start_new(frozenset({"gpt_bridge"}))
+        self.assertEqual([c.args[1]["branch"] for c in tests.call_args_list], ["demo-pushed"])
+        review.assert_not_called()
+        self.assertEqual(scenario_runs.get(self.coordinator, ready["id"])["state"], "QUEUED", "it waits for the reviewer")
+        self.assertEqual(scenario_runs.get(self.coordinator, pushed["id"])["state"], "RUNNING")
+
     def test_the_review_starts_only_after_the_tests_pass_and_a_failure_skips_it(self):
         from types import SimpleNamespace
         from unittest import mock

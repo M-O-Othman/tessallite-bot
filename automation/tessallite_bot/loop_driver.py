@@ -469,10 +469,18 @@ class LoopDriver:
             adapter = self._adapter(tool)
             if adapter not in KNOWN_ADAPTERS or (adapters is not None and adapter not in adapters):
                 continue
-            while adapter == "fixer_bot" or self._capacity(adapter) > 0:
+            while True:
+                free = adapter == "fixer_bot" or self._capacity(adapter) > 0
+                # a review step's tests take no review capacity (_launch), so they start while the
+                # reviewer is busy and a failure goes back to a fixer at once (11 Dec 2026: tests
+                # started a median 3.5 hours after the push, when the branch reached the front of
+                # the review queue; 13 of 45 then failed)
+                if not free and adapter != "gpt_bridge":
+                    break
                 # integration-branch steps come first: scenario_runs.claim orders them first
                 task = scenario_runs.claim(
-                    self.coordinator, tool, accept=self._acceptor(adapter), priority=self._priority,
+                    self.coordinator, tool, accept=self._acceptor(adapter, tests_only=not free),
+                    priority=self._priority,
                     max_wait_seconds=60 * float(loop_adapters.settings().get("max_queue_wait_minutes", 0)))
                 if task is None:
                     break
@@ -480,13 +488,15 @@ class LoopDriver:
                 started += 1
         return started
 
-    def _acceptor(self, adapter: str):
+    def _acceptor(self, adapter: str, tests_only: bool = False):
         def accept(candidate: dict[str, Any]) -> bool:
             if self._cooldown.get(candidate["run_id"], 0) > time.monotonic():
                 return False
             context = scenario_runs.get(self.coordinator, candidate["run_id"])["context"] or {}
             if loop_yield.behind(context):
                 return False   # set aside behind the queue until its queue item's turn
+            if tests_only and not loop_adapters.tests_due({"context": context}):
+                return False   # the reviewer is busy: only a run whose tests are due starts now
             held = context.get("hold_until")
             if held and datetime.fromisoformat(held) > datetime.now(timezone.utc) and not self._hold_bypassed(
                     adapter, candidate):

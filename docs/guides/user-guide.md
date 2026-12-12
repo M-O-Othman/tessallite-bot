@@ -498,8 +498,9 @@ before (conflicts, your decisions, focused tests).
 
 **Tests in the fix cycle.** Fixers do not run tests. A fixer names the focused tests of its change
 on TESTS lines of its final message, including tests it added; a temporary test it does not commit
-goes in its final message as a `lane-test` block. The loop runs these tests after the push,
-through the project's CI runner, before the review. When they pass, the review starts. When they
+goes in its final message as a `lane-test` block. The loop runs these tests as soon as the push
+arrives, through the project's CI runner, also while the reviewer works on another branch; the
+branch then waits for the reviewer with its tests passed. When they pass, the review follows. When they
 fail, the failure goes back to a fixer as one HIGH finding with its log, without a review, so no
 review is spent on a change whose tests fail. A change only to documentation, help pages or plain
 configuration names no tests and goes straight to review.
