@@ -84,10 +84,8 @@ def _definition(run: sqlite3.Row) -> dict[str, Any]:
 
 
 def list_runs(coordinator: "Coordinator", project: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
-    """Every run not yet finished, and the newest ``limit`` runs, newest first.  ``limit`` bounds
-    the finished history only: an open lane older than the newest ``limit`` runs is still current
-    work (12 Dec 2026: with 53 lanes open the fleet chart showed one of the seven lanes being
-    merged, because it read the newest 40 runs only)."""
+    """The Routines page's run history: every run not yet finished, and the newest ``limit`` runs,
+    newest first.  An open run is always listed.  The live views read ``current_runs``."""
     with coordinator._lock:
         if project:
             coordinator.config.repository(project)
@@ -97,6 +95,21 @@ def list_runs(coordinator: "Coordinator", project: str | None = None, limit: int
             f"OR id IN (SELECT id FROM scenario_runs WHERE {scope} ORDER BY id DESC LIMIT ?)) ORDER BY id DESC",
             (*args, *args, min(max(limit, 1), 500)),
         )
+        return [_row(row) for row in rows.fetchall()]
+
+
+def current_runs(coordinator: "Coordinator", project: str | None = None) -> list[dict[str, Any]]:
+    """The newest run of every branch in every routine, newest first: each lane once, however many
+    the loop holds.  The fleet chart, the side panel and the Chief's status read every lane; a view
+    shows what fits and keeps the rest in its overflow (owner, 12 Dec 2026: with 53 lanes open the
+    chart showed one of seven lanes being merged, because it read the newest 40 runs only)."""
+    with coordinator._lock:
+        if project:
+            coordinator.config.repository(project)
+        rows = coordinator.db.execute(
+            "SELECT * FROM scenario_runs WHERE id IN (SELECT MAX(id) FROM scenario_runs "
+            "WHERE (? IS NULL OR project = ?) GROUP BY scenario, project, subject) ORDER BY id DESC",
+            (project, project))
         return [_row(row) for row in rows.fetchall()]
 
 

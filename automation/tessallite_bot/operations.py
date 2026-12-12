@@ -391,15 +391,18 @@ def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) 
         task_brief = task_ledger.brief(coordinator.db, project)
         task_brief["narration"] = task_ledger.narration(task_brief)
         work_items = task_ledger.list_tasks(coordinator.db, project=project, limit=60)
-    runs = [_scenario_run(coordinator, run) for run in scenario_runs.list_runs(coordinator, project, limit=40)]
+    runs = [_scenario_run(coordinator, run) for run in scenario_runs.current_runs(coordinator, project)]
     team = _operators(coordinator, rows, index, unreachable, project)
     today = _now().date().isoformat()
-    day_events = [e for e in events.recent(coordinator.db, project, 500) if e["utc"].startswith(today)]
+    day_events = events.on_day(coordinator.db, project, today)
     return {
         "project": project,
         "projects": projects(coordinator),
-        "scenario_runs": runs,
+        # every lane once; the page reads the loop list below, so a run's context stays on the server
+        "scenario_runs": [{k: v for k, v in run.items() if k != "context"} for run in runs],
         "loop": narrator.loop_board(coordinator, runs),
+        # cards a fleet station or side panel list shows before its "+N more" button (Settings)
+        "visible_cards": coordinator.config.web.visible_cards,
         # every task with its stages: the cards, the live network and the task list read it
         "board": task_board.rows(coordinator, project),
         "tasks": work_items,

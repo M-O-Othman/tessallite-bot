@@ -219,14 +219,18 @@ adds and updates; it never deletes anything, and running work is unaffected.
   **Fleet at work** answers who is doing what. The stages stand as stations on one line (Queue,
   Making, In review, Fixing, Merging, Merged), each with its lane count; a station with work
   under way has a moving halo. In review covers the GPT review and the Chief of Staff reading
-  it; Merging is only the merge itself, so a lane passes through it in seconds. A merged lane
-  stays under Merged with the time it was merged. Under the line the Chief of Staff and every member at work have a
+  it; Merging holds the lanes at the merge step, dashed while they wait for their turn, and the
+  lanes merged together in one merge stage stay there until the stage ends. A merged lane
+  stays under Merged with the time it was merged. Every lane in the loop is on the line. A
+  station, and each list in the side panel, shows its first cards (Settings, Limits and pacing,
+  "Cards shown in a fleet station or side panel list"; default 5, 0 shows all): the lanes at work
+  first, the next queued lanes, the latest merges. Its **+N more** button opens the rest, and
+  **Show fewer** closes them; an opened list stays open while the page refreshes. Under the line the Chief of Staff and every member at work have a
   card: a coloured ring (green making, blue reviewing, gold fixing or coordinating), the lane id
   and the time in the step as one chip, elapsed: HH:MM (every elapsed time in the pages uses
   this format). Idle members share one row. **Open the fleet board** shows the whole
-  map: a status strip with the counts, each lane as a token at its station (the next four queued
-  lanes, the four latest merges, the latest review findings on each token, dashed while a lane
-  waits for its turn) and the whole crew under the line. Each member at work sits on the top
+  map: a status strip with the counts, each lane as a token at its station (the latest review
+  findings on each token, dashed while a lane waits for its turn) and the whole crew under the line. Each member at work sits on the top
   edge of its lane's card, its ring in the colour of its work; point at it (or focus it with the
   keyboard) for who it is, what it does, for how long, and where it runs. Elapsed times tick in place. Motion stops when the
   system asks for reduced motion.

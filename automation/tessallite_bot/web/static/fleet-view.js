@@ -2,7 +2,9 @@
 // who is doing what, what is running and what is planning ... attractive and eye catching";
 // "be creative about the visualisation").  Drawn as a transit map:
 //   * the stages are stations on one line (Queue, Making, In review, Fixing, Merging, Merged), each
-//     lane a token at its station;
+//     lane a token at its station; a station shows the first [web] visible_cards tokens, the next
+//     lanes and the latest merges first, and opens the rest from its "+N more" button (owner,
+//     12 Dec 2026: the cap is on the cards visible, the rest is in the overflow);
 //   * each member at work sits on the top edge of the lane token it works on (owner, 20 Nov
 //     2026), its ring in the colour of its work, with a tooltip of who, what and how long;
 //   * the crew (Chief of Staff, Bots, GPT reviewer) stands below the line;
@@ -23,8 +25,8 @@ const LIVE = new Set(['making', 'review', 'fixing', 'merging']);
 const STOPPED = new Set(['BLOCKED', 'FAILED', 'STOPPED', 'PAUSED']);
 const VERB = { implement: 'Making', fix: 'Fixing', review: 'Reviewing', merge: 'Merging', test: 'Testing' };
 const TONE = { implement: 'making', fix: 'fixing', review: 'review', merge: 'merging', test: 'making' };
-const SHOWN = { queued: 4, merged: 4 };   // the next lanes and the latest merges; the rest is counted
 const drawn = new WeakMap();
+const opened = new Set();   // stations the owner opened: every token shown, across redraws
 
 // one chip per elapsed time: "elapsed: HH:MM", ticking in place (see the interval at the end)
 const elapsed = (utc) => `elapsed: ${duration(since(utc))}`;
@@ -132,19 +134,23 @@ function token(lane, workers) {
   </div>`;
 }
 
-function stations(all, crew) {
+function stations(all, crew, visible) {
   const on = new Map();   // branch -> the members working on it
   for (const m of crew) if (m.now.working && m.now.branch) on.set(m.now.branch, [...(on.get(m.now.branch) || []), m]);
   const list = STAGES.concat(all.some(l => l.stage === 'attention') ? [['attention', 'Needs attention']] : []);
   return `<div class="fleet-line" style="--stations:${list.length}">${list.map(([stage, title]) => {
     const here = all.filter(l => l.stage === stage);
     if (stage === 'queued') here.sort((a, b) => a.order - b.order);
-    if (stage === 'merged') here.sort((a, b) => Date.parse(b.since || 0) - Date.parse(a.since || 0));
-    const shown = SHOWN[stage] ? here.slice(0, SHOWN[stage]) : here;
+    else if (stage === 'merged') here.sort((a, b) => Date.parse(b.since || 0) - Date.parse(a.since || 0));
+    else here.sort((a, b) => (on.has(b.branch) - on.has(a.branch)) || (!!a.waiting - !!b.waiting));   // lanes at work first
+    const open = !visible || opened.has(stage);
+    const shown = open ? here : here.slice(0, visible);
+    const more = visible && here.length > visible
+      ? `<button type="button" class="link-button fleet-more" data-station="${stage}" aria-expanded="${open}">${open ? 'Show fewer' : `+${here.length - visible} more`}</button>` : '';
     const live = here.some(l => LIVE.has(l.stage) && !l.waiting);
     return `<section class="fleet-station is-${stage}${live ? ' is-live' : ''}">
       <div class="fleet-stop"><span class="fleet-stop-dot"><b>${here.length}</b></span><span class="fleet-stop-name">${esc(title)}</span></div>
-      <div class="fleet-tokens">${shown.map(l => token(l, on.get(l.branch))).join('')}${here.length > shown.length ? `<div class="fleet-more">+${here.length - shown.length} more</div>` : ''}</div>
+      <div class="fleet-tokens">${shown.map(l => token(l, on.get(l.branch))).join('')}${more}</div>
     </section>`;
   }).join('')}</div>`;
 }
@@ -248,7 +254,7 @@ export function renderFleet(container, data, chief, options = {}) {
   ].map(m => ({ ...m, now: activity(m, all) }));
   const key = JSON.stringify([size, all.map(l => [l.branch, l.stage, l.waiting, l.since, l.findings]),
     crew.map(m => [m.id, m.now.verb, m.now.branch, m.now.since, m.machine_reachable]), data.service?.mode,
-    data.test_queue, data.test_infra]);
+    data.test_queue, data.test_infra, data.visible_cards, [...opened]]);
   if (drawn.get(container)?.key === key) return;
 
   // members at work in the order of their stations; the resting ones last
@@ -258,7 +264,7 @@ export function renderFleet(container, data, chief, options = {}) {
   const shown = size === 'large' ? [crew[0], ...atWork, ...resting] : [crew[0], ...atWork];
   container.innerHTML = `<div class="fleet fleet-${size}">${strip(all, crew, data.service, size, data.test_queue)}
     ${infraStrip(data.test_infra)}
-    <div class="fleet-map">${stations(all, crew)}
+    <div class="fleet-map">${stations(all, crew, Math.max(Number(data.visible_cards) || 0, 0))}
       <div class="fleet-crew">${shown.map(m => crewMember(m, m.now)).join('')}</div>
       ${size === 'small' && resting.length ? `<div class="fleet-bench"><span>Idle</span>${resting.map(m =>
         `<span title="${esc(m.label || m.name)}">${portrait(m)}${esc(m.label || m.name)}</span>`).join('')}</div>` : ''}
@@ -271,6 +277,13 @@ export function renderFleet(container, data, chief, options = {}) {
       img.src = url;
       img.alt = '';
       node.appendChild(img);
+    });
+  }
+  for (const button of container.querySelectorAll('.fleet-more')) {
+    button.addEventListener('click', () => {
+      const stage = button.dataset.station;
+      if (opened.has(stage)) opened.delete(stage); else opened.add(stage);
+      renderFleet(container, data, chief, options);
     });
   }
   drawn.set(container, { key });

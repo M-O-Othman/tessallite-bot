@@ -2184,17 +2184,24 @@ skips that work and moves on; the session that pushed it fixes it. Fix: routine 
 outside the loop makes the loop trust the new tip and merges go on; the loop still reviews its own
 merges. Guard: `test_loop.py::test_a_push_outside_the_loop_is_trusted_when_the_routine_does_not_review_them`.
 
-## FIXED (2026-12-12): the fleet chart and side panel left out open lanes older than the newest 40 runs
+## FIXED (2026-12-12): the live views cut lanes and counts at fixed numbers nobody set
 
 Found on 12 Dec 2026: seven lanes were in one merge stage, but the fleet chart showed only
 V-X57-deferred-checks under Merging. 53 loop lanes were open; the operations summary that feeds
 the fleet chart and the side panel read the newest 40 runs by number (runs 280 to 319), so 25 open
-lanes, six of them in the merge, were not shown anywhere. The Chief's status line counted queued
-and stopped lanes from the same kind of list (newest 100). Cause: `scenario_runs.list_runs` took
-the newest `limit` runs whatever their state. Fix: it returns every run not yet finished plus the
-newest `limit` runs; the limit bounds the finished history only. Guard:
-`test_loop.py::TestLiveNetworkFeed::test_the_feed_shows_every_open_lane_however_many_newer_runs_there_are`
-(fails on the old code: 40 of 41 open lanes).
+lanes, six of them in the merge, were not shown anywhere. The same kind of fixed number cut other
+places: the Chief's status line counted lanes from the newest 100 runs; the day's counts (panel
+and Chief) read the newest 500 events (11 Dec had 6190); the side panel dropped rows past 5, 4, 3
+or 8 without saying so; the fleet chart showed 4 queued and 4 merged lanes with a "+N more" that
+did not open. None of these numbers came from the owner. Fix (owner, 12 Dec 2026: "the cap is on
+the number of cards visible, then the rest is in overflow"): the feed carries every lane once
+(`scenario_runs.current_runs`, the newest run of each branch, without its context); the day's
+counts read every event of the day (`events.on_day`); each fleet station and side panel list shows
+`[web] visible_cards` cards (Settings, default 5, 0 shows all), the lanes at work first, and opens
+the rest from its "+N more" button. Guards: `test_loop.py::TestLiveNetworkFeed::test_the_feed_carries_every_lane_once_however_many_the_loop_holds`
+and `::test_the_days_counts_read_every_event_of_the_day` (both fail on the old code).
+Still bounded by a number: history lists, not current work (the Routines page's run history, the
+newest 100 runs plus every open run; the recent activity feed; the Chief's briefing of next tasks).
 
 ## FIXED (2026-12-12): a branch's tests started only when it reached the front of the review queue
 

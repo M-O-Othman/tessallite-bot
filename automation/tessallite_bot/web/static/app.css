@@ -885,6 +885,7 @@ button.flow-box:hover {border-color:var(--primary);}
 .live-section {margin-bottom:20px;padding-top:2px;}
 .live-section h3 {font-size:12px;color:var(--text-2);font-weight:720;letter-spacing:.01em;margin:0 0 7px;}
 .live-feed {font-size:12.5px;color:var(--text);line-height:1.48;}
+.live-more {margin-top:6px;}
 .live-empty {font-size:12px;color:var(--muted);margin:2px 0 0;line-height:1.6;}
 .live-item {border-bottom:1px solid var(--border);padding:9px 0;}
 .live-item:last-child {border-bottom:0;}
@@ -1314,7 +1315,7 @@ body.is-embedded > .topbar { display: none; }
 .fleet-token.is-live .fleet-token-head b { color: var(--tone); }
 .is-queued .fleet-token { border-left-color: var(--state-queued); }
 .is-merged .fleet-token { border-left-color: var(--state-done); opacity: .85; }
-.fleet-more { font-size: 11px; color: var(--muted); text-align: center; }
+.fleet-more { font-size: 11px; color: var(--muted); align-self: center; }
 
 .fleet-crew { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; margin-top: 44px; }
 .fleet-crew-member { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; min-width: 0; }

@@ -344,6 +344,16 @@ Set `background_tick = false` if a separate `tessallite-bot watch` process owns 
 Only one scheduler works at a time: a cycle takes an exclusive lock
 (`state_root/coordinator.lock`) and a second scheduler skips its pass.
 
+### Cards shown in the live views
+
+The fleet chart and the side panel read every lane in the loop. Each fleet station and side
+panel list shows its first `visible_cards` cards and opens the rest from its "+N more" button.
+
+```toml
+[web]
+visible_cards = 5   # 0 shows every card
+```
+
 ### Branch rules and worker safeguards
 
 ```toml

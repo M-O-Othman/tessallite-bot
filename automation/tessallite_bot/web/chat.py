@@ -279,7 +279,7 @@ def _overview(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     recent = [_plan_summary(c, p) for p in reversed(plans)
               if p.state in {"RUNNING", "BLOCKED", "FAILED"}][:3]
     from .. import events, scenario_runs
-    active_tool_runs = scenario_runs.list_runs(c, g.get("_project"), limit=100)
+    active_tool_runs = scenario_runs.current_runs(c, g.get("_project"))
     tool_count = sum(r["state"] == "RUNNING" for r in active_tool_runs)
     if running_jobs:
         text = f"{running_jobs} task{'' if running_jobs == 1 else 's'} {'is' if running_jobs == 1 else 'are'} currently running."
@@ -300,8 +300,7 @@ def _overview(c: Coordinator, g: dict[str, str]) -> dict[str, Any]:
     if blocked:
         text += f" {blocked} automation run{' needs' if blocked == 1 else 's need'} attention."
     today = datetime.now(timezone.utc).date().isoformat()
-    observed = [event for event in events.recent(c.db, g.get("_project"), limit=500)
-                if event["utc"].startswith(today)]
+    observed = events.on_day(c.db, g.get("_project"), today)
     completed_today = sum(e["kind"] == "job_finished" for e in observed)
     reviews_today = sum(e["kind"] == "review_artifact_saved" for e in observed)
     if completed_today:

@@ -528,6 +528,10 @@ port = 8123
 token_env = "TESSALLITE_BOT_WEB_TOKEN"
 background_tick = true
 background_tick_interval_seconds = 5.0
+
+# Cards a fleet station or side panel list shows; the rest open from its "+N more"
+# button.  0 shows every card.
+visible_cards = 5
 cors_origins = []
 
 [chief]

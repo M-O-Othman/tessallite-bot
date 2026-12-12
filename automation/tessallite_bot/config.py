@@ -224,6 +224,8 @@ class WebConfig:
     cors_origins: tuple[str, ...] = ()
     background_tick: bool = True
     background_tick_interval_seconds: float = 5.0
+    # cards a fleet station or side panel list shows before its "+N more" button; 0 shows all
+    visible_cards: int = 5
 
 
 # Every top-level section load_config reads.  Any other one stays in the file with no effect; it
@@ -417,6 +419,13 @@ def _int(mapping: dict[str, Any], key: str, where: str, default: int | None = No
         return int(value)
     except (TypeError, ValueError):
         raise ConfigError(f"[{where}].{key} must be an integer, got {value!r}") from None
+
+
+def _visible_cards(web_raw: dict[str, Any]) -> int:
+    value = _int(web_raw, "visible_cards", "web", WebConfig.visible_cards)
+    if value is None or value < 0:
+        raise ConfigError(f"[web].visible_cards must be 0 (show every card) or more, got {value!r}")
+    return value
 
 
 def _float(mapping: dict[str, Any], key: str, where: str, default: float) -> float:
@@ -746,6 +755,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         background_tick_interval_seconds=_float(
             web_raw, "background_tick_interval_seconds", "web", 5.0
         ),
+        visible_cards=_visible_cards(web_raw),
     )
 
     actions, role_table = parse_roles(raw.get("actions"), raw.get("roles"))

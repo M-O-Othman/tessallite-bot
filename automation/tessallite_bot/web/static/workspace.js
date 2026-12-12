@@ -220,7 +220,7 @@ function renderAttention(data) {
   // a job that failed or was blocked and has not been done since: who, what, and the tool's reason
   const names=Object.fromEntries((data.bots||[]).map(b=>[b.id,b.name]));
   const failures=(data.attention||[]).filter(a=>a.kind==='failed'||a.kind==='blocked');
-  const failed=failures.slice(-4).reverse();
+  const failed=failures.slice().reverse();
   const failLine=a=>{
     const j=a.job||{};
     const who=names[j.operator]||j.operator||((j.harness||'a tool')+' on '+(j.machine||'?'));
@@ -253,13 +253,13 @@ function renderAttention(data) {
     if(p.since) row.appendChild(el('span','live-item-meta','elapsed: '+duration(since(p.since))));
     box.appendChild(row);
   }
-  for(const entry of stuck.slice(0,5)) box.appendChild(loopRow(entry,true));
+  overflowList(box,'stuck',stuck.map(entry=>()=>loopRow(entry,true)),data,()=>renderAttention(data));
   if(waiting){
     const row=el('div','live-item urgency');
     row.appendChild(el('strong','',waiting+' task'+(waiting===1?' is':'s are')+' waiting for your approval'));
     box.appendChild(row);
   }
-  for(const a of failed){
+  overflowList(box,'failed',failed.map(a=>()=>{
     const row=el('div','live-item urgency');
     row.appendChild(el('strong','',failLine(a)));
     const why=el('p','',sentence(a.reason||'',220));
@@ -267,19 +267,33 @@ function renderAttention(data) {
     row.appendChild(why);
     if(a.job?.last_event?.utc) row.appendChild(el('span','live-item-meta','last activity, elapsed: '+duration(since(a.job.last_event.utc))));
     row.appendChild(closeButton('Close',[a],'Remove from Needs you. The task keeps its state and history.'));
-    box.appendChild(row);
-  }
+    return row;
+  }),data,()=>renderAttention(data));
   if(failures.length>1){
     const row=el('div','live-item');
-    row.appendChild(el('span','live-item-meta',failures.length+' failed or blocked jobs'+(failures.length>failed.length?', the latest '+failed.length+' shown':'')));
+    row.appendChild(el('span','live-item-meta',failures.length+' failed or blocked jobs'));
     row.appendChild(closeButton('Close all '+failures.length,failures,'Remove every failed or blocked job from Needs you. The tasks keep their state and history.'));
     box.appendChild(row);
   }
-  for(const item of machines.slice(0,3)){
+  overflowList(box,'machines',machines.map(item=>()=>{
     const row=el('div','live-item urgency');
     row.appendChild(el('strong','',item.machine+' is not answering; work there waits'));
-    box.appendChild(row);
-  }
+    return row;
+  }),data,()=>renderAttention(data));
+}
+// A list shows its first [web] visible_cards rows (Settings; 0 shows every row) and opens the rest
+// from its "+N more" button; an opened list stays open across refreshes (owner, 12 Dec 2026: the
+// cap is on the cards visible, the rest is in the overflow).  rows: functions that draw one row.
+const openLists=new Set();
+function overflowList(box,name,rows,data,redraw) {
+  const limit=Math.max(Number(data.visible_cards)||0,0);
+  const open=!limit||openLists.has(name);
+  for(const row of open?rows:rows.slice(0,limit)) box.appendChild(row());
+  if(!limit||rows.length<=limit) return;
+  const button=el('button','link-button live-more',open?'Show fewer':'+'+(rows.length-limit)+' more');
+  button.type='button';button.setAttribute('aria-expanded',String(open));
+  button.addEventListener('click',()=>{if(open)openLists.delete(name);else openLists.add(name);redraw();});
+  box.appendChild(button);
 }
 // The owner closes failed or blocked jobs: they leave Needs you (and the watch) until the same
 // kind of job on the branch fails again.
@@ -302,15 +316,15 @@ function renderRunning(data) {
   const busy=(data.bots||data.operators||[]).filter(b=>b.configured&&b.status==='Working'
     &&!active.some(e=>e.bot===b.id)&&!made.some(t=>t.stages.make.bot_id===b.id));
   if(!active.length&&!made.length&&!busy.length){box.appendChild(empty('Nobody is working on anything right now.'));return;}
-  for(const task of made.slice(0,4)) box.appendChild(makingRow(task));
-  for(const entry of active.slice(0,5)) box.appendChild(loopRow(entry,false,data));
-  for(const bot of busy.slice(0,4)){
+  const botRow=bot=>{
     const row=el('div','live-item');
     row.appendChild(el('strong','',bot.name));
     const line=el('p','');line.innerHTML=renderMarkdown(bot.activity||'Working').replace(/^<p>|<\/p>$/g,'');
     row.appendChild(line);
-    box.appendChild(row);
-  }
+    return row;
+  };
+  overflowList(box,'running',[...made.map(task=>()=>makingRow(task)),...active.map(entry=>()=>loopRow(entry,false,data)),
+    ...busy.map(bot=>()=>botRow(bot))],data,()=>renderRunning(data));
 }
 function renderQueue(data) {
   const box=$('queueFeed');box.replaceChildren();
@@ -326,7 +340,7 @@ function renderQueue(data) {
     box.appendChild(opens(line,'Open the task list',openTaskBoard));
   }
   if(!rest.length){box.appendChild(empty((data.loop||[]).length?'Every branch in the loop is shown above.':'No branches in a routine yet. Ask the Chief of Staff to add one.'));return;}
-  for(const entry of rest.slice(0,8)) box.appendChild(loopRow(entry,false));
+  overflowList(box,'queue',rest.map(entry=>()=>loopRow(entry,false)),data,()=>renderQueue(data));
 }
 // Up next: the next change in each track of the queue (the board lists them in queue order),
 // then other work waiting to be picked up.  A queued change names its branch before it is made,
@@ -338,21 +352,21 @@ function renderNext(data) {
   const heads=[];   // the first queued change of each track
   const seen=new Set();
   for(const t of planned) if(!seen.has(t.track||'')){ seen.add(t.track||''); heads.push(t); }
-  const next=(data.task_brief?.next||[]).filter(t=>!t.branch).slice(0,4);
+  const next=(data.task_brief?.next||[]).filter(t=>!t.branch);
   if(!planned.length&&!next.length){box.appendChild(empty('Nothing else is queued.'));return;}
-  for(const task of heads.slice(0,4)) box.appendChild(opens(card({branch:task.branch, track:task.track,
-    stage:'Next', tone:'waiting', line:task.status}), task.branch+': open the task list', openTaskBoard));
+  overflowList(box,'next-tracks',heads.map(task=>()=>opens(card({branch:task.branch, track:task.track,
+    stage:'Next', tone:'waiting', line:task.status}), task.branch+': open the task list', openTaskBoard)),data,()=>renderNext(data));
   if(planned.length>heads.length){
     const more=el('p','live-queue-line','+'+(planned.length-heads.length)+' more queued · open the task list');
     box.appendChild(opens(more,'Open the task list',openTaskBoard));
   }
-  for(const task of next){
+  overflowList(box,'next-tasks',next.map(task=>()=>{
     const row=el('div','live-item');
     row.appendChild(el('strong','',sentence(task.title,125)));
     const yours=/owner/i.test(task.owner||'');
     row.appendChild(el('p','',yours?'Waiting for you':'Next for '+task.owner));
-    box.appendChild(row);
-  }
+    return row;
+  }),data,()=>renderNext(data));
 }
 function renderRoutines(list, service) {
   const box=$('routineFeed');box.replaceChildren();

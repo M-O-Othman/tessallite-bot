@@ -121,6 +121,17 @@ def recent(db: sqlite3.Connection, repository: str | None = None, limit: int = 5
     return out
 
 
+def on_day(db: sqlite3.Connection, repository: str | None, day: str) -> list[dict[str, Any]]:
+    """Every event of one UTC day (``YYYY-MM-DD``) as kind, repository and branch, optionally for one
+    repository (machine events always included): the day's counts read all of it (12 Dec 2026:
+    they read the newest 500 events, and 11 Dec had 6190)."""
+    rows = db.execute(
+        "SELECT kind, repository, branch FROM events WHERE utc >= ? AND utc < ? "
+        "AND (? IS NULL OR repository = ? OR repository IS NULL)",
+        (day, day + "T99", repository, repository)).fetchall()
+    return [dict(row) for row in rows]
+
+
 def last_for_machine(db: sqlite3.Connection, machine: str) -> str | None:
     row = db.execute(
         "SELECT kind FROM events WHERE machine = ? AND kind IN ('machine_unreachable','machine_reachable') "
