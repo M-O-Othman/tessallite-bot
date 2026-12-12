@@ -130,10 +130,11 @@ def _unreachable(coordinator: "Coordinator") -> set[str]:
     }
 
 
-def _job_card(coordinator: "Coordinator", row: dict[str, Any], facts: dict[str, Any]) -> dict[str, Any]:
+def _job_card(row: dict[str, Any], facts: dict[str, Any]) -> dict[str, Any]:
+    """A job as the page shows it, built once per read.  Its instructions (``task``) are read
+    only for the cards shown with them (``_with_task``): reading every job's file on every read
+    took seconds under the coordinator lock once the history held thousands of jobs."""
     job = row["view"]
-    instructions = coordinator.plan_dir(job.plan_id) / job.short_id / "instructions.txt"
-    task = instructions.read_text(encoding="utf-8").strip() if instructions.is_file() else ""
     return {
         "id": job.id,
         "plan_id": job.plan_id,
@@ -148,12 +149,19 @@ def _job_card(coordinator: "Coordinator", row: dict[str, Any], facts: dict[str, 
         "branch": job.branch,
         "mode": job.mode,
         "purpose": job.purpose,
-        "task": task[:240],
+        "task": "",
         "started_utc": facts.get("started_utc"),
         "latest_sha": facts.get("sha"),
         "last_event": facts.get("last_event"),
         "error": facts.get("error"),
     }
+
+
+def _with_task(coordinator: "Coordinator", card: dict[str, Any]) -> dict[str, Any]:
+    """The card with the first 240 characters of its job's instructions."""
+    instructions = coordinator.plan_dir(card["plan_id"]) / card["short_id"] / "instructions.txt"
+    card["task"] = instructions.read_text(encoding="utf-8").strip()[:240] if instructions.is_file() else ""
+    return card
 
 
 def _merged_today(coordinator: "Coordinator", project: str | None, today: str) -> list[str]:
@@ -245,7 +253,8 @@ def _busy_elsewhere(coordinator, project: str | None) -> set[str]:
     return {r["operator"] for r in rows}
 
 
-def _operators(coordinator, rows, index, unreachable, project: str | None = None) -> list[dict[str, Any]]:
+def _operators(coordinator, rows, index, unreachable, cards: dict[str, dict[str, Any]],
+               project: str | None = None) -> list[dict[str, Any]]:
     """The team for one project: Bots whose machine has a checkout of it (all Bots for all projects)."""
     cfg = coordinator.config
     elsewhere = _busy_elsewhere(coordinator, project)
@@ -285,12 +294,12 @@ def _operators(coordinator, rows, index, unreachable, project: str | None = None
     out = []
     for group in groups.values():
         rows_ = group.pop("rows")
-        cards = [_job_card(coordinator, r, index.get(r["view"].id, {})) for r in rows_]
-        current = next((c for c in reversed(cards) if c["state"] == "RUNNING"), None) or next(
-            (c for c in reversed(cards) if c["state"] == "QUEUED"), None)
+        own = [cards[r["view"].id] for r in rows_]
+        current = next((c for c in reversed(own) if c["state"] == "RUNNING"), None) or next(
+            (c for c in reversed(own) if c["state"] == "QUEUED"), None)
         is_unreachable = group["machine"] in unreachable
         group.update(
-            status=_operator_status(cards, is_unreachable),
+            status=_operator_status(own, is_unreachable),
             machine_reachable=not is_unreachable,
             active_harness=current["harness"] if current else group["preferred_harness"],
         )
@@ -300,11 +309,11 @@ def _operators(coordinator, rows, index, unreachable, project: str | None = None
         group.update(model=model, effort=effort)
         group.update(
             current=current,
-            last_event=max((c["last_event"] for c in cards if c["last_event"]), key=lambda e: e["utc"], default=None),
-            latest_sha=next((c["latest_sha"] for c in reversed(cards) if c["latest_sha"]), None),
+            last_event=max((c["last_event"] for c in own if c["last_event"]), key=lambda e: e["utc"], default=None),
+            latest_sha=next((c["latest_sha"] for c in reversed(own) if c["latest_sha"]), None),
             counters=_counters(rows_, index),
         )
-        group["activity"] = narrator.activity_line(group["status"], current or (cards[-1] if cards else None))
+        group["activity"] = narrator.activity_line(group["status"], current or (own[-1] if own else None))
         if group["configured"] and group["status"] in {"Idle", "Completed"} and group["id"] in elsewhere:
             group.update(status="Elsewhere", activity=narrator.activity_line("Elsewhere", None))
         # a configured Bot is always listed; a machine-and-harness group without a Bot
@@ -327,21 +336,21 @@ def running_model(coordinator, machine: str, harness: str | None, chosen: str = 
     return (chosen or harness_model(agent) or file_model), (chosen_effort or file_effort)
 
 
-def _branches(coordinator, rows, index) -> list[dict[str, Any]]:
+def _branches(rows, index, cards: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     keyed: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for row in rows:
         if row["view"].branch:
             keyed.setdefault((row["repository"], row["view"].branch), []).append(row)
     out = []
     for (repo, branch), rows_ in keyed.items():
-        cards = [_job_card(coordinator, r, index.get(r["view"].id, {})) for r in rows_]
-        last = max((c["last_event"]["utc"] for c in cards if c["last_event"]), default=None)
+        own = [cards[r["view"].id] for r in rows_]
+        last = max((c["last_event"]["utc"] for c in own if c["last_event"]), default=None)
         out.append({
             "repository": repo,
             "branch": branch,
-            "operators": sorted({c["operator"] or f"{c['machine']} · {c['harness']}" for c in cards}),
+            "operators": sorted({c["operator"] or f"{c['machine']} · {c['harness']}" for c in own}),
             "counters": _counters(rows_, index),
-            "latest_sha": next((c["latest_sha"] for c in reversed(cards) if c["latest_sha"]), None),
+            "latest_sha": next((c["latest_sha"] for c in reversed(own) if c["latest_sha"]), None),
             "last_activity_utc": last,
         })
     out.sort(key=lambda b: b["last_activity_utc"] or "", reverse=True)
@@ -365,18 +374,20 @@ def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) 
     rows = _job_rows(coordinator, project)
     index = _event_index(coordinator)
     unreachable = _unreachable(coordinator)
-    cards = [_job_card(coordinator, r, index.get(r["view"].id, {})) for r in rows]
-    active = [c for c in cards if c["state"] in {"RUNNING", "QUEUED"}]
+    views = {r["view"].id: r["view"] for r in rows}
+    cards = {r["view"].id: _job_card(r, index.get(r["view"].id, {})) for r in rows}
+    active = [_with_task(coordinator, c) for c in cards.values() if c["state"] in {"RUNNING", "QUEUED"}]
     since = _now() - ATTENTION_WINDOW
     attention = []
-    for c in cards:
+    for c in cards.values():
         ended = _parse((c["last_event"] or {}).get("utc"))
         if c["waiting_approval"]:
             attention.append({"kind": "approval", "job": c, "text": f"{c['id']} waits for approval"})
         elif c["state"] in {"BLOCKED", "FAILED"} and (ended is None or ended >= since) \
                 and not events.settled(coordinator.db, c["branch"], c["purpose"], (c["last_event"] or {}).get("utc")):
-            result = coordinator.job_result(next(r["view"] for r in rows if r["view"].id == c["id"])) or {}
+            result = coordinator.job_result(views[c["id"]]) or {}
             reason = result.get("error") or c["error"] or "no reason recorded"
+            _with_task(coordinator, c)
             attention.append({"kind": c["state"].lower(), "job": c, "reason": str(reason)[:300],
                               "text": f"{c['id']} {c['state'].lower()}: {str(reason)[:200]}"})
     for machine in sorted(unreachable):
@@ -384,7 +395,7 @@ def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) 
     service = narrator.service_flag(coordinator.config)
     if service and service["mode"] == "pause":   # a restart drain ends by itself; a pause waits for the owner
         attention.append({"kind": "paused", "text": service["text"], "since": service["since"]})
-    branches = _branches(coordinator, rows, index)
+    branches = _branches(rows, index, cards)
     with coordinator._lock:
         task_ledger.reconcile_jobs(coordinator)
         coordinator.db.commit()
@@ -392,7 +403,7 @@ def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) 
         task_brief["narration"] = task_ledger.narration(task_brief)
         work_items = task_ledger.list_tasks(coordinator.db, project=project, limit=60)
     runs = [_scenario_run(coordinator, run) for run in scenario_runs.current_runs(coordinator, project)]
-    team = _operators(coordinator, rows, index, unreachable, project)
+    team = _operators(coordinator, rows, index, unreachable, cards, project)
     today = _now().date().isoformat()
     day_events = events.on_day(coordinator.db, project, today)
     return {

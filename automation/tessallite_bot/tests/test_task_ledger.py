@@ -277,6 +277,13 @@ class TestScenarioLedger(TaskCase):
         self.assertIn("missing", finished["completion"])
         self.assertEqual(finished["evidence"]["observed_status"], "DONE")
         self.assertEqual(task_ledger.reconcile_jobs(self.coordinator), 0)
+        # A job whose state changed with no event of its own is still caught up by the next
+        # reconcile, which reads only the jobs out of step with their tasks.
+        db.execute("UPDATE jobs SET state='FAILED' WHERE id='P-older:J1'")
+        db.commit()
+        self.assertEqual(task_ledger.reconcile_jobs(self.coordinator), 1)
+        self.assertEqual(task_ledger.by_source(db, "job:P-older:J1")["state"], "FAILED")
+        self.assertEqual(task_ledger.reconcile_jobs(self.coordinator), 0)
 
     def test_underlying_execution_job_not_counted_twice(self):
         run = scenario_runs.enqueue(self.coordinator, "pm", "default", "task-work")

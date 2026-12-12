@@ -26,6 +26,14 @@ def get_operations(
         raise HTTPException(status_code=404, detail=str(exc)) from None
 
 
+@router.get("/projects")
+def get_projects(request: Request) -> list[dict[str, Any]]:
+    """The projects the page's picker offers, from the settings alone (12 Dec 2026: the picker
+    read the whole Live Operations summary for them, a read of the full history under the
+    coordinator lock on every page opened)."""
+    return operations.projects(request.app.state.coordinator)
+
+
 @router.post("/operations/close/{job_id}")
 def close_failure(job_id: str, request: Request) -> dict[str, Any]:
     """The owner closes a failed or blocked job from Needs you."""

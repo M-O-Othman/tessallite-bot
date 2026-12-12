@@ -326,6 +326,22 @@ def work_order(db: sqlite3.Connection, task_id: str) -> dict[str, Any]:
             "steps": task["steps"]}
 
 
+JOB_TASK_STATES = {"DONE": "COMPLETED", "FAILED": "FAILED", "STOPPED": "CANCELLED",
+                   "BLOCKED": "BLOCKED", "RUNNING": "RUNNING", "QUEUED": "QUEUED"}
+
+
+def _job_task_state(job_state: str, approval: str | None) -> str:
+    """The task state a job's state stands for; a job waiting for approval is blocked on it."""
+    if job_state == "QUEUED" and approval == "required":
+        return "BLOCKED"  # approval remains a real blocker until granted
+    return JOB_TASK_STATES.get(job_state, "QUEUED")
+
+
+def _job_task_machine(machine: str | None) -> str | None:
+    """The machine a job's task names: none for a job that may run on any machine."""
+    return machine if machine != "any" else None
+
+
 def record_job(coordinator: "Coordinator", job_id: str) -> dict[str, Any] | None:
     """Idempotent projection of a genuine coordinator job; no invented completion."""
     db = coordinator.db
@@ -354,10 +370,7 @@ def record_job(coordinator: "Coordinator", job_id: str) -> dict[str, Any] | None
         trigger_type="planner", trigger_ref=job.plan_id,
         actor="coordinator",
     )
-    state = {"DONE": "COMPLETED", "FAILED": "FAILED", "STOPPED": "CANCELLED",
-             "BLOCKED": "BLOCKED", "RUNNING": "RUNNING", "QUEUED": "QUEUED"}.get(job.state, "QUEUED")
-    if job.state == "QUEUED" and job.approval == "required":
-        state = "BLOCKED"  # approval remains a real blocker until granted
+    state = _job_task_state(job.state, job.approval)
     result = coordinator.job_result(job) or {}
     reason = str(result.get("error") or "").strip()[:1500]
     if job.state == "QUEUED" and job.approval == "required":
@@ -372,7 +385,7 @@ def record_job(coordinator: "Coordinator", job_id: str) -> dict[str, Any] | None
     # Do not rewrite finished tasks that are already current.
     current = get(db, task["id"])
     if state == current["state"] and (not reason or reason == current["blocker"]) and (
-        not job.machine or job.machine == current["machine"]
+        not job.machine or _job_task_machine(job.machine) == current["machine"]
     ):
         return current
     try:
@@ -425,9 +438,23 @@ def link_plan(db: sqlite3.Connection, plan_id: str, parent_id: str) -> None:
                  {"parent_task_id": parent_id, "plan_id": plan_id})
 
 def reconcile_jobs(coordinator: "Coordinator") -> int:
-    """Backfill historical jobs; safe to call after restart or during status reads."""
+    """Backfill jobs the ledger does not hold or holds out of step; safe after a restart or
+    during status reads.
+
+    Every job event records its job (``record_job``), so on a read nearly every job is already
+    current.  One query finds the rest: a job with no task, or whose task's state or machine
+    differs from the job's.  Only those are recorded again (12 Dec 2026: recording all 5,531 jobs
+    on every Live Operations read took 7.7 s under the coordinator lock, and Settings saves waited
+    behind it)."""
     changed = 0
-    for row in coordinator.db.execute("SELECT id FROM jobs ORDER BY id").fetchall():
+    rows = coordinator.db.execute(
+        "SELECT j.id, j.state, j.approval, j.machine, t.id AS task_id, t.state AS task_state, "
+        "t.machine AS task_machine FROM jobs j LEFT JOIN work_tasks t ON t.source_key = 'job:' || j.id "
+        "ORDER BY j.id").fetchall()
+    for row in rows:
+        if row["task_id"] and row["task_state"] == _job_task_state(row["state"], row["approval"]) \
+                and row["task_machine"] == _job_task_machine(row["machine"]):
+            continue
         before = by_source(coordinator.db, "job:" + row["id"])
         task = record_job(coordinator, row["id"])
         if task and (before is None or before["updated_utc"] != task["updated_utc"]):

@@ -266,6 +266,8 @@ class TestProjectScope(OperationsCase):
         self.assertEqual(self.client.get("/api/operations?project=nope").status_code, 404)
         projects = {p["id"]: p for p in self.ops()["projects"]}
         self.assertEqual(projects["demo"]["label"], "Demo")
+        # the page's project picker reads the same list without the summary
+        self.assertEqual(self.client.get("/api/projects").json(), self.ops()["projects"])
 
     def test_preview_and_dispatch_use_the_project_sent_by_the_browser(self):
         preview = self.client.post("/api/plans/preview", json={"plan_text": "list issues", "project": "other"}).json()

@@ -29,6 +29,9 @@ CREATE TABLE IF NOT EXISTS events (
   detail_json TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS events_repository ON events (repository, id);
+-- settled(): the finishes after a failure, read for every failure Needs you shows (12 Dec 2026:
+-- without it each read scanned every event, 3.6 s for one Live Operations read)
+CREATE INDEX IF NOT EXISTS events_kind_utc ON events (kind, utc);
 """
 
 EVENT_KINDS = (

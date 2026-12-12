@@ -2332,3 +2332,41 @@ ran. A queued change chose any free fixer. Now a queue item may name machine cap
 `requires` (for example `windows-excel`), and its fixer is chosen among Bots whose machine has
 them (`change_requests._fixers`). Guard:
 `test_work_order.py::test_a_queued_change_needing_a_machine_capability_goes_to_a_fixer_on_such_a_machine`.
+
+## FIXED (2026-12-12): the loop page took 15 to 25 seconds to load, and Settings saves seemed to do nothing
+
+The owner reported both on 12 Dec 2026. On VM1, `/api/operations` took 24 s and `/api/scenarios`
+took 11 to 15 s. Both waited on the coordinator lock. The Live Operations summary held that lock
+while it did work proportional to the whole history, on every page refresh. Settings saves take the
+same lock, so a save waited behind each refresh. Profiled on a copy of the live database (5,531 jobs,
+50,046 events), one read took 14 s:
+
+- `task_ledger.reconcile_jobs` recorded every job ever run again, reading each job's instructions
+  and result files: 7.7 s.
+- `events.settled` scanned every event once for each failure the page checks (339 times): 3.6 s.
+- Every job card read its instructions file, and the cards were built three times (summary, team,
+  branches).
+- The page's project picker read the whole summary just for the project list.
+
+Fixes:
+
+- `reconcile_jobs` now records only the jobs that have no task, or whose task state or machine
+  differs from the job's. The job's own events already record the rest. The state and machine rules
+  are now one helper each, shared with `record_job`.
+- New index `events_kind_utc ON events (kind, utc)`.
+- Cards are built once. Instructions are read only for the cards shown with them (running, queued,
+  needing attention).
+- New `GET /api/projects` for the picker.
+
+Measured on the same copy: 1.5 s for the first read and 1.1 s after that; `reconcile_jobs` takes
+0.03 s.
+
+Guards:
+
+- `test_task_ledger.py::test_coordinator_jobs_sync_into_the_same_task_contract` now also checks that
+  a job whose state changed with no event is still caught up. It fails if the reconcile filter skips
+  such a job.
+- `test_operators_operations.py::test_the_summary_is_scoped_to_the_selected_project` checks
+  `/api/projects`.
+
+Still open: the summary payload is about 1.4 MB, because it lists every branch ever worked on.

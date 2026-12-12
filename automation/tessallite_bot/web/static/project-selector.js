@@ -33,7 +33,7 @@ function setProject(project) {
 export async function initProjectSelector(select) {
   let projects = [];
   try {
-    projects = (await api('/api/operations?events=1')).projects || [];
+    projects = (await api('/api/projects')) || [];
   } catch (e) {
     projects = [];
   }
