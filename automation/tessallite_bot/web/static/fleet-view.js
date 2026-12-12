@@ -60,7 +60,7 @@ export function lanes(data) {
     if (out.get(e.branch)?.stage === 'making') continue;
     const lane = { branch: e.branch, since: e.updated, line: e.line, integration: e.integration,
       findings: (e.series || []).at(-1) || null, waiting: e.waiting || e.state === 'QUEUED', adapter: e.adapter,
-      bot: e.bot || null };
+      bot: e.bot || null, testing: !!e.testing };
     if (e.merged || e.tone === 'done') lane.stage = 'merged';
     else if (e.tone === 'attention' || STOPPED.has(e.state)) lane.stage = 'attention';
     else if (e.adapter === 'fixer_bot') lane.stage = 'fixing';
@@ -74,7 +74,7 @@ export function lanes(data) {
 // whom a waiting lane waits for: its Bot when one is chosen, the GPT reviewer, the Chief of Staff,
 // or a free fixer Bot (a fix lane gets its Bot when one takes it)
 function awaited(lane, crew) {
-  if (!lane.waiting || !LIVE.has(lane.stage)) return null;
+  if (!lane.waiting || !LIVE.has(lane.stage) || lane.testing) return null;   // a test slot is not a member
   const bot = lane.bot && crew.find(m => m.id === lane.bot);
   if (bot) return bot;
   if (lane.adapter === 'gpt_bridge') return crew.find(m => m.reviewer) || null;
@@ -97,7 +97,8 @@ function activity(member, all) {
     return { working: false, verb: member.machine_reachable === false ? 'Not answering' : 'Idle' };
   }
   let branch = job.branch;
-  if (!branch && job.purpose === 'review') branch = all.find(l => l.adapter === 'gpt_bridge' && !l.waiting)?.branch || null;
+  // a review job names no branch: it is the lane at the review step that is not running its tests
+  if (!branch && job.purpose === 'review') branch = all.find(l => l.adapter === 'gpt_bridge' && !l.waiting && !l.testing)?.branch || null;
   return { working: true, tone: TONE[job.purpose] || 'making', verb: VERB[job.purpose] || 'Working', branch, since: job.started_utc };
 }
 

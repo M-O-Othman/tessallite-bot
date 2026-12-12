@@ -251,6 +251,27 @@ class TestLoopBoard(ConversationCase):
         self.db.commit()
         self.assertEqual(self.board()[0]["tone"], "active")
 
+    def test_a_review_step_running_its_tests_is_not_shown_as_reviewed(self):
+        routines.switch(self.coordinator, "loop", True)
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-1", sha="f" * 40)
+        claimed = scenario_runs.claim(self.coordinator, "review")
+        self.db.execute("INSERT INTO plans (id, revision, raw_plan_path, state, created_utc) "
+                        "VALUES ('P-t', 1, 'x', 'RUNNING', 'now')")
+        self.db.execute("INSERT INTO jobs (id, plan_id, machine, agent, branch, mode, depends_on_json, state) "
+                        "VALUES ('P-t:J1', 'P-t', 'localtest', 'fakeagent', 'demo-1', 'read', '[]', 'QUEUED')")
+        scenario_runs.attach(self.coordinator, run["id"], claimed["claim_token"],
+                             {"loop_plan": "P-t", "loop_plan_stage": "tests"})
+        self.db.commit()
+        entry = self.board()[0]
+        self.assertEqual((entry["waiting"], entry["testing"]), (True, True))
+        self.assertIn("test slot", entry["line"], "it waits for a test slot, not for the reviewer")
+        self.db.execute("UPDATE jobs SET state = 'RUNNING' WHERE id = 'P-t:J1'")
+        self.db.commit()
+        entry = self.board()[0]
+        self.assertEqual((entry["tone"], entry["testing"]), ("active", True))
+        self.assertIn("tests are running", entry["line"])
+        self.assertNotIn("Being reviewed", entry["line"])
+
     def test_reviews_are_counted_per_branch_across_its_runs(self):
         first = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-1", sha="f" * 40)
         self.db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (first["id"],))

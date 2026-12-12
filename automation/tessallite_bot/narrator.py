@@ -282,6 +282,9 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
         # takes one branch at a time), not being worked on
         plan = coordinator.plan(context["loop_plan"]) if state == "RUNNING" and context.get("loop_plan") else None
         waiting = bool(plan and plan.jobs and all(j.state == "QUEUED" for j in plan.jobs))
+        # a review step runs the fixer's named tests first, without the reviewer (12 Dec 2026: two
+        # branches running their tests read "Being reviewed by GPT" while GPT reviewed a third)
+        testing = state == "RUNNING" and context.get("loop_plan_stage") == "tests"
         maker = making.get((run["project"], run["subject"])) if state in {"BLOCKED", "PAUSED"} else None
         values["maker"] = maker or words["bot_fallback"]
         behind = context.get("behind_queue") if state == "QUEUED" else None
@@ -295,7 +298,9 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
         elif state == "QUEUED" and not switched_on[run["scenario"]]:
             template = lines["paused_routine"]
         elif waiting:
-            template = lines.get(f"WAITING:{adapter}") or lines["WAITING"]
+            template = lines.get("WAITING:tests" if testing else f"WAITING:{adapter}") or lines["WAITING"]
+        elif testing:
+            template = lines["RUNNING:tests"]
         else:
             template = lines.get(f"{state}:{adapter}") or lines.get(state) or lines["QUEUED:gpt_bridge"]
         reviews = reviewed.get(key, 0)
@@ -307,6 +312,7 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
             "line": template.format_map(values), "reviews": reviews,
             "series": [item["counts"] for item in series.get(key, [])],
             "waiting": waiting,
+            "testing": testing,
             "merged": state == "DONE" and adapter == "chief_merge",
             "tone": ("active" if maker else "attention" if state in {"BLOCKED", "PAUSED"} else
                      "active" if state == "RUNNING" and not waiting else "done" if state == "DONE" else "waiting"),

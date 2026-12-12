@@ -2184,6 +2184,20 @@ skips that work and moves on; the session that pushed it fixes it. Fix: routine 
 outside the loop makes the loop trust the new tip and merges go on; the loop still reviews its own
 merges. Guard: `test_loop.py::test_a_push_outside_the_loop_is_trusted_when_the_routine_does_not_review_them`.
 
+## FIXED (2026-12-12): branches running their tests read "Being reviewed by GPT"
+
+Found on 12 Dec 2026: the owner saw GPT as not active. GPT was reviewing integration-work, but two
+lanes whose tests were running also read "Being reviewed by GPT", and the fleet chart put GPT's
+portrait on the first of them (a review job names no branch, and the chart took the first lane at
+the review step). Since 08b8276 a review step runs its tests while the reviewer works on another
+branch, and the line for a running review step assumed the reviewer. Fix: `narrator.loop_board`
+marks a run whose plan is its tests stage (`loop_plan_stage = "tests"`) as `testing`, with its own
+lines ("Its tests are running; the GPT review follows when they pass", or waiting for a free test
+slot); the fleet chart seats GPT on the lane at the review step that is not testing, and a lane
+waiting for a test slot carries no member. Guard:
+`test_conversation.py::test_a_review_step_running_its_tests_is_not_shown_as_reviewed` (fails on
+the old code).
+
 ## FIXED (2026-12-12): the live views cut lanes and counts at fixed numbers nobody set
 
 Found on 12 Dec 2026: seven lanes were in one merge stage, but the fleet chart showed only
