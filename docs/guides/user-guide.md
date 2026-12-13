@@ -97,7 +97,11 @@ their defaults and are set under Setup, Loop, **Limits and pacing**.
 
 Later, Setup, Start, **Guided setup** (or **Open in the guided setup** on the Projects, Machines,
 Bots and Chief of Staff pages) opens the same steps filled in from the current configuration. It
-adds and updates; it never deletes anything, and running work is unaffected.
+adds and updates; it never deletes anything, and running work is unaffected. Values left in the
+steps without saving are kept in this browser only while the settings stay unchanged; after any
+other save they are dropped and the steps show the current settings. A save is refused when the
+settings changed while the steps were open: press **Start over from the current configuration**
+and make the change again.
 
 ## 1b. Projects, Bots and Live Execution
 

@@ -21,6 +21,7 @@ harness commands exist.  Nothing is deployed, built, reviewed or run.
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
 import re
 import secrets
@@ -43,6 +44,7 @@ __all__ = [
     "is_loopback",
     "bootstrap_host",
     "draft_from_config",
+    "outdated",
     "harness_templates",
     "options",
     "steps",
@@ -116,6 +118,24 @@ def draft_from_config(text: str) -> dict[str, Any]:
         else:
             draft[table] = shown(node)
     return draft
+
+
+def outdated(current: str, base: dict[str, Any] | None) -> str | None:
+    """Why a draft made from ``base`` (the draft the page started from) must not be saved over
+    the configuration text ``current``; None when ``base`` is still what the file holds.
+
+    The guided setup sends every value its forms show, so a draft made from settings that changed
+    afterwards puts the older values back (12 Dec 2026: a draft kept in the browser for three weeks
+    reverted the machines' harnesses, the project instructions and the owner documents)."""
+    try:
+        now = draft_from_config(current)
+    except Exception:  # as GET /api/setup/state: an unreadable file starts from the empty draft
+        now = draft_from_config("")
+    if base is not None and json.loads(json.dumps(now)) == base:
+        return None
+    return ("the settings have changed since this guided setup was opened, so saving it would put "
+            "older values back. Press \"Start over from the current configuration\" and make the "
+            "change again")
 
 
 def options(text: str) -> dict[str, list[str]]:

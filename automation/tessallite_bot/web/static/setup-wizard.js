@@ -5,6 +5,9 @@
 // questions_setup-pages.md Q2).  The values stay in this browser until the last step sends them
 // together: a first configuration is valid only once it has projects, machines and Bots.
 // Saving goes through the server's validation; a rejected save changes nothing.
+// The kept values carry the settings they were made from (base): they are offered again only
+// while the settings are unchanged, and the server refuses a save made from older settings
+// (12 Dec 2026: a draft kept here for three weeks put three-week-old values back).
 
 import { api, esc, initTheme } from './common.js';
 import { collect, formHtml } from './settings-form.js';
@@ -21,6 +24,8 @@ const main = document.getElementById('setupMain');
 let state = null;
 // work: { singles: {table: values}, lists: {table: [{name, values, isNew}]} }
 let work = null;
+// set when kept values were dropped because the settings changed since they were made
+let discarded = false;
 
 const allSteps = () => [...state.steps, REVIEW];
 const slug = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
@@ -55,13 +60,17 @@ function toDraft() {
 }
 
 function saveWork() {
-  try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ mode: state.mode, path: state.config_path, work })); } catch (e) { /* storage unavailable */ }
+  try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ mode: state.mode, path: state.config_path, base: state.draft, work })); } catch (e) { /* storage unavailable */ }
 }
 
 function loadWork() {
   try {
     const stored = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
-    if (stored && stored.path === state.config_path && stored.mode === state.mode) return stored.work;
+    if (stored && stored.path === state.config_path && stored.mode === state.mode) {
+      if (JSON.stringify(stored.base) === JSON.stringify(state.draft)) return stored.work;
+      localStorage.removeItem(DRAFT_KEY);
+      discarded = true;
+    }
   } catch (e) { /* none */ }
   return null;
 }
@@ -131,6 +140,7 @@ function render() {
     `<a href="#${esc(s.id)}" ${s === step ? 'aria-current="step"' : ''}>${i + 1}. ${esc(s.title)}</a>`).join('');
   main.innerHTML = `<h1 style="font-size:22px;margin:0 0 6px">${esc(step.title)}</h1>
     ${state.mode === 'bootstrap' ? `<div class="notice">First run: ${esc(state.reason)}. Setup mode is reachable from this machine only and runs no work.</div>` : ''}
+    ${discarded ? '<div class="notice">Values left here on an earlier visit were not kept: the settings have changed since. The steps show the current settings.</div>' : ''}
     <p class="card-sub mono">${esc(state.config_path)}</p>${step === REVIEW ? reviewHtml() : stepHtml(step)}
     <div class="actions" style="margin-top:16px">
       ${index > 0 ? `<a class="btn" href="#${esc(steps[index - 1].id)}">Back</a>` : ''}
@@ -171,7 +181,7 @@ async function review() {
   const box = document.getElementById('checkResult');
   const save = document.getElementById('btnSave');
   try {
-    const r = await api('/api/setup/check', { method: 'POST', body: { draft: toDraft() } });
+    const r = await api('/api/setup/check', { method: 'POST', body: { draft: toDraft(), base: state.draft } });
     box.className = `notice ${r.ok ? 'notice-ok' : 'notice-error'}`;
     box.innerHTML = r.ok
       ? `<strong>${esc(r.summary)}</strong>${r.warnings.length ? '<ul>' + r.warnings.map(w => `<li>${esc(w)}</li>`).join('') + '</ul>' : ''}`
@@ -184,7 +194,7 @@ async function review() {
     out.className = 'notice';
     out.textContent = 'Saving...';
     try {
-      const r = await api('/api/setup/save', { method: 'POST', body: { draft: toDraft() } });
+      const r = await api('/api/setup/save', { method: 'POST', body: { draft: toDraft(), base: state.draft } });
       try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ }
       out.className = 'notice notice-ok';
       out.innerHTML = `Saved: ${esc(r.summary)}.${r.token_created ? ' An access token was created in ~/.config/tessallite-bot/.env; enter it under Setup, System, Access.' : ''}
@@ -192,8 +202,11 @@ async function review() {
       if (r.restarting) waitForRestart();
     } catch (e) { out.className = 'notice notice-error'; out.textContent = e.message; }
   });
-  document.getElementById('btnReset').addEventListener('click', () => {
+  document.getElementById('btnReset').addEventListener('click', async () => {
     try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ }
+    // the settings as they are now, not as they were when this page opened
+    try { state = await api('/api/setup/state'); } catch (e) { box.className = 'notice notice-error'; box.textContent = e.message; return; }
+    discarded = false;
     work = fromDraft(state.draft);
     render();
   });

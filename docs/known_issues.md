@@ -1,3 +1,18 @@
+## FIXED (2026-12-13): the guided setup saved a three-week-old draft over newer settings
+
+The guided setup keeps its values in the browser until they are saved, and it offered them again
+on any later visit, however old.  On 12 Dec 2026 at 10:44 the owner opened it, changed two Bots'
+models and saved: the page still held values from about 21 Nov, and every field it shows was
+written back.  That removed agy from four machines' harnesses and every Bot's harness list,
+jonny's windows-excel and powerbi capabilities, the Chief's fallback harnesses, the project's
+owner documents, and put back the 21 Nov project instructions (fixers running tests), the
+21 Nov plan interpreter prompt and Chief personality.  On 13 Dec the guided setup then refused
+to give faza3 agy ("machine 'faza3' does not have" it).  Now the kept values carry the settings they were
+made from: the page drops them when the settings have changed since, and the server refuses a
+check or save whose starting point is not what the file holds (`setup.outdated`, HTTP 409).
+"Start over from the current configuration" reads the settings again.  The VM 1 settings were
+restored value by value from the backup taken before that save.
+
 ## FIXED (2026-12-06): Claude Code's session limit stopped ten lanes and integration-work as failures
 
 On 5 Dec 22:00-22:40 UTC every fixer hit Claude Code's session limit ("You've hit your session

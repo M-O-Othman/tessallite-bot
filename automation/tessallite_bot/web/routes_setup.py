@@ -23,6 +23,8 @@ router = APIRouter(prefix="/api/setup", tags=["setup"])
 
 class Draft(BaseModel):
     draft: dict[str, Any]
+    # the draft the page started from (GET /state); a save made from older settings is refused
+    base: dict[str, Any] | None = None
 
 
 class MachineTest(BaseModel):
@@ -65,6 +67,9 @@ def get_state(request: Request) -> dict[str, Any]:
 @router.post("/check")
 def post_check(payload: Draft, request: Request) -> dict[str, Any]:
     bootstrap, path, text = _context(request)
+    stale = None if bootstrap else setup.outdated(text, payload.base)
+    if stale:
+        return {"ok": False, "error": stale, "summary": "", "warnings": []}
     try:
         candidate = setup.build_text(text, payload.draft, bootstrap)
     except ConfigError as exc:
@@ -95,6 +100,9 @@ def _restart_later(request: Request) -> None:
 @router.post("/save")
 def post_save(payload: Draft, request: Request) -> dict[str, Any]:
     bootstrap, path, text = _context(request)
+    stale = None if bootstrap else setup.outdated(text, payload.base)
+    if stale:
+        raise HTTPException(status_code=409, detail=f"Not saved: {stale}")
     try:
         candidate = setup.build_text(text, payload.draft, bootstrap)
     except ConfigError as exc:

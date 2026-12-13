@@ -500,7 +500,7 @@ to start from, switched off.
 |---|---|
 | Setup page | Every setting, by area: Solution (projects), Loop (routines and tools drawn as steps, limits and pacing, plans, schedules, notifications, pause and resume), Review browser, Team and machines, System. Each setting is on one page; every limit, time limit and interval is in the Limits and pacing table |
 | Chief of Staff in chat | Any change described in words; it proposes, you press the button |
-| Guided setup (Setup > Start) | A first configuration, over the same forms |
+| Guided setup (Setup > Start) | A first configuration, over the same forms. It sends every value its steps show, so a save made from settings that changed after the steps were opened is refused |
 | Text editor | Anything; the service loads the changed file before its next action |
 
 Every change made through the program is checked before it is saved: the file must read

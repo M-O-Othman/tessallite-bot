@@ -141,7 +141,8 @@ class TestOnDemand(SetupCase):
             "operators": {"mira": {"display_name": "Mira", "avatar": "prism", "machine": "localtest"}},
             "web": {"host": "127.0.0.1"},
         }
-        resp = self.client.post("/api/setup/save", json={"draft": draft})
+        base = self.client.get("/api/setup/state").json()["draft"]
+        resp = self.client.post("/api/setup/save", json={"draft": draft, "base": base})
         self.assertEqual(resp.status_code, 200, resp.text)
         self.assertFalse(resp.json()["restarting"])
         text = self.coordinator.config.source.read_text(encoding="utf-8")
@@ -150,6 +151,27 @@ class TestOnDemand(SetupCase):
         self.assertIn("mira", self.coordinator.config.operators)
         self.assertEqual(self.coordinator.config.repositories["demo"].label, "Demo")
         self.assertIsNotNone(self.coordinator.plan(plan.id), "plans are untouched")
+
+    def test_a_draft_made_from_older_settings_is_refused(self):
+        # 12 Dec 2026: a draft kept in the browser for three weeks was saved over newer settings
+        # and put the older values back
+        bot = {"avatar": "prism", "machine": "localtest"}
+        base = self.client.get("/api/setup/state").json()["draft"]
+        newer = {"operators": {"mira": {**bot, "display_name": "Mira"}}}
+        self.assertEqual(self.client.post("/api/setup/save", json={"draft": newer, "base": base}).status_code, 200)
+        saved = self.coordinator.config.source.read_text(encoding="utf-8")
+        older = {"operators": {"mira": {**bot, "display_name": "Old name"}}}
+        for body in ({"draft": older, "base": base}, {"draft": older}):
+            check = self.client.post("/api/setup/check", json=body).json()
+            self.assertFalse(check["ok"])
+            self.assertIn("changed since", check["error"])
+            resp = self.client.post("/api/setup/save", json=body)
+            self.assertEqual(resp.status_code, 409, resp.text)
+        self.assertEqual(self.coordinator.config.source.read_text(encoding="utf-8"), saved, "nothing is written")
+        # starting over from the current settings saves
+        fresh = self.client.get("/api/setup/state").json()["draft"]
+        self.assertEqual(self.client.post("/api/setup/save", json={"draft": older, "base": fresh}).status_code, 200)
+        self.assertEqual(self.coordinator.config.operators["mira"].display_name, "Old name")
 
     def test_the_machine_test_is_light_and_reports_harnesses(self):
         result = setup.test_machine({"local": True, "python": "python3", "checkouts": {"demo": str(self.checkout)}},
