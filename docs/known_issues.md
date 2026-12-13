@@ -1,3 +1,14 @@
+## OPEN (2026-12-13): a full `setup.sh` run on VM 1 would recreate the Deploy machine
+
+On 20 Nov 2026, Deploy's memory was raised to 6 GB in `/opt/agents/compose.override.yaml`, and the
+running container was resized in place, not recreated. Its settings match the file, but Docker
+Compose's fingerprint of its definition (`com.docker.compose.config-hash`) is still the one from
+26 Oct. Step 7 of `setup.sh` (`docker compose up -d elkabeer deploy`) therefore recreates Deploy.
+That stops the test databases, the stack relay and the build worker inside it, along with any lane
+test using them. Until Deploy is recreated once at a quiet moment (no test job running, so the
+loss is only cached state), run the steps you need by hand instead of the whole script. On
+13 Dec the harness update was installed that way.
+
 ## FIXED (2026-12-13): the VM 1 containers kept old harnesses, and Claude Code's own update removed `claude`
 
 Codex and Claude Code were installed once, when the agent image was built on 26 Oct 2026. After

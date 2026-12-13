@@ -10,7 +10,7 @@ is `/opt/agents`.
 |---|---|---|
 | Elkabeer (3 GB, 2 CPU) | `tessallite-bot web` on 127.0.0.1:8123, Caddy on 80/443, the Chief of Staff harness (codex), the controller's checkouts | https://automation.tessallite.io ; SSH on VM loopback 2200 |
 | Faza3, Hazal2om, Hagras, Jonny, Hadeya (1.5 GB, 1 CPU) | one fixer Bot each (codex, claude) and the reviews (Codex); checkouts and worktrees in `/shared/work/<Name>`; the Docker CLI, pointed at Deploy | from Elkabeer: `ssh faza3` (and so on) on the compose network; SSH on VM loopback 2201-2205 |
-| Deploy (4 GB, 2 CPU, privileged) | the team's Docker daemon (Docker in Docker, `docker:27.5.1-dind`), images in the `deploy-docker` volume | `tcp://deploy:2375` on the compose network only; no published port |
+| Deploy (6 GB, 2 CPU, privileged) | the team's Docker daemon (Docker in Docker, `docker:27.5.1-dind`), images in the `deploy-docker` volume | `tcp://deploy:2375` on the compose network only; no published port |
 
 Inside Elkabeer:
 
