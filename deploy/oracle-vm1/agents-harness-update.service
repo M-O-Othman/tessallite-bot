@@ -1,0 +1,14 @@
+# Coding harness updates for the VM 1 agent containers (tessallite-bot deploy/oracle-vm1/README.md,
+# "Harness updates"). setup.sh copies this file to /etc/systemd/system and enables it.
+[Unit]
+Description=Coding harness updates for the VM 1 agent containers
+After=docker.service
+Requires=docker.service
+
+[Service]
+ExecStart=/opt/agents/elkabeer/harness-update-watch
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

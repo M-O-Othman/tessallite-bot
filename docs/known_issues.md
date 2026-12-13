@@ -1,3 +1,16 @@
+## FIXED (2026-12-13): the VM 1 containers kept old harnesses, and Claude Code's own update removed `claude`
+
+Codex and Claude Code were installed once, when the agent image was built on 26 Oct 2026. After
+that they changed only when someone updated them by hand in each container (Codex on 12 Dec).
+Nothing updated them at a container or VM start. A recreated container would have gone back to the
+October versions. On 13 Dec, Claude Code 2.1.310 ran interactively in Faza3 and Elkabeer and
+started its own update. That update runs npm in place, which fails in these containers (ENOTEMPTY
+on a folder left from the image build). While it tried, there was no `claude` command, so any
+Claude job starting then would have failed. `harness-update`, run by
+`agents-harness-update.service` at every agent container start, now keeps the versions in
+`deploy/oracle-vm1/harness-versions`. Each new version is installed beside the old one and
+switched in one step. Claude Code's own updater is off. See README "Harness updates".
+
 ## FIXED (2026-12-13): the guided setup saved a three-week-old draft over newer settings
 
 The guided setup keeps its values in the browser until they are saved, and it offered them again

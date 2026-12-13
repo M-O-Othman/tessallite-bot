@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Keeps the coding harnesses of the VM 1 agent containers at the versions in harness-versions
+# (README: "Harness updates"). Run on the VM by agents-harness-update.service, which starts after
+# Docker: every running agent container is updated once (this covers a VM start, when Docker starts
+# them all), then each agent container again whenever it starts. One container at a time, because an
+# update briefly keeps two copies of a harness on the VM's disk. Log: journalctl -u agents-harness-update
+set -u
+IMAGE=agent-base:latest               # the image of every agent container (/opt/agents/compose.yaml)
+UPDATER=/shared/bin/harness-update    # /srv/agents-shared/bin on the VM, placed by setup.sh
+
+update() { docker exec "$1" "$UPDATER" 2>&1 </dev/null | sed -u "s/^/$1: /"; }
+
+since=$(date +%s)
+for c in $(docker ps --filter "ancestor=$IMAGE" --format '{{.Names}}'); do update "$c"; done
+# The replay from $since includes the containers that started during the pass above.
+docker events --since "$since" --filter type=container --filter event=start --filter "image=$IMAGE" \
+    --format '{{.Actor.Attributes.name}}' |
+while read -r c; do update "$c"; done

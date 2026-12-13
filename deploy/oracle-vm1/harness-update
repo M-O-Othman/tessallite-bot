@@ -1,0 +1,119 @@
+#!/bin/bash
+# Brings this agent container's coding harnesses to the versions in harness-versions (beside this
+# script). Run inside every agent container by agents-harness-update.service on VM 1 each time the
+# container starts, a VM start included (README: "Harness updates"). Running it again changes only
+# what is out of date. The output is one line per harness; the exit status is 1 when one failed.
+#
+# npm harnesses (Codex, Claude Code): each version is installed in its own folder under
+# /root/.local/share/harnesses/<command>/<version> (the home volume, so it outlives a recreated
+# container), checked to start, then made live by renaming one link, /usr/local/bin/<command>. A job
+# starting during an update finds the old version or the new one, never none, which in-place npm
+# installs (and Claude Code's own updater) cannot promise. Folders of other versions and npm's global
+# copy are then removed; a job still running an old version keeps its open files.
+#
+# agy: Antigravity's installer when agy is missing, then `agy update`.
+set -u
+CONF=${HARNESS_VERSIONS:-$(dirname "$(readlink -f "$0")")/harness-versions}
+STORE=/root/.local/share/harnesses
+LINKS=/usr/local/bin
+
+say() { printf '%s\n' "$*"; }
+ver() { "$1" --version 2>/dev/null </dev/null | head -1 || true; }
+
+drop_others() {   # drop_others <command> <folder in use>
+    local d
+    for d in "$STORE/$1"/*; do
+        if [ -e "$d" ] && [ "$d" != "$2" ]; then rm -rf "$d"; fi
+    done
+}
+
+drop_global() {   # drop_global <command> <package>: npm's global copy (image build, hand updates)
+    local root g b
+    root=$(npm root -g 2>/dev/null </dev/null) || return 0
+    g=$root/$2
+    rm -rf "$g" "$(dirname "$g")/.$(basename "$g")-"*   # with the folders a failed npm update left
+    b=$(npm prefix -g 2>/dev/null </dev/null)/bin/$1
+    if [ -L "$b" ] && [ ! -e "$b" ]; then rm -f "$b"; fi
+}
+
+npm_harness() {   # npm_harness <command> <package> <version or latest>
+    local cmd=$1 pkg=$2 want=$3 link=$LINKS/$1 dir log old
+    if [ "$want" = latest ]; then
+        want=$(npm view "$pkg" version 2>/dev/null </dev/null) || want=
+        if [ -z "$want" ]; then say "$cmd: the npm registry did not answer; kept $(ver "$cmd")"; return 1; fi
+    fi
+    dir=$STORE/$cmd/$want
+    if [ "$(readlink "$link")" = "$dir/bin/$cmd" ] && [ -n "$(ver "$link")" ]; then
+        say "$cmd: $want, current"
+        drop_others "$cmd" "$dir"
+        return 0
+    fi
+    if [ ! -x "$dir/bin/$cmd" ]; then
+        log=$STORE/$cmd.npm.log
+        mkdir -p "$STORE/$cmd"
+        rm -rf "$dir" "$dir.part"
+        # a download cache of its own, removed after: a harness is several hundred MB and the VM
+        # disk is shared by every container
+        if ! npm install -g --prefix "$dir.part" --cache "$STORE/.npm-cache" --no-fund --no-audit \
+                --loglevel=error "$pkg@$want" >"$log" 2>&1 </dev/null; then
+            say "$cmd: installing $want failed, kept $(ver "$cmd"): $(grep 'npm error' "$log" \
+                | grep -v -e 'npm error code' -e 'complete log' | head -1) (all of it: $log)"
+            rm -rf "$dir.part" "$STORE/.npm-cache"
+            return 1
+        fi
+        rm -rf "$STORE/.npm-cache"
+        mv "$dir.part" "$dir"
+    fi
+    if [ -z "$(ver "$dir/bin/$cmd")" ]; then
+        say "$cmd: $want does not start, kept $(ver "$cmd")"
+        rm -rf "$dir"
+        return 1
+    fi
+    old=$(ver "$cmd")
+    ln -sfn "$dir/bin/$cmd" "$link.new" && mv -Tf "$link.new" "$link"
+    say "$cmd: ${old:-none} -> $want"
+    drop_others "$cmd" "$dir"
+    drop_global "$cmd" "$pkg"
+}
+
+agy_harness() {   # agy_harness <command> <installer address> <version: latest>
+    local cmd=$1 url=$2 want=$3 bin=/root/.local/bin/$1 f log before after
+    if [ "$want" != latest ]; then
+        say "$cmd: version $want refused: agy has no pinned versions, use latest"
+        return 1
+    fi
+    if [ ! -x "$bin" ]; then
+        f=$(mktemp)
+        if ! { curl -fsSL -o "$f" "$url" && bash "$f" >/dev/null 2>&1 </dev/null; }; then
+            rm -f "$f"
+            say "$cmd: installing from $url failed"
+            return 1
+        fi
+        rm -f "$f"
+        say "$cmd: installed $(ver "$bin")"
+        return 0
+    fi
+    log=$STORE/$cmd.update.log
+    before=$(ver "$bin")
+    if ! "$bin" update >"$log" 2>&1 </dev/null; then
+        say "$cmd: update failed, kept $before: $(tail -1 "$log")"
+        return 1
+    fi
+    after=$(ver "$bin")
+    if [ "$before" = "$after" ]; then say "$cmd: $after, current"; else say "$cmd: $before -> $after"; fi
+}
+
+[ -r "$CONF" ] || { say "harness-update: no $CONF"; exit 1; }
+mkdir -p "$STORE"
+exec 9>"$STORE/.lock"
+flock 9   # one update at a time per container: a start event can arrive during the first pass
+status=0
+while read -r kind cmd src want _ <&3; do
+    case $kind in ''|'#'*) continue ;; esac
+    case $kind in
+        npm) npm_harness "$cmd" "$src" "$want" || status=1 ;;
+        agy) agy_harness "$cmd" "$src" "$want" || status=1 ;;
+        *) say "$cmd: unknown kind '$kind' in $CONF"; status=1 ;;
+    esac
+done 3<"$CONF"
+exit $status

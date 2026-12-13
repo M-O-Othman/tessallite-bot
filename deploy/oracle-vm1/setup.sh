@@ -14,7 +14,10 @@
 #      skills (skills/ in tessallite-bot) and the worktree folder (team
 #      containers under /shared/work/<Name>); the team's Docker CLI points at Deploy; the
 #      Issue Hub command (issue) and its link to the shared Hub configuration; the owner's working
-#      rules (agent-global-rules.md) as the global instructions of Codex, Claude Code and agy
+#      rules (agent-global-rules.md) as the global instructions of Codex, Claude Code and agy;
+#      the coding harnesses (Codex, Claude Code, agy) at the versions in harness-versions, kept
+#      there at every container start by agents-harness-update.service (Claude Code's own
+#      updater is off)
 #   6. Elkabeer: configuration, when missing, from the copy on the VM (/opt/agents/elkabeer-config)
 #      or else config.template.toml; the token .env
 #   7. the VM firewall opens 80 and 443; Elkabeer is recreated only when its compose
@@ -71,7 +74,9 @@ place() {   # place <source> <target> <mode>: copy when different, keep a backup
     install -m "$3" "$1" "$2"
     echo "   updated $2"
 }
-for f in elkabeer-start.sh tessallite-bot-run.sh deploy-start.sh; do place "$SRC/$f" "$DEPLOY/$f" 755; done
+for f in elkabeer-start.sh tessallite-bot-run.sh deploy-start.sh harness-update-watch; do
+    place "$SRC/$f" "$DEPLOY/$f" 755
+done
 # the Deploy machine's test queue, seen by every container as /shared/bin/test-slot
 install -d -m 755 /srv/agents-shared/bin /srv/agents-shared/test-queue /srv/agents-shared/test-infra
 # cleo, the Bots' test machine (owner, 21 Nov 2026, Q10): its link signs in as opc and publishes
@@ -93,7 +98,11 @@ place "$SRC/excel-harness" /srv/agents-shared/bin/excel-harness 755
 # a test-ready product stack on Deploy (README: "Test stacks"); secrets file made by hand once
 place "$SRC/test-stack" /srv/agents-shared/bin/test-stack 755
 place "$SRC/test-stack.env" /srv/agents-shared/bin/test-stack.env 644
-for f in Caddyfile ssh-team.conf GPT gpt-signin config.template.toml setup.sh README.md agent-global-rules.md; do
+# the coding harness updater, run in every container at its start (README: "Harness updates")
+place "$SRC/harness-update" /srv/agents-shared/bin/harness-update 755
+place "$SRC/harness-versions" /srv/agents-shared/bin/harness-versions 644
+for f in Caddyfile ssh-team.conf GPT gpt-signin config.template.toml setup.sh README.md agent-global-rules.md \
+         agents-harness-update.service; do
     place "$SRC/$f" "$DEPLOY/$f" 644
 done
 place "$SRC/compose.override.yaml" "$AGENTS/compose.override.yaml" 644
@@ -254,18 +263,18 @@ for c in "$ELK" "${TEAM[@]}"; do
       echo \"   $c: \$(ls \$HOME/.codex/skills | wc -l) skills for Codex, the same for Claude Code\""
 done
 
-say "5d. Antigravity CLI (agy), the fallback harness while Codex is at its usage limit"
-# Installed once per container; agy then updates itself. The installer checks the download's checksum.
-for c in "$ELK" "${TEAM[@]}"; do
-    if [ "$(docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null)" != true ]; then
-        echo "   $c: not running, agy not checked"; continue
-    fi
-    in_c "$c" "set -e
-      if [ ! -x /root/.local/bin/agy ]; then
-        f=\$(mktemp); curl -fsSL -o \$f https://antigravity.google/cli/install.sh; bash \$f >/dev/null; rm -f \$f
-      fi
-      echo \"   $c: agy \$(/root/.local/bin/agy --version)\""
-done
+say "5g. coding harnesses (Codex, Claude Code, agy) at the versions in harness-versions"
+# agents-harness-update.service runs harness-update in every running agent container now, one at a
+# time, and in each container again whenever it starts; a VM start starts them all. It installs agy
+# where it is missing (the installer checks the download's checksum).
+unit=agents-harness-update.service
+if ! cmp -s "$DEPLOY/$unit" "/etc/systemd/system/$unit"; then
+    install -m 644 "$DEPLOY/$unit" "/etc/systemd/system/$unit"
+    systemctl daemon-reload
+fi
+systemctl enable -q "$unit"
+systemctl restart "$unit"
+echo "   updating in the background; progress: journalctl -u agents-harness-update -f"
 
 say "5f. the owner's working rules, the global instructions of every agent tool"
 # One source, agent-global-rules.md beside this script: Codex reads ~/.codex/AGENTS.md, Claude Code
@@ -283,20 +292,25 @@ for c in "$ELK" "${TEAM[@]}"; do
     echo "   $c: working rules installed for Codex, Claude Code and agy"
 done
 
-say "5b. no agent attribution in commits"
+say "5b. no agent attribution in commits; Claude Code's own updater off"
 # Claude Code adds a Co-Authored-By trailer unless its settings turn it off; Codex adds none
 # for this account. Commits made by the team carry only the container's Git identity.
+# Claude Code's own updater runs npm in place: in these containers it fails (ENOTEMPTY) and leaves
+# no claude command while it tries. harness-update (step 5g) owns the versions instead.
 for c in "$ELK" "${TEAM[@]}"; do
     in_c "$c" "python3 - <<'PY'
 import json, pathlib
 p = pathlib.Path('/root/.claude/settings.json')
 data = json.loads(p.read_text()) if p.is_file() and p.read_text().strip() else {}
 want = {'attribution': {'commit': '', 'pr': ''}, 'includeCoAuthoredBy': False}
-if any(data.get(k) != v for k, v in want.items()):
+env = dict(data.get('env') or {})
+if any(data.get(k) != v for k, v in want.items()) or env.get('DISABLE_AUTOUPDATER') != '1':
     data.update(want)
+    env['DISABLE_AUTOUPDATER'] = '1'
+    data['env'] = env
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(data, indent=2) + '\\n')
-    print('   $c: Claude Code attribution off')
+    print('   $c: Claude Code attribution and own updater off')
 PY"
 done
 

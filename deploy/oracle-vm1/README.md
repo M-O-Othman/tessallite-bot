@@ -43,7 +43,9 @@ The containers run without systemd. Elkabeer's command is `elkabeer-start.sh` un
 (`init: true`): it keeps three processes running (sshd, the bot, Caddy) and starts each
 again 5 seconds after it exits. The container's `restart: unless-stopped` brings everything
 back after a Docker or VM restart. Stopping the bot never stops a running job: workers run
-detached (`setsid`) in their own containers.
+detached (`setsid`) in their own containers. On the VM itself, systemd runs
+`agents-harness-update.service`, which updates the coding harnesses whenever an agent container
+starts (see "Harness updates").
 
 ## Docker for the team (Deploy)
 
@@ -289,17 +291,46 @@ tessallite-bot checkout into `~/.claude/skills` and `~/.codex/skills`. After cha
 push it to tessallite-bot `main` and run `setup.sh` again. Check a container with
 `bash skills/install.sh --check` from its tessallite-bot checkout.
 
+## Harness updates
+
+Every agent container (Elkabeer and the team) is brought to the harness versions in
+`harness-versions` each time it starts. A VM start counts, because Docker then starts them all.
+`agents-harness-update.service` on the VM starts after Docker. It runs `harness-update` in every
+running agent container, one at a time, then again in each container that starts later. `setup.sh`
+installs both (step 5g) and restarts the service, so running `setup.sh` also updates.
+
+* **Codex and Claude Code**: each version gets its own folder in the container's home volume
+  (`/root/.local/share/harnesses/<command>/<version>`). It is checked to start, then made live by
+  renaming one link, `/usr/local/bin/<command>`. A job that starts during an update gets the old
+  version or the new one, never none. Old versions and npm's global copy are then removed.
+  Claude Code's own updater is off (`DISABLE_AUTOUPDATER` in `~/.claude/settings.json`, step 5b):
+  it updates in place, fails in these containers, and leaves no `claude` command while it tries.
+* **agy**: installed where it is missing, then `agy update`.
+* **A release that breaks the loop**: in `harness-versions`, replace `latest` with the last good
+  version (for example `2.1.310`), push it, and run `setup.sh`. To try a pin on the VM first,
+  edit `/srv/agents-shared/bin/harness-versions` and run
+  `sudo systemctl restart agents-harness-update`. The next `setup.sh` puts back the repository's
+  copy.
+* **Results**: `sudo journalctl -u agents-harness-update`, one line per container and harness, for
+  example `Faza3: claude: 2.1.310 (Claude Code) -> 2.1.346` or `Faza3: codex: 0.177.4, current`.
+
 ## Sign-ins (the owner, once per container)
 
 Nothing is copied between machines; each container keeps its own sign-ins in `/root`.
 
 ```bash
 ssh -i ~/.ssh/oracle_vm_1.key -t opc@132.145.24.186 sudo docker exec -it Faza3 codex login --device-auth
-ssh -i ~/.ssh/oracle_vm_1.key -t opc@132.145.24.186 sudo docker exec -it Faza3 claude   # then /login
 ```
 
 Repeat for Hazal2om, Hagras, Jonny, Hadeya and Elkabeer (Elkabeer's codex runs the Chief of
 Staff).
+
+Claude Code needs no sign-in per container. The Bots run it through `/shared/bin/claude-bot`.
+That wrapper reads one long-lived token (made with `claude setup-token`; owner, 5 Dec 2026) from
+the root-only file `/srv/agents-shared/.secrets/claude-oauth-token` (`/shared/.secrets/` in the
+containers). To renew it, write the new token to that file. A plain `claude` in a container reads
+an old interactive sign-in instead, so check the Bots' Claude with
+`sudo docker exec Faza3 /shared/bin/claude-bot -p "Reply with one word"`.
 
 The fallback while Codex is at its usage limit is the Antigravity CLI (`agy`, model
 `gemini-4-neon-high`; owner, 1 Dec 2026). Sign in with the Google subscription, never an API key:

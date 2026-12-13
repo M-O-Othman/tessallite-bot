@@ -28,7 +28,10 @@ the web service, Caddy (https://automation.tessallite.io) and the review bridge;
 containers are the fixers' machines, reached over SSH by name on the compose network. The
 containers have no systemd: Elkabeer's entry script keeps sshd, the bot and Caddy running.
 Every container also has the Issue Hub client (`issue`), so loop reviews register their
-findings and fixers update them. Everything (files, setup script, restart, roll back, token
+findings and fixers update them. A systemd service on the VM keeps the coding harnesses at the
+versions in `deploy/oracle-vm1/harness-versions` whenever a container starts. Each new version is
+installed beside the one in use and switched in one step, so a job never finds the harness
+missing. Everything (files, setup script, harness updates, restart, roll back, token
 rotation, the Issue Hub configuration, adding a container) is
 in [`deploy/oracle-vm1/README.md`](../../deploy/oracle-vm1/README.md).
 

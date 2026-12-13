@@ -1,0 +1,13 @@
+# Coding harness versions for the VM 1 agent containers, read by harness-update (installed beside
+# it by setup.sh; README: "Harness updates"). No secrets.
+#
+# One line per harness: kind, command, source, version.
+#   version  "latest" follows every release; an exact version (for example 2.1.310) pins it, which
+#            is how a release that breaks the loop is undone: pin the last good version and run
+#            `sudo systemctl restart agents-harness-update` on the VM.
+#   npm      installed beside the version in use and switched in one step (source: npm package)
+#   agy      Antigravity's own installer when agy is missing, then `agy update` (source: installer
+#            address); agy has no pinned versions, so its version is always "latest"
+npm  codex   @openai/codex                              latest
+npm  claude  @anthropic-ai/claude-code                  latest
+agy  agy     https://antigravity.google/cli/install.sh  latest
