@@ -9,9 +9,11 @@
 # container), checked to start, then made live by renaming one link, /usr/local/bin/<command>. A job
 # starting during an update finds the old version or the new one, never none, which in-place npm
 # installs (and Claude Code's own updater) cannot promise. Folders of other versions and npm's global
-# copy are then removed; a job still running an old version keeps its open files.
+# copy are removed when no run of that harness is under way: a run starts programs from its own folder
+# (Claude Code itself, Codex's engine and file search), so its folder stays until a later update.
 #
-# agy: Antigravity's installer when agy is missing, then `agy update`.
+# agy: Antigravity's installer when agy is missing, then `agy update` when no agy run is under way
+# (it replaces agy in place). At a container start nothing runs yet, so these always go ahead.
 set -u
 CONF=${HARNESS_VERSIONS:-$(dirname "$(readlink -f "$0")")/harness-versions}
 STORE=/root/.local/share/harnesses
@@ -19,6 +21,16 @@ LINKS=/usr/local/bin
 
 say() { printf '%s\n' "$*"; }
 ver() { "$1" --version 2>/dev/null </dev/null | head -1 || true; }
+
+in_use() {   # in_use <command> [package]: a process runs this harness, from any version folder
+    local p a re="(^| )([^ ]*/)?$1( |\$)|$STORE/$1/"
+    [ -n "${2:-}" ] && re="$re|node_modules/$2/"
+    for p in /proc/[0-9]*; do
+        mapfile -d '' a 2>/dev/null <"$p/cmdline" || continue
+        [[ " ${a[*]} $(readlink "$p/exe" 2>/dev/null) " =~ $re ]] && return 0
+    done
+    return 1
+}
 
 drop_others() {   # drop_others <command> <folder in use>
     local d
@@ -45,7 +57,7 @@ npm_harness() {   # npm_harness <command> <package> <version or latest>
     dir=$STORE/$cmd/$want
     if [ "$(readlink "$link")" = "$dir/bin/$cmd" ] && [ -n "$(ver "$link")" ]; then
         say "$cmd: $want, current"
-        drop_others "$cmd" "$dir"
+        in_use "$cmd" "$pkg" || { drop_others "$cmd" "$dir"; drop_global "$cmd" "$pkg"; }
         return 0
     fi
     if [ ! -x "$dir/bin/$cmd" ]; then
@@ -71,9 +83,13 @@ npm_harness() {   # npm_harness <command> <package> <version or latest>
     fi
     old=$(ver "$cmd")
     ln -sfn "$dir/bin/$cmd" "$link.new" && mv -Tf "$link.new" "$link"
-    say "$cmd: ${old:-none} -> $want"
-    drop_others "$cmd" "$dir"
-    drop_global "$cmd" "$pkg"
+    if in_use "$cmd" "$pkg"; then
+        say "$cmd: ${old:-none} -> $want (old files kept for the run under way; removed at a later update)"
+    else
+        say "$cmd: ${old:-none} -> $want"
+        drop_others "$cmd" "$dir"
+        drop_global "$cmd" "$pkg"
+    fi
 }
 
 agy_harness() {   # agy_harness <command> <installer address> <version: latest>
@@ -95,6 +111,7 @@ agy_harness() {   # agy_harness <command> <installer address> <version: latest>
     fi
     log=$STORE/$cmd.update.log
     before=$(ver "$bin")
+    if in_use "$cmd"; then say "$cmd: $before; update postponed, an agy run is under way"; return 0; fi
     if ! "$bin" update >"$log" 2>&1 </dev/null; then
         say "$cmd: update failed, kept $before: $(tail -1 "$log")"
         return 1

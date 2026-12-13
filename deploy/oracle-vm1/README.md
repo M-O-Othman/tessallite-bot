@@ -302,10 +302,13 @@ installs both (step 5g) and restarts the service, so running `setup.sh` also upd
 * **Codex and Claude Code**: each version gets its own folder in the container's home volume
   (`/root/.local/share/harnesses/<command>/<version>`). It is checked to start, then made live by
   renaming one link, `/usr/local/bin/<command>`. A job that starts during an update gets the old
-  version or the new one, never none. Old versions and npm's global copy are then removed.
+  version or the new one, never none. Old versions and npm's global copy are removed when no run
+  of that harness is under way. A run starts programs from its own folder (Claude Code itself,
+  Codex's engine and file search), so while one runs its folder stays until a later update.
   Claude Code's own updater is off (`DISABLE_AUTOUPDATER` in `~/.claude/settings.json`, step 5b):
   it updates in place, fails in these containers, and leaves no `claude` command while it tries.
-* **agy**: installed where it is missing, then `agy update`.
+* **agy**: installed where it is missing, then `agy update`. That replaces agy in place, so it is
+  postponed while an agy run is under way. At a container start nothing runs yet, so it goes ahead.
 * **A release that breaks the loop**: in `harness-versions`, replace `latest` with the last good
   version (for example `2.1.310`), push it, and run `setup.sh`. To try a pin on the VM first,
   edit `/srv/agents-shared/bin/harness-versions` and run

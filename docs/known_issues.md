@@ -20,7 +20,10 @@ on a folder left from the image build). While it tried, there was no `claude` co
 Claude job starting then would have failed. `harness-update`, run by
 `agents-harness-update.service` at every agent container start, now keeps the versions in
 `deploy/oracle-vm1/harness-versions`. Each new version is installed beside the old one and
-switched in one step. Claude Code's own updater is off. See README "Harness updates".
+switched in one step. The old folder is removed only when no run of that harness is under way: a
+run starts programs from its own folder, so removing it under a running job (first version of
+`harness-update`, before any job was affected) could stop that job partway. Claude Code's own
+updater is off. See README "Harness updates".
 
 ## FIXED (2026-12-13): the guided setup saved a three-week-old draft over newer settings
 
