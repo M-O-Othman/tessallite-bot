@@ -1,3 +1,23 @@
+## FIXED (2026-12-14): the owner was asked "the fixes did not remove this finding" after two rounds, on inflated growth
+
+A CRITICAL or HIGH finding that comes back goes to the owner after three reviews in a row, or
+after two when the fixes since it first appeared added more than `backstop_growth_lines` (800)
+lines. Those lines were counted with `git diff` between the two reviewed commits
+(`loop_git.added_lines`). That diff also holds every other lane the fixer brought in by merging
+the integration branch. On lane M17-12 the bot reported 11,085 and 4,253 lines; the fixes made
+261 and 159. The owner got two "fix again?" cards (13 Dec, 16:35 and 20:57) that the rule would
+not have raised. `added_lines` now counts only the commits made on the branch (first-parent,
+no merges). Guard: `test_chief_case.py`,
+`test_growth_counts_the_fixes_not_the_integration_work_merged_into_the_lane`.
+
+## OPEN (2026-12-14): a step held for a harness limit still runs, and fails, every hour
+
+Codex answers "usage limit ... try again at Dec 19th, 2026 4:05 AM". Steps that use it are
+released "held until 2026-12-19T04:05", yet they run again about an hour later and fail the same
+way. Examples: the M10-09 fix (14 Dec, 04:29, 05:31 and 06:32) and the M20-03 merge (04:23,
+05:23 and 06:23). Not yet traced: whether the hold is not applied, or applies only to a harness
+the next attempt no longer uses.
+
 ## OPEN (2026-12-13): a full `setup.sh` run on VM 1 would recreate the Deploy machine
 
 On 20 Nov 2026, Deploy's memory was raised to 6 GB in `/opt/agents/compose.override.yaml`, and the

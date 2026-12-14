@@ -227,6 +227,34 @@ class TestBackstop(ChiefCase):
         self.assertEqual(outcome, "unclear")
         self.assertIn("added 900 lines", evidence["owner_card"]["what"])
 
+    def test_growth_counts_the_fixes_not_the_integration_work_merged_into_the_lane(self):
+        import subprocess
+
+        repo = self.tmp / "growth-repo"
+        repo.mkdir()
+
+        def git(*args):
+            return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                                  check=True, capture_output=True, text=True).stdout.strip()
+
+        def commit(name, lines):
+            (repo / name).write_text("".join(f"{name} {i}\n" for i in range(lines)))
+            git("add", name)
+            git("commit", "-q", "-m", name)
+
+        git("init", "-q", "-b", "lane")
+        commit("base.txt", 5)
+        older = git("rev-parse", "HEAD")
+        git("checkout", "-q", "-b", "integration")
+        commit("other_lane.txt", 2000)   # another lane's work, landed on the integration branch
+        git("checkout", "-q", "lane")
+        commit("fix_one.txt", 30)
+        git("merge", "-q", "--no-edit", "integration")   # the fixer brings the integration branch in
+        commit("fix_two.txt", 12)
+        newer = git("rev-parse", "HEAD")
+        self.assertEqual(loop_adapters.loop_git.added_lines(str(repo), older, newer), 42)
+        self.assertEqual(loop_adapters.loop_git.added_lines(str(repo), older, "no-such-commit"), 0)
+
 
 class TestIntegrationGoal(ChiefCase):
     def test_the_integration_branch_is_judged_against_the_goals_of_the_lanes_it_holds(self):

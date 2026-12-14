@@ -102,10 +102,16 @@ def has_file(repo: str, sha: str, path: str) -> bool:
 
 
 def added_lines(repo: str, older: str, newer: str) -> int:
-    """Lines added from ``older`` to ``newer`` (0 when git cannot compare them)."""
-    code, out = _git(repo, "diff", "--shortstat", older, newer)
-    match = re.search(r"(\d+) insertion", out) if code == 0 else None
-    return int(match.group(1)) if match else 0
+    """Lines the branch's own commits added from ``older`` to ``newer`` (0 when git cannot tell).
+
+    Only the commits made on the branch count: a fixer that brings the integration branch in
+    merges other lanes' work, which is not its fix (14 Dec 2026: M17-12's "fixes added 4253
+    lines" were mostly merged lanes, so the owner was asked after two rounds instead of three)."""
+    code, out = _git(repo, "log", "--first-parent", "--no-merges", "--numstat", "--format=",
+                     f"{older}..{newer}")
+    if code != 0:
+        return 0
+    return sum(int(n) for n in re.findall(r"^(\d+)\t", out, re.M))
 
 
 def remote_sha(repo: str, branch: str) -> str | None:
