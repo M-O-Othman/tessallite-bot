@@ -1,3 +1,13 @@
+## OPEN (2026-12-14): a conversation test fails about once in seven whole-suite runs
+
+`test_loop_questions.py::TestParkedIntegrationQuestion::test_an_answer_during_a_merge_waits_for_the_fix_after_it`
+failed once in a whole run of the bot's tests (`python3 -m pytest -q tessallite_bot/tests`,
+582 passed, 1 failed) and passed in the next six whole runs and alone. The failure's text was not
+kept (the run printed only the summary line). The test reads the Chief of Staff's replies after
+`chief_actions.carry_out`, whose own reply "may follow"; a reply written later, or state left by an
+earlier test, are the likely causes. Next step: keep the failure's text the next time it fails
+(`--tb=long` into a file) and fix its cause.
+
 ## FIXED (2026-12-14): Claude's "5-hour limit" stopped 52 lanes instead of holding them
 
 faza3's Claude account hit its five-hour limit three times on 14 Dec (resets 12pm, 5pm and 10pm
@@ -6,7 +16,8 @@ credits". The provider-error list (`transient_agent_errors` in `data/loop_prompt
 the session, weekly, Opus and Sonnet limits, so each fix counted as a failure and the lane was
 blocked after three attempts: 51 lanes and integration-work. The pattern now takes any
 "hit your ... limit"; the reset time was already read (`loop_adapters._resets_at`), so the run is
-held until then. The blocked runs were queued again after the deploy. Guard:
+held until then. Deployed as 6f93751 at 23:15 UTC; the 56 stopped runs (52 on this limit, three on
+the Chief of Staff, one on a ChatGPT rate limit) were queued again at 23:16. Guard:
 `test_harness_limits.py::test_a_claude_session_limit_in_its_final_message_is_held_until_its_reset`.
 
 ## FIXED (2026-12-14): a requested full gate always failed on the CI time budget
