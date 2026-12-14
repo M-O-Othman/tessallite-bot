@@ -16,12 +16,16 @@ review_agent = "gpt"
 # Job modes used for review jobs (must not write) and fixer jobs (write one named branch).
 review_mode = "read"
 fix_mode = "code"
-# Focused tests run by software, not by the fixer (owner, 6 Dec 2026): the fixer names them on
-# TESTS lines and gives its temporary tests in ```lane-test <path>``` blocks; the review step runs
-# them first, on a test slot (machines.tests-1/2 on Elkabeer) with the agent lane_tests_agent (deploy/oracle-vm1/lane-tests,
-# through the project's CI runner), and starts the review only when they pass.  A failed run is
-# the round's report, one HIGH finding (prompts.lane_tests_finding), and goes to a fixer without a
-# review.  Empty agent: no test run.  lane_temp_test_chars: the largest temporary test taken.
+# Tests after a fix (owner, 14 Dec 2026, replacing "fixers do not run tests" of 6 Dec): the fixer
+# runs the narrow tests of its change before pushing (TESTS lines, "TESTS-RUN: passed") and
+# requests a whole suite or the full gate on a WIDER-TESTS line when its change can make a whole
+# service or other services fail.  The review step first runs the requested wider run, and the
+# narrow tests (with the temporary tests of ```lane-test <path>``` blocks) the fixer could not run,
+# on a test slot (machines.tests-1/2 on Elkabeer) with the agent lane_tests_agent
+# (deploy/oracle-vm1/lane-tests, through the project's CI runner), and starts the review only when
+# they pass.  A failed run is the round's report, one HIGH finding (prompts.lane_tests_finding),
+# and goes to a fixer without a review.  Empty agent: no test run.  lane_temp_test_chars: the
+# largest temporary test taken.
 lane_tests_agent = "lane_tests"
 lane_test_jobs = ["shared", "model-service", "query-router", "optimizer", "scheduler", "agent-service",
                   "gateway", "frontend"]
@@ -602,7 +606,7 @@ stage_gate_finding = """
   Gate result: {problem}
 """
 lane_tests_finding = """
-- [HIGH] F{number}: {location} - The focused tests the fixer named fail on {sha}. Software ran them after the push through the project's CI runner, before the review; fix the code (or the test, when the test is wrong) so they pass.
+- [HIGH] F{number}: {location} - The tests run for this branch after the push fail on {sha} (the wider run the fixer requested, or the narrow tests it could not run itself). Software ran them through the project's CI runner, before the review; fix the code (or the test, when the test is wrong) so they pass.
   Test run:
   {log}
 """
@@ -726,10 +730,12 @@ The change:
 # branch's previous review covered, or its fork point from a branch.  Placeholders: {base_sha} {branch}
 # First line of the test plan (lane-tests reads only its JOB and FILE lines): names the branch,
 # which the planner requires of a job that writes to its worktree.
-tests_plan = "Run the tests the fixer named on branch {branch} at commit {head_sha}."
-# What the review is told about the fixer's tests ({tests}): they ran before the review.
-tests_passed = "The focused tests the fixer named passed on this commit: the loop ran them through the project's CI runner before this review.  Do not report them as unverified; the merge runs focused tests again on the combined result."
-tests_not_run = "The focused tests the fixer named could not be run before this review; the merge runs them on the combined result."
+tests_plan = "Run the tests the fixer named or requested on branch {branch} at commit {head_sha}."
+# What the review is told about the tests of the reviewed commit ({tests}): the fixer ran its
+# narrow tests before pushing it, and the loop ran the rest after the push.
+tests_by_fixer = "The fixer ran the focused tests named on its TESTS lines through the project's CI runner before pushing this commit, and they passed.  Do not report them as unverified."
+tests_passed = "The tests the loop ran on this commit after the push passed: the wider run the fixer requested (a whole suite or the full gate) and the focused tests it could not run itself.  Do not report them as unverified; the merge runs focused tests again on the combined result."
+tests_not_run = "The tests the loop was to run on this commit after the push could not be run before this review; the merge runs focused tests on the combined result."
 compared_previous = "compared with {base_sha}, the commit its previous review covered"
 compared_fork = "compared with its fork point {base_sha} on {branch}"
 # Check 4 of a review (owner, 14 Dec 2026: "a lane review is stand alone, a merge review is
@@ -1134,33 +1140,44 @@ Project rules:
 """
 
 # Added to every fix and change prompt, before the self-review: how a fixer handles tests (owner,
-# 6 Dec 2026: fixers do not run tests; the loop runs the named tests before the review).
+# 14 Dec 2026: "fixers run the narrow scoped tests before pushing unless it is reasonable to expect
+# the change can cause full service or other services to fail, in such case the full suite or
+# even full gate is requested").
 tests_rule = """
-Tests:
-- Do not run tests, build test containers or deploy stacks.  After you push, the loop runs the
-  tests you name through the project's CI runner, before the review.  If they fail, the failure
-  comes back to this branch as a finding and the review waits until they pass.
+Tests (owner, 14 Dec 2026):
 - Write or update the tests that prove your change.  Keep a test in the permanent suite only when
   the behaviour could break again through an ordinary later edit, in its leanest and fastest
   form.  Never add a ceremonial test.
-- Name the tests in your final message, one line per CI job:
+- Before you push, run the narrow scoped tests of your change yourself: the tests of the code you
+  changed, of its direct callers and consumers, and the tests you added.  Run them only through
+  the project's CI runner on the test queue, one CI job at a time, with the command the project
+  rules give for focused tests.  Never build test containers, install packages for a test run or
+  deploy stacks.  Fix what fails and run the failed job again; push only when they pass.  A
+  failure your change does not cause: prove it once with the same command on the commit your
+  branch came from, and say so in your final message.
+- Name the tests you ran in your final message, one line per CI job:
   TESTS: <job> <test files>
   The jobs are shared, model-service, query-router, optimizer, scheduler, agent-service, gateway
   and frontend.  Test file paths are relative to tessallite/ for shared, to the service's
-  directory for a service, and to the frontend's directory for frontend.  Name the tests of the
-  code you changed, of its direct callers and consumers, and the tests you added.
-- A temporary test you do not commit: put it in your final message as a block that starts with
-  the line ```lane-test <path> (the path relative to the repository root) and ends with the line
-  ```, and name it on a TESTS line as well.  The loop writes it into its test worktree.
+  directory for a service, and to the frontend's directory for frontend.  Then one line:
+  TESTS-RUN: passed (when they ran and passed), or TESTS-RUN: not run - <why> (when the test
+  queue could not run them; the loop then runs them after your push, before the review).
+- A temporary test you do not commit: run it with the others (name its path to the CI runner in
+  TESSALLITE_GATE_SCOPE, which allows that one uncommitted file), put it in your final message as
+  a block that starts with the line ```lane-test <path> (the path relative to the repository
+  root) and ends with the line ```, and name it on a TESTS line as well.
 - A change only to documentation, help pages or plain configuration needs no tests: write
   TESTS: none - <why>.
+- When it is reasonable to expect your change can make a whole service, or other services, fail
+  (a shared module many services import, a database migration, a security, tenant or
+  row-security boundary, build or dependency changes, a contract several services use), run your
+  narrow tests as above and request the wider run on one line; do not run it yourself:
+  WIDER-TESTS: <the CI jobs whose whole suites must run>, or WIDER-TESTS: gate for the project's
+  full gate.  The loop runs it after your push, before the review; a failure comes back to this
+  branch as a finding.  Write WIDER-TESTS: none otherwise.
 - A check you cannot run in this job (a running product stack, real Excel or Power BI, a cloud
   source or a deployment): name it on one line, DEFERRED-CHECKS: <check>; <check>.  Write
   DEFERRED-CHECKS: none when there is none.
-- When your change can affect other areas (a shared module many services import, a database
-  migration, a security, tenant or row-security boundary, build or dependency changes, several
-  services), say so in your final message: the Chief of Staff runs the focused tests of the code
-  that uses what you changed, at the merge.
 """
 
 # Added to every fix and change prompt, before the steps report: the Bot deep-reviews its own
@@ -1335,8 +1352,7 @@ Never run the project's full gate or a whole service suite (owner, 11 Dec 2026: 
 tests; the rules of engagement, "Test scope": full suites never follow a stage, and full
 verification runs only when the owner asks for it); when no file
 or code is shared between the lanes, the lanes' own tests already ran and you answer
-"passed": true with "run" empty.  You run these tests yourself: the rule
-that fixers do not run tests does not apply to this gate.  Run them through the test queue the
+"passed": true with "run" empty.  You run these tests yourself.  Run them through the test queue the
 project rules name (it runs them on another machine; this one has no test containers of its own).
 If the queue cannot run them, do not set up another way to test: answer "passed": false and say
 why in the summary.  A failure that also happens on {target}

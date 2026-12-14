@@ -16,10 +16,13 @@ class LaneTestsTest(unittest.TestCase):
         self.repo = self.dir / "repo"
         (self.repo / "scripts").mkdir(parents=True)
         # the project's CI runner, standing in: records the uncommitted files it was told it may read
+        # and what it was asked to run: its arguments and the test selection
         (self.repo / "scripts" / "run-like-ci.sh").write_text(
-            f'printf "%s" "${{TESSALLITE_GATE_SCOPE:-}}" > {self.dir}/scope\necho "== 1 passed in 0.1s"\n')
-        queue = self.dir / "test-slot"   # the queue, standing in: runs what follows "--"
-        queue.write_text('#!/bin/sh\nwhile [ "$1" != "--" ]; do shift; done; shift; exec "$@"\n')
+            f'printf "%s" "${{TESSALLITE_GATE_SCOPE:-}}" > {self.dir}/scope\n'
+            f'echo "$* | ${{TESSALLITE_GATE_PYTEST_PATHS-none}}" >> {self.dir}/runs\necho "== 1 passed in 0.1s"\n')
+        queue = self.dir / "test-slot"   # the queue, standing in: notes the slot kind, runs what follows "--"
+        queue.write_text(f'#!/bin/sh\necho "$1" >> {self.dir}/kinds\n'
+                         'while [ "$1" != "--" ]; do shift; done; shift; exec "$@"\n')
         queue.chmod(0o755)
         self.env = {**os.environ, "LANE_TESTS_TEST_SLOT": str(queue), "TMPDIR": str(self.dir)}
 
@@ -42,6 +45,22 @@ class LaneTestsTest(unittest.TestCase):
         out = self.run_lane_tests("JOB shared tests/unit/test_a.py\n")
         self.assertIn("LANE-TESTS: passed", out)
         self.assertEqual((self.dir / "scope").read_text(), "")
+
+    def test_a_requested_whole_suite_or_gate_runs_in_place_of_the_narrow_tests_it_holds(self):
+        # owner, 14 Dec 2026: a change that can make a whole service or other services fail gets
+        # the whole suite or the full gate, requested by the fixer and run by the loop
+        out = self.run_lane_tests("SUITE query-router\nJOB query-router tests/test_a.py\nJOB shared tests/unit/test_b.py\n")
+        self.assertIn("LANE-TESTS: passed", out)
+        self.assertIn("- query-router (whole suite): exit 0", out)
+        self.assertEqual((self.dir / "runs").read_text().splitlines(), [
+            "--profile extended query-router | none", "--profile narrow shared | tests/unit/test_b.py"])
+        self.assertEqual((self.dir / "kinds").read_text().split(), ["narrow", "narrow"])
+        for name in ("runs", "kinds"):
+            (self.dir / name).unlink()
+        out = self.run_lane_tests("GATE\nSUITE gateway\nJOB shared tests/unit/test_b.py\n")
+        self.assertIn("- gate (full gate): exit 0", out)
+        self.assertEqual((self.dir / "runs").read_text().splitlines(), ["--profile extended | none"])
+        self.assertEqual((self.dir / "kinds").read_text().split(), ["full"], "the gate takes the whole test machine")
 
 
 if __name__ == "__main__":

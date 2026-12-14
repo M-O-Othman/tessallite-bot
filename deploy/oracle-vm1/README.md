@@ -392,20 +392,29 @@ No CI service runs here.
 
 ### Lane tests
 
-Fixers do not run tests (owner, 6 Dec 2026). A fixer names the focused tests of its change on
+Fixers run the narrow tests of their change before they push (owner, 14 Dec 2026): through the
+test queue, with the command the project rules give for focused tests, from their worktrees under
+`/shared/work/<Bot>/worktrees`, which the queue copies to cleo. A fixer names them on
 `TESTS: <CI job> <test files>` lines of its final message (`TESTS: none - <why>` for a change only
-to documentation, help pages or plain configuration). A temporary test the fixer does not commit
-goes in its final message as a block opening with ```` ```lane-test <path> ```` (path relative to
-the repository) and closing with ```` ``` ````. The branch's next review step runs these tests
-first, before the review: a plan with one job, the agent `lane_tests` (`/shared/bin/lane-tests`,
-installed by `setup.sh` from `lane-tests` here), on one of the four test slots on Elkabeer
-(`machines.tests-1` to `tests-4`, each with its own checkout; Bots only fix, GPT only reviews), in a worktree of the pushed commit, with the temporary tests written into it.
-Each CI job runs through the project's CI runner in the test queue
-(`test-slot narrow -- ... scripts/run-like-ci.sh --profile narrow <job>`). The test run does not
-take the review's place (one review at a time). Passed, or unable to run, the branch goes back to
-its review step and the review starts; the merge gate still runs the tests. Failed, the run is the
-round's report, one HIGH finding with the log, registered in the Issue Hub, and the branch goes to
-a fixer without a review. The project's full gate runs once, at the Chief of Staff's merge stage.
+to documentation, help pages or plain configuration) and writes `TESTS-RUN: passed`, or
+`TESTS-RUN: not run - <why>` when the queue could not run them. A temporary test the fixer does not
+commit goes in its final message as a block opening with ```` ```lane-test <path> ```` (path
+relative to the repository) and closing with ```` ``` ````. When the change can make a whole
+service or other services fail, the fixer requests `WIDER-TESTS: <CI jobs>` (their whole suites) or
+`WIDER-TESTS: gate` (the project's full gate).
+
+The branch's next review step runs, before the review, the wider run requested and the narrow
+tests the fixer could not run (never again the ones it ran). This is a plan with one job, the agent
+`lane_tests` (`/shared/bin/lane-tests`, installed by `setup.sh` from `lane-tests` here), on one of
+the four test slots on Elkabeer (`machines.tests-1` to `tests-4`, each with its own checkout; GPT
+only reviews), in a worktree of the pushed commit, with the temporary tests written into it. Each
+request runs through the project's CI runner in the test queue: named tests with
+`test-slot narrow -- ... scripts/run-like-ci.sh --profile narrow <job>`, a whole suite with
+`--profile extended <job>`, and the full gate with `test-slot full -- ... --profile extended` (the
+whole test machine). The test run does not take the review's place (one review at a time). Passed,
+or unable to run, the branch goes back to its review step and the review starts. Failed, the run is
+the round's report, one HIGH finding with the log, registered in the Issue Hub, and the branch goes
+to a fixer without a review.
 
 Move the loop here from linuxOX. Never run it on both: both would merge into `integration-work`.
 

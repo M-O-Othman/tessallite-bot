@@ -179,9 +179,11 @@ class TestChangeRequest(LoopCase):
         plan = SimpleNamespace(id="P-c2", state="DONE", jobs=[job])
         task = finish(loop_git.remote_sha(str(repo), started["branch"]), "STEP apply changes: done - button added\n"
                       "TESTS: frontend src/toolbar.test.ts\nTESTS: none - the help page needs none")
-        # the tests the implementing Bot named go with the branch, for the loop to run beside its review
+        # the tests the implementing Bot named go with the branch; it did not say it ran them
+        # (no "TESTS-RUN: passed"), so the loop runs them before its review
         self.assertEqual((task["state"], enrolled), ("COMPLETED", [
-            ("loop", started["branch"], {"lane_tests": [{"job": "frontend", "paths": "src/toolbar.test.ts"}], "lane_temp_tests": []})]))
+            ("loop", started["branch"], {"lane_tests": [{"job": "frontend", "paths": "src/toolbar.test.ts"}], "lane_temp_tests": [],
+                                         "lane_wider_tests": [], "fixer_ran_tests": False})]))
         self.assertEqual(task["steps"][0]["step"], "apply changes")
 
         # a lane task that is already COMPLETED (lane/L12, 22 Nov 2026) is not reopened: a new task

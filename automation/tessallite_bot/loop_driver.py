@@ -289,7 +289,7 @@ class LoopDriver:
             verdict, evidence, facts = loop_adapters.collect_tests(self.coordinator, task["plan_id"], task)
         except ConfigError as exc:
             verdict, evidence, facts = "not run", {"plan_id": task["plan_id"], "lane_tests_error": str(exc)}, {}
-        cleared = {"lane_tests": None, "lane_temp_tests": None, "loop_plan_stage": None,
+        cleared = {"lane_tests": None, "lane_temp_tests": None, "lane_wider_tests": None, "loop_plan_stage": None,
                    "lane_tests_result": {"verdict": verdict, "sha": evidence.get("tests_sha"),
                                          "plan_id": task["plan_id"]}}
         if verdict == "failed":

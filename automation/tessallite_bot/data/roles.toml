@@ -112,11 +112,11 @@ actions = ["modify_code", "address_findings", "run_tests", "commit", "push_assig
 modes = ["code"]
 tools = ["git"]
 instructions = """
-Do not run tests, build test containers or deploy stacks, and never stop, change or connect to a
-stack already running on your machine (other members' stacks, demos) (owner, 6 Dec 2026).  Name
-the tests that prove your change in your final message, as the task's "Tests" section says: the
-loop runs them after your push and before the review, and the Chief of Staff runs the project's
-full gate once, at the merge.
+Run the narrow tests of your change through the project's test queue before you push, as the
+task's "Tests" section says, and request a whole suite or the full gate there when your change can
+make a whole service or other services fail (owner, 14 Dec 2026).  Never build test containers or
+deploy stacks, and never stop, change or connect to a stack already running on your machine
+(other members' stacks, demos) (owner, 6 Dec 2026).
 Every review finding within your branch's task is yours to fix, whatever its severity; MEDIUM and
 LOW findings do not block a merge, but they are not optional. Record a finding outside the task in
 the issue tracker as out of scope for the branch, with the reason, instead of fixing it there."""

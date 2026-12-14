@@ -358,16 +358,40 @@ def temporary_tests(message: str) -> list[dict[str, str]]:
     return tests
 
 
+TESTS_RUN_LINE = re.compile(r"^\s*TESTS-RUN:\s*(\S+)", re.MULTILINE)
+WIDER_TESTS_LINE = re.compile(r"^\s*WIDER-TESTS:\s*(.+?)\s*$", re.MULTILINE)
+
+
+def wider_tests(message: str) -> list[str]:
+    """The wider run a fixer requests on its WIDER-TESTS line: ``["gate"]`` for the project's full
+    gate, otherwise the CI jobs whose whole suites run; ``[]`` for none."""
+    jobs = settings().get("lane_test_jobs", [])
+    named = [word.strip(",;.") for line in WIDER_TESTS_LINE.findall(message or "") for word in line.split()]
+    if "gate" in named:
+        return ["gate"]
+    return list(dict.fromkeys(word for word in named if word in jobs))
+
+
 def fixer_tests(message: str) -> dict[str, Any]:
-    """What the next review step tests first: the named tests and the temporary test files."""
-    return {"lane_tests": named_tests(message), "lane_temp_tests": temporary_tests(message)}
+    """What the loop tests after a fix, before the review (owner, 14 Dec 2026: "fixers run the
+    narrow scoped tests before pushing unless it is reasonable to expect the change can cause full
+    service or other services to fail, in such case the full suite or even full gate is
+    requested").  The narrow tests and temporary tests a fixer ran itself (``TESTS-RUN: passed``)
+    are not run again; when it could not run them the loop runs them.  The wider run it requests
+    always runs."""
+    ran = (TESTS_RUN_LINE.search(message or "") or [None, ""])[1].lower().strip(".,;") == "passed"
+    named = named_tests(message)
+    return {"lane_tests": None if ran else named, "lane_temp_tests": [] if ran else temporary_tests(message),
+            "lane_wider_tests": wider_tests(message), "fixer_ran_tests": bool(ran and named)}
 
 
 def tests_due(task: dict[str, Any]) -> bool:
-    """The tests the last fixer named run before the review (owner, 6 Dec 2026: a review of a
-    change whose tests fail is wasted; the tests run first and a failure goes straight back to a
-    fixer)."""
-    return bool((task.get("context") or {}).get("lane_tests")) and bool(settings().get("lane_tests_agent"))
+    """Tests run after the push and before the review (owner, 6 Dec 2026: a review of a change whose
+    tests fail is wasted; a failure goes straight back to a fixer): the narrow tests the fixer
+    could not run, and the wider run it requested."""
+    context = task.get("context") or {}
+    due = context.get("lane_tests") or context.get("lane_wider_tests")
+    return bool(due) and bool(settings().get("lane_tests_agent"))
 
 
 def start_tests(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -380,7 +404,11 @@ def start_tests(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, 
     if head is None:
         raise ConfigError(f"branch {task['branch']} does not exist on origin")
     context = task["context"]
-    spec = [f"JOB {t['job']} {t['paths']}" for t in context.get("lane_tests") or []]
+    wider = context.get("lane_wider_tests") or []
+    # a whole suite holds the job's narrow tests, and the gate every job's
+    spec = [] if "gate" in wider else [f"JOB {t['job']} {t['paths']}" for t in context.get("lane_tests") or []
+                                       if t["job"] not in wider]
+    spec += ["GATE"] if "gate" in wider else [f"SUITE {job}" for job in wider]
     for temp in context.get("lane_temp_tests") or []:
         spec += [f"FILE {temp['path']}", temp["content"].rstrip("\n"), f"END FILE {temp['path']}"]
     job = {"id": "J1", "machine": "any", "agent": cfg["lane_tests_agent"], "mode": cfg["fix_mode"],
@@ -434,13 +462,17 @@ def collect_tests(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]
 
 
 def _tests_note(task: dict[str, Any], head: str) -> str:
-    """What the review is told about the fixer's tests: they passed on this commit before the
-    review, or could not run; nothing when no tests were named for it."""
-    result = (task.get("context") or {}).get("lane_tests_result") or {}
-    if result.get("sha") != head:
-        return ""
+    """What the review is told about the tests of this commit: the fixer ran its narrow tests
+    before pushing it, and the loop's run after the push passed or could not run; nothing when no
+    tests are known for it."""
+    context = task.get("context") or {}
+    result = context.get("lane_tests_result") or {}
     texts = settings()["prompts"]
-    return {"passed": texts["tests_passed"], "not run": texts["tests_not_run"]}.get(result.get("verdict"), "")
+    by_fixer = context.get("fixer_ran_tests") and context.get("head_sha") == head
+    notes = [texts["tests_by_fixer"]] if by_fixer else []
+    if result.get("sha") == head:
+        notes.append({"passed": texts["tests_passed"], "not run": texts["tests_not_run"]}.get(result.get("verdict"), ""))
+    return "  ".join(note for note in notes if note)
 
 
 def _goal(coordinator: "Coordinator", task: dict[str, Any]) -> str:

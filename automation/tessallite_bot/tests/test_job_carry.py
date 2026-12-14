@@ -590,6 +590,34 @@ class TestSoftwareTestRun(LoopCase):
         self.assertIsNone(loop_adapters.named_tests("Done, no tests named."))
         self.assertFalse(loop_adapters.tests_due({"context": {"lane_tests": None}}))
 
+        # owner, 14 Dec 2026: the fixer ran its narrow tests before pushing; the loop does not run
+        # them again and runs only the wider run it requested
+        ran = message + "TESTS-RUN: passed\nWIDER-TESTS: gateway, nonsense\n"
+        tests = loop_adapters.fixer_tests(ran)
+        self.assertEqual((tests["lane_tests"], tests["lane_temp_tests"], tests["lane_wider_tests"], tests["fixer_ran_tests"]),
+                         (None, [], ["gateway"], True))
+        self.assertFalse(loop_adapters.tests_due({"context": loop_adapters.fixer_tests(message + "TESTS-RUN: passed\n"
+                                                                                       "WIDER-TESTS: none\n")}))
+        cases = ((tests, ["SUITE gateway"]),
+                 ({**loop_adapters.fixer_tests(message), "lane_wider_tests": ["query-router"], "lane_temp_tests": []},
+                  ["SUITE query-router"]),   # the whole suite holds the narrow tests the fixer could not run
+                 (loop_adapters.fixer_tests(ran + "WIDER-TESTS: gate\n"), ["GATE"]))
+        for context, spec in cases:
+            self.assertTrue(loop_adapters.tests_due({"context": context}))
+            with mock.patch.object(loop_adapters.loop_git, "local_checkout"), mock.patch.object(loop_adapters.loop_git, "fetch"), \
+                    mock.patch.object(loop_adapters.loop_git, "remote_sha", return_value="b" * 40), \
+                    mock.patch.object(loop_adapters, "settings", lambda: {**real, "lane_tests_agent": "fakeagent"}):
+                plan_id, _ = loop_adapters.start_tests(self.coordinator, {**task, "context": context})
+            plan = self.coordinator.plan(plan_id)
+            self.assertEqual(self.coordinator._job_instructions(plan, plan.jobs[0]).splitlines()[1:], spec)
+        # the review is told who ran which tests on the commit it reviews
+        note = loop_adapters._tests_note({"context": {**tests, "head_sha": "b" * 40, "lane_tests_result":
+                                                      {"verdict": "passed", "sha": "b" * 40}}}, "b" * 40)
+        texts = real["prompts"]
+        self.assertEqual(note, texts["tests_by_fixer"] + "  " + texts["tests_passed"])
+        self.assertEqual(loop_adapters._tests_note({"context": {**tests, "head_sha": "b" * 40}}, "c" * 40), "",
+                         "a later commit is not the one the fixer tested")
+
     def test_tests_start_while_the_reviewer_is_busy_and_no_second_review_does(self):
         # 11 Dec 2026: a branch's tests started a median 3.5 hours after its push, only when it
         # reached the front of the review queue

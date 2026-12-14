@@ -509,14 +509,25 @@ keep joining while the integration branch is still under review or fix. The batc
 created from the integration branch's tip, and the Chief of Staff attends each merge into it as
 before (conflicts, your decisions, focused tests).
 
-**Tests in the fix cycle.** Fixers do not run tests. A fixer names the focused tests of its change
-on TESTS lines of its final message, including tests it added; a temporary test it does not commit
-goes in its final message as a `lane-test` block. The loop runs these tests as soon as the push
-arrives, through the project's CI runner, also while the reviewer works on another branch; the
-branch then waits for the reviewer with its tests passed. When they pass, the review follows. When they
-fail, the failure goes back to a fixer as one HIGH finding with its log, without a review, so no
-review is spent on a change whose tests fail. A change only to documentation, help pages or plain
-configuration names no tests and goes straight to review.
+**Tests in the fix cycle.** A fixer runs the narrow tests of its change before it pushes: the tests
+of the code it changed, of its direct callers and consumers, and the tests it added (owner, 14 Dec
+2026). It runs them through the project's CI runner on the test queue, with the command the
+project rules give for focused tests, and pushes only when they pass. It names them on TESTS lines
+of its final message and writes `TESTS-RUN: passed`. A temporary test it does not commit goes in
+its final message as a `lane-test` block. When the test queue could not run its tests, it writes
+`TESTS-RUN: not run - <why>`, and the loop runs them after the push.
+
+When a change can reasonably make a whole service or other services fail, the fixer also
+requests a wider run on a `WIDER-TESTS` line: the CI jobs whose whole suites must run, or `gate` for
+the project's full gate. The fixer does not run it itself.
+
+The loop runs the wider run, and any narrow tests the fixer could not run, as soon as the push
+arrives. It does this through the project's CI runner, also while the reviewer works on another
+branch, and the branch then waits for the reviewer with its tests passed. It does not run again
+the tests the fixer ran. When the tests pass, the review follows and is told who ran which tests.
+When they fail, the failure goes back to a fixer as one HIGH finding with its log, without a
+review, so no review is spent on a change whose tests fail. A change only to documentation, help
+pages or plain configuration names no tests and goes straight to review.
 
 **Going on after a limit.** When a fix stops on a usage or session limit, or runs out of time, its
 unfinished changes are saved and applied to the next attempt's worktree. With Claude Code, the
