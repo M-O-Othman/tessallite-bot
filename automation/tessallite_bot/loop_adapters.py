@@ -252,6 +252,18 @@ def hosted_name(remote_url: str | None) -> str:
     return match.group(1)
 
 
+def _review_fit(coordinator: "Coordinator", task: dict[str, Any], target: str) -> str:
+    """Check 4 of a review: a lane is judged on its own change; the integration branch's review
+    (or its batch branch's) judges how the work fits what is already merged (owner, 14 Dec 2026:
+    "a lane review is stand alone, a merge review is looking at the big picture")."""
+    from . import batch_branch   # batch_branch imports this module
+    scenario = coordinator.config.scenarios[task["scenario"]]
+    merged_here = {scenario.integration_branch} if scenario.integration_branch else set()
+    if batch_branch.enabled(scenario):
+        merged_here.add(batch_branch.name(scenario))
+    return _render("review_fit_merge" if task["branch"] in merged_here else "review_fit_lane", integration=target)
+
+
 def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     cfg = settings()
     repo = loop_git.local_checkout(coordinator.config, task["project"])
@@ -281,6 +293,7 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
         earlier += "\n" + _render("review_carried", records=_listed(carried))
     goal = _goal(coordinator, task)
     scope = scope_path(task["branch"])
+    fit = _review_fit(coordinator, task, integration or repository.base_branch)
     if (repository.review_by or cfg.get("review_by", "diff")) == "repository":
         # the reviewer reads the exact commit in the hosted repository: no size limit
         base = loop_git.review_base(repo, repository.base_branch, head, **base_args)
@@ -290,7 +303,7 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
                        compared=_compared(repo, base, head, base_args, repository.base_branch),
                        task=task["task"], severities=severities, earlier=earlier, goal=goal,
                        integration=integration or repository.base_branch, scope_path=scope,
-                       governing=governing(coordinator.config),
+                       governing=governing(coordinator.config), fit=fit,
                        owner_decisions=owner_decisions(coordinator, task["project"], in_file=in_file),
                        tests=_tests_note(task, head))
     else:
@@ -299,7 +312,7 @@ def start_review(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str,
         text = _render("review", repository=task["project"], branch=task["branch"], head_sha=head,
                        base_sha=base, task=task["task"], severities=severities, diff=diff, earlier=earlier,
                        goal=goal, integration=integration or repository.base_branch, scope_path=scope,
-                       governing=governing(coordinator.config),
+                       governing=governing(coordinator.config), fit=fit,
                        owner_decisions=owner_decisions(coordinator, task["project"], in_file=in_file),
                        tests=_tests_note(task, head))
     text += "\n" + cfg["prompts"]["steps_report"].strip()

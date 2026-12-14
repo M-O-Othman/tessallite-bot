@@ -1,3 +1,17 @@
+## FIXED (2026-12-14): a lane review judged the lane against newer integration work, so its fixes never caught up
+
+Every review prompt had check 4, "Fit with integration-work: where this change no longer fits
+work already merged there". A lane is reviewed from its fork point, but the reviewer checked
+fit against the integration branch's newest commit. Each lane that landed moved that target. On
+lane M17-12 finding F2 (the configuration reference misses settings) came back in three reviews
+(13 Dec): each fix matched the settings of its time, and other lanes then added more. The merge
+already reconciles both sides and runs the focused tests on the combined result. Owner, 14 Dec
+2026: "a lane review is stand alone, a merge review is looking at the big picture". A lane
+review now judges only the lane's own change (`review_fit_lane`). The fit check
+(`review_fit_merge`) is kept for the reviews of the integration branch and of its batch branch
+(`loop_adapters._review_fit`). Guard: `test_loop.py`,
+`test_each_project_chooses_how_its_review_reaches_the_code`.
+
 ## FIXED (2026-12-14): the owner was asked "the fixes did not remove this finding" after two rounds, on inflated growth
 
 A CRITICAL or HIGH finding that comes back goes to the owner after three reviews in a row, or

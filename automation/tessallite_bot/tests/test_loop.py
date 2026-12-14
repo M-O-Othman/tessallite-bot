@@ -157,7 +157,8 @@ class TestPolicyAndFindings(unittest.TestCase):
         prompt = loop_adapters._render("review_repository", hosted="o/n", branch="b", base_branch="main",
                                        head_sha="h" * 40, base_sha="a" * 40, task="t", severities="HIGH",
                                        earlier="", compared="compared with x", goal="g", integration="i",
-                                       scope_path=loop_adapters.scope_path("lane/b"), governing="", owner_decisions="", tests="")
+                                       scope_path=loop_adapters.scope_path("lane/b"), governing="", owner_decisions="", tests="",
+                                       fit="")
         self.assertIn("REVIEW_SHA: " + "h" * 40, prompt)
         self.assertIn("work/branch-scopes/lane-b.md", prompt)   # the reviewer reads the branch's scope file
 
@@ -688,6 +689,19 @@ class TestGitFacts(LoopCase):
         self.assertNotIn("+task", by_repository)
         # a first review is measured from the fork point on the branch it came from
         self.assertIn(f"compared with its fork point {_git('rev-parse', 'main', cwd=self.repo)} on main", by_repository)
+        # owner 14 Dec 2026: a lane review is stand alone; only a merge review checks the fit
+        for lane_prompt in (by_diff, by_repository):
+            self.assertIn("This lane on its own", lane_prompt)
+            self.assertNotIn("Fit with", lane_prompt)
+        from tessallite_bot import batch_branch
+        scenario = SimpleNamespace(integration_branch="integration-work",
+                                   policy=SimpleNamespace(merge_in_batches=True))
+        coordinator = SimpleNamespace(config=SimpleNamespace(scenarios={"loop": scenario}))
+        for branch, check in (("integration-work", "Fit with integration-work"),
+                              (batch_branch.name(scenario), "Fit with integration-work"),
+                              ("lane/M17-12", "This lane on its own")):
+            self.assertIn(check, loop_adapters._review_fit(coordinator, {"scenario": "loop", "branch": branch},
+                                                           "integration-work"), branch)
 
     def test_a_re_review_is_said_to_cover_what_came_after_its_previous_review(self):
         # owner 30 Oct: a re-review called the previous reviewed commit "its fork point on main"

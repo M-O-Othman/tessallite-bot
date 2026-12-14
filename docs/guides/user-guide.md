@@ -899,7 +899,9 @@ reviewer reads the code at the reviewed commit, not only the changed lines. It c
    handling, and the repository's governing rules.
 3. **Effects elsewhere.** Callers and consumers in other services and surfaces, including web
    pages, Excel, JDBC, XMLA, BI tools, the agent, help pages and translations.
-4. **Fit with the integration branch.**
+4. **Fit, only in a merge review.** A lane review judges the lane on its own, from its fork
+   point to the reviewed commit. The review of the integration branch (and of its batch branch)
+   checks how the merged work fits together.
 
 The routine's focus text names rules to check first. For tessallite these are the four
 pinned fix rules, the SQL generation rules and the protected engines. The focus never narrows

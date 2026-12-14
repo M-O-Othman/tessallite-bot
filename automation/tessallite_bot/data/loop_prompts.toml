@@ -657,8 +657,7 @@ only the changed lines, and check:
    its callers and consumers in other services and surfaces (web pages, Excel, JDBC, XMLA, BI
    tools, the agent, help pages, translations); report what breaks, answers differently or is
    left inconsistent there.
-4. Fit with {integration}: where this change no longer fits work already merged there (the
-   same code changed another way, a contract changed under it).
+{fit}
 Focus this routine adds: {task}
 {tests}
 {earlier}
@@ -733,6 +732,18 @@ tests_passed = "The focused tests the fixer named passed on this commit: the loo
 tests_not_run = "The focused tests the fixer named could not be run before this review; the merge runs them on the combined result."
 compared_previous = "compared with {base_sha}, the commit its previous review covered"
 compared_fork = "compared with its fork point {base_sha} on {branch}"
+# Check 4 of a review (owner, 14 Dec 2026: "a lane review is stand alone, a merge review is
+# looking at the big picture"): a lane is judged on its own change; only the integration branch's
+# review (and its batch branch's) judges how the work fits what is already merged.
+review_fit_lane = """
+4. This lane on its own: judge the change from its fork point to the reviewed commit. Do not
+   report where it no longer fits work merged into {integration} after its fork point: the merge
+   and the review of {integration} judge that.
+"""
+review_fit_merge = """
+4. Fit with {integration}: where this change no longer fits work already merged there (the
+   same code changed another way, a contract changed under it).
+"""
 
 review_repository = """
 Deep review (with your deep-review skill when you have one) of branch {branch} of the GitHub repository {hosted}, at commit
@@ -767,8 +778,7 @@ only the changed lines, and check:
    its callers and consumers in other services and surfaces (web pages, Excel, JDBC, XMLA, BI
    tools, the agent, help pages, translations); report what breaks, answers differently or is
    left inconsistent there.
-4. Fit with {integration}: where this change no longer fits work already merged there (the
-   same code changed another way, a contract changed under it).
+{fit}
 Focus this routine adds: {task}
 {tests}
 {earlier}
