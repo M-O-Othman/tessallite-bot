@@ -519,7 +519,9 @@ its final message as a `lane-test` block. When the test queue could not run its 
 
 When a change can reasonably make a whole service or other services fail, the fixer also
 requests a wider run on a `WIDER-TESTS` line: the CI jobs whose whole suites must run, or `gate` for
-the project's full gate. The fixer does not run it itself.
+the project's full gate. The fixer does not run it itself. The full gate takes about 23 minutes
+on the test machine, more than the 15 minutes the project allows on its own CI machine: when that
+time is the only failure, the run counts as passed and its report shows the time.
 
 The loop runs the wider run, and any narrow tests the fixer could not run, as soon as the push
 arrives. It does this through the project's CI runner, also while the reviewer works on another
@@ -751,7 +753,8 @@ time the provider names, else `provider_limit_hold_seconds`). Meanwhile:
 Only when every harness is limited does a step wait for the limit, as below.
 
 A provider error that says when the limit ends (Codex: "You've hit your usage limit ... try
-again at Nov 2nd, 2026 6:04 AM.") holds the run until that time instead of retrying every 30
+again at Nov 2nd, 2026 6:04 AM."; Claude Code: "You've hit your 5-hour limit · resets 5pm (UTC)",
+or the session, weekly, Opus or Sonnet limit) holds the run until that time instead of retrying every 30
 minutes, and does not use a retry; the hold is kept on the run, so a restart does not try earlier.
 The hold stops only the harness that refused: a held fix is taken as soon as a Bot has a harness
 no limit holds, and a held Chief of Staff step as soon as one of its harnesses is free. When the

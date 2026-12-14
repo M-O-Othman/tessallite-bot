@@ -1,3 +1,35 @@
+## FIXED (2026-12-14): Claude's "5-hour limit" stopped 52 lanes instead of holding them
+
+faza3's Claude account hit its five-hour limit three times on 14 Dec (resets 12pm, 5pm and 10pm
+UTC). Claude Code now words it "You've hit your 5-hour limit · resets 5pm (UTC) · out of usage
+credits". The provider-error list (`transient_agent_errors` in `data/loop_prompts.toml`) knew only
+the session, weekly, Opus and Sonnet limits, so each fix counted as a failure and the lane was
+blocked after three attempts: 51 lanes and integration-work. The pattern now takes any
+"hit your ... limit"; the reset time was already read (`loop_adapters._resets_at`), so the run is
+held until then. The blocked runs were queued again after the deploy. Guard:
+`test_harness_limits.py::test_a_claude_session_limit_in_its_final_message_is_held_until_its_reset`.
+
+## FIXED (2026-12-14): a requested full gate always failed on the CI time budget
+
+The fixer's `WIDER-TESTS: gate` (deployed the same morning) runs the project's full gate with
+`--profile extended`, whose budget (`scripts/ci-profiles.json`, under 900 s) is set for the
+project's CI machine. On the test machine the gate took 1399 s, so the run failed on
+`wall-clock-budget` even with every test passing (lane M10-07). `lane-tests` now counts a run whose
+only failure is that budget as passed when it stayed within the test machine's own limit
+(`LANE_TESTS_RUN_SECONDS`, default 2400 s), and reports its time. The same run named
+`tests/test_query_rewriter.py` as the failing file, though the failures were in
+`shared/semantic/tests/test_join_population_coverage.py`: the first `FAILED` line anywhere in the
+log was taken. The failing file is now the first failure of the pytest summary. Guard:
+`test_lane_tests.py`.
+
+## OPEN (2026-12-14): a step the Chief of Staff cannot run waits as "Waiting for your decision" with no question
+
+Between 10:21 and 21:25 the Chief of Staff's steps ended with exit 1 three times each; the reason
+was not kept ("the Chief of Staff could not decide (exit 1)"). M12-01 and M14-06 were paused at
+`chief_assesses_branch` and the Loop page shows "Waiting for your decision", but no question was
+asked. M17-10's merge was blocked the same way. They were queued again by hand. Not yet fixed: the
+failure's own message should be kept, and a limit on every Chief harness should hold the step.
+
 ## FIXED (2026-12-14): a lane review judged the lane against newer integration work, so its fixes never caught up
 
 Every review prompt had check 4, "Fit with integration-work: where this change no longer fits

@@ -62,6 +62,35 @@ class LaneTestsTest(unittest.TestCase):
         self.assertEqual((self.dir / "runs").read_text().splitlines(), ["--profile extended | none"])
         self.assertEqual((self.dir / "kinds").read_text().split(), ["full"], "the gate takes the whole test machine")
 
+    def runner_prints(self, text: str, code: int) -> None:
+        """The CI runner, standing in: prints ``text`` and exits ``code``."""
+        (self.repo / "scripts" / "run-like-ci.sh").write_text(f"cat <<'OUT'\n{text}\nOUT\nexit {code}\n")
+
+    def test_a_gate_that_only_ran_over_the_ci_time_budget_passes_within_the_machine_limit(self):
+        # 14 Dec 2026: the full gate takes about 1400 s on the test machine, over the project's
+        # 900 s budget for its CI machine; every requested gate failed with every test passing
+        self.runner_prints("== 3812 passed in 260s\nFAIL: extended workflow took 1399s; budget is strictly below 900s.\n"
+                           "gate FAILED (1 blocking job(s): wall-clock-budget)", 1)
+        out = self.run_lane_tests("GATE\n")
+        self.assertIn("LANE-TESTS: passed", out)
+        self.assertIn("over the project's CI time budget", out)
+        self.assertIn("budget is strictly below 900s", out)
+        self.env["LANE_TESTS_RUN_SECONDS"] = "-1"   # a run over this machine's own limit still fails
+        self.assertIn("LANE-TESTS: failed", self.run_lane_tests("GATE\n"))
+        self.env.pop("LANE_TESTS_RUN_SECONDS")
+        self.runner_prints("== 1 failed, 3811 passed in 260s\n"
+                           "gate FAILED (2 blocking job(s): selected-jobs wall-clock-budget)", 1)
+        self.assertIn("LANE-TESTS: failed", self.run_lane_tests("GATE\n"), "a failing test still fails the run")
+
+    def test_the_failing_file_is_read_from_the_pytest_summary(self):
+        # 14 Dec 2026: an earlier FAILED line in the log named tests/test_query_rewriter.py
+        self.runner_prints("FAILED tests/test_query_rewriter.py - printed by a test of the runner itself\n"
+                           "=========================== short test summary info ============================\n"
+                           "FAILED shared/semantic/tests/test_join_population_coverage.py::test_wired - AssertionError\n"
+                           "== 1 failed, 3811 passed in 260s ==\ngate FAILED (1 blocking job(s): shared)", 1)
+        out = self.run_lane_tests("GATE\n")
+        self.assertIn("FAILING: shared/semantic/tests/test_join_population_coverage.py\n", out)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -75,7 +75,8 @@ transient_agent_errors = [
   "could not select model",                     # the ChatGPT page did not offer its model menu
   "failed to connect to browser",               # the review browser did not start in time
   "not logged in",                              # the review browser's sign-in ended: waits for the owner to sign in
-  "hit your (session |weekly |opus |sonnet )?limit",   # Claude Code: five-hour or weekly limit
+  "hit your ([\\w-]+ )?limit",                  # Claude Code: "session", "5-hour", "weekly", "opus" or
+                                                # "sonnet" limit (14 Dec 2026: 45 lanes blocked on "5-hour")
   "limit reached\\b.*\\bresets",                # Claude Code
   "oauth (session|token) (has )?expired",       # Claude Code's sign-in ended: waits for the owner to sign in
   "please run /login",                          # Claude Code is not signed in

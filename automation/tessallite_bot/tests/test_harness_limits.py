@@ -134,6 +134,11 @@ class TestAntigravityRefusals(HarnessCase):
         self.assertTrue(timedelta(0) < until - datetime.now(timezone.utc) <= timedelta(days=1))
         done = {**result, "agent_exit_code": 0, "agent_message": "Added a usage limit check."}
         self.assertEqual(loop_adapters.transient_error(done), "", "a finished agent's message is its work")
+        # 14 Dec 2026: Claude Code named the limit "5-hour"; 45 lanes were blocked instead of held
+        five_hour = {**result, "agent_message": "You've hit your 5-hour limit \u00b7 resets 5pm (UTC) \u00b7 out of usage credits\n"}
+        line = loop_adapters.transient_error(five_hour)
+        self.assertIn("5-hour limit", line)
+        self.assertEqual((loop_adapters.retry_at(line).hour, loop_adapters.retry_at(line).minute), (17, 0))
 
     def test_a_machine_that_is_not_signed_in_waits_instead_of_failing_the_lane(self):
         self.assertTrue(loop_adapters._provider_line("Error: authentication required. Run 'agy' to log in, then retry.\n"

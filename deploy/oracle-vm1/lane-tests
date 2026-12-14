@@ -20,7 +20,7 @@
 #   GATE:  test-slot full -- ... run-like-ci.sh --profile extended            (every job: the whole machine)
 # Prints the result as the job's final message:
 #   LANE-TESTS: passed | failed
-#   FAILING: <first failing test file>          (when failed)
+#   FAILING: <first failing test file>          (when failed; from the pytest summary)
 #   - <job> (<files> | whole suite | full gate): exit <code> in <seconds>s
 #   and the last lines of each failed job's log.
 # Exits 0 when it could run the tests, whatever they found; non-zero only when it could not
@@ -36,6 +36,13 @@ TEST_SLOT="${LANE_TESTS_TEST_SLOT:-/shared/bin/test-slot}"   # the queue (its ow
 # tests and sent it to a fixer as a HIGH finding (7 Dec 2026).  Matched only when no test ran.
 MACHINE_FAULT="${LANE_TESTS_MACHINE_FAULT:-No space left on device|requires BuildKit|Cannot connect to the Docker daemon|error during connect|failed to solve|no space left on device|pull access denied}"
 TESTS_RAN='^=+ .*[0-9]+ (passed|failed|error|errors|skipped|deselected)|^ *Test Files +[0-9]'
+# The project's CI runner also fails a run slower than its time budget, which is set for the
+# project's CI machine (the full gate: under 900 s).  On the shared test machine the full gate takes
+# about 1400 s, so every requested gate failed with every test passing (14 Dec 2026, M10-07).  A
+# run whose only failure is that budget passes here when it stayed within this machine's own limit,
+# and the report shows its time.
+RUN_LIMIT="${LANE_TESTS_RUN_SECONDS:-2400}"
+BUDGET_ONLY='gate FAILED (1 blocking job(s): wall-clock-budget)'
 not_run=()
 KNOWN=" shared model-service query-router optimizer scheduler agent-service gateway frontend "
 
@@ -94,6 +101,12 @@ run() {
     >"$log" 2>&1
   code=$?
   took=$(( $(date +%s) - start ))
+  if [ "$code" -ne 0 ] && [ "$took" -le "$RUN_LIMIT" ] \
+      && [ "$(grep -E '^gate (FAILED|passed)' "$log" | tail -n 1)" = "$BUDGET_ONLY" ]; then
+    lines+=("- $name ($shown): every check passed in ${took}s, over the project's CI time budget" \
+            "  ($(grep -m1 -oE 'budget is strictly below [0-9]+s' "$log")); within this machine's limit of ${RUN_LIMIT}s")
+    return 0
+  fi
   lines+=("- $name ($shown): exit $code in ${took}s")
   if [ "$code" -ne 0 ] && ! grep -qE "$TESTS_RAN" "$log" && grep -qE "$MACHINE_FAULT" "$log"; then
     not_run+=("$name: $(grep -m1 -oE "$MACHINE_FAULT" "$log")")
@@ -101,7 +114,11 @@ run() {
   elif [ "$code" -ne 0 ]; then
     status=failed
     if [ -z "$failing" ]; then
-      failing=$(grep -oE '^(FAILED|ERROR) [^ :]+' "$log" | head -1 | awk '{print $2}')
+      # the first failure in a pytest summary ("short test summary info"); a FAILED line printed
+      # elsewhere (a test of the CI runner's own output, a retried test) named the wrong file on
+      # 14 Dec 2026 (tests/test_query_rewriter.py for two failures in shared/semantic)
+      failing=$(awk '/^=+ short test summary info =+$/ { s = 1; next } s && /^=+ / { s = 0 }
+                     s && /^(FAILED|ERROR) / { sub(/::.*/, "", $2); print $2; exit }' "$log")
       [ -n "$failing" ] || failing="${select#*=}"
       failing="${failing%% *}"
       [ -n "$failing" ] || failing="$name"

@@ -411,7 +411,12 @@ only reviews), in a worktree of the pushed commit, with the temporary tests writ
 request runs through the project's CI runner in the test queue: named tests with
 `test-slot narrow -- ... scripts/run-like-ci.sh --profile narrow <job>`, a whole suite with
 `--profile extended <job>`, and the full gate with `test-slot full -- ... --profile extended` (the
-whole test machine). The test run does not take the review's place (one review at a time). Passed,
+whole test machine). The project's CI runner also fails a run slower than its time budget, which
+is set for the project's CI machine (the full gate: under 900 s); on the test machine the full gate
+takes about 1400 s. A run whose only failure is that budget counts as passed when it stayed within
+the test machine's own limit (`LANE_TESTS_RUN_SECONDS`, default 2400 s), and the report shows its
+time. The failing test the report names is the first failure of the pytest summary. The test run
+does not take the review's place (one review at a time). Passed,
 or unable to run, the branch goes back to its review step and the review starts. Failed, the run is
 the round's report, one HIGH finding with the log, registered in the Issue Hub, and the branch goes
 to a fixer without a review.
