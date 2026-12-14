@@ -62,3 +62,34 @@ next review, a full round later (lane M17-12, 13 Dec).
   922d16a at 07:37:03.
 - Live check pending: the first fix after the fixers are turned on again (they are off by the
   owner's choice of 12 Dec).
+
+## Follow-up (14 Dec 2026, evening): limit hold, gate time budget, failing name
+
+M10-07's requested full gate failed with every test passing: the project's CI runner failed it on
+its own time budget (1399 s against under 900 s, a budget set for the project's CI machine), and
+the report named `tests/test_query_rewriter.py`, the first `FAILED` line anywhere in the log,
+instead of the summary's failing file. In the same window 52 runs were blocked on Claude Code's new
+"5-hour limit" wording. Owner: "deploy the fixes" (6f93751).
+
+| Fix | Change | Guard |
+|---|---|---|
+| Claude limit held | `transient_agent_errors`: any "hit your ... limit" | `test_harness_limits.py` |
+| Gate time budget | `lane-tests`: a run whose only failure is `wall-clock-budget` passes within `LANE_TESTS_RUN_SECONDS` (default 2400 s), its time shown | `test_lane_tests.py` |
+| Failing name | `lane-tests`: first failure of the pytest summary | `test_lane_tests.py` |
+
+Test record (automation/):
+
+- `python3 -m pytest -q tessallite_bot/tests/test_harness_limits.py`: 19 passed.
+- `python3 -m pytest -q tessallite_bot/tests/test_lane_tests.py`: 5 passed, 2.7 s.
+- `python3 -m pytest -q tessallite_bot/tests` (code changed): 585 passed, 34 subtests, 40.6 s.
+- Four more whole runs, to catch the text of the earlier single failure of
+  `test_loop_questions.py::...::test_an_answer_during_a_merge_waits_for_the_fix_after_it`
+  (`--tb=long` into a file): 585 passed each, 34.7-42.3 s. Not reproduced; recorded as OPEN in
+  `known_issues.md`.
+
+Deploy record: `lane-tests` installed (atomic rename, sha256 7bc74e21... matches the repository,
+`bash -n` in Elkabeer); state backed up (`state-20261214-231257-before-6f93751.sqlite3`); the bot
+restarted on 6f93751 at 23:15:10 (one job ran through the drain). At 23:16 the 56 stopped runs were
+queued again: 51 lanes and integration-work on the Claude limit, M12-01 and M14-06 (paused at the
+Chief's assessment without a question) and M17-10 (merge) on the Chief of Staff's failures, M16-09
+on a ChatGPT rate limit. Runs after: DONE 266, QUEUED 56, RUNNING 1.
