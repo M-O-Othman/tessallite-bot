@@ -1,6 +1,6 @@
 # Fixers run their narrow tests before pushing
 
-Status: T1-T4 done; T5 at deploy (14 Dec 2026).
+Status: done; deployed on VM 1 (14 Dec 2026, 07:37 UTC).
 
 ## Owner instruction (verbatim, 14 Dec 2026)
 
@@ -37,7 +37,7 @@ next review, a full round later (lane M17-12, 13 Dec).
 | T2 Loop reads TESTS-RUN and WIDER-TESTS | DONE | fixer_tests carries the wider request and whether the fixer ran its tests; tests_due and start_tests run only what the fixer did not run, plus the wider request | TestSoftwareTestRun |
 | T3 lane-tests runs whole suites and the gate | DONE | SUITE <job> runs the job's whole suite; GATE runs the full gate on the whole test machine | test_lane_tests.py |
 | T4 Review note | DONE | the review is told who ran which tests on the reviewed commit | prompt test |
-| T5 Docs, deploy | IN_PROGRESS | user guide, README, known issues; deployed on VM1 | live: first fix after deploy |
+| T5 Docs, deploy | DONE | user guide, README, known issues; deployed on VM1 | live: first fix after deploy |
 
 ## Test record
 
@@ -48,3 +48,17 @@ next review, a full round later (lane M17-12, 13 Dec).
   (`lane_wider_tests`, `fixer_ran_tests`); the expected value was updated to the new shape, the
   behaviour it checks unchanged (no `TESTS-RUN: passed`, so the loop runs the named tests).
 - Rerun after that update (the test changed): 583 passed, 34 subtests, 26.9 s.
+
+## Deploy record (14 Dec 2026)
+
+- `lane-tests` installed at /srv/agents-shared/bin/lane-tests (atomic rename); sha256 9513b5a7...
+  matches the repository.
+- Live project rules changed through the settings validation, backup
+  `backups/config_20261214_073651_211594_fixer-tests-rule.toml`. The one-off script's mirror step
+  read the deleted validation copy (it passed `validate_text`'s result to `mirror`; the bot's own
+  save reloads the file first). The host mirror was complete anyway: the backup copy was written
+  first and `config-current.toml` was refreshed when the bot restarted; it matches the live file.
+- Bot state backed up (`state-20261214-073648-before-922d16a.sqlite3`); the bot restarted on
+  922d16a at 07:37:03.
+- Live check pending: the first fix after the fixers are turned on again (they are off by the
+  owner's choice of 12 Dec).
