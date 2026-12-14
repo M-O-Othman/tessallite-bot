@@ -89,7 +89,14 @@ Test record (automation/):
 
 Deploy record: `lane-tests` installed (atomic rename, sha256 7bc74e21... matches the repository,
 `bash -n` in Elkabeer); state backed up (`state-20261214-231257-before-6f93751.sqlite3`); the bot
-restarted on 6f93751 at 23:15:10 (one job ran through the drain). At 23:16 the 56 stopped runs were
+restarted on 6f93751 at 23:15:10 (one job ran through the drain). At 23:15 the 56 stopped runs were
 queued again: 51 lanes and integration-work on the Claude limit, M12-01 and M14-06 (paused at the
 Chief's assessment without a question) and M17-10 (merge) on the Chief of Staff's failures, M16-09
 on a ChatGPT rate limit. Runs after: DONE 266, QUEUED 56, RUNNING 1.
+
+After the re-queue (23:15:30 on): M12-01 and M14-06 were assessed (needs fix) and went to their
+fixers, the M16-09 review started, and Claude fixes ran again. M17-10's merge was put off: the
+Chief of Staff's Antigravity hit its "5-hour third-party usage limit", Codex is limited until
+19 Dec, and Claude was wrongly recorded as limited until 19 Dec with Codex's message (shared log
+of the Chief's harness attempts, 21:36). That record was removed by hand at 23:20; the Chief now
+tries Claude first. Both code faults are in `known_issues.md` (OPEN), not fixed in this follow-up.

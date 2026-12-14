@@ -17,7 +17,7 @@ the session, weekly, Opus and Sonnet limits, so each fix counted as a failure an
 blocked after three attempts: 51 lanes and integration-work. The pattern now takes any
 "hit your ... limit"; the reset time was already read (`loop_adapters._resets_at`), so the run is
 held until then. Deployed as 6f93751 at 23:15 UTC; the 56 stopped runs (52 on this limit, three on
-the Chief of Staff, one on a ChatGPT rate limit) were queued again at 23:16. Guard:
+the Chief of Staff, one on a ChatGPT rate limit) were queued again at 23:15. Guard:
 `test_harness_limits.py::test_a_claude_session_limit_in_its_final_message_is_held_until_its_reset`.
 
 ## FIXED (2026-12-14): a requested full gate always failed on the CI time budget
@@ -33,13 +33,42 @@ only failure is that budget as passed when it stayed within the test machine's o
 log was taken. The failing file is now the first failure of the pytest summary. Guard:
 `test_lane_tests.py`.
 
-## OPEN (2026-12-14): a step the Chief of Staff cannot run waits as "Waiting for your decision" with no question
+## OPEN (2026-12-14): a Chief of Staff step stopped on limits shows "Waiting for your decision" with no question
 
-Between 10:21 and 21:25 the Chief of Staff's steps ended with exit 1 three times each; the reason
-was not kept ("the Chief of Staff could not decide (exit 1)"). M12-01 and M14-06 were paused at
-`chief_assesses_branch` and the Loop page shows "Waiting for your decision", but no question was
-asked. M17-10's merge was blocked the same way. They were queued again by hand. Not yet fixed: the
-failure's own message should be kept, and a limit on every Chief harness should hold the step.
+Between 10:21 and 21:25 the Chief of Staff's steps ended with exit 1, three times each. Its call
+logs (`work/decisions/`, `work/merge-decisions/`) show why: all three of its harnesses were
+limited. Antigravity said "Individual quota reached", Codex said "try again at Dec 19th, 2026
+4:05 AM", and Claude said "You've hit your 5-hour limit · resets 12pm (UTC)" (10:21-10:41) or
+"resets 10pm (UTC)" (20:52-21:03). The loop did not recognise Claude's wording, so the step
+failed instead of waiting. 6f93751 fixed that. M12-01 and M14-06 were paused at
+`chief_assesses_branch` and the Loop page showed "Waiting for your decision", though no question
+was asked. M17-10's merge was blocked the same way. All three were queued again. Still open: the
+failure's own message is not kept on the run ("exit 1" only), and a run paused this way is shown
+as waiting for the owner.
+
+## FIXED BY HAND, CODE OPEN (2026-12-14): a Chief harness took the previous harness's limit
+
+`harness_limits.run_chief` tries the Chief's harnesses in turn, and every attempt appends to one
+log file (`planner.log` / `agent.log`). When a later harness fails without a limit message the
+loop recognises, the last recognised one in the log belongs to the harness before it. At 21:36
+Claude's refusal ("5-hour limit", then unrecognised) was recorded with Codex's message and reset:
+Claude was limited until 19 Dec 04:05, though its own limit ended at 22:00. The Chief of Staff
+then had no harness until Antigravity's reset. The record was removed by hand at 23:20
+(`harness-limits.json`, backup `backups/harness-limits-*-before-claude-lift.json`); the Chief's
+order is now Claude, Antigravity, Codex. With 6f93751 Claude's own message is recognised and read
+last, so this case does not recur. Any other failure of a later harness still inherits the
+earlier limit. Fix: read only the attempt's own part of the log (`harness_limits.run_chief`).
+
+## OPEN (2026-12-14): Antigravity's "5-hour third-party usage limit" is held 30 minutes, not until its reset
+
+Antigravity now says "RESOURCE_EXHAUSTED (code 429): 5-hour third-party usage limit reached.
+Switch to Gemini models or wait for your limit to reset. Resets in 4h24m45s." (the Chief of
+Staff's Antigravity uses `claude-sonnet-5-5`, a third-party model there). The message is
+recognised (`AGY_ERROR.*RESOURCE_EXHAUSTED`). The reset is not read, because
+`loop_adapters.RESETS_IN` requires the word "quota". The harness is held for
+`provider_limit_hold_seconds` (30 min), then tried again and refused again. A step with no other
+harness free uses a transient retry each time. M17-10's merge was put off this way at 23:15.
+Fix: read "Resets in ..." after Antigravity's usage-limit wording as well.
 
 ## FIXED (2026-12-14): a lane review judged the lane against newer integration work, so its fixes never caught up
 
