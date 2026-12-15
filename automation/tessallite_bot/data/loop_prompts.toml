@@ -989,7 +989,7 @@ fix was pushed after the last one. Decide by the step task.
 fix = """
 You are {bot}, a fixer on branch {branch} of repository {repository}.
 
-1. Bring the branch up to date first: git pull --ff-only origin {branch}
+1. Bring the branch up to date first: git pull --ff-only origin {branch}{update}
 2. Task: {task}
    What this branch is meant to do (keep every fix within it):
    <<<
@@ -1040,6 +1040,18 @@ Review report:
 >>>
 {hub_records}
 {handout}
+"""
+
+# Added to the fix prompt's first step on a lane of a routine with an integration branch (owner,
+# 15 Dec 2026, option A): lanes cut days earlier were fixed and tested without the fixes the batch
+# branch took since, and went back for failures it had already fixed.  A merge, never a rebase:
+# the lane's pushed history stays as it is.  Placeholders: {integration}
+fix_update = """
+Then bring in the latest {integration}, the branch this one merges into, so you fix and test
+   against current code: git fetch origin {integration}, then git merge --no-edit origin/{integration}
+   If git refuses because of uncommitted work carried from an earlier attempt, commit that work
+   first.  Resolve any conflict so that both this branch's change and {integration}'s stay
+   intact, and commit the merge; it goes out with your push in step 5.  Never rebase.
 """
 
 # The previous fixer's handout, added to the next fix of the same branch (owner, 29 Oct: share

@@ -7,7 +7,10 @@ branch). Their tests after the push therefore run without fixes the batch branch
 `tests/test_query_rewriter.py`, whose tests integration-work aligned at 02:06 (cbe144c4f,
 Bug-18518); M14-04 changes no query-router code. 23 of the 30 branch assessments since 00:00 sent
 the lane back; about ten for test failures not shown to be the lane's. Stale lanes also make the
-merges large (M11-03: 66 resolved files; three one-hour time-outs). Fix awaits the owner's choice.
+merges large (M11-03: 66 resolved files; three one-hour time-outs).
+Fix (owner, 15 Dec 2026, option A): the fix prompt's first step merges the integration branch's
+latest work into the lane before fixing (`fix_update` in `data/loop_prompts.toml`,
+`loop_adapters.start_fix`). Stays OPEN until fixed lanes are seen to carry it.
 
 ## FIXED (2026-12-15): a merge's resolved files were lost when other lanes merged first, and a blocked merge could not resume
 

@@ -790,6 +790,15 @@ class TestGitFacts(LoopCase):
         self.assertIn("F7 left in the tracker.", sent[1])
         self.assertIn("trust it: do not verify", sent[1], "the next fixer starts from the handout")
         self.assertIn("OUT_OF_SCOPE:", sent[1], "the fixer is told how to report a finding it leaves")
+        # owner, 15 Dec 2026 (option A): a lane's fixer first merges the integration branch's latest
+        # work into the lane; the integration branch's own fixer has nothing to take in
+        self.assertNotIn("git merge --no-edit origin/", sent[1])
+        with checkout, mock.patch.object(loop_adapters, "_start_plan",
+                                         lambda coordinator, project, text, job: sent.append(text) or "P3"):
+            loop_adapters.start_fix(self.coordinator, {**task, "branch": "lane/L1"}, "ada")
+        self.assertIn("git pull --ff-only origin lane/L1\n   Then bring in the latest loop-integration", sent[2])
+        self.assertIn("git merge --no-edit origin/loop-integration", sent[2])
+        self.assertIn("Never rebase.", sent[2])
 
     def test_every_branch_review_covers_the_whole_change_its_goal_and_the_findings_to_check(self):
         # owner, 21 Nov 2026: every round reviews the whole change, with the lane's goal and the

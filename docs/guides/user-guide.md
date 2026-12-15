@@ -453,7 +453,9 @@ the reason; **Discard changes** goes back to the saved routine.
    pushes, and the branch is reviewed again until it converges; then the Chief of Staff merges
    it into the scenario's integration branch (see "The Chief of Staff attends every merge").
    Only a Bot holding a role that addresses findings (Fixer) is given a fix; a reviewer or
-   business analyst never is.
+   business analyst never is. Before it fixes a lane, the fixer merges the integration branch's
+   latest work into the lane (never a rebase), so the lane is fixed and tested against current
+   code rather than the copy it was started from (owner, 15 Dec 2026).
 5. After a merge, the integration branch is untrusted: it is reviewed first, and nothing else
    merges into it until the Chief of Staff marks it trusted. Which findings stop trust is the
    routine's policy: with `trusted` among `approving_outcomes`, only CRITICAL and HIGH findings

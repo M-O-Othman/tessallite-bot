@@ -538,7 +538,12 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
         report = (Path(review["report_path"]).read_text(encoding="utf-8", errors="replace") if review
                   else settings()["prompts"]["fix_no_report"].strip())
         handout = task["context"].get("handout")
+        # a lane first takes in the integration branch's latest work (owner, 15 Dec 2026, option A)
+        integration = scenario.integration_branch
+        update = ("\n   " + _render("fix_update", integration=integration)
+                  if integration and task["branch"] != integration else "")
         text = _render("fix", bot=operator.display_name, branch=task["branch"], repository=task["project"],
+                       update=update,
                        task=task["task"], blocking=blocking, report=report, goal=_goal(coordinator, task),
                        project_rules=rules, hub_records=_records_note(coordinator, task),
                        handout=_render("fix_handout", handout=handout) if handout else "",
