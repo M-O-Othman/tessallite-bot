@@ -400,8 +400,10 @@ to documentation, help pages or plain configuration) and writes `TESTS-RUN: pass
 `TESTS-RUN: not run - <why>` when the queue could not run them. A temporary test the fixer does not
 commit goes in its final message as a block opening with ```` ```lane-test <path> ```` (path
 relative to the repository) and closing with ```` ``` ````. When the change can make a whole
-service or other services fail, the fixer requests `WIDER-TESTS: <CI jobs>` (their whole suites) or
-`WIDER-TESTS: gate` (the project's full gate).
+service or other services fail, the fixer requests `WIDER-TESTS: <CI jobs>` (their whole suites,
+each on one test slot). It requests `WIDER-TESTS: gate` (the project's full gate, which takes every
+slot of the test machine) only for a database migration or a build or dependency change (owner,
+15 Dec 2026).
 
 The branch's next review step runs, before the review, the wider run requested and the narrow
 tests the fixer could not run (never again the ones it ran). This is a plan with one job, the agent

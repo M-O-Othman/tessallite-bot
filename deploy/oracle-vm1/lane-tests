@@ -40,10 +40,33 @@ TESTS_RAN='^=+ .*[0-9]+ (passed|failed|error|errors|skipped|deselected)|^ *Test 
 # project's CI machine (the full gate: under 900 s).  On the shared test machine the full gate takes
 # about 1400 s, so every requested gate failed with every test passing (14 Dec 2026, M10-07).  A
 # run whose only failure is that budget passes here when it stayed within this machine's own limit,
-# and the report shows its time.
+# and the report shows its time.  The limit is for the run itself, as the CI runner measured it
+# ("total <n>s"), never the wait for the test machine before it: with five fixers a run waited
+# 15 to 30 minutes for its turn (15 Dec 2026).  In the full gate each CI job runs on its own with
+# the same budget, so a job slower than the budget (model-service) fails on the budget alone too.
 RUN_LIMIT="${LANE_TESTS_RUN_SECONDS:-2400}"
-BUDGET_ONLY='gate FAILED (1 blocking job(s): wall-clock-budget)'
 not_run=()
+
+# budget_only LOG: the run's only failures are the project's CI time budget, the whole run's or
+# its jobs' own; every job that failed printed its own result, and no test failed
+budget_only() {
+  local log="$1" lists failed summaries
+  lists="$(sed -n 's/^gate FAILED ([0-9]* blocking job(s): \(.*\))$/\1/p' "$log")"
+  [ -n "$lists" ] || return 1
+  printf '%s\n' $lists | grep -qvxE 'wall-clock-budget|selected-jobs' && return 1
+  grep -qE '^(Missing result for |Not executed after cancellation)' "$log" && return 1
+  grep -qE '^=+ .*\b[0-9]+ (failed|errors?)\b|^ *Test Files .*\b[0-9]+ failed' "$log" && return 1
+  # the jobs that failed (the full gate's "Finished <job>: exit <n>") each printed a budget-only
+  # result of their own, before the whole run's, which is the last
+  failed="$(grep -cE '^Finished [^:]+: exit [1-9]' "$log")"
+  summaries=$(( $(printf '%s\n' "$lists" | wc -l) - 1 ))
+  case " $(printf '%s\n' "$lists" | tail -n 1) " in
+    *" selected-jobs "*) [ "$failed" -ge 1 ] || return 1 ;;
+  esac
+  [ "$failed" -eq "$summaries" ]
+}
+# run_seconds LOG: the run's own time, as the CI runner measured it (its last "total <n>s")
+run_seconds() { sed -n 's/^  total \([0-9][0-9]*\)s (.*/\1/p' "$1" | tail -n 1; }
 KNOWN=" shared model-service query-router optimizer scheduler agent-service gateway frontend "
 
 [ -f scripts/run-like-ci.sh ] || { echo "LANE-TESTS: not run - no scripts/run-like-ci.sh in $(pwd)"; exit 3; }
@@ -86,7 +109,7 @@ scope=""
 [ "${#temps[@]}" -gt 0 ] && scope="$(printf '%s\n' "${temps[@]}")"
 # run <shown name> <shown selection> <queue kind> <profile> <selection assignment or ""> [job]
 run() {
-  local name="$1" shown="$2" kind="$3" profile="$4" select="$5" log code took start
+  local name="$1" shown="$2" kind="$3" profile="$4" select="$5" log code took ran start
   shift 5
   log="$logs/$name.log"
   start=$(date +%s)
@@ -101,9 +124,10 @@ run() {
     >"$log" 2>&1
   code=$?
   took=$(( $(date +%s) - start ))
-  if [ "$code" -ne 0 ] && [ "$took" -le "$RUN_LIMIT" ] \
-      && [ "$(grep -E '^gate (FAILED|passed)' "$log" | tail -n 1)" = "$BUDGET_ONLY" ]; then
-    lines+=("- $name ($shown): every check passed in ${took}s, over the project's CI time budget" \
+  ran="$(run_seconds "$log")"
+  ran="${ran:-$took}"
+  if [ "$code" -ne 0 ] && [ "$ran" -le "$RUN_LIMIT" ] && budget_only "$log"; then
+    lines+=("- $name ($shown): every check passed in ${ran}s (${took}s with the wait for the test machine), over the project's CI time budget" \
             "  ($(grep -m1 -oE 'budget is strictly below [0-9]+s' "$log")); within this machine's limit of ${RUN_LIMIT}s")
     return 0
   fi

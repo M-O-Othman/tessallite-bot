@@ -1,3 +1,37 @@
+## FIXED (2026-12-15): a full gate failed on the time budget alone, counted with its queue wait
+
+`deploy/oracle-vm1/lane-tests` lets a run pass when its only failure is the project's CI time
+budget (900 s for the full gate, set for the project's CI machine) and the run stayed within this
+machine's limit (2400 s). Two faults made that rule fail. It compared the limit with the time from
+the call to the test queue, which includes the wait for the test machine: with five fixers a run
+waited 15 to 30 minutes for its turn. And it recognised the budget failure only as the whole run's
+single blocking item, while in the full gate each CI job runs on its own with the same budget:
+model-service alone takes over 900 s there, so its job failed on the budget, the gate reported
+`selected-jobs wall-clock-budget`, and no full gate could pass. The limit now applies to the run's
+own time (the CI runner's last `total <n>s`), and a run passes when every failure, the whole run's
+or a job's own, is the budget, every failed job printed that result, and no test failed. Tests:
+`tests/test_lane_tests.py`.
+
+## FIXED (2026-12-15, live configuration and template): pi and lane tests stopped after one hour
+
+pi and the lane tests had a one-hour limit; Codex, Claude and Antigravity have two. The time
+includes the wait for the shared test machine, which a full gate takes whole for about 23
+minutes. On 15 Dec between 02:00 and 07:50 UTC, three of Hadeya's eight pi fixes (M05-05,
+M07-04, M07-14), three of the Chief of Staff's merge attempts (M11-03 twice, M11-01), which run on
+pi, and four lane-test runs (M11-03, M10-06, M10-09, M17-05) hit the limit. The four lanes went
+to review with their tests not run. Both now have two hours: VM 1 (backup
+`config.toml.bak-*-before-two-hour-limits`, reloaded 07:54 UTC) and
+`deploy/oracle-vm1/config.template.toml`.
+
+## CHANGED (2026-12-15, owner): fixers request whole suites first, the full gate only for migrations and dependencies
+
+Fixers requested the full gate on 11 of 13 lane-test runs on 15 Dec. The gate takes the whole
+test machine for about 23 minutes, so every other fix and merge waited behind it. The owner chose
+"suites first": a fixer requests the whole suites of the CI jobs its change can make fail (each on
+one test slot), and the full gate only for a database migration or a build or dependency change.
+`automation/tessallite_bot/data/loop_prompts.toml` (`tests_rule`), the project rules in
+`deploy/oracle-vm1/config.template.toml` and on VM 1, the user guide and the VM 1 README.
+
 ## OPEN (2026-12-15): the model fields offer harnesses that cannot take a model
 
 The "Model and effort per harness" field (Settings and the guided setup,

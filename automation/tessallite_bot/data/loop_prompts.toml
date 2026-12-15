@@ -18,8 +18,9 @@ review_mode = "read"
 fix_mode = "code"
 # Tests after a fix (owner, 14 Dec 2026, replacing "fixers do not run tests" of 6 Dec): the fixer
 # runs the narrow tests of its change before pushing (TESTS lines, "TESTS-RUN: passed") and
-# requests a whole suite or the full gate on a WIDER-TESTS line when its change can make a whole
-# service or other services fail.  The review step first runs the requested wider run, and the
+# requests whole suites on a WIDER-TESTS line when its change can make a whole service or other
+# services fail, and the full gate only for a database migration or a build or dependency change
+# (owner, 15 Dec 2026).  The review step first runs the requested wider run, and the
 # narrow tests (with the temporary tests of ```lane-test <path>``` blocks) the fixer could not run,
 # on a test slot (machines.tests-1/2 on Elkabeer) with the agent lane_tests_agent
 # (deploy/oracle-vm1/lane-tests, through the project's CI runner), and starts the review only when
@@ -1143,7 +1144,8 @@ Project rules:
 # Added to every fix and change prompt, before the self-review: how a fixer handles tests (owner,
 # 14 Dec 2026: "fixers run the narrow scoped tests before pushing unless it is reasonable to expect
 # the change can cause full service or other services to fail, in such case the full suite or
-# even full gate is requested").
+# even full gate is requested"; 15 Dec 2026: whole suites first, the full gate only for a database
+# migration or a build or dependency change, since the gate holds the whole test machine).
 tests_rule = """
 Tests (owner, 14 Dec 2026):
 - Write or update the tests that prove your change.  Keep a test in the permanent suite only when
@@ -1170,12 +1172,16 @@ Tests (owner, 14 Dec 2026):
 - A change only to documentation, help pages or plain configuration needs no tests: write
   TESTS: none - <why>.
 - When it is reasonable to expect your change can make a whole service, or other services, fail
-  (a shared module many services import, a database migration, a security, tenant or
-  row-security boundary, build or dependency changes, a contract several services use), run your
-  narrow tests as above and request the wider run on one line; do not run it yourself:
-  WIDER-TESTS: <the CI jobs whose whole suites must run>, or WIDER-TESTS: gate for the project's
-  full gate.  The loop runs it after your push, before the review; a failure comes back to this
-  branch as a finding.  Write WIDER-TESTS: none otherwise.
+  (a shared module many services import, a security, tenant or row-security boundary, a contract
+  several services use), run your narrow tests as above and request, on one line, the whole
+  suites of the CI jobs your change can make fail; do not run them yourself:
+  WIDER-TESTS: <those CI jobs>.  Each suite takes one place on the test machine, so other fixes
+  and merges go on beside it.
+- Request the project's full gate, WIDER-TESTS: gate, only for a database migration or a build or
+  dependency change.  The gate takes the whole test machine for about 23 minutes and every other
+  fix and merge waits for it (owner, 15 Dec 2026: whole suites first).
+- The loop runs the wider run after your push, before the review; a failure comes back to this
+  branch as a finding.  Write WIDER-TESTS: none when you request none.
 - A check you cannot run in this job (a running product stack, real Excel or Power BI, a cloud
   source or a deployment): name it on one line, DEFERRED-CHECKS: <check>; <check>.  Write
   DEFERRED-CHECKS: none when there is none.

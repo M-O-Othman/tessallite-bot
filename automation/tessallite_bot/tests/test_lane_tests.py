@@ -82,6 +82,50 @@ class LaneTestsTest(unittest.TestCase):
                            "gate FAILED (2 blocking job(s): selected-jobs wall-clock-budget)", 1)
         self.assertIn("LANE-TESTS: failed", self.run_lane_tests("GATE\n"), "a failing test still fails the run")
 
+    # the full gate as the CI runner prints it: each job runs on its own with the project's budget,
+    # its output follows the progress lines, and the whole run's result comes last
+    GATE_LOG = ("Starting model-service\nStarting shared\nFinished shared: exit 0, 350.1s\n"
+                "Finished model-service: exit {model_exit}, 1105.2s\n\n"
+                "=== model-service ===\n== 2140 passed in 1001.00s ==\n"
+                "FAIL: extended workflow took 1105s; budget is strictly below 900s.\n"
+                "  total 1105s (extended budget <900s, including setup and cleanup)\n"
+                "gate FAILED (1 blocking job(s): wall-clock-budget)\n\n"
+                "=== shared ===\n{shared_result}\n"
+                "  total 350s (extended budget <900s, including setup and cleanup)\n{shared_gate}\n"
+                "  TIME: selected-jobs 1390s (setup + checks, exit 1)\n  FAIL: selected-jobs exited 1\n"
+                "FAIL: extended workflow took 1392s; budget is strictly below 900s.\n"
+                "  total 1392s (extended budget <900s, including setup and cleanup)\n"
+                "gate FAILED (2 blocking job(s): selected-jobs wall-clock-budget)")
+
+    def test_a_gate_over_the_budget_only_passes_on_its_run_time_not_its_wait(self):
+        # 15 Dec 2026: with five fixers a gate waited 15 to 30 minutes for the test machine, and that
+        # wait counted against this machine's limit; in the full gate model-service alone runs over
+        # the budget, which failed every gate with every test passing
+        clock = self.dir / "bin"
+        clock.mkdir()
+        (clock / "date").write_text(f'#!/bin/sh\nn=$(cat {self.dir}/clock 2>/dev/null || echo 0)\n'
+                                    f'echo $((n + 1)) > {self.dir}/clock\n'
+                                    '[ "$n" = 0 ] && echo 1000 || echo 6000\n')   # 5000 s with the wait
+        (clock / "date").chmod(0o755)
+        self.env["PATH"] = f"{clock}:{self.env['PATH']}"
+        self.runner_prints(self.GATE_LOG.format(model_exit=1, shared_result="== 3899 passed in 287.93s ==",
+                                                shared_gate="gate passed."), 1)
+        out = self.run_lane_tests("GATE\n")
+        self.assertIn("LANE-TESTS: passed", out)
+        self.assertIn("every check passed in 1392s (5000s with the wait for the test machine)", out)
+        (self.dir / "clock").unlink()
+        self.runner_prints(self.GATE_LOG.format(
+            model_exit=1, shared_result="FAILED tests/unit/test_a.py::test_a\n== 1 failed, 3898 passed in 287.93s ==",
+            shared_gate="gate FAILED (1 blocking job(s): shared)").replace(
+            "Finished shared: exit 0", "Finished shared: exit 1"), 1)
+        self.assertIn("LANE-TESTS: failed", self.run_lane_tests("GATE\n"), "a job with a failing test fails the gate")
+        (self.dir / "clock").unlink()
+        self.runner_prints(self.GATE_LOG.format(model_exit=1, shared_result="== 3899 passed in 287.93s ==",
+                                                shared_gate="gate passed.").replace(
+            "Finished shared: exit 0", "Finished shared: exit 1"), 1)
+        self.assertIn("LANE-TESTS: failed", self.run_lane_tests("GATE\n"),
+                      "a job that failed without a result of its own is not a budget failure")
+
     def test_the_failing_file_is_read_from_the_pytest_summary(self):
         # 14 Dec 2026: an earlier FAILED line in the log named tests/test_query_rewriter.py
         self.runner_prints("FAILED tests/test_query_rewriter.py - printed by a test of the runner itself\n"

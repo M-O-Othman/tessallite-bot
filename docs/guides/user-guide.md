@@ -537,10 +537,13 @@ its final message as a `lane-test` block. When the test queue could not run its 
 `TESTS-RUN: not run - <why>`, and the loop runs them after the push.
 
 When a change can reasonably make a whole service or other services fail, the fixer also
-requests a wider run on a `WIDER-TESTS` line: the CI jobs whose whole suites must run, or `gate` for
-the project's full gate. The fixer does not run it itself. The full gate takes about 23 minutes
-on the test machine, more than the 15 minutes the project allows on its own CI machine: when that
-time is the only failure, the run counts as passed and its report shows the time.
+requests a wider run on a `WIDER-TESTS` line: the CI jobs whose whole suites must run. Each suite
+takes one of the test machine's places, so other fixes and merges go on beside it. The fixer asks
+for `gate`, the project's full gate, only for a database migration or a build or dependency
+change: the gate takes the whole test machine for about 23 minutes and every other fix and merge
+waits for it. The fixer does not run the wider run itself. A run can take longer on the test
+machine than the 15 minutes the project allows on its own CI machine: when that time is the only
+failure, the run counts as passed and its report shows the time.
 
 The loop runs the wider run, and any narrow tests the fixer could not run, as soon as the push
 arrives. It does this through the project's CI runner, also while the reviewer works on another
