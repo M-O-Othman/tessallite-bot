@@ -147,7 +147,17 @@ run() {
       failing="${failing%% *}"
       [ -n "$failing" ] || failing="$name"
     fi
-    tails+=("--- $name: last $TAIL_LINES lines ---" "$(tail -n "$TAIL_LINES" "$log")")
+    # the full gate prints every CI job's output after the others, in a fixed order: the end of the
+    # log is the last job's, which passed while the failure was in another (15 Dec 2026, M15-04:
+    # query-router failed, the report showed shared's "gate passed.").  Each failed job's own end.
+    local job section shown_any=""
+    for job in $(sed -n 's/^Finished \([^:]*\): exit [1-9].*/\1/p' "$log"); do
+      section="$(awk -v head="=== $job ===" '/^=== [a-z0-9-]+ ===$/ { s = ($0 == head) } s' "$log" | tail -n "$TAIL_LINES")"
+      [ -n "$section" ] || continue
+      tails+=("--- $name, CI job $job: last $TAIL_LINES lines of its output ---" "$section")
+      shown_any=1
+    done
+    [ -n "$shown_any" ] || tails+=("--- $name: last $TAIL_LINES lines ---" "$(tail -n "$TAIL_LINES" "$log")")
   fi
 }
 

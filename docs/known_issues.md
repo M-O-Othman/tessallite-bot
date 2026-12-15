@@ -1,3 +1,12 @@
+## FIXED (2026-12-15): a failed full gate showed the fixer another job's output
+
+When a full gate failed, `deploy/oracle-vm1/lane-tests` named the failing test correctly (from the
+pytest summary) but attached the last 80 lines of the whole log. The gate prints every CI job's
+output in a fixed order, so the end of the log is the last job's: on 15 Dec (M15-04) query-router
+failed `tests/test_complex_sql_split.py` and the report showed shared's output ending
+"gate passed.". The report now attaches the end of each failed job's own output. Tests:
+`tests/test_lane_tests.py`.
+
 ## FIXED (2026-12-15): a full gate failed on the time budget alone, counted with its queue wait
 
 `deploy/oracle-vm1/lane-tests` lets a run pass when its only failure is the project's CI time

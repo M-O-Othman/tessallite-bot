@@ -126,6 +126,22 @@ class LaneTestsTest(unittest.TestCase):
         self.assertIn("LANE-TESTS: failed", self.run_lane_tests("GATE\n"),
                       "a job that failed without a result of its own is not a budget failure")
 
+    def test_a_failed_gate_shows_the_failed_jobs_own_output(self):
+        # 15 Dec 2026, M15-04: query-router failed, and the report's tail, the end of the whole log,
+        # was shared's output ending "gate passed."
+        self.env["LANE_TESTS_TAIL_LINES"] = "4"
+        self.runner_prints(
+            "Finished query-router: exit 1, 600.0s\nFinished shared: exit 0, 350.1s\n"
+            "=== query-router ===\nFAILED tests/test_complex_sql_split.py::test_split - AssertionError\n"
+            "== 1 failed, 900 passed in 500.00s ==\n=== gate summary ===\ngate FAILED (1 blocking job(s): query-router)\n"
+            "=== shared ===\n" + "".join(f"shared line {n}\n" for n in range(10)) + "gate passed.\n"
+            "gate FAILED (1 blocking job(s): selected-jobs)", 1)
+        out = self.run_lane_tests("GATE\n")
+        self.assertIn("LANE-TESTS: failed", out)
+        self.assertIn("CI job query-router", out)
+        self.assertIn("FAILED tests/test_complex_sql_split.py::test_split", out)
+        self.assertNotIn("shared line 9", out, "a job that passed is not shown")
+
     def test_the_failing_file_is_read_from_the_pytest_summary(self):
         # 14 Dec 2026: an earlier FAILED line in the log named tests/test_query_rewriter.py
         self.runner_prints("FAILED tests/test_query_rewriter.py - printed by a test of the runner itself\n"
