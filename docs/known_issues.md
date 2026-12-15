@@ -95,6 +95,12 @@ for cleo; on 15 Dec a merge's tests waited behind full gates, so from 09:27 the 
 Chief decision while reviews kept finishing, and the loop showed only GPT reviews. Workaround used:
 withdraw the request and make it again when no merge runs (no process works in
 `/shared/work/Elkabeer/merges/stage-*`).
+That workaround stopped working the same evening: merges now run back to back. The four-lane merge
+landed at 18:49:42 and the seven-lane one started at 18:50:02; a watcher that asked for the restart
+only while no merge run was RUNNING (polling every 3 to 4 s) did not restart in that gap. Used
+instead: ask for the restart while a merge runs (Chief decisions wait until it ends) and move the
+checkout to the new code only after the old service exits, in the 5 s before `elkabeer-start.sh`
+starts it again, so the old server never serves the new pages.
 
 ## OPEN (2026-12-15): lanes are tested on a base days behind the batch branch, so they fail on what it already fixed
 
