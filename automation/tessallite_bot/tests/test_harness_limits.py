@@ -32,7 +32,7 @@ class HarnessCase(LoopCase):
         (self.tmp / "p.txt").write_text("question")
 
     def _runner(self, refuse: set[str], calls: list[str]):
-        def run(agent, context, cwd, env=None):
+        def run(agent, context, cwd, env=None, grace_seconds=None):
             calls.append(agent.name)
             if agent.name in refuse:
                 Path(context.log_file).write_text(USAGE_LIMIT + "\n")
@@ -61,7 +61,7 @@ class TestChiefOfStaff(HarnessCase):
         self.assertEqual(calls, ["fakeplanner", "fakeagent"])
 
     def test_a_failure_that_is_not_a_provider_limit_is_not_retried_elsewhere(self):
-        def broken(agent, context, cwd, env=None):
+        def broken(agent, context, cwd, env=None, grace_seconds=None):
             Path(context.log_file).write_text("SyntaxError: bad prompt\n")
             return SimpleNamespace(exit_code=2, timed_out=False, message="")
         with mock.patch.object(harness_limits, "run_agent", side_effect=broken) as run:
@@ -75,7 +75,7 @@ class TestChiefOfStaff(HarnessCase):
             prompts: list[str] = []
             (self.tmp / "p.txt").write_text("question")
 
-            def run(agent, context, cwd, env=None):
+            def run(agent, context, cwd, env=None, grace_seconds=None):
                 prompts.append(Path(context.prompt_file).read_text())
                 return self._runner({"fakeplanner"}, [])(agent, context, cwd)
             with mock.patch.object(harness_limits, "run_agent", side_effect=run):
@@ -95,7 +95,7 @@ class TestChiefOfStaff(HarnessCase):
             config, chief=chief, agents={**config.agents, "fakeplanner": planner})
         argv: dict[str, tuple[str, ...]] = {}
 
-        def run(agent, context, cwd, env=None):
+        def run(agent, context, cwd, env=None, grace_seconds=None):
             argv[agent.name] = agent.args_for_mode(context.mode)
             return self._runner({"fakeplanner"}, [])(agent, context, cwd)
         with mock.patch.object(harness_limits, "run_agent", side_effect=run):

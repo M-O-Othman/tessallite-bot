@@ -307,6 +307,41 @@ class TestLiveAgentLog(unittest.TestCase):
         self.assertEqual(outcome["run"].exit_code, 0)
         self.assertIn("last line", outcome["run"].stdout)
 
+    def test_an_agent_that_runs_out_of_time_ends_with_what_it_started(self):
+        # owner, 15 Dec 2026: a merge that ran out of time left its test request queued for cleo
+        import tempfile
+
+        tmp = Path(tempfile.mkdtemp(prefix="tessallite-bot-timeout-"))
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(tmp)]))
+        script = write_executable(
+            tmp / "agent-with-a-helper",
+            "#!/bin/bash\n"
+            "( trap 'echo stopped > \"$1/helper-stopped\"; exit 0' TERM\n"
+            "  echo $BASHPID > \"$1/helper.pid\"; while :; do sleep 0.1; done ) &\n"
+            "sleep 30\n",
+        )
+        agent = AgentConfig(
+            name="stuck", command=str(script), args=(str(tmp),), prompt_via="stdin", workdir=None,
+            sandbox_by_mode={}, extra_args_by_mode={}, timeout_seconds=1, message_file=False,
+        )
+        (tmp / "prompt.txt").write_text("go", encoding="utf-8")
+        context = AgentContext(
+            repo=str(tmp), mode="read", plan_id="P", job_id="J1", prompt_file=str(tmp / "prompt.txt"),
+            message_file=str(tmp / "message.txt"), log_file=str(tmp / "agent.log"), plan_file="",
+        )
+        run = run_agent(agent, context, cwd=str(tmp), grace_seconds=5)
+        helper = int((tmp / "helper.pid").read_text())
+        self.addCleanup(lambda: subprocess.run(["kill", "-9", str(helper)], capture_output=True))
+        self.assertEqual((run.exit_code, run.timed_out), (124, True))
+        # the helper was asked to stop, so it could end what it had started, and it is gone
+        self.assertEqual((tmp / "helper-stopped").read_text().strip(), "stopped")
+        deadline = time.time() + 5
+        while time.time() < deadline and Path(f"/proc/{helper}").exists() \
+                and Path(f"/proc/{helper}/stat").read_text().split()[2] != "Z":
+            time.sleep(0.1)
+        alive = Path(f"/proc/{helper}").exists() and Path(f"/proc/{helper}/stat").read_text().split()[2] != "Z"
+        self.assertFalse(alive, "the helper the agent started outlived the agent")
+
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

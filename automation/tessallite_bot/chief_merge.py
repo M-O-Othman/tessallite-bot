@@ -137,7 +137,7 @@ def _resolve(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_git.
         loop_git.take_side(merge, path, side)
     # what an earlier attempt of this same merge resolved before the owner was asked
     same_merge = saved.get("source_sha") == sha and saved.get("start_sha") == merge.start
-    kept = _restore(merge, saved) if same_merge else []
+    kept = _restore(merge, _still_valid(merge, saved, sha))
     # the owner confirmed this merge's flagged state as it was: commit it without asking Elkabeer again
     confirmed = bool(accepted) and same_merge and accepted.get("source_sha") == sha
     facts["kept_from_earlier"] = kept
@@ -280,6 +280,18 @@ def _keep_on_failure(coordinator: "Coordinator", task: dict[str, Any], merge: "l
         scenario_runs.attach(coordinator, task["run_id"], task["claim_token"], {"merge_saved": saved})
     except ConfigError:
         pass   # the run is no longer ours: nothing to keep it for
+
+
+def _still_valid(merge: "loop_git.OpenMerge", saved: dict[str, Any], sha: str) -> dict[str, Any]:
+    """The saved resolutions that still hold for this merge: the same state of the branch, and a
+    file the target has not changed since they were saved.  The target moves under a waiting lane
+    (a merge stage pushes after every lane): requiring the same target tip threw away every saved
+    file of a lane merged after another (15 Dec 2026: lane M11-03's 66 resolved files)."""
+    if saved.get("source_sha") != sha:
+        return {}
+    files = saved.get("files") or {}
+    keep = set(loop_git.unchanged_since(merge, saved.get("start_sha") or "", list(files)))
+    return {**saved, "files": {path: copy for path, copy in files.items() if path in keep}}
 
 
 def _restore(merge: "loop_git.OpenMerge", saved: dict[str, Any]) -> list[str]:

@@ -196,6 +196,22 @@ class TestProviderErrorRetry(LoopCase):
         self.assertNotIn(f"attempts:{task['event']}", resumed["context"])   # fresh attempts
         self.assertEqual(resumed["context"]["resume_from"], saved)
 
+    def test_a_merge_stopped_on_its_last_attempt_resumes_with_its_resolved_files(self):
+        # owner, 15 Dec 2026: lane M11-03's merge ran out of time three times holding 66 resolved files
+        driver = LoopDriver(self.coordinator)
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40, start_event="merge")
+        task = scenario_runs.claim(self.coordinator, "merger")
+        saved = {"source_sha": "a" * 40, "start_sha": "b" * 40, "files": {"c.txt": str(self.tmp / "c.txt")}}
+        scenario_runs.attach(self.coordinator, task["run_id"], task["claim_token"], {"merge_saved": saved})
+        task["context"][f"attempts:{task['event']}"] = int(loop_adapters.settings()["max_attempts"]) - 1
+        driver._retry_or_fail(task, "the Chief of Staff could not attend the merge (exit 124)")
+        self.assertEqual(scenario_runs.get(self.coordinator, run["id"])["state"], "BLOCKED")
+
+        resumed = scenario_runs.resume(self.coordinator, "loop", "default", "demo")
+        self.assertEqual((resumed["state"], resumed["event"]), ("QUEUED", task["event"]))
+        self.assertNotIn(f"attempts:{task['event']}", resumed["context"])   # fresh attempts
+        self.assertEqual(resumed["context"]["merge_saved"], saved)
+
     def test_a_run_stopped_without_saved_work_is_not_resumed(self):
         driver = LoopDriver(self.coordinator)
         scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="a" * 40)
@@ -365,7 +381,7 @@ class TestProviderLimitWithAResetTime(LoopCase):
                               context={"report_path": str(report)})
         task = scenario_runs.claim(self.coordinator, "chief")
 
-        def refused(agent, context, cwd, env=None):
+        def refused(agent, context, cwd, env=None, grace_seconds=None):
             Path(context.log_file).write_text("[stderr] hook: SessionStart\n[stderr] " + USAGE_LIMIT + "\n")
             return SimpleNamespace(exit_code=1, timed_out=False, message="")
 
@@ -379,7 +395,7 @@ class TestProviderLimitWithAResetTime(LoopCase):
         from types import SimpleNamespace
         prompts = []
 
-        def chief(agent, context, cwd, env=None):
+        def chief(agent, context, cwd, env=None, grace_seconds=None):
             prompts.append(Path(context.prompt_file).read_text())
             return SimpleNamespace(exit_code=0, timed_out=False, message='{"outcome": "ready", "reason": "fine"}')
 

@@ -616,13 +616,14 @@ def resume(coordinator: "Coordinator", scenario: str, project: str, branch: str)
     """A paused run of this branch goes back to the queue at the step where it paused.
 
     So does a run stopped after its attempts ran out while it holds a fix's saved work (a fix
-    that ran out of time): it starts again at that step with fresh attempts and the work, so
-    the hours already spent are not lost.
+    that ran out of time) or a merge's resolved files (owner, 15 Dec 2026): it starts again at
+    that step with fresh attempts and the work, so the hours already spent are not lost.
     """
     with coordinator._lock:
         row = coordinator.db.execute(
             "SELECT * FROM scenario_runs WHERE scenario = ? AND project = ? AND subject = ? "
-            "AND (state = 'PAUSED' OR (state = 'BLOCKED' AND json_extract(context_json, '$.resume_from') IS NOT NULL)) "
+            "AND (state = 'PAUSED' OR (state = 'BLOCKED' AND (json_extract(context_json, '$.resume_from') IS NOT NULL "
+            "OR json_extract(context_json, '$.merge_saved') IS NOT NULL))) "
             "ORDER BY id DESC LIMIT 1",
             (scenario, project, branch)).fetchone()
         if row is None:

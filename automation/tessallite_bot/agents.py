@@ -21,8 +21,10 @@ from __future__ import annotations
 
 import os
 import shlex
+import signal
 import subprocess
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
@@ -111,8 +113,14 @@ def run_agent(
     context: AgentContext,
     cwd: str,
     env: Mapping[str, str] | None = None,
+    *,
+    grace_seconds: float | None = None,
 ) -> AgentRun:
-    """Run the configured agent CLI and collect its real output."""
+    """Run the configured agent CLI and collect its real output.
+
+    The agent runs in its own process group.  When it runs out of time the whole group ends, with
+    every command the agent started: TERM, then KILL after ``grace_seconds`` (at once without
+    one)."""
     argv = build_argv(agent, context)
     run_env = dict(os.environ)
     run_env.update(agent.env)
@@ -154,6 +162,8 @@ def run_agent(
                 stderr=subprocess.PIPE,
                 cwd=cwd,
                 env=run_env,
+                # owner, 15 Dec 2026: a merge that ran out of time left its test request queued
+                start_new_session=True,
             )
         except OSError as exc:
             handle.write(f"[tessallite-bot] cannot start the agent: {exc}\n")
@@ -174,8 +184,7 @@ def run_agent(
             exit_code = process.wait(timeout=agent.timeout_seconds)
         except subprocess.TimeoutExpired:
             timed_out = True
-            process.kill()
-            process.wait()
+            _stop_group(process, grace_seconds)
             exit_code = 124
         for reader in readers:
             reader.join(timeout=10)
@@ -199,3 +208,28 @@ def run_agent(
         message=message,
         timed_out=timed_out,
     )
+
+
+def _stop_group(process: subprocess.Popen, grace_seconds: float | None) -> None:
+    """End a timed-out agent's process group: TERM, so a command can end what it started (a test
+    request leaves the queue), then KILL whatever is left after the grace."""
+    group = process.pid
+    if grace_seconds:
+        try:
+            os.killpg(group, signal.SIGTERM)
+        except OSError:
+            pass
+        deadline = time.monotonic() + grace_seconds
+        while time.monotonic() < deadline:
+            process.poll()   # a stopped agent left unreaped still counts as one of its group
+            try:
+                os.killpg(group, 0)
+            except OSError:
+                break   # the whole group has ended
+            time.sleep(0.2)
+    try:
+        os.killpg(group, signal.SIGKILL)
+    except OSError:
+        pass
+    process.kill()
+    process.wait()

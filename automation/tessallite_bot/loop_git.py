@@ -20,7 +20,8 @@ from .config import Config
 from .models import ConfigError
 
 __all__ = ["BranchMoved", "local_checkout", "rules_checkout", "fetch", "remote_sha", "is_ancestor", "review_base", "review_diff", "OpenMerge",
-           "open_merge", "take_side", "index_entries", "blob", "unstaged", "commit_and_push", "close_merge",
+           "open_merge", "take_side", "index_entries", "blob", "unchanged_since", "unstaged", "commit_and_push",
+           "close_merge",
            "copy_branch", "commit_patch", "prune_merge_worktrees", "fast_forward", "delete_branch"]
 
 
@@ -326,6 +327,20 @@ def blob(merge: OpenMerge, side: str, path: str) -> str | None:
     ref = merge.start if side == "integration" else merge.source_sha
     code, out = _git(str(merge.work), "rev-parse", "--verify", "--quiet", f"{ref}:{path}")
     return out if code == 0 else None
+
+
+def unchanged_since(merge: OpenMerge, older: str, paths: list[str]) -> list[str]:
+    """The ``paths`` whose content on the merge's target (``start``) is what it was at ``older``;
+    none when git cannot tell (``older`` not given or no longer in the repository)."""
+    if not older or not paths:
+        return []
+    if older == merge.start:
+        return list(paths)
+    code, out = _git(str(merge.work), "diff", "--name-only", "--no-renames", "-z", older, merge.start)
+    if code != 0:
+        return []
+    changed = set(out.split("\0"))
+    return [path for path in paths if path not in changed]
 
 
 def unstaged(merge: OpenMerge) -> list[str]:

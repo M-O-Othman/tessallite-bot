@@ -637,7 +637,8 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         if result.get("scratch"):
             temp = str(Path(result["scratch"], "tmp"))
             job_env.update(TMPDIR=temp, TMP=temp, TEMP=temp, TESSALLITE_BOT_SCRATCH=result["scratch"])
-        run = run_agent(agent, context, cwd=workdir, env=job_env)
+        run = run_agent(agent, context, cwd=workdir, env=job_env,
+                        grace_seconds=float(worker_cfg.get("job_process_grace_seconds", 10.0)))
         result["cleanup"] = _end_job_processes(sweep, worker_cfg)
         record(["<agent>", agent.name], run.exit_code, run.stderr[-2000:])
 

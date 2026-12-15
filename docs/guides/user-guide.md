@@ -762,6 +762,17 @@ A run whose fix ran out of time on its last attempt stops with that attempt's sa
 again, tell the Chief of Staff `add branch <name> to the loop`: the run resumes at the fix step
 with fresh attempts and the saved work applied, instead of starting over with a review.
 
+A merge works the same way. A merge attempt that fails or runs out of time keeps the files the
+Chief of Staff resolved, and the next attempt starts from them. It keeps each file whose content
+on the batch branch has not changed since then, even when other lanes have been merged in the
+meantime; a file that another lane changed is resolved again. A merge stopped after its last
+attempt resumes at the merge step, with fresh attempts and its resolved files, when its branch is
+added to the loop again.
+
+A harness that runs out of time is stopped together with every command it started, such as a
+test request waiting for the test machine: they are asked to stop, and after
+`job_process_grace_seconds` whatever is left is ended.
+
 A harness refused for a provider reason is not used on that machine until the limit ends (the
 time the provider names, else `provider_limit_hold_seconds`). Meanwhile:
 

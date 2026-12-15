@@ -1,3 +1,36 @@
+## FIXED (2026-12-15): a merge's resolved files were lost when other lanes merged first, and a blocked merge could not resume
+
+Lane M11-03's merge into the batch branch failed three times on 15 Dec (04:27, 05:38 and 08:33
+UTC); the last two ran out of the one-hour limit while its tests waited for cleo behind a full test
+run. Every attempt kept the files the Chief resolved (`chief_merge._keep_on_failure`, 66 files by
+the third). Two faults put them at risk:
+
+- The next attempt restored them only when the batch branch had not moved at all
+  (`saved start_sha == merge.start`). A merge stage pushes after every lane, so a lane merged after
+  another lost every saved file: after the 08:39 restart M11-03 and M11-01 (16 files) came third and
+  second in a stage behind M17-03. Now a saved file is restored when the batch branch has not
+  changed that file since it was saved (`chief_merge._still_valid`, `loop_git.unchanged_since`); a
+  file another lane changed is resolved again.
+- A time-out counts as one of `max_attempts` (3), so the third marks the run BLOCKED, and
+  `scenario_runs.resume` restarted a blocked run only when it held a fix's saved work
+  (`resume_from`). It now also resumes a run holding a merge's resolved files (`merge_saved`), at
+  the merge step with fresh attempts, when the branch is added to the loop again.
+
+Tests: `tests/test_chief_merge.py` (a saved file is kept after another lane lands; one the other
+lane changed is not), `tests/test_job_carry.py` (a merge stopped on its last attempt resumes).
+
+## FIXED (2026-12-15): a harness that ran out of time left its test request in the queue
+
+`agents.run_agent` stopped a harness that ran out of time with `process.kill()`, which stops only
+the harness process. A command it started kept running: on 15 Dec at 08:33 the Chief's M11-03
+merge (pi) timed out while its narrow test request (`/shared/bin/test-slot narrow`) waited for
+cleo; the request stayed in the queue for a merge that no longer existed and would have taken a
+place on cleo when its turn came (stopped by hand at 08:35). Job workers sweep their processes by
+the job marker (`job_sweep.stop_marked`); the Chief's own calls (`harness_limits.run_chief`) did
+not. Now every harness runs in its own process group; on a time-out the group gets TERM (the test
+queue's request ends its own run and leaves the queue), then KILL after
+`job_process_grace_seconds`. Test: `tests/test_review_findings.py`.
+
 ## FIXED (2026-12-15): VM 1's disk filled up; nothing removed old test images and build cache on Deploy
 
 On 15 Dec at 08:20 UTC VM 1's only disk (83 GB, shared by the bot database, every bot's home and

@@ -546,7 +546,7 @@ class TestFrontDoorSafety(ConversationCase):
         from types import SimpleNamespace
         line = "ERROR: You've hit your usage limit. Visit the settings or try again at Nov 2nd, 2026 6:04 AM."
 
-        def refused(agent, context, cwd, env=None):
+        def refused(agent, context, cwd, env=None, grace_seconds=None):
             Path(context.log_file).write_text("[stderr] " + line + "\n", encoding="utf-8")
             return SimpleNamespace(exit_code=1, timed_out=False, message="")
 

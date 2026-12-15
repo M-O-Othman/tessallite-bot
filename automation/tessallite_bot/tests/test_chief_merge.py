@@ -417,7 +417,8 @@ class TestConflicts(AttendedMerge):
 
         def resolve_then_refused(cwd):
             (Path(cwd) / "c.txt").write_text("integration c.txt\ntask c.txt\n")
-            _git("add", "c.txt", cwd=Path(cwd))
+            (Path(cwd) / "a.txt").write_text("a.txt as the Chief left it\n")
+            _git("add", "c.txt", "a.txt", cwd=Path(cwd))
             raise loop_adapters.ProviderError("Selected model is at capacity")
         self.edits = resolve_then_refused
         attached: list[dict] = []
@@ -425,7 +426,14 @@ class TestConflicts(AttendedMerge):
             with self.assertRaises(loop_adapters.ProviderError):
                 self.attend("task-four", sha, claim="t")
         saved = next(f["merge_saved"] for f in attached if "merge_saved" in f)
-        self.assertEqual(list(saved["files"]), ["c.txt"])
+        self.assertEqual(sorted(saved["files"]), ["a.txt", "c.txt"])
+
+        # another lane lands before the next attempt (15 Dec 2026: a merge stage pushes after each
+        # lane); it changes a.txt and leaves c.txt alone
+        (self.repo / "a.txt").write_text("a.txt from another lane\n")
+        (self.repo / "d.txt").write_text("another lane\n")
+        _git("add", ".", cwd=self.repo); _git("commit", "-m", "another lane", cwd=self.repo)
+        _git("push", "origin", "loop-integration", cwd=self.repo)
 
         self.edits = None
         self.answers = [self.merged(tests={"run": "pytest", "passed": True, "summary": "ok"})]
@@ -433,6 +441,7 @@ class TestConflicts(AttendedMerge):
         self.assertEqual(second["kept_from_earlier"], ["c.txt"])
         self.assertEqual(_git("show", f"{second['merged_sha']}:c.txt", cwd=self.repo),
                          "integration c.txt\ntask c.txt")
+        self.assertEqual(_git("show", f"{second['merged_sha']}:a.txt", cwd=self.repo), "a.txt from another lane")
 
     def test_the_owners_side_is_taken_exactly(self):
         self.answers = [self.merged()]

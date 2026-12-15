@@ -195,7 +195,7 @@ def run_chief(config: "Config", context_for: Callable[["AgentConfig"], "AgentCon
         model, effort = config.chief_model(name)
         asked = agent if not (model or effort) else replace(   # the Chief's own model and effort
             agent, args=tuple(args_with_model(agent, context.mode, model, effort)), extra_args_by_mode={})
-        run = run_agent(asked, context, cwd=cwd, env=env)
+        run = run_agent(asked, context, cwd=cwd, env=env, grace_seconds=config.worker.job_process_grace_seconds)
         if run.exit_code == 0 and not run.timed_out:
             lift(config, CONTROLLER, name)
             return agent, run
