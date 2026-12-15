@@ -1,3 +1,22 @@
+## OPEN (2026-12-15): the model fields offer harnesses that cannot take a model
+
+The "Model and effort per harness" field (Settings and the guided setup,
+`web/static/settings-form.js`, `harness_models`) shows a model and an effort box for every
+harness in its list, including harnesses without `model_args` (on VM 1: `gpt` and `lane_tests`)
+and harnesses without `effort_args`. A value typed there is refused only at the check, as
+"harness 'x' has no model_args, so it cannot be given a model" (`config.py`,
+`_check_harness_models`). The form should show the boxes only for harnesses that can take them.
+
+## FIXED (2026-12-15, live configuration and templates): pi could not be given a model
+
+The guided setup refused a Chief of Staff model for pi: "[chief].harness_models.pi: harness 'pi'
+has no model_args, so it cannot be given a model". pi takes `--model` and `--thinking`, but its
+harness entry did not say so. Its entry on VM 1 (backup
+`config.toml.bak-20261215-011707-before-pi-model-args`), `deploy/oracle-vm1/config.template.toml`
+and `automation/tessallite_bot/config.example.toml` now carry `model_args` and `effort_args`; on
+VM 1 they follow pi's default model and thinking level, which pi then overrides (its argument
+parser keeps the last value). The service reloaded the file at 01:17 UTC.
+
 ## FIXED (2026-12-15, chatgpt-cli 28dfc65): a GPT review read a line of its own prompt as a rate limit
 
 The review of `lane/M16-09-website-legal-pages-assets` stopped four times (14 Dec 15:23, 23:15,

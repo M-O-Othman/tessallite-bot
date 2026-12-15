@@ -297,6 +297,10 @@ args = ["-p", "--no-session"]
 prompt_via = "arg"
 message_file = false
 timeout_seconds = 3600
+# how a Bot's own model reaches this harness (none is set by default); a model may name its
+# provider, for example "deepseek/deepseek-v4-pro"
+model_args = ["--model", "{model}"]
+effort_args = ["--thinking", "{effort}"]   # off, minimal, low, medium, high, xhigh
 
 [agents.opencode]
 command = "opencode"

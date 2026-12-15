@@ -218,6 +218,10 @@ args = ["-p", "--no-session", "--model", "deepseek/deepseek-v4-pro", "--thinking
 prompt_via = "stdin"
 message_file = false
 timeout_seconds = 3600
+# how a chosen model and effort reach pi: after the defaults above, which pi then overrides
+model_args = ["--model", "{model}"]
+effort_args = ["--thinking", "{effort}"]   # off, minimal, low, medium, high, xhigh
+model_position = 6
 
 [agents.pi.extra_args_by_mode]
 read = ["--tools", "read,bash"]
