@@ -1,3 +1,14 @@
+## OPEN (2026-12-15): lanes are tested on a base days behind the batch branch, so they fail on what it already fixed
+
+Of the 58 lanes in the loop on 15 Dec at 09:05 UTC, 56 forked from integration-work on 10 to 13 Dec
+(33 on 12 Dec); nothing brings a lane up to date with it (the fixer's first step pulls only its own
+branch). Their tests after the push therefore run without fixes the batch branch took since: on
+15 Dec five lanes (M14-04, M18-07, M15-02, M17-01, M17-04) were sent back for
+`tests/test_query_rewriter.py`, whose tests integration-work aligned at 02:06 (cbe144c4f,
+Bug-18518); M14-04 changes no query-router code. 23 of the 30 branch assessments since 00:00 sent
+the lane back; about ten for test failures not shown to be the lane's. Stale lanes also make the
+merges large (M11-03: 66 resolved files; three one-hour time-outs). Fix awaits the owner's choice.
+
 ## FIXED (2026-12-15): a merge's resolved files were lost when other lanes merged first, and a blocked merge could not resume
 
 Lane M11-03's merge into the batch branch failed three times on 15 Dec (04:27, 05:38 and 08:33
