@@ -281,7 +281,8 @@ stop_tree() { local c; for c in $(ps -o pid= --ppid "$1" 2>/dev/null); do stop_t
 # in a container of its own beside the command, not under it. So a stop removes the runner, then
 # every container of this run on the machine it ran on: one named after the runner's host name or
 # on a network named after it, or one created since this run began with a folder of its work tree
-# mounted (that last test only for a work tree at least four folders deep, never a shared parent).
+# mounted (that last test only for a work tree at least four folders deep or the slot's own clone,
+# never a shared parent).
 RUNNER_HOST=""
 LAUNCHED=$(( $(date +%s) - 120 ))   # margin for the two machines' clocks
 run_docker() {
@@ -290,6 +291,7 @@ run_docker() {
 stop_containers() {
   local c info word mine created deep=""
   [ "$(printf '%s' "$WORKDIR" | tr -cd / | wc -c)" -ge 4 ] && deep=1
+  case "$WORKDIR" in "$SHARED"/cleo-clones/slot-*) deep=1 ;; esac   # the slot's own clone, held by this run
   [ -z "$RUNNER_HOST" ] || run_docker rm -f "$RUNNER_HOST" >/dev/null 2>&1
   for c in $(run_docker ps -q 2>/dev/null); do
     info="$(run_docker inspect -f '{{.Created}} {{.Name}}{{range $net, $_ := .NetworkSettings.Networks}} {{$net}}{{end}}{{range .Mounts}} {{.Source}}{{end}}' "$c" 2>/dev/null)" || continue
