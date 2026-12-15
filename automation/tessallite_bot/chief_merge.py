@@ -29,6 +29,7 @@ to the owner.
 """
 from __future__ import annotations
 
+import dataclasses
 import fnmatch
 import json
 import re
@@ -38,6 +39,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import batch_branch, harness_limits, issue_hub, job_sweep, loop_adapters, loop_git, scenario_runs, task_ledger
+from .agents import run_agent
 from .models import AgentContext, ConfigError
 from .planner import _extract_json
 
@@ -551,6 +553,18 @@ def attend_stage(coordinator: "Coordinator", tasks: list[dict[str, Any]]) -> dic
                 loop_git.drop_merge(merge)
                 results[task["run_id"]] = evidence
                 continue
+            try:
+                failed = _merge_suites(coordinator, task, merge)
+            except ConfigError as exc:   # the suites could not run: the lane waits, unmerged
+                loop_git.drop_merge(merge)
+                results[task["run_id"]] = exc
+                continue
+            if failed:
+                # never pushed: its local merge commit is no merged_sha, which would move the trusted tip
+                loop_git.drop_merge(merge)
+                results[task["run_id"]] = {**{k: v for k, v in evidence.items() if k != "merged_sha"},
+                                           **failed, "unpushed_sha": evidence.get("merged_sha")}
+                continue
             # pushed lane by lane (owner, 8 Dec 2026): the stage's progress shows on the batch
             # branch, and a provider limit later in the stage no longer discards merged lanes
             try:
@@ -576,6 +590,59 @@ def attend_stage(coordinator: "Coordinator", tasks: list[dict[str, Any]]) -> dic
     finally:
         loop_git.close_merge(repo, merge, work)
     return results
+
+
+def _merge_suites(coordinator: "Coordinator", task: dict[str, Any], merge: "loop_git.OpenMerge"
+                  ) -> dict[str, Any] | None:
+    """The whole suite of every service the lane's merge changes, run on the merged commit before
+    it is pushed (owner, 15 Dec 2026, merge_suite_paths in data/loop_prompts.toml).  None when they
+    pass or the merge changes no such service; the evidence of a failure otherwise, with the facts
+    that send the lane to a fixer (``merge_tests_failed``).  Raises ConfigError when they could not
+    run, so the lane is not merged untested."""
+    config = coordinator.config
+    cfg = loop_adapters.settings()
+    work = str(merge.work)
+    head = loop_git._must(work, "rev-parse", "HEAD")
+    changed = loop_git._must(work, "diff", "--name-only", merge.start, head).splitlines()
+    jobs = loop_adapters.merge_suites(changed)
+    if not jobs or not cfg.get("lane_tests_agent"):
+        return None
+    agent = config.agent(cfg["lane_tests_agent"])
+    # each suite gets the agent's own time limit: the run holds them one after another
+    if agent.timeout_seconds:
+        agent = dataclasses.replace(agent, timeout_seconds=agent.timeout_seconds * len(jobs))
+    folder = config.paths.local_work_dir / "merge-suites" / f"{task['run_id']}-{head[:12]}"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "spec.txt").write_text("\n".join([*(f"SUITE {job}" for job in jobs), f"BASE {merge.start}"]) + "\n",
+                                     encoding="utf-8")
+    # the run's own temporary folder, removed when it ends, as a merge call's is (_call_chief)
+    scratch = loop_git.merge_scratch_root(config) / f"merge-scratch-suites-{uuid.uuid4().hex[:8]}"
+    temp = scratch / "tmp"
+    temp.mkdir(parents=True, exist_ok=True)
+    if task.get("claim_token"):
+        scenario_runs.attach(coordinator, task["run_id"], task["claim_token"],
+                             {"merge_log": str(folder / "agent.log"), "merge_suites": jobs})
+    try:
+        run = run_agent(agent, AgentContext(
+            repo=work, mode="code", plan_id="merge", job_id=task["branch"],
+            prompt_file=str(folder / "spec.txt"), message_file=str(folder / "message.txt"),
+            log_file=str(folder / "agent.log"), plan_file=str(folder / "spec.txt"), sandbox=""),
+            cwd=work, env={"TMPDIR": str(temp), "TMP": str(temp), "TEMP": str(temp),
+                           "TESSALLITE_BOT_SCRATCH": str(scratch)},
+            grace_seconds=config.worker.job_process_grace_seconds)
+    finally:
+        job_sweep.remove_scratch(str(scratch), config.worker.leftover_cleanup_image)
+    message = run.message
+    verdict = loop_adapters.TESTS_VERDICT.search(message)
+    if run.timed_out or not verdict:
+        raise ConfigError(f"the whole suites of {', '.join(jobs)} could not run on the merge "
+                          f"(exit {run.exit_code}): {message.strip()[-300:]}")
+    if verdict.group(1).lower() == "passed":
+        return None
+    found, facts = loop_adapters.tests_failure(coordinator, task, message, head, folder / "merge-suites.md",
+                                               "merge_suites_finding", target=merge.target)
+    return {**found, "merge_tests_failed": True, "merge_suites": jobs, "tests_base": merge.start,
+            "fix_facts": facts}
 
 
 def _register_gate_failure(coordinator: "Coordinator", scenario: Any, merged: list[dict[str, Any]],

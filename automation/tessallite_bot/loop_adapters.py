@@ -20,7 +20,7 @@ import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Iterable
 
 from . import deferred_checks, harness_limits, issue_hub, loop_git, loop_parking, qa_ledger, scenario_runs, task_ledger
 from .content import load_toml
@@ -455,23 +455,43 @@ def collect_tests(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]
         evidence.update({"older_failures": older, "tests_base": (task.get("context") or {}).get("tests_base")})
     if verdict.group(1).lower() == "passed":
         return "passed", evidence, {}
+    saved = coordinator.plan_dir(plan_id) / "reviews" / "J1" / "lane-tests.md"
+    found, facts = tests_failure(coordinator, task, message, head, saved, "lane_tests_finding", plan_id=plan_id)
+    evidence.update({**found, "lane_tests": "failed"})
+    return "failed", evidence, facts
+
+
+def tests_failure(coordinator: "Coordinator", task: dict[str, Any], message: str, head: str | None,
+                  saved: Path, template: str, plan_id: str | None = None, **fields: str
+                  ) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A failed lane-tests run as the branch's report: one HIGH finding (prompts ``template``) with
+    the run's output, saved at ``saved`` and registered in the issue tracker.  (evidence, facts):
+    the facts give the fixer the report."""
     failing = re.search(r"^FAILING:\s*(\S+)", message, re.MULTILINE)
-    report = _render("lane_tests_finding", number=1, location=failing.group(1) if failing else "tests",
-                     sha=(head or "")[:12], log="\n  ".join(message.strip().splitlines()))
+    report = _render(template, number=1, location=failing.group(1) if failing else "tests",
+                     sha=(head or "")[:12], log="\n  ".join(message.strip().splitlines()), **fields)
     report = (report.strip() + "\n\nREVIEW_SEVERITIES: CRITICAL=0 HIGH=1 MEDIUM=0 LOW=0\n"
               f"REVIEW_SHA: {head or ''}\n")
-    saved = coordinator.plan_dir(plan_id) / "reviews" / "J1" / "lane-tests.md"
     saved.parent.mkdir(parents=True, exist_ok=True)
     saved.write_text(report, encoding="utf-8")
     counts, _ = read_verdict(report, head)
-    evidence.update({"report": str(saved), "counts": counts, "lane_tests": "failed"})
+    evidence: dict[str, Any] = {"report": str(saved), "counts": counts}
     facts: dict[str, Any] = {"report_path": str(saved), "counts": counts}
     records, problem = issue_hub.register_report(coordinator, task["project"], task["branch"], str(saved),
                                                  plan_id=plan_id, head_sha=head)
     facts["hub_records"] = records
     evidence.update({"hub_records": records} if records else {})
     evidence.update({"hub_error": problem} if problem else {})
-    return "failed", evidence, facts
+    return evidence, facts
+
+
+def merge_suites(paths: Iterable[str]) -> list[str]:
+    """The CI jobs whose whole suites a merge changing ``paths`` runs (merge_suite_paths), in the
+    table's order."""
+    table: dict[str, str] = settings().get("merge_suite_paths") or {}
+    changed = list(paths)
+    return list(dict.fromkeys(job for prefix, job in table.items()
+                              if any(path.startswith(prefix) for path in changed)))
 
 
 def _tests_note(task: dict[str, Any], head: str) -> str:

@@ -564,12 +564,16 @@ the loop gives the retry to that Bot when it is free, and the Bot is told only h
 
 **Merge stages.** When the Chief of Staff starts a merge into the batch branch, it takes every
 branch waiting at the merge step at that moment and merges them together as one stage: one after
-another in one worktree, focused tests per branch, then one gate on the combined result (the full
-gate when the branches' work can affect other areas, repairs the combination needs) and one push.
-A branch that needs your decision or whose branch moved drops out of the stage alone; the others
-go on. When the stage's gate fails, nothing is pushed and each of its branches merges alone next
-time with its own gate. Branches that become ready during a stage form the next stage, on top of
-the batch.
+another in one worktree. After the Chief of Staff merges a branch, software runs the whole test
+suite of every service the branch changes (`merge_suite_paths` in `data/loop_prompts.toml`) on
+the merged commit; a failure that the batch branch's tip has too does not count. When the suites
+pass, the branch is pushed to the batch branch before the next one merges. When they fail, the
+branch is not merged: it goes back to a fixer with the failing tests as its report, and the
+others go on. When the suites cannot run at all, the branch waits unmerged for the next stage.
+One stage gate on the combined result runs at the end; when it fails, the merged branches stay
+and one HIGH record is registered on the integration branch. A branch that needs your decision
+or whose branch moved drops out of the stage alone. Branches that become ready during a stage
+form the next stage, on top of the batch.
 
 The batch lands when the integration branch is trusted at its tip and no branch is about to join
 it: none waiting at the merge step, none being merged, none whose merge waits for you, and none

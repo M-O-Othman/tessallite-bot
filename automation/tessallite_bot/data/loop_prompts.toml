@@ -31,6 +31,15 @@ lane_tests_agent = "lane_tests"
 lane_test_jobs = ["shared", "model-service", "query-router", "optimizer", "scheduler", "agent-service",
                   "gateway", "frontend"]
 lane_temp_test_chars = 20000
+# A merge runs the whole suite of every service the lane changes (owner, 15 Dec 2026: "Whole suite
+# per changed service": a merge ran only its lane's tests, and on 14 Dec the next lane of the same
+# stage saw the break, called it older and merged, so every lane after it failed).  After the
+# Chief's answer, software runs SUITE <job> for each job below whose folder the lane's merge
+# changes, with lane_tests_agent, on the merged commit before it is pushed; BASE is the batch tip
+# before the lane, so a failure that tip has too is older.  A failure takes the lane out of the
+# stage and sends it to a fixer with prompts.merge_suites_finding as its report.  A folder is
+# matched as a path prefix; an empty table runs nothing.
+merge_suite_paths = { "tessallite/shared/" = "shared", "tessallite/services/model-service/" = "model-service", "tessallite/services/query-router/" = "query-router", "tessallite/services/optimizer/" = "optimizer", "tessallite/services/scheduler/" = "scheduler", "tessallite/services/agent-service/" = "agent-service", "tessallite/services/gateway/" = "gateway", "tessallite/frontend/" = "frontend" }
 max_diff_chars = 90000
 # After a fix round a branch (the integration branch too) is reviewed from the commit reviewed
 # before; the earlier review's report goes with it, up to this many characters.
@@ -606,6 +615,13 @@ answer, and push when the project rules allow.
 stage_gate_finding = """
 - [HIGH] F1: {target} - The merge stage's gate failed on the combined lanes at {sha}. The lanes ({lanes}) are merged and pushed; the combination needs a fix so the gate passes.
   Gate result: {problem}
+"""
+# The whole suites a merge ran on the merged commit and that failed (owner, 15 Dec 2026; see
+# merge_suite_paths).  Placeholders: {number} {location} {sha} {log} {target}
+merge_suites_finding = """
+- [HIGH] F{number}: {location} - The whole suites of the services this branch changes fail when it is merged into {target} (merged commit {sha}); the tip it merged into does not fail them. Software ran them through the project's CI runner before pushing the merge; the branch was not merged. Bring the branch up to date with {target}, then fix the code (or the test, when the test is wrong) so they pass.
+  Test run:
+  {log}
 """
 lane_tests_finding = """
 - [HIGH] F{number}: {location} - The tests run for this branch after the push fail on {sha} (the wider run the fixer requested, or the narrow tests it could not run itself). Software ran them through the project's CI runner, before the review; fix the code (or the test, when the test is wrong) so they pass.
@@ -1329,9 +1345,9 @@ Before you report, assess the kind of work {branch} did: its goal, its review an
 changed.  When it can affect other areas (a shared contract or schema, security, persistence or
 migrations, a core engine, more than one service), add the focused tests of the code that
 directly uses what it changed; the same rule for older failures applies.
-Never run the project's full gate or a whole service suite (owner, 11 Dec 2026: only narrow
-tests; the rules of engagement, "Test scope": full suites never follow a stage, and full
-verification runs only when the owner asks for it).  Say in the tests summary which tests you ran and why.  Do not commit, merge, rebase or
+Never run the project's full gate or a whole service suite yourself (owner, 11 Dec 2026): after
+your answer, software runs the whole suite of each service this merge changes on the merged
+commit, before it is pushed (owner, 15 Dec 2026).  Say in the tests summary which tests you ran and why.  Do not commit, merge, rebase or
 push: software does that after checking your work.
 
 {deep_rule}
@@ -1380,9 +1396,8 @@ Assess the work of these lanes together: their goals and the files they changed
 ("git log --first-parent {start_sha}..HEAD", "git diff --stat {start_sha}..HEAD").  Run the
 focused tests of the files more than one lane changed and, where one lane changes code another
 lane uses, the focused tests of that code.
-Never run the project's full gate or a whole service suite (owner, 11 Dec 2026: only narrow
-tests; the rules of engagement, "Test scope": full suites never follow a stage, and full
-verification runs only when the owner asks for it); when no file
+Never run the project's full gate or a whole service suite yourself (owner, 11 Dec 2026): each
+lane's merge already ran the whole suite of every service it changes (owner, 15 Dec 2026); when no file
 or code is shared between the lanes, the lanes' own tests already ran and you answer
 "passed": true with "run" empty.  You run these tests yourself.  Run them through the test queue the
 project rules name (it runs them on another machine; this one has no test containers of its own).

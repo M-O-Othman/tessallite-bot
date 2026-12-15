@@ -1,6 +1,7 @@
 """The Chief of Staff attends every merge; software checks the work before it commits."""
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -456,6 +457,7 @@ class TestMergeStage(AttendedMerge):
 
     def lane(self, name: str, path: str) -> str:
         _git("checkout", "-B", name, "main", cwd=self.repo)
+        (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
         (self.repo / path).write_text(f"{name}\n")
         _git("add", ".", cwd=self.repo)
         _git("commit", "-m", name, cwd=self.repo)
@@ -516,6 +518,63 @@ class TestMergeStage(AttendedMerge):
         self.assertEqual(len(registered), 1)
         self.assertIn("[HIGH] F1: loop-integration", registered[0][1])
         self.assertIn("task-one, task-two", registered[0][1])
+
+    def suites(self, *messages: str):
+        """lane-tests stands in for the whole suites: each run answers the next message; the
+        requests it was given are kept in ``self.specs``."""
+        self.specs: list[str] = []
+        answers = list(messages)
+
+        def run(agent, context, cwd, env=None, grace_seconds=None, paused=None):
+            self.specs.append(Path(context.prompt_file).read_text(encoding="utf-8"))
+            return AgentRun([], 0, answers[0], "", answers.pop(0), False)
+
+        real = loop_adapters.settings()
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(chief_merge, "run_agent", run))
+        stack.enter_context(mock.patch.object(loop_adapters, "settings",
+                                              lambda: {**real, "lane_tests_agent": "fakeagent"}))
+        return stack
+
+    def test_a_lane_whose_service_suites_fail_is_not_merged_and_the_next_lane_is(self):
+        # owner, 15 Dec 2026: a merge runs the whole suite of each service it changes before it
+        # lands; on 14 Dec a lane's break passed as "older" and every lane after it failed
+        two = self.lane("task-two", "tessallite/services/query-router/src/x.py")
+        three = self.lane("task-three", "tessallite/frontend/src/y.ts")
+        start = _git("rev-parse", "main", cwd=self.repo)
+        self.answers = [self.merged(), self.merged(), self.gate()]
+        registered = []
+        with self.suites("LANE-TESTS: failed\nFAILING: tests/test_x.py\n- query-router (whole suite): exit 1 in 30s",
+                         "LANE-TESTS: passed\n- frontend (whole suite): exit 0 in 20s"), \
+                mock.patch.object(loop_adapters.issue_hub, "register_report",
+                                  lambda coordinator, project, branch, path, **kw:
+                                  registered.append((branch, Path(path).read_text())) or ({"F1": "Bug-7"}, "")):
+            results = self.stage(("task-two", two), ("task-three", three))
+        self.assertEqual(self.specs, [f"SUITE query-router\nBASE {start}\n", f"SUITE frontend\nBASE {start}\n"])
+        failed = results[1]
+        self.assertTrue(failed["merge_tests_failed"])
+        self.assertNotIn("merged_sha", failed, "an unpushed merge never moves the integration tip")
+        self.assertEqual(failed["fix_facts"]["hub_records"], {"F1": "Bug-7"})
+        self.assertEqual(registered[0][0], "task-two")
+        self.assertIn("[HIGH] F1: tests/test_x.py", registered[0][1])
+        tip = self.remote("loop-integration")
+        self.assertEqual(tip, results[2]["merged_sha"])
+        self.assertEqual(_git("rev-parse", f"{tip}^1", cwd=self.repo), start, "task-three merged onto the tip alone")
+        files = _git("ls-tree", "-r", "--name-only", tip, cwd=self.repo).splitlines()
+        self.assertIn("tessallite/frontend/src/y.ts", files)
+        self.assertNotIn("tessallite/services/query-router/src/x.py", files)
+
+    def test_a_lane_whose_suites_cannot_run_is_not_merged(self):
+        two = self.lane("task-two", "tessallite/services/query-router/src/x.py")
+        self.answers = [self.merged()]
+        with self.suites("LANE-TESTS: not run - no scripts/run-like-ci.sh in /work"):
+            results = self.stage(("task-two", two))
+        self.assertIsInstance(results[1], ConfigError)
+        self.assertIn("could not run", str(results[1]))
+        tip = self.remote("loop-integration")
+        if tip:
+            self.assertNotIn("tessallite/services/query-router/src/x.py",
+                             _git("ls-tree", "-r", "--name-only", tip, cwd=self.repo).splitlines())
 
     def test_each_lane_is_pushed_before_the_next_and_a_limit_keeps_the_pushed_ones(self):
         two = self.lane("task-two", "c.txt")

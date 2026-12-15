@@ -330,6 +330,18 @@ class FlaggedWork(DeepWork):
                 "files": [], "saved": {"source_sha": SHA, "start_sha": self.tip, "files": {}}, "also_changed": []}
 
 
+class SuitesWork(DeepWork):
+    """The first merge of each branch fails the whole suites of what it changes (owner, 15 Dec 2026)."""
+
+    def merge(self, coordinator, task):
+        if task["branch"] not in self.asked:
+            self.asked.add(task["branch"])
+            return {"unpushed_sha": "e" * 40, "merge_tests_failed": True, "merge_suites": ["query-router"],
+                    "report": "suites.md", "counts": {"HIGH": 1}, "tests_base": self.tip,
+                    "fix_facts": {"report_path": "suites.md", "counts": {"HIGH": 1}, "hub_records": {"F1": "Bug-7"}}}
+        return super().merge(coordinator, task)
+
+
 class OwnerDocumentsWork(DeepWork):
     """The branch changes one of the owner's documents."""
 
@@ -499,6 +511,35 @@ class TestDeepConflicts(LoopCase):
         self.run_driver(fake, passes=2)
         self.assertEqual(fake.reviewed, [("task-a", SHA)], "the review starts from the converged commit")
         self.assertEqual(scenario_runs.get(self.coordinator, self.run["id"])["context"]["previous_report"], "r")
+
+
+class TestMergeSuites(LoopCase):
+    run_driver = test_loop.TestDriverFlow.run_driver
+    states = test_loop.TestDriverFlow.states
+
+    def setUp(self):
+        super().setUp()
+        source = self.coordinator.config.source
+        source.write_text(source.read_text().replace(
+            '[scenarios.loop.steps.merge.outcomes]\n',
+            '[scenarios.loop.steps.merge.outcomes]\nchange_requested = "fix"\n', 1))
+        self.coordinator.config = load_config(source)
+        scenario_runs.set_trust(self.coordinator, "loop", "default", "loop-integration",
+                                trusted=True, sha=TRUSTED, reason="test")
+        scenario_runs.enqueue(self.coordinator, "loop", "default", "task-a", sha=SHA, start_event="merge",
+                              context={"head_sha": SHA, "report_path": "r"})
+
+    def test_a_merge_whose_suites_fail_is_not_merged_and_its_failure_goes_to_a_fixer(self):
+        fake = SuitesWork({"loop-integration": ["waived"]})
+        self.run_driver(fake, passes=2)
+        self.assertEqual(fake.merged, [], "the lane is not merged")
+        self.assertEqual(len(fake.fix_contexts), 1, "a fixer takes the lane at once")
+        context = fake.fix_contexts[0]
+        self.assertEqual(context["report_path"], "suites.md", "the fixer works from the failed suites")
+        self.assertEqual(context["hub_records"], {"F1": "Bug-7"})
+        self.assertNotIn("merged_sha", context)
+        trust = scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")
+        self.assertEqual((trust["trusted"], trust["sha"]), (True, TRUSTED), "the integration branch is untouched")
 
 
 class TestRoutineChangesReachOpenRuns(LoopCase):

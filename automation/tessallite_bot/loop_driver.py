@@ -945,6 +945,15 @@ class LoopDriver:
                 merge_owner.ask_files(self.coordinator, task, evidence)
                 self._activity(task, "waiting for the owner to decide the merge conflict")
                 return
+            if evidence.get("merge_tests_failed"):
+                # the whole suites of what it changes failed on the merged commit: the lane was not
+                # merged and goes to a fixer with the failure as its report (owner, 15 Dec 2026)
+                facts = evidence.pop("fix_facts", None) or {}
+                self._finish(task, merge_owner.CHANGE_OUTCOME, evidence,
+                             {**facts, "merge_question": None, "merge_resolutions": None, "merge_saved": None,
+                              "merge_flag": None, "merge_accepted": None, "merge_fix": None,
+                              "merge_guidance": None}, literal=True)
+                return
             # untrust the integration branch and queue its review before the merge step is
             # recorded done, so a crash in between can never leave it trusted
             self._after_outcome(task, ADAPTER_OUTCOMES["chief_merge"][0], evidence, {})

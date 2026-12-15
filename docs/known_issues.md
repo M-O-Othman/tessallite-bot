@@ -1,3 +1,34 @@
+## FIXED (2026-12-15): a test-queue test reached the host's own Docker and timed out on a busy machine
+
+`test_test_queue.TestQueue.test_stopping_the_wrapper_stops_its_command_and_frees_the_slot` waits 10
+seconds for a stopped wrapper to exit. On a stop, test-slot looks for the run's containers
+(`stop_containers`: `docker ps`, then `docker inspect` of each). The tests turned cleo off but left
+the host's Docker reachable, so on 15 Dec, with 18 product test containers running on the
+development PC, that scan took 9 to 10 seconds and the test failed on unchanged main too.
+Fix: the tests point the local Docker at a missing socket as well (`DOCKER_HOST`, no
+`DOCKER_CONTEXT`); the tests that need Docker already use a fake one on PATH. The test can no longer
+remove a real container of the machine that runs it.
+File: `automation/tessallite_bot/tests/test_test_queue.py`.
+
+## FIXED (2026-12-15): a lane's merge broke a whole service's suite and every later lane failed
+
+On 14 Dec the merges of M01-03, M01-04 and M01-09 landed in integration-work (batch cb358f40a).
+Each merge ran only the focused tests of its files, and the stage gate ran focused tests too
+(owner, 11 Dec: no full gate in a merge). Together they broke 57 query-router tests (Bug-18538 and
+others). From then on every lane whose tests ran query-router failed on them: 51 lanes went back to
+fixers 86 times in two days for failures that were not theirs.
+Fix (owner, 15 Dec 2026: "Whole suite per changed service"): before a merged lane is pushed,
+`chief_merge._merge_suites` runs the whole suite of each service the lane changes
+(`merge_suite_paths` in `data/loop_prompts.toml`) through lane-tests, with `BASE` the tip it merged
+into, so a failure the tip has too does not count. A failing lane is dropped from the stage and
+goes to `fix_branch` with the failure registered as its report (`merge_suites_finding`); a run
+that cannot happen leaves it unmerged. Files: `automation/tessallite_bot/chief_merge.py`,
+`automation/tessallite_bot/loop_adapters.py`, `automation/tessallite_bot/loop_driver.py`,
+`automation/tessallite_bot/data/loop_prompts.toml`.
+Guard: `test_chief_merge.TestMergeStage.test_a_lane_whose_service_suites_fail_is_not_merged_and_the_next_lane_is`,
+`test_a_lane_whose_suites_cannot_run_is_not_merged`,
+`test_merge_batch.TestMergeSuites.test_a_merge_whose_suites_fail_is_not_merged_and_its_failure_goes_to_a_fixer`.
+
 ## OPEN (2026-12-15): test images refill VM 1's disk within hours, and narrow runs fall back to cleo
 
 Since 15 Dec the Deploy machine also runs fixers' and merges' narrow runs (NARROW_ON_DEPLOY). Each
