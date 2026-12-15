@@ -350,6 +350,25 @@ starts them by itself (`change_requests.queue` and `advance`):
   includes everything merged before it;
 - only while the routine is switched on: switch it off to stop new starts.
 
+**A queued lane stays queued until it enters the loop or you remove it.** When a lane's first
+change ends without a push, the lane is never dropped (`change_requests.follow`, `[lane_queue]` in
+`data/loop_prompts.toml`):
+
+- unfinished work the fixer left (files beyond the decisions file and the scope file) is pushed to
+  the lane's branch by the Chief of Staff, on the commit the job started from, with what happened
+  and the fixer's final message in the commit message. The next attempt goes on from it;
+- a provider limit puts the lane back in the queue at its place; it starts once a harness is free;
+- another fault (the tool failed, the lane could not start) puts it back after `retry_after_seconds`,
+  and its track waits with it. After `start_faults_max` faults in a row it waits for you on a card:
+  **Try again** (back in the queue at its place) or **Remove the lane from the queue**;
+- a fixer that stopped on purpose (a question or a decision) or a job you stopped leaves the lane
+  waiting for you on a card: **Go on as the fixer recommends**, **Remove the lane from the queue**,
+  or answer in your own words and the Chief of Staff goes on with the lane as you say.
+
+A waiting lane holds only its own track. To take a lane out yourself, tell the Chief of Staff
+("remove lane X from the queue"); its branch stays on the remote. A pushed change that cannot
+enter its routine yet stays open and is tried again on every pass.
+
 **Running something after the queue: stages and a full review.** Say what should wait ("a full
 review of integration-work after the current queue, then the phase 3 lanes"). The Chief of Staff
 marks the first item that waits with `after_queue`; the card shows it as "after everything

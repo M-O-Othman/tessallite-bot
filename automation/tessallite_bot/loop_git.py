@@ -11,6 +11,7 @@ import re
 import subprocess
 import tempfile
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from .models import ConfigError
 
 __all__ = ["BranchMoved", "local_checkout", "rules_checkout", "fetch", "remote_sha", "is_ancestor", "review_base", "review_diff", "OpenMerge",
            "open_merge", "take_side", "index_entries", "blob", "unstaged", "commit_and_push", "close_merge",
-           "copy_branch", "prune_merge_worktrees", "fast_forward", "delete_branch"]
+           "copy_branch", "commit_patch", "prune_merge_worktrees", "fast_forward", "delete_branch"]
 
 
 def _git(repo: str, *args: str) -> tuple[int, str]:
@@ -419,9 +420,10 @@ def close_merge(repo: str, merge: OpenMerge | None, work_dir: Path) -> None:
     _git(repo, "worktree", "remove", "--force", str(work_dir))
 
 
-def _commit_file(repo: str, parent: str, path: str, content: str, message: str, author: tuple[str, str]) -> str:
-    """A commit on ``parent`` that adds ``path`` with ``content``, made with a private index file:
-    the checkout and its worktree are not touched.  Returns the new commit's id."""
+@contextmanager
+def _private_index(repo: str, author: tuple[str, str]):
+    """A git runner on ``repo`` with a private index file and ``author``: commits are made without
+    touching the checkout or its worktree."""
     with tempfile.TemporaryDirectory() as folder:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(folder) / "index"),
                "GIT_AUTHOR_NAME": author[0], "GIT_AUTHOR_EMAIL": author[1],
@@ -434,10 +436,33 @@ def _commit_file(repo: str, parent: str, path: str, content: str, message: str, 
                 raise ConfigError(f"git {' '.join(args[:2])} failed: {(done.stderr or done.stdout)[-400:]}")
             return done.stdout.strip()
 
+        yield run
+
+
+def _commit_file(repo: str, parent: str, path: str, content: str, message: str, author: tuple[str, str]) -> str:
+    """A commit on ``parent`` that adds ``path`` with ``content``, made with a private index file:
+    the checkout and its worktree are not touched.  Returns the new commit's id."""
+    with _private_index(repo, author) as run:
         blob = run("hash-object", "-w", "--stdin", stdin=content)
         run("read-tree", parent)
         run("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}")
         return run("commit-tree", run("write-tree"), "-p", parent, "-m", message)
+
+
+def commit_patch(repo: str, parent: str, branch: str, patch: Path, message: str, author: tuple[str, str]) -> str:
+    """Commit the saved patch ``patch`` (made from ``parent``, wip_carry) on ``parent`` and push it
+    as ``branch``'s next commit, never with force: a branch that moved past ``parent`` refuses it
+    (owner, 14 Dec 2026: the Chief of Staff pushes a stopped lane's unfinished work).  The checkout
+    is not touched.  Returns the new commit's id."""
+    with _private_index(repo, author) as run:
+        run("read-tree", parent)
+        run("apply", "--cached", "--binary", str(patch))
+        tree = run("write-tree")
+        if tree == run("rev-parse", f"{parent}^{{tree}}"):
+            raise ConfigError("the saved work changes nothing on the branch")
+        sha = run("commit-tree", tree, "-p", parent, "-m", message)
+    _must(repo, "push", "origin", f"{sha}:refs/heads/{branch}")
+    return sha
 
 
 def copy_branch(config: Config, project: str, source: str, target: str, *,

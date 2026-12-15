@@ -209,6 +209,16 @@ actions = """
     earlier attempt; the push then enters the routine as usual.  It goes at once (no button).
     Always this for a lane, never run_plan: a lane request is a change task, never a general
     plan (owner, 21 Nov 2026).
+{"type": "retry_lane", "branch": "<branch of a stopped queued lane>"}
+    A queued lane stopped before it entered the loop (it waits on a card after repeated faults
+    or a fixer's question) and the owner says to try it again as it is, with no new instruction:
+    it goes back to the queue at its place and starts at its turn.  It goes at once (no button).
+    With an instruction, use continue_change instead.
+{"type": "remove_lane", "branch": "<branch of a queued lane not yet in the loop>"}
+    Only when the owner explicitly says to take that lane out of the queue: its change will not
+    be made and its branch stays on the remote.  A queued lane leaves the queue only by entering
+    the loop or by this (owner, 14 Dec 2026).  It goes at once (no button).  Never for a lane
+    already in the loop.
 {"type": "choose_option", "card_id": <the open card's card_id>, "option": "<the id of the option the owner chose>"}
     Only after the owner replied on that card in their own words and the words choose one of its
     options.  It carries out that option exactly as its button would and closes the card.

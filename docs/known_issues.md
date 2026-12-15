@@ -1,3 +1,40 @@
+## FIXED in code (2026-12-15), deploy pending: a lane whose first change was not pushed left the queue for good
+
+52 of the 312 planned lanes (`work/fable-review-remediation-lanes.json`) never entered the loop.
+The loop enrols a lane only after its first change is pushed (`change_requests.py`, the closing of a
+change task). When that first change ends without a push, the change task is set FAILED. Four
+behaviours then keep the lane out:
+
+1. A tool error counts as the lane's own failure. Only a recognised provider limit
+   (`loop_adapters.transient_error`) puts the change back in the queue. 26 lanes failed on
+   14 Dec 11:38-11:59, on Claude's then-unrecognised "5-hour limit" (now recognised, 6f93751).
+   8 lanes failed on 12 Dec 10:20-10:39, when Codex refused its configured model
+   ("The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account"), which
+   is not a limit.
+2. A fixer that stops for a decision keeps its work on its own machine. All 18 other failures
+   stopped on purpose. 17 stopped for an owner decision or approval, and M02-06 stopped half done.
+   Their drafts stay in the job worktrees on hadeya, hagras and faza3; the controller also keeps
+   each one as a saved patch (`wip.patch`, 21 lanes), but a restart from a newer integration commit
+   cannot apply it. M12-03 committed six fixes locally (7a76964) and set their six Hub records to
+   FIXED-PENDING-VERIFICATION, but the commit never reached `lane/M12-03-...`.
+3. A FAILED change task is never tried again. Since 10 Dec, `_gate` lets the queue move past it,
+   and `_stopped` waits for the owner or the Chief of Staff. Nothing retries it once the queue has
+   run out.
+4. It does not show on the Loop board. `narrator` builds the Loop board from `scenario_runs` only.
+   A failed start shows under Needs you ("stopped before pushing", `task_board`) and in one chat
+   message that quotes up to 4,000 characters of the fixer's final message; the task's blocker on
+   the Tasks page keeps the last 300. No question card is raised, so nothing asks for an answer.
+
+Fix (`change_requests.follow`, `[lane_queue]` in `data/loop_prompts.toml`): a queued lane leaves
+the queue only by entering its routine or by the owner's explicit `remove_lane`. Unfinished work
+beyond the decisions and scope files is pushed to the lane's branch by the Chief of Staff with what
+happened (`loop_git.commit_patch`). A provider limit queues the lane again; another fault queues it
+again after 30 minutes, up to 6 times, then raises a card (Try again, Remove). A fixer that stopped
+on purpose leaves the lane BLOCKED on a card (Go on as the fixer recommends, Remove, or the owner's
+own words). A start that could not begin counts as a fault instead of BLOCKED for good. A pushed
+change that cannot enter its routine stays open and is tried again. Tests:
+`test_work_order.py` (queued-lane fault, limit card, removal, start fault, saved-work push, enrolment retry).
+
 ## OPEN (2026-12-14): a conversation test fails about once in seven whole-suite runs
 
 `test_loop_questions.py::TestParkedIntegrationQuestion::test_an_answer_during_a_merge_waits_for_the_fix_after_it`

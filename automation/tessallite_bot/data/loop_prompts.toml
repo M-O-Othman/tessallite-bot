@@ -1695,3 +1695,58 @@ Review the branch against this scope: it should do what the request asks, comple
 nothing the request does not ask for. Later instructions from the owner on this branch are in
 the branch's task in the bot and in its review history.
 """
+
+# A queued lane stays in the queue until it enters its routine or the owner removes it (owner,
+# 14 Dec 2026: "make the lanes in the initial queue persistent, either gets into the loop or
+# explicitly removed").  A lane start that ends without a push is never dropped:
+# - unfinished work the fixer left is pushed to the lane's branch by the Chief of Staff, with
+#   what happened in the commit message (wip_message), so the next attempt goes on from it;
+# - a provider limit queues the lane again; the harness waits out the limit;
+# - another fault (the tool failed, the lane could not start) queues the lane again after
+#   retry_after_seconds, at most start_faults_max times; then it waits for the owner on a card
+#   (Try again or Remove);
+# - a fixer that stopped on purpose (a question, a decision) waits for the owner on a card
+#   (go on as the fixer recommends, Remove, or an answer in the owner's own words).
+[lane_queue]
+start_faults_max = 6
+retry_after_seconds = 1800
+wip_message = """
+[wip] {branch}: unfinished work pushed by the Chief of Staff
+
+The lane's fixer stopped before it pushed.  The Chief of Staff pushed the work it left
+({count} files) so that nothing is lost; the next attempt on this lane goes on from here.
+
+What happened: {what}
+
+Files:
+{files}
+
+The fixer's final message ends:
+
+{message}
+"""
+stop_situation = """
+The fixer making lane {branch} stopped before it pushed the change, so the lane has not entered
+the loop.{saved}  The fixer's final message ends:
+
+{message}
+"""
+fault_situation = """
+Lane {branch} could not be made {count} times in a row, so it has not entered the loop.{saved}
+The last fault: {reason}
+"""
+saved_note = " Its unfinished work ({count} files) is pushed to the branch as {sha}."
+card = """
+**{branch}** has not entered the loop.
+
+{situation}
+
+Choose how it goes on, or answer in your own words and I go on with the lane as you say.
+"""
+go_on_label = "Go on as the fixer recommends"
+go_on_instruction = """
+Go on with this lane as you recommended at the end of your last attempt.  Where you asked the
+owner to choose, take the option you recommended, and say so in the decisions file.
+"""
+retry_label = "Try again"
+remove_label = "Remove the lane from the queue"

@@ -397,6 +397,10 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
             _fixer_answer_card(coordinator, project, action)
         elif kind == "continue_change":
             _continue_change(coordinator, project, action)
+        elif kind == "retry_lane":
+            _retry_lane(coordinator, project, action)
+        elif kind == "remove_lane":
+            _remove_lane(coordinator, project, action)
         elif kind == "close_card":
             _close_card(coordinator, project, action)
         elif kind == "choose_option":
@@ -534,6 +538,28 @@ def _continue_change(coordinator: "Coordinator", project: str | None, action: di
     say(coordinator, project, "chief",
         f"{began['bot']} goes on with **{branch}**{carried}, following your instruction:\n\n> "
         + instruction[:3000].replace(chr(10), chr(10) + "> "))
+
+
+def _retry_lane(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """A stopped queued lane goes back to the queue at its place (owner, 14 Dec 2026)."""
+    branch = str(action.get("branch") or "").strip()
+    try:
+        change_requests.requeue_lane(coordinator, project or "", branch)
+    except ConfigError as exc:
+        say(coordinator, project, "chief", f"I could not queue **{branch}** again: {exc}.")
+        return
+    say(coordinator, project, "chief", f"**{branch}** is queued again at its place and starts at its turn.")
+
+
+def _remove_lane(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """The owner said in their own words to take a lane out of the queue: it goes at once."""
+    branch = str(action.get("branch") or "").strip()
+    try:
+        change_requests.remove_lane(coordinator, project or "", branch)
+    except ConfigError as exc:
+        say(coordinator, project, "chief", f"I could not remove **{branch}**: {exc}.")
+        return
+    say(coordinator, project, "chief", f"**{branch}** is removed from the queue. Its branch stays on the remote.")
 
 
 def _relay(coordinator: "Coordinator", project: str | None, said: str, words: str, action: dict[str, Any]) -> bool:
@@ -736,6 +762,12 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
     elif kind == "branch_change":
         say(coordinator, project, "chief",
             merge_owner.request_change(coordinator, int(action["run_id"]), str(action["change"])))
+    elif kind == "continue_change":   # a stopped lane's card: go on as its fixer recommends
+        _continue_change(coordinator, project, action)
+    elif kind == "retry_lane":
+        _retry_lane(coordinator, project, action)
+    elif kind == "remove_lane":
+        _remove_lane(coordinator, project, action)
     elif kind == "retry_held":
         released = scenario_runs.clear_holds(coordinator, project, action.get("branch") or None)
         # the limit has ended for every harness, so queued lane changes stopped by it start too

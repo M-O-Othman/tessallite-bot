@@ -25,7 +25,8 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import (conversation, deferred_checks, fleet, harness_limits, loop_adapters, loop_enrol, loop_git, loop_yield,
@@ -35,12 +36,13 @@ from .models import ConfigError
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["start", "resume_change", "follow", "queue", "advance"]
+__all__ = ["start", "resume_change", "follow", "queue", "advance", "requeue_lane", "remove_lane"]
 
 RECORD_ID = re.compile(r"\bBug-\d+\b")
 SOURCE = "change"
 FINISHED = {"DONE", "FAILED", "BLOCKED", "STOPPED"}
 FRONT = 1_000_000   # a ``front`` item's order is below every ordinary item's
+LANE_ACTIONS = {"continue_change", "retry_lane", "remove_lane"}   # a stopped lane's card
 
 
 def _routine(coordinator: "Coordinator", project: str, name: str | None):
@@ -197,9 +199,13 @@ def resume_change(coordinator: "Coordinator", project: str, branch: str, instruc
     # a finished task stays as it is (22 Nov 2026: L12's task was COMPLETED by the old push rule
     # and could not run again); a new task takes over its place in the queue
     reopen = "RUNNING" in task_ledger.ALLOWED[task["state"]]
-    return _launch(coordinator, project, scenario, branch, branch, tip, change, task["id"] if reopen else None,
-                   prompt="change_continue", saved=_newest_saved(coordinator, branch, tip),
-                   queue=task["context"].get("queue"))
+    began = _launch(coordinator, project, scenario, branch, branch, tip, change, task["id"] if reopen else None,
+                    prompt="change_continue", saved=_newest_saved(coordinator, branch, tip),
+                    queue=task["context"].get("queue"))
+    with coordinator._lock:
+        _close_lane_cards(coordinator, project, branch, "The lane goes on with the owner's instruction")
+        coordinator.db.commit()
+    return began
 
 
 def _newest_saved(coordinator: "Coordinator", branch: str, tip: str) -> dict[str, Any] | None:
@@ -260,7 +266,11 @@ def _launch(coordinator: "Coordinator", project: str, scenario: Any, name: str, 
 
 
 def follow(coordinator: "Coordinator") -> int:
-    """Close change tasks whose Bot's job ended; a pushed branch enters its routine."""
+    """Close change tasks whose Bot's job ended; a pushed branch enters its routine.
+
+    A queued lane leaves the queue only by entering its routine or by the owner removing it
+    (owner, 14 Dec 2026: "make the lanes in the initial queue persistent, either gets into the
+    loop or explicitly removed"; 56 lanes had been set FAILED and were never tried again)."""
     with coordinator._lock:
         rows = coordinator.db.execute(
             "SELECT id FROM work_tasks WHERE source_key LIKE ? AND state = 'RUNNING'", (f"{SOURCE}:%",)).fetchall()
@@ -280,62 +290,218 @@ def follow(coordinator: "Coordinator") -> int:
             and result.get("end_sha") != (context.get("commits") or {}).get("start_sha") \
             and _on_remote(coordinator, task["project"], task["branch"], result["end_sha"])
         steps = loop_adapters.reported_steps(coordinator, plan.id) if plan else []
+        if pushed:
+            closed += _close_pushed(coordinator, task, plan, result, steps)
+            continue
         # a provider limit is not the change's fault (24 Nov 2026: 33 lanes failed on the Codex
         # usage limit and were never started again): the harness waits out the limit on that
         # machine, and a queued change goes back to the queue, keeping its place and its track
-        provider = "" if pushed else loop_adapters.transient_error(result)
+        provider = loop_adapters.transient_error(result)
         if provider and plan and plan.jobs:
             harness_limits.note(coordinator.config, plan.jobs[0].machine, plan.jobs[0].agent, provider,
                                 loop_adapters.retry_at(provider))
-        requeue = bool(provider and context.get("queue"))
-        text, enrolled = "", None
-        if pushed:   # a Redshift check on its DEFERRED-CHECKS line waits for the owner (28 Nov 2026)
-            deferred_checks.raise_cards(coordinator, task["project"], task["branch"],
-                                        str(result.get("agent_message") or ""))
-        if pushed and context.get("routine"):
-            try:
-                loop_enrol.enrol(coordinator, context["routine"], task["project"], task["branch"],
-                                 loop_adapters.fixer_tests(str(result.get("agent_message") or "")))
-                enrolled = context["routine"]
-            except ConfigError as exc:
-                text = f" It could not enter the {context['routine'].replace('_', ' ')}: {exc}."
+        reason = str(provider or result.get("error") or "the change was not pushed")[:400]
+        # a Bot that stopped on purpose ends its final message with why, often a question for the
+        # owner (27 Nov 2026: lane/L89 asked for an owner decision and the chat said only "the
+        # change was not pushed")
+        stopped = "" if provider or result.get("error") or not result.get("agent_message") \
+            else loop_adapters._question(result)
+        kept = _keep_unfinished(coordinator, task, plan, result, reason) if plan is not None else None
         with coordinator._lock:
             task_ledger.record_steps(coordinator.db, task_id, steps)
-            if pushed:
-                task_ledger.change(coordinator.db, task_id, state="COMPLETED", outcome="pushed",
-                                   completion=f"Pushed to {task['branch']}",
-                                   evidence={"plan": plan.id, "end_sha": result.get("end_sha"),
-                                             "enrolled_in": enrolled}, actor="Chief of Staff")
-                conversation.append(coordinator.db, task["project"], "chief",
-                                    f"The change is on **{task['branch']}**."
-                                    + (f" It is in the {enrolled.replace('_', ' ')} now." if enrolled else "") + text)
-            elif requeue:
-                task_ledger.change(coordinator.db, task_id, state="QUEUED", blocker=None,
-                                   progress=f"Stopped by a provider limit: {provider}"[:400],
-                                   next_action="Starts again when a fixer's harness is free", actor="Chief of Staff")
-                conversation.append(coordinator.db, task["project"], "chief",
-                                    f"The change on **{task['branch']}** stopped on a provider limit ({provider}). "
-                                    "It is queued again and starts once the limit ends.")
-            else:
-                reason = str(provider or result.get("error") or "the change was not pushed")[:400]
-                # a Bot that stopped on purpose ends its final message with why, often a question
-                # for the owner (27 Nov 2026: lane/L89 asked for an owner decision and the chat
-                # said only "the change was not pushed")
-                stopped = "" if provider or result.get("error") or not result.get("agent_message") \
-                    else loop_adapters._question(result)
-                task_ledger.change(coordinator.db, task_id, state="FAILED",
-                                   blocker=(f"{reason}: {stopped[-300:]}" if stopped else reason)[:400],
-                                   actor="Chief of Staff")
-                held = (" Later changes of its track wait until it is queued again."
-                        if context.get("queue") else "")
-                said = (f"\n\nThe Bot's final message ends:\n\n{stopped}\n\nTell me how to go on with "
-                        f"**{task['branch']}** and I continue the change with your instruction."
-                        if stopped else "")
-                conversation.append(coordinator.db, task["project"], "chief",
-                                    f"The change on **{task['branch']}** did not finish: {reason}.{held}{said}")
             coordinator.db.commit()
+        if context.get("queue"):
+            if provider:
+                _requeue_after_limit(coordinator, task, provider, kept)
+            elif stopped or (plan is not None and plan.state == "STOPPED"):
+                _wait_for_owner(coordinator, task, stopped or reason, kept)
+            else:
+                _fault(coordinator, task, reason, kept)
+        else:
+            _fail(coordinator, task, reason, stopped, kept)
         closed += 1
     return closed
+
+
+def _close_pushed(coordinator: "Coordinator", task: dict[str, Any], plan: Any, result: dict[str, Any],
+                  steps: list[dict[str, Any]]) -> int:
+    """The change is on its branch: it enters its routine and the task is done.  When the branch
+    cannot enter it yet the task stays open and is tried again on the next pass (owner, 14 Dec
+    2026: a lane enters the loop or is removed; a pushed lane is never closed outside it)."""
+    context, enrolled = task["context"], None
+    message = str(result.get("agent_message") or "")
+    # a Redshift check on its DEFERRED-CHECKS line waits for the owner (28 Nov 2026)
+    deferred_checks.raise_cards(coordinator, task["project"], task["branch"], message)
+    routine = context.get("routine")
+    if routine:
+        try:
+            loop_enrol.enrol(coordinator, routine, task["project"], task["branch"], loop_adapters.fixer_tests(message))
+        except ConfigError as exc:
+            if task["branch"] not in scenario_runs.active_subjects(coordinator, routine, task["project"]):
+                note = f"Pushed; it could not enter the {routine.replace('_', ' ')} yet: {exc}"[:400]
+                with coordinator._lock:
+                    if task.get("progress") != note:
+                        task_ledger.change(coordinator.db, task["id"], state="RUNNING", progress=note,
+                                           next_action="Enters its routine on the next pass", actor="Chief of Staff")
+                        conversation.append(coordinator.db, task["project"], "chief",
+                                            f"The change is on **{task['branch']}**, but it could not enter the "
+                                            f"{routine.replace('_', ' ')} yet: {exc}. I try again on every pass.")
+                    coordinator.db.commit()
+                return 0
+        enrolled = routine
+    with coordinator._lock:
+        task_ledger.record_steps(coordinator.db, task["id"], steps)
+        task_ledger.change(coordinator.db, task["id"], state="COMPLETED", outcome="pushed",
+                           completion=f"Pushed to {task['branch']}",
+                           evidence={"plan": plan.id, "end_sha": result.get("end_sha"), "enrolled_in": enrolled},
+                           actor="Chief of Staff")
+        conversation.append(coordinator.db, task["project"], "chief",
+                            f"The change is on **{task['branch']}**."
+                            + (f" It is in the {enrolled.replace('_', ' ')} now." if enrolled else ""))
+        coordinator.db.commit()
+    return 1
+
+
+def _keep_unfinished(coordinator: "Coordinator", task: dict[str, Any], plan: Any, result: dict[str, Any],
+                     what: str) -> dict[str, Any] | None:
+    """Push the unfinished work the job saved (wip_carry) to the lane's branch, with what happened
+    in the commit message (owner, 14 Dec 2026: "the chief of staff will push the lane tree of work
+    if the lane fail if the tree contain unfinished work with comment on what happened").
+
+    Only work beyond the decisions file and the scope file counts, and only on a branch still at
+    the commit the job started from.  Returns {"sha", "files"}, {"error"} when the push failed (the
+    work stays saved for the next attempt), or None when there was nothing to keep."""
+    if not plan or not plan.jobs or not task["context"].get("routine"):
+        return None
+    start_sha = (task["context"].get("commits") or {}).get("start_sha")
+    saved = loop_adapters.saved_work(coordinator, plan.id, plan.jobs[0], result)
+    if not saved or not saved.get("patch") or not start_sha or saved.get("base_sha") != start_sha:
+        return None
+    branch = task["branch"]
+    files = [f for f in saved.get("files") or []
+             if f not in {loop_adapters.decisions_path(), loop_adapters.scope_path(branch)}]
+    if not files:
+        return None
+    cfg = loop_adapters.settings()
+    message = cfg["lane_queue"]["wip_message"].strip().format(
+        branch=branch, count=len(files), what=what, files="\n".join(f"- {f}" for f in files[:200]),
+        message=loop_adapters._question(result) or "(none)")
+    try:
+        repo = loop_git.local_checkout(coordinator.config, task["project"])
+        loop_git.fetch(repo)
+        if loop_git.remote_sha(repo, branch) != start_sha:
+            return None   # the branch moved on: what it holds is the lane's work
+        sha = loop_git.commit_patch(repo, start_sha, branch, Path(saved["patch"]), message,
+                                    (cfg["branch_scope"]["author_name"], cfg["branch_scope"]["author_email"]))
+    except ConfigError as exc:
+        return {"error": str(exc)}
+    return {"sha": sha, "files": files}
+
+
+def _saved_note(kept: dict[str, Any] | None) -> str:
+    if not kept:
+        return ""
+    if kept.get("error"):
+        return f" Its unfinished work could not be pushed ({kept['error'][:200]}); it stays saved for the next attempt."
+    return loop_adapters.settings()["lane_queue"]["saved_note"].format(count=len(kept["files"]), sha=kept["sha"][:9])
+
+
+def _requeue_after_limit(coordinator: "Coordinator", task: dict[str, Any], provider: str,
+                         kept: dict[str, Any] | None) -> None:
+    with coordinator._lock:
+        task_ledger.change(coordinator.db, task["id"], state="QUEUED", blocker=None,
+                           progress=f"Stopped by a provider limit: {provider}"[:400],
+                           next_action="Starts again when a fixer's harness is free", actor="Chief of Staff")
+        conversation.append(coordinator.db, task["project"], "chief",
+                            f"The change on **{task['branch']}** stopped on a provider limit ({provider}). "
+                            f"It is queued again and starts once the limit ends.{_saved_note(kept)}")
+        coordinator.db.commit()
+
+
+def _fault(coordinator: "Coordinator", task: dict[str, Any], reason: str, kept: dict[str, Any] | None = None) -> None:
+    """A queued lane's start ended on a fault that is not the change's (the tool failed, the lane
+    could not start): it is queued again and starts after a wait, at most ``start_faults_max``
+    times; then it waits for the owner on a card (owner, 14 Dec 2026)."""
+    cfg = loop_adapters.settings()["lane_queue"]
+    facts = dict(task["context"]["queue"])
+    faults = int(facts.get("start_faults", 0)) + 1
+    facts["start_faults"] = faults
+    facts.pop("retry_after", None)
+    branch = task["branch"]
+    if faults >= int(cfg["start_faults_max"]):
+        with coordinator._lock:
+            task_ledger.set_context(coordinator.db, task["id"], {**task["context"], "queue": facts})
+            task_ledger.change(coordinator.db, task["id"], state="BLOCKED",
+                               blocker=f"{reason} ({faults} attempts)"[:400],
+                               next_action="Waiting for the owner: try again or remove", actor="Chief of Staff")
+            coordinator.db.commit()
+        situation = cfg["fault_situation"].strip().format(branch=branch, count=faults, reason=reason,
+                                                          saved=_saved_note(kept))
+        _lane_card(coordinator, task["project"], branch, situation, [
+            {"id": "retry", "label": cfg["retry_label"], "action": {"type": "retry_lane", "branch": branch}},
+            {"id": "remove", "label": cfg["remove_label"], "action": {"type": "remove_lane", "branch": branch}}])
+        return
+    after = datetime.now(timezone.utc) + timedelta(seconds=int(cfg["retry_after_seconds"]))
+    facts["retry_after"] = after.isoformat()
+    with coordinator._lock:
+        task_ledger.set_context(coordinator.db, task["id"], {**task["context"], "queue": facts})
+        task_ledger.change(coordinator.db, task["id"], state="QUEUED", blocker=None,
+                           progress=f"Attempt {faults} failed: {reason}"[:400],
+                           next_action=f"Starts again after {after:%H:%M} UTC", actor="Chief of Staff")
+        conversation.append(coordinator.db, task["project"], "chief",
+                            f"The change on **{branch}** did not finish: {reason}. It is queued again and starts "
+                            f"after {after:%H:%M} UTC (attempt {faults} of {cfg['start_faults_max']}); later "
+                            f"changes of its track wait for it.{_saved_note(kept)}")
+        coordinator.db.commit()
+
+
+def _waits(task: dict[str, Any]) -> bool:
+    """A lane queued again after a fault waits until its time (``_fault``)."""
+    after = (task["context"].get("queue") or {}).get("retry_after")
+    return bool(after) and datetime.fromisoformat(after) > datetime.now(timezone.utc)
+
+
+def _wait_for_owner(coordinator: "Coordinator", task: dict[str, Any], said: str, kept: dict[str, Any] | None) -> None:
+    """The fixer stopped on purpose (a question, a decision) or its job was stopped: the lane
+    waits for the owner on a card; it stays in the queue, holding only its track."""
+    cfg = loop_adapters.settings()["lane_queue"]
+    branch = task["branch"]
+    with coordinator._lock:
+        task_ledger.change(coordinator.db, task["id"], state="BLOCKED", blocker=f"Stopped: {said[-300:]}"[:400],
+                           next_action="Waiting for the owner's answer on its card", actor="Chief of Staff")
+        coordinator.db.commit()
+    situation = cfg["stop_situation"].strip().format(branch=branch, message=said, saved=_saved_note(kept))
+    _lane_card(coordinator, task["project"], branch, situation, [
+        {"id": "go_on", "label": cfg["go_on_label"], "action": {
+            "type": "continue_change", "branch": branch, "instruction": cfg["go_on_instruction"].strip()}},
+        {"id": "remove", "label": cfg["remove_label"], "action": {"type": "remove_lane", "branch": branch}}])
+
+
+def _lane_card(coordinator: "Coordinator", project: str, branch: str, situation: str,
+               options: list[dict[str, Any]]) -> None:
+    """The owner's card for a stopped lane, in the Chief's plain words when it can write them."""
+    from . import loop_questions
+
+    plain = loop_questions.plain_card(coordinator, project, branch, situation, options)
+    text, choices = plain or (loop_adapters.settings()["lane_queue"]["card"].strip().format(
+        branch=branch, situation=situation), options)
+    with coordinator._lock:
+        conversation.append(coordinator.db, project, "decision", text,
+                            decision={"work": branch, "earlier": [], "options": choices})
+        coordinator.db.commit()
+
+
+def _fail(coordinator: "Coordinator", task: dict[str, Any], reason: str, stopped: str,
+          kept: dict[str, Any] | None) -> None:
+    """A change the owner asked for outside the queue stopped: it waits for the owner's word."""
+    with coordinator._lock:
+        task_ledger.change(coordinator.db, task["id"], state="FAILED",
+                           blocker=(f"{reason}: {stopped[-300:]}" if stopped else reason)[:400], actor="Chief of Staff")
+        said = (f"\n\nThe Bot's final message ends:\n\n{stopped}\n\nTell me how to go on with "
+                f"**{task['branch']}** and I continue the change with your instruction." if stopped else "")
+        conversation.append(coordinator.db, task["project"], "chief",
+                            f"The change on **{task['branch']}** did not finish: {reason}.{_saved_note(kept)}{said}")
+        coordinator.db.commit()
 
 
 def _on_remote(coordinator: "Coordinator", project: str, branch: str, sha: str) -> bool:
@@ -448,20 +614,20 @@ def queue(coordinator: "Coordinator", project: str, items: list[dict[str, Any]],
                 _queue_review(coordinator, project, scenario, task, branch, change, facts)
                 queued.append(branch)
                 continue
-            # a FAILED change task pushed nothing (``follow``): like one blocked before it began,
-            # it is queued again, and its untouched branch is made again when it starts
-            restart = task and (task["state"] == "FAILED"
-                                or (task["state"] == "BLOCKED" and not task["context"].get("plan")))
+            # a FAILED or BLOCKED change task pushed nothing (``follow``): it is queued again, and
+            # its branch is made again when it starts unless it holds the lane's work
+            restart = task and task["state"] in {"FAILED", "BLOCKED"}
             if task and not restart:
                 task_ledger.set_context(coordinator.db, task["id"], {**task["context"], "queue": facts})
                 (queued if task["state"] == "QUEUED" else attached).append(branch)
                 continue
             context = {"repository": project, "branch": branch, "routine": scenario.name,
                        "change": {"change_request": change}, "queue": facts}
-            if task:   # its start failed before any work: queued again
+            if task:   # it stopped before its change was pushed: queued again
                 task_ledger.set_context(coordinator.db, task["id"], {**task["context"], **context})
                 task_ledger.change(coordinator.db, task["id"], state="QUEUED", blocker=None,
                                    progress="Queued again", next_action="Waiting for its turn")
+                _close_lane_cards(coordinator, project, branch, "The lane was queued again")
             else:
                 task_ledger.create(
                     coordinator.db, title=change[:200], project=project, owner=coordinator.config.chief.display_name,
@@ -601,6 +767,9 @@ def advance(coordinator: "Coordinator") -> int:
             track = task["context"]["queue"]["track"]
             if _stage(task) > gate:
                 break   # sorted by stage: everything after waits too
+            if _waits(task):   # queued again after a fault: its track waits with it
+                held.add(track)
+                continue
             if task["context"].get("kind") == queue_review.REVIEW:   # takes no fixer and no place
                 if track not in held and queue_review.start(coordinator, project, scenario, task):
                     held.add(track)
@@ -619,14 +788,10 @@ def advance(coordinator: "Coordinator") -> int:
             change = task["context"]["change"]["change_request"]
             try:
                 began = start(coordinator, project, change, branch=task["branch"], routine=name, task_id=task["id"])
-            except ConfigError as exc:
+            except ConfigError as exc:   # queued again after a wait (owner, 14 Dec 2026)
                 with coordinator._lock:
-                    task_ledger.change(coordinator.db, task["id"], state="BLOCKED",
-                                       blocker=f"could not start: {exc}"[:400], actor="Chief of Staff")
-                    conversation.append(coordinator.db, project, "chief",
-                                        f"The queued change on **{task['branch']}** could not start: {exc}. "
-                                        "Later changes of its track wait.")
-                    coordinator.db.commit()
+                    task = task_ledger.get(coordinator.db, task["id"])
+                _fault(coordinator, task, f"it could not start: {exc}")
                 continue
             room -= 1
             started += 1
@@ -636,3 +801,61 @@ def advance(coordinator: "Coordinator") -> int:
                                     f"**{began['branch']}** (from {began['source']}).")
                 coordinator.db.commit()
     return started
+
+
+# -- a stopped lane goes on or leaves the queue only by the owner's word ------------------------
+
+def _lane_task(coordinator: "Coordinator", project: str, branch: str) -> dict[str, Any]:
+    tasks = [t for t in _change_tasks(coordinator, project) if t["branch"] == branch]
+    if not tasks:
+        raise ConfigError(f"{branch} has no change task")
+    return tasks[-1]
+
+
+def requeue_lane(coordinator: "Coordinator", project: str, branch: str) -> dict[str, Any]:
+    """A stopped queued lane goes back to the queue at its place, its fault count cleared."""
+    task = _lane_task(coordinator, project, branch)
+    if task["state"] not in {"BLOCKED", "FAILED"}:
+        raise ConfigError(f"the change on {branch} is {task['state'].lower()}, not stopped")
+    facts = {k: v for k, v in (task["context"].get("queue") or {}).items() if k not in {"start_faults", "retry_after"}}
+    if not facts:
+        raise ConfigError(f"{branch} is not a queued lane; say how its change should go on")
+    with coordinator._lock:
+        task_ledger.set_context(coordinator.db, task["id"], {**task["context"], "queue": facts})
+        task_ledger.change(coordinator.db, task["id"], state="QUEUED", blocker=None, progress="Queued again",
+                           next_action="Waiting for its turn", actor="Chief of Staff")
+        _close_lane_cards(coordinator, project, branch, "The lane was queued again")
+        coordinator.db.commit()
+    return task
+
+
+def remove_lane(coordinator: "Coordinator", project: str, branch: str, by: str = "the owner") -> dict[str, Any]:
+    """Take a lane out of the queue (owner, 14 Dec 2026: a queued lane enters the loop or is
+    "explicitly removed").  Its branch stays on the remote.  Refused while its change is being
+    made, and for a lane already in its routine."""
+    task = _lane_task(coordinator, project, branch)
+    if task["state"] in {"RUNNING", "ASSIGNED"}:
+        raise ConfigError(f"the change on {branch} is being made; stop its job first")
+    if task["state"] == "COMPLETED":
+        raise ConfigError(f"{branch} is already in its routine; it is not in the queue")
+    with coordinator._lock:
+        task_ledger.change(coordinator.db, task["id"], state="CANCELLED", outcome="removed",
+                           completion=f"Removed from the queue by {by}", actor="Chief of Staff")
+        _close_lane_cards(coordinator, project, branch, "The lane was removed from the queue")
+        coordinator.db.commit()
+    return task
+
+
+def _close_lane_cards(coordinator: "Coordinator", project: str, branch: str, note: str) -> None:
+    """Close the open cards asking how ``branch``'s stopped lane goes on (the caller holds the lock
+    and commits)."""
+    rows = coordinator.db.execute(
+        "SELECT id FROM conversation_entries WHERE kind = 'decision' AND project = ? ORDER BY id DESC LIMIT 500",
+        (project,)).fetchall()
+    for (entry_id,) in rows:
+        card = conversation.get(coordinator.db, entry_id) or {}
+        options = (card.get("decision") or {}).get("options") or []
+        if any((o.get("action") or {}).get("type") in LANE_ACTIONS and (o.get("action") or {}).get("branch") == branch
+               for o in options):
+            conversation.close(coordinator.db, entry_id, note)
+

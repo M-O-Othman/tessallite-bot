@@ -5,10 +5,12 @@ import json
 from types import SimpleNamespace
 from unittest import mock
 
-from tessallite_bot import change_requests, conversation, loop_adapters, loop_history, loop_enrol, loop_git, scenario_runs, task_ledger
+from tessallite_bot import (change_requests, conversation, loop_adapters, loop_history, loop_enrol, loop_git,
+                            loop_questions, scenario_runs, task_ledger)
 from tessallite_bot.loop_driver import LoopDriver
 from tessallite_bot.models import ConfigError
 from tessallite_bot.tests.test_loop import LoopCase, _git, git_origin
+from tessallite_bot.web import chief_actions
 
 
 class TestWorkOrder(LoopCase):
@@ -117,15 +119,15 @@ class TestChangeRequest(LoopCase):
         plan = SimpleNamespace(id="P-c", state="DONE", jobs=[job])
         enrolled = []
 
-        def finish(end_sha, message):
+        def finish(end_sha, message, enrol=lambda c, routine, project, branch, context=None:
+                   enrolled.append((routine, branch, context)), closed=1):
             with mock.patch.object(type(self.coordinator.config), "repository", lambda _self, name: repository), \
                     mock.patch.object(loop_git, "local_checkout", lambda config, project: str(repo)), \
                     mock.patch.object(self.coordinator, "plan", lambda _id: plan), \
                     mock.patch.object(self.coordinator, "job_result", lambda _j: {
                         "end_sha": end_sha, "agent_message": message}), \
-                    mock.patch.object(loop_enrol, "enrol", lambda c, routine, project, branch, context=None:
-                                      enrolled.append((routine, branch, context))):
-                self.assertEqual(change_requests.follow(self.coordinator), 1)
+                    mock.patch.object(loop_enrol, "enrol", enrol):
+                self.assertEqual(change_requests.follow(self.coordinator), closed)
             return task_ledger.get(self.coordinator.db, started["task"])
 
         # the job ends on a commit it kept local (22 Nov 2026, lane/L12): not pushed, not enrolled
@@ -177,8 +179,17 @@ class TestChangeRequest(LoopCase):
         _git("commit", "-m", "Add the button", cwd=repo)
         _git("push", "origin", started["branch"], cwd=repo)
         plan = SimpleNamespace(id="P-c2", state="DONE", jobs=[job])
-        task = finish(loop_git.remote_sha(str(repo), started["branch"]), "STEP apply changes: done - button added\n"
-                      "TESTS: frontend src/toolbar.test.ts\nTESTS: none - the help page needs none")
+        done = ("STEP apply changes: done - button added\n"
+                "TESTS: frontend src/toolbar.test.ts\nTESTS: none - the help page needs none")
+
+        # the push cannot enter its routine yet: the task stays open and enters on a later pass
+        # (owner, 14 Dec 2026: a lane enters the loop or is removed; it is never closed outside it)
+        def refuse(c, routine, project, branch, context=None):
+            raise ConfigError("the routine is not enabled for this project")
+        task = finish(loop_git.remote_sha(str(repo), started["branch"]), done, enrol=refuse, closed=0)
+        self.assertEqual((task["state"], enrolled), ("RUNNING", []))
+        self.assertIn("could not enter the loop yet", conversation.entries(self.coordinator.db, "default")[-1]["text"])
+        task = finish(loop_git.remote_sha(str(repo), started["branch"]), done)
         # the tests the implementing Bot named go with the branch; it did not say it ran them
         # (no "TESTS-RUN: passed"), so the loop runs them before its review
         self.assertEqual((task["state"], enrolled), ("COMPLETED", [
@@ -393,19 +404,61 @@ class TestChangeRequest(LoopCase):
             self.assertNotEqual(tip("lane/a1"), first_branch_tip)
             self.assertEqual(_git("rev-parse", f"{tip('lane/a1')}^", cwd=repo), tip("loop-integration"))
 
-            # a failure that is not a provider limit stops the lane and says its track waits;
-            # queuing it again starts it once more
+            # a fault that is not a provider limit (owner, 14 Dec 2026: "make the lanes in the
+            # initial queue persistent, either gets into the loop or explicitly removed"; 56 lanes
+            # had been set FAILED and were never tried again): the lane is queued again and starts
+            # after a wait; its track waits with it
             results["P-2"] = {"error": "agent exited with code 1",
                               "commands": [{"argv": ["<agent>"], "output": "tests failed"}]}
             self.assertEqual(change_requests.follow(self.coordinator), 1)
-            self.assertEqual(task_of("lane/a1")["state"], "FAILED")
-            self.assertIn("Later changes of its track wait", chief_said())
-            again = change_requests.queue(self.coordinator, "default", [
-                {"branch": "lane/a1", "change": "Lane one", "track": "A"}], routine="loop")
-            self.assertEqual(again["queued"], ["lane/a1"])
+            task = task_of("lane/a1")
+            self.assertEqual((task["state"], task["context"]["queue"]["start_faults"]), ("QUEUED", 1))
+            self.assertIn("queued again and starts after", chief_said())
+            self.assertEqual(change_requests.advance(self.coordinator), 0)   # it waits, lane/a2 behind it
+            self.assertEqual(task_of("lane/a2")["state"], "QUEUED")
+            task_ledger.set_context(db, task["id"], {**task["context"], "queue": {
+                **task["context"]["queue"], "retry_after": "2000-01-01T00:00:00+00:00"}})
+            db.commit()
+            self.assertEqual(change_requests.advance(self.coordinator), 1)
+            self.assertEqual([task_of(b)["state"] for b in ("lane/a1", "lane/a2")], ["RUNNING", "QUEUED"])
+
+            # the fault again, at the limit (two here): the lane waits for the owner on a card and
+            # holds only its track; "Try again" queues it at its place with its faults cleared
+            real = loop_adapters.settings()
+            two = {**real, "lane_queue": {**real["lane_queue"], "start_faults_max": 2}}
+            results["P-3"] = results["P-2"]
+            with mock.patch.object(loop_adapters, "settings", lambda: two), \
+                    mock.patch.object(loop_questions, "plain_card", lambda *a, **k: None):
+                self.assertEqual(change_requests.follow(self.coordinator), 1)
+            self.assertEqual(task_of("lane/a1")["state"], "BLOCKED")
+            card = [e for e in conversation.entries(db, "default") if e["kind"] == "decision"][-1]
+            self.assertIn("agent exited with code 1", card["text"])
+            self.assertEqual([o["action"]["type"] for o in card["decision"]["options"]], ["retry_lane", "remove_lane"])
+            chief_actions.carry_out(self.coordinator, "default", card["decision"]["options"][0]["action"])
+            task = task_of("lane/a1")
+            self.assertEqual(task["state"], "QUEUED")
+            self.assertNotIn("start_faults", task["context"]["queue"])
+            self.assertTrue(conversation.get(db, card["id"])["decision"]["resolved"])
             self.assertEqual(change_requests.advance(self.coordinator), 1)
             self.assertEqual(task_of("lane/a1")["state"], "RUNNING")
-        self.assertEqual([j["branch"] for j in sent], ["lane/a1", "lane/a1", "lane/a1"])
+
+            # the owner takes a lane out of the queue: it never starts; a lane being made stays
+            removed = task_of("lane/a2")
+            with self.assertRaises(ConfigError):
+                change_requests.remove_lane(self.coordinator, "default", "lane/a1")
+            chief_actions.carry_out(self.coordinator, "default", {"type": "remove_lane", "branch": "lane/a2"})
+            self.assertEqual(task_ledger.get(db, removed["id"])["state"], "CANCELLED")
+            self.assertNotIn("lane/a2", [t["branch"] for t in change_requests._change_tasks(self.coordinator, "default")])
+
+            # a lane that cannot start is queued again after a wait too (it was BLOCKED for good)
+            change_requests.queue(self.coordinator, "default", [
+                {"branch": "lane/b1", "change": "Lane three", "track": "B"}], routine="loop")
+            with mock.patch.object(change_requests, "start", side_effect=ConfigError("no fixer Bot can work on it")):
+                self.assertEqual(change_requests.advance(self.coordinator), 0)
+            task = task_of("lane/b1")
+            self.assertEqual((task["state"], task["context"]["queue"]["start_faults"]), ("QUEUED", 1))
+            self.assertIn("it could not start: no fixer Bot can work on it", task["progress"])
+        self.assertEqual([j["branch"] for j in sent], ["lane/a1"] * 4)
 
     def test_a_failed_lane_holds_back_its_track_not_the_next_stage_and_goes_on_from_its_own_branch(self):
         """Owner, 10 Dec 2026 ("Open stage, retry 8 later"): eight failed or blocked lanes of the
@@ -453,12 +506,15 @@ class TestChangeRequest(LoopCase):
             paused = scenario_runs.enqueue(self.coordinator, "loop", "default", "lane/b1", sha="b" * 40)
             db.execute("UPDATE scenario_runs SET state = 'PAUSED' WHERE id = ?", (paused["id"],))
             db.commit()
-            results["P-1"] = {"error": "agent exited with code 1",
-                              "commands": [{"argv": ["<agent>"], "output": "tests failed"}]}
-            self.assertEqual(change_requests.follow(self.coordinator), 1)
-            self.assertEqual(task_of("lane/a1")["state"], "FAILED")
+            # lane/a1's fixer stops to ask the owner: the lane waits on a card (14 Dec 2026), it is
+            # not dropped from the queue
+            results["P-1"] = {"agent_message": "STEP apply changes: stopped - two compatibility checks fail; "
+                                               "should the old report layout stay? I recommend keeping it."}
+            with mock.patch.object(loop_questions, "plain_card", lambda *a, **k: None):
+                self.assertEqual(change_requests.follow(self.coordinator), 1)
+            self.assertEqual(task_of("lane/a1")["state"], "BLOCKED")
 
-            # the next stage starts: lane/a1 failed, lane/a2 waits behind it on track A and
+            # the next stage starts: lane/a1 stopped, lane/a2 waits behind it on track A and
             # lane/b1 waits for the owner; none of them is work under way
             self.assertEqual(change_requests.advance(self.coordinator), 1)
             self.assertEqual([task_of(b)["state"] for b in ("lane/a2", "lane/m1")], ["QUEUED", "RUNNING"])
@@ -480,6 +536,92 @@ class TestChangeRequest(LoopCase):
         self.assertEqual([j["branch"] for j in sent], ["lane/a1", "lane/b1", "lane/m1", "lane/a1"])
         self.assertIn("going on with the change on branch lane/a1", sent[-1]["instructions"])
         self.assertIn("queued again after an earlier attempt", sent[-1]["instructions"])
+
+    def test_a_stopped_lanes_unfinished_work_is_pushed_and_the_lane_goes_on_from_the_owners_card(self):
+        """Owner, 14 Dec 2026: "push all finished part and make it a in instruction that the chief of
+        staff will push the lane tree of work if the lane fail if the tree contain unfinished work
+        with comment on what happened"; lane M02-06 stopped half done for a decision and its 32
+        changed files stayed on the fixer's machine."""
+        repo, _ = git_origin(self.tmp)
+        _git("checkout", "-B", "loop-integration", "main", cwd=repo)
+        _git("push", "origin", "loop-integration", cwd=repo)
+        real = self.coordinator.config.repository("default")
+        repository = SimpleNamespace(name=real.name, protected_branches=("main",), base_branch="main", instructions="", owner_documents=())
+        db, config, sent, results = self.coordinator.db, self.coordinator.config, [], {}
+
+        def start_plan(coordinator, project, text, job):
+            sent.append(job)
+            return f"P-{len(sent)}"
+
+        def plan_of(plan_id):
+            job = sent[int(plan_id.split("-")[1]) - 1]
+            return SimpleNamespace(id=plan_id, state="DONE", jobs=[SimpleNamespace(
+                id=f"{plan_id}:J1", short_id="J1", machine=config.operators[job["operator"]].machine,
+                agent=job["agent"], plan_id=plan_id)])
+
+        def task_of(branch):
+            return [t for t in change_requests._change_tasks(self.coordinator, "default") if t["branch"] == branch][-1]
+
+        def tip(branch):
+            _git("fetch", "origin", cwd=repo)
+            return loop_git.remote_sha(str(repo), branch)
+
+        decisions = loop_adapters.decisions_path()
+        with mock.patch.object(type(config), "repository", lambda _self, name: repository), \
+                mock.patch.object(loop_git, "local_checkout", lambda config, project: str(repo)), \
+                mock.patch.object(loop_adapters, "_start_plan", start_plan), \
+                mock.patch.object(self.coordinator, "plan", plan_of), \
+                mock.patch.object(self.coordinator, "job_result", lambda job: results[job.plan_id]), \
+                mock.patch.object(loop_questions, "plain_card", lambda *a, **k: None):
+            change_requests.queue(self.coordinator, "default", [
+                {"branch": "lane/a1", "change": "Lane one", "track": "A"},
+                {"branch": "lane/a2", "change": "Lane two", "track": "A"}], routine="loop")
+            self.assertEqual(change_requests.advance(self.coordinator), 1)
+            start_sha = tip("lane/a1")
+
+            # the job saved its work from the commit it started on: half a change and the decisions file
+            _git("checkout", "--detach", start_sha, cwd=repo)
+            (repo / "layout.txt").write_text("half of the new layout\n")
+            (repo / decisions).parent.mkdir(parents=True, exist_ok=True)
+            (repo / decisions).write_text("decisions\n")
+            _git("add", ".", cwd=repo)
+            job_dir = self.coordinator.plan_dir("P-1") / "J1"
+            job_dir.mkdir(parents=True, exist_ok=True)
+            (job_dir / "wip.patch").write_text(_git("diff", "--cached", "--binary", start_sha, cwd=repo) + "\n")
+            _git("reset", "--hard", start_sha, cwd=repo)
+            _git("checkout", "loop-integration", cwd=repo)
+            question = ("STEP apply changes: stopped - the new layout breaks two saved reports. "
+                        "Should the old layout stay? I recommend keeping it for one release.")
+            results["P-1"] = {"end_sha": start_sha, "agent_message": question,
+                              "wip": {"patch": "wip.patch", "base_sha": start_sha, "files": ["layout.txt", decisions]}}
+            self.assertEqual(change_requests.follow(self.coordinator), 1)
+
+            # the Chief of Staff pushed it on the commit the job started from, saying what happened
+            pushed = tip("lane/a1")
+            self.assertEqual(_git("rev-parse", f"{pushed}^", cwd=repo), start_sha)
+            self.assertEqual(sorted(_git("diff", "--name-only", start_sha, pushed, cwd=repo).split()),
+                             sorted(["layout.txt", decisions]))
+            said = _git("log", "-1", "--format=%B", pushed, cwd=repo)
+            self.assertIn("unfinished work pushed by the Chief of Staff", said)
+            self.assertIn("Should the old layout stay?", said)
+            self.assertEqual(_git("status", "--porcelain", cwd=repo), "")   # checkout untouched
+
+            # the lane waits on the owner's card, holding its track
+            self.assertEqual(task_of("lane/a1")["state"], "BLOCKED")
+            card = [e for e in conversation.entries(db, "default") if e["kind"] == "decision"][-1]
+            self.assertIn("Should the old layout stay?", card["text"])
+            self.assertIn(pushed[:9], card["text"])
+            self.assertEqual([o["action"]["type"] for o in card["decision"]["options"]],
+                             ["continue_change", "remove_lane"])
+            self.assertEqual(change_requests.advance(self.coordinator), 0)   # lane/a2 waits behind it
+
+            # "Go on as the fixer recommends": the lane goes on from its branch and the pushed work
+            chief_actions.carry_out(self.coordinator, "default", card["decision"]["options"][0]["action"])
+        self.assertEqual(task_of("lane/a1")["state"], "RUNNING")
+        self.assertEqual([j["branch"] for j in sent], ["lane/a1", "lane/a1"])
+        self.assertIn("as you recommended at the end of your last attempt", sent[-1]["instructions"])
+        self.assertEqual(tip("lane/a1"), pushed)
+        self.assertTrue(conversation.get(db, card["id"])["decision"]["resolved"])
 
     def test_a_looping_lane_goes_to_the_end_of_its_queue_group_marked_and_comes_back_on_its_turn(self):
         """Owner, 3 Dec 2026: X08, X19, X01 and X02 went round fix and review for ten hours and

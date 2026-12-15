@@ -45,7 +45,9 @@ change you ask for ("add a button") is a task on a new branch that then enters i
 one per track and within the routine's fixer limit. Part of a list can wait in a later stage until
 everything queued before it has merged (a failed change, or one waiting for the owner, holds back
 only its own track), and a queue item can be a full review of the integration branch
-(`queue_review.py`).
+(`queue_review.py`). A queued lane leaves the queue only by entering its routine or by the owner
+removing it: a start that ends without a push has its unfinished work pushed by the Chief of Staff,
+is queued again after a fault, and waits for the owner on a card when its fixer stopped on purpose.
 
 ## Quick start
 
