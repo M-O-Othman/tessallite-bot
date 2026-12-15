@@ -32,11 +32,11 @@ class TestQueue(unittest.TestCase):
                 os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
 
-    def start(self, kind: str, label: str, release: Path) -> subprocess.Popen:
+    def start(self, kind: str, label: str, release: Path, **extra_env: str) -> subprocess.Popen:
         # the command runs until its release file appears
         command = f"while [ ! -e {release} ]; do sleep 0.05; done"
         proc = subprocess.Popen(["bash", str(SCRIPT), kind, "--label", label, "--", "bash", "-c", command],
-                                env=self.env, cwd=self.dir, start_new_session=True)
+                                env={**self.env, **extra_env}, cwd=self.dir, start_new_session=True)
         self.procs.append(proc)
         return proc
 
@@ -61,6 +61,26 @@ class TestQueue(unittest.TestCase):
         (self.dir / "go-a").touch()
         self.assertEqual(first.wait(10), 0)
         self.until(lambda: self.labels() == (["lane-b full gate"], []))
+
+    def test_a_merges_run_goes_ahead_of_runs_that_waited_longer(self):
+        # owner, 15 Dec 2026: "merges first"; a merge's tests waited behind the fixers' on cleo while
+        # every lane ready to merge waited for it.  The fixer's narrow run and the full run were
+        # waiting first: each steps back for the merge's run, the full one from the gate it holds.
+        holder = self.start("narrow", "fixer running", self.dir / "go-holder")
+        self.until(lambda: self.labels() == (["fixer running"], []))
+        self.start("narrow", "fixer waiting", self.dir / "go-fixer")
+        self.start("full", "full waiting", self.dir / "go-full")
+        self.until(lambda: sorted(self.labels()[1]) == ["fixer waiting", "full waiting"])
+        merge = self.start("narrow", "merge", self.dir / "go-merge", TEST_SLOT_FIRST="1")
+        self.until(lambda: len(self.labels()[1]) == 3)
+        (self.dir / "go-holder").touch()
+        self.assertEqual(holder.wait(10), 0)
+        self.until(lambda: self.labels()[0] == ["merge"])
+        self.assertEqual(sorted(self.labels()[1]), ["fixer waiting", "full waiting"])
+        (self.dir / "go-merge").touch()
+        self.assertEqual(merge.wait(10), 0)
+        # with no merge's run waiting the others go on as before
+        self.until(lambda: self.labels()[0] in (["fixer waiting"], ["full waiting"]))
 
     def test_the_exit_code_comes_back_and_a_killed_holder_frees_its_slot(self):
         done = subprocess.run(["bash", str(SCRIPT), "narrow", "--", "bash", "-c", "exit 3"],

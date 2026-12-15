@@ -115,6 +115,8 @@ class TestCleanMerge(AttendedMerge):
         self.attend()
         scratch = Path(self.env["TESSALLITE_BOT_SCRATCH"])
         self.assertEqual(Path(self.env["TMPDIR"]).parent, scratch)
+        # its test runs go ahead of fixers' in the test queue (owner, 15 Dec 2026: merges first)
+        self.assertEqual(self.env["TEST_SLOT_FIRST"], "1")
         self.assertFalse(scratch.exists(), "what the merge left in its temporary folder is gone")
         self.assertEqual(scratch.parent, loop_git.merge_scratch_root(self.config))
         # 5 Dec 2026: scratch folders of merges a restart cut off filled the shared disk; the loop's

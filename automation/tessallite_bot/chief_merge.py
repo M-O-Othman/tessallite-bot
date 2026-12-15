@@ -384,7 +384,10 @@ def _call_chief(coordinator: "Coordinator", task: dict[str, Any], work_dir: Path
             log_file=str(folder / "agent.log"), plan_file=str(folder / "prompt.txt"),
             sandbox=agent.sandbox_by_mode.get("code", ""),
         ), cwd=work, env={"TMPDIR": str(temp), "TMP": str(temp), "TEMP": str(temp),
-                          "TESSALLITE_BOT_SCRATCH": str(scratch)})
+                          "TESSALLITE_BOT_SCRATCH": str(scratch),
+                          # the merge's test runs go ahead of fixers' in the test queue (owner,
+                          # 15 Dec 2026: "merges first"; deploy/oracle-vm1/test-slot)
+                          "TEST_SLOT_FIRST": "1"})
     finally:
         job_sweep.remove_scratch(str(scratch), config.worker.leftover_cleanup_image)
     _record_steps(coordinator, task, progress)

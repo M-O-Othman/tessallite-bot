@@ -4,7 +4,8 @@
 #   test-slot narrow [--label TEXT] -- <command...>   one of TEST_SLOTS shared slots (default 2)
 #   test-slot full   [--label TEXT] -- <command...>   the whole machine: a full gate or a stack deploy
 #
-# Waits first come, first served, runs the command, and returns its exit code. Every Bot
+# Waits first come, first served (a merge's run, TEST_SLOT_FIRST=1, goes ahead of the others),
+# runs the command, and returns its exit code. Every Bot
 # container, Elkabeer and the Deploy machine share /shared, so one set of lock files is one
 # queue. The locks are kernel file locks: a process that dies releases them. Each waiting or
 # holding process also keeps a lock on its own record file, so a reader can tell a live record
@@ -195,29 +196,53 @@ from_git() {   # from_git TOP CLONE: CLONE on cleo at TOP's commit, with TOP's u
   return "$rc"
 }
 
-# the gate keeps the order: a full run holds it until it ends, so nothing overtakes it
+# A merge's run goes ahead of every other run waiting for the same machine (owner, 15 Dec 2026:
+# "merges first"; a merge holds up every lane ready to merge, and its tests waited behind the
+# fixers'). The Chief of Staff's merge sets TEST_SLOT_FIRST=1. While such a run waits it holds
+# first.lock shared; any other run that finds it there steps back from the gate and from the
+# slots it took so far, and waits until no merge's run waits.
+FIRST="${TEST_SLOT_FIRST:-0}"
+first_waiting() {   # first_waiting LOCKDIR: a merge's run waits for this machine
+  local rc=1
+  exec 4>"$1/first.lock"
+  flock -n -x 4 || rc=0
+  exec 4>&-
+  return "$rc"
+}
+step_back() { [ "$FIRST" != 1 ] && first_waiting "$1"; }
+
+# the gate keeps the order: a full run holds it until it ends, so nothing overtakes it but a
+# merge's run
 take() {   # take LOCKDIR: wait for this run's share of that machine; sets HELD
+  local i taken
   mkdir -p "$1"
-  exec 8>"$1/gate.lock"
-  flock 8
+  if [ "$FIRST" = 1 ]; then exec 4>"$1/first.lock"; flock -s 4; fi
   HELD=""
-  if [ "$KIND" = "full" ]; then
-    for i in $(seq 1 "$SLOTS"); do
-      eval "exec $((8 + i))>\"$1/slot-$i.lock\""
-      flock $((8 + i))
-    done
-    HELD="all"
-  else
+  while [ -z "$HELD" ]; do
+    while step_back "$1"; do sleep "$POLL"; done
+    exec 8>"$1/gate.lock"
+    flock 8
+    taken=""
     while [ -z "$HELD" ]; do
+      # checked before each try: a run that got the gate while a merge's run waited lets it pass
+      if step_back "$1"; then release; sleep "$POLL"; break; fi
       for i in $(seq 1 "$SLOTS"); do
+        case " $taken " in *" $i "*) continue ;; esac
         eval "exec $((8 + i))>\"$1/slot-$i.lock\""
-        if flock -n $((8 + i)); then HELD="$i"; break; fi
-        eval "exec $((8 + i))>&-"
+        if flock -n $((8 + i)); then
+          taken="$taken $i"
+          [ "$KIND" = full ] || { HELD="$i"; break; }
+        else
+          eval "exec $((8 + i))>&-"
+        fi
       done
+      [ "$KIND" = full ] && [ "$(printf '%s' "$taken" | wc -w)" -eq "$SLOTS" ] && HELD="all"
       [ -n "$HELD" ] || sleep "$POLL"
     done
-    exec 8>&-   # a narrow run lets the next one in once it has its slot
-  fi
+  done
+  [ "$KIND" = full ] || exec 8>&-   # a narrow run lets the next one in once it has its slot
+  [ "$FIRST" = 1 ] && exec 4>&-     # a merge's run no longer waits
+  return 0
 }
 release() { exec 8>&-; for i in $(seq 1 "$SLOTS"); do eval "exec $((8 + i))>&-"; done; }
 
@@ -271,7 +296,7 @@ set +e
 # tree, not the caller's process group). On 22 Nov 2026 a merge agent ended the wrapper of a
 # running full gate: the gate went on holding both slots with no record, and its result was lost.
 launch() {
-  ( exec 7<&- 8>&-; for i in $(seq 1 "$SLOTS"); do eval "exec $((8 + i))>&-"; done; exec "$@" ) <&0 &
+  ( exec 4>&- 7<&- 8>&-; for i in $(seq 1 "$SLOTS"); do eval "exec $((8 + i))>&-"; done; exec "$@" ) <&0 &
   CHILD=$!
 }
 stop_tree() { local c; for c in $(ps -o pid= --ppid "$1" 2>/dev/null); do stop_tree "$c"; done; kill -TERM "$1" 2>/dev/null; }

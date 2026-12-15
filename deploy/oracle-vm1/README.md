@@ -82,7 +82,10 @@ shared in turn instead of all at once:
 ```
 
 It waits first come, first served and returns the command's exit code; a full run waits for the
-running narrow ones and holds the machine until it ends. The number of narrow slots is per
+running narrow ones and holds the machine until it ends. A merge's run goes first: the Chief of
+Staff's merges set `TEST_SLOT_FIRST=1`, and every other waiting run, a full one too, lets it pass
+(owner, 15 Dec 2026: "merges first"; every lane ready to merge waits for the merge's tests). The
+number of narrow slots is per
 machine, in `test-slot.env` (installed beside it): two on Deploy, four on cleo (owner,
 11 Dec 2026). The rule for fixers and the Chief of
 Staff is in the project's `instructions` (`[repositories.tessallite]`). The fleet board's "test
