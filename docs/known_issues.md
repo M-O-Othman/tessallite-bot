@@ -1,3 +1,12 @@
+## OPEN (2026-12-15): a full run can take the test machine between two runs of one merge
+
+"Merges first" (test-slot) holds only while a merge's run waits. A merge runs its tests one
+after another, and in the gap between two of them no merge's run waits. On 15 Dec at 17:02 a
+full lane-tests gate, waiting since 16:40, took every cleo slot in that gap: the merge's next
+narrow run (17:01:56, stage-7a3db484) then waited for the whole gate (about 23 minutes).
+File: `deploy/oracle-vm1/test-slot` (`take`, `first_waiting`). Not fixed: needs a hold that spans
+a merge's runs, which is a change to the queue's order rules.
+
 ## FIXED (2026-12-15): fixes ran out of time while their tests waited in the test queue
 
 On 15 Dec 8 fix jobs ran out of time (`agent timed out`). The worker gave each agent
