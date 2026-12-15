@@ -1,3 +1,13 @@
+## FIXED (2026-12-15, chatgpt-cli 28dfc65): a GPT review read a line of its own prompt as a rate limit
+
+The review of `lane/M16-09-website-legal-pages-assets` stopped four times (14 Dec 15:23, 23:15,
+23:47; 15 Dec 00:11) as "Rate limit reached", about 50 seconds in, each time on the lane's own
+acceptance line `HTTP 429 with {"error": "too many requests"}: ...`, which the ChatGPT page showed
+outside the conversation turns. Reviews of other lanes passed in between, so the account was not
+limited. Each stop used one of the step's six provider-error attempts. Fix in the review bridge
+(`/shared/repos/chatgpt-cli`, `scripts/page_notices.py`): a page line within one line of the sent
+prompt is never a notice. Tests: `tests/test_page_notices.py`.
+
 ## FIXED (2026-12-15, deployed f83a376): a lane whose first change was not pushed left the queue for good
 
 52 of the 312 planned lanes (`work/fable-review-remediation-lanes.json`) never entered the loop.
