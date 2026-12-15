@@ -74,7 +74,7 @@ place() {   # place <source> <target> <mode>: copy when different, keep a backup
     install -m "$3" "$1" "$2"
     echo "   updated $2"
 }
-for f in elkabeer-start.sh tessallite-bot-run.sh deploy-start.sh harness-update-watch; do
+for f in elkabeer-start.sh tessallite-bot-run.sh deploy-start.sh deploy-clean harness-update-watch; do
     place "$SRC/$f" "$DEPLOY/$f" 755
 done
 # the Deploy machine's test queue, seen by every container as /shared/bin/test-slot

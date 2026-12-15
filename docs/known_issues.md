@@ -1,3 +1,16 @@
+## FIXED (2026-12-15): VM 1's disk filled up; nothing removed old test images and build cache on Deploy
+
+On 15 Dec at 08:20 UTC VM 1's only disk (83 GB, shared by the bot database, every bot's home and
+work folders, and the Deploy machine's Docker) had 743 MB free. The Deploy machine keeps every CI
+test image it builds (one per content hash, 1.3 to 2.2 GB each), and its fast-deploy builder keeps
+its whole build cache (8.5 GB); nothing removes either. Removed by hand: unused images on Deploy
+(3.5 GB), Deploy's and VM 1's build cache (1.8 and 2.8 GB), and the fast-deploy builder's cache
+down to its latest 2 GB (6.4 GB); 14 GB free afterwards. Also found: a postgres:15 container on
+Deploy (`pg-2a4015`, started 13 Dec 14:18 UTC, no labels) that no test removed. Fix (owner's
+option 1): `deploy/oracle-vm1/deploy-clean`, run by `deploy-start.sh` at start and once a day,
+removes containers running for more than a day (except the builders' and the test-stack relay),
+images no container uses built more than a day ago, and each builder's cache beyond 2 GB.
+
 ## FIXED (2026-12-15): a failed full gate showed the fixer another job's output
 
 When a full gate failed, `deploy/oracle-vm1/lane-tests` named the failing test correctly (from the

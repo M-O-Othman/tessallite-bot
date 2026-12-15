@@ -56,8 +56,12 @@ which Deploy sees at the same path.
 
 Test containers are disposable (`deploy-start.sh`): when Deploy starts, every container,
 network and volume left in it is removed; every 10 minutes, containers stopped for more than
-10 minutes are removed with the networks and volumes nothing uses. Only the image cache
-(`deploy-docker` volume) is kept. Start test containers with `--rm`.
+10 minutes are removed with the networks and volumes nothing uses. Once a day, and when Deploy
+starts, `deploy-clean` removes containers running for more than a day (a test left behind; the
+builders' containers and the test-stack relay stay), images no container uses that were built more
+than a day ago, and each builder's cache beyond its latest 2 GB (owner, 15 Dec 2026: VM 1's one
+disk had filled up). The image cache (`deploy-docker` volume) keeps what is in use. Start test
+containers with `--rm`.
 
 Deploy runs privileged: anything that can reach `tcp://deploy:2375` (every container on the
 compose network) controls the VM. Its port is not published.
