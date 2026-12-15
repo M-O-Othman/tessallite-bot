@@ -1,0 +1,14 @@
+#assignWork,#composerDock,.decision-reply,.chat-suggestions,
+a[href="/settings#access"],[data-archive="before"],[data-archive="all"],
+[data-archive="restore"],#loopClear,[data-act],[data-approve],.job button,
+option[value="__manage__"],.decision-actions form {display:none!important}
+.snapshot .brand-title {font-size:14px}
+.snapshot .brand:after {content:'Local copy';font-size:12px;font-weight:600;color:var(--text-2);align-self:center;padding-left:8px}
+.snapshot #chatScroll {padding-bottom:1rem}
+.snapshot .snapshot-caption {padding:8px 14px; background:var(--surface-2);color:var(--text-2);font-size:13px;line-height:1.45}
+.snapshot [disabled]{cursor:default}
+
+.snapshot .fleet-mode-dot {animation:none}
+
+.snapshot .fleet-stat.is-mode {display:none}
+.snapshot .desk-heading #workTitle:after {content:' · Recorded activity';font-weight:500;font-size:13px;letter-spacing:0;color:var(--text-2)}
