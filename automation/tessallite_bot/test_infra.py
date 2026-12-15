@@ -164,6 +164,34 @@ def _windows(folder: Path, coordinator: "Coordinator | None") -> dict[str, Any]:
     return record
 
 
+def _hosts(folder: Path, containers: list[dict[str, str]] | None, stack: dict[str, Any]) -> list[dict[str, Any]]:
+    """Group running Compose services by actual host and project, including parallel deployments."""
+    hosts = {"deploy": containers}
+    records = [stack]
+    for path in sorted((folder / "stacks").glob("*.json")):
+        record = _read(path)
+        if record.get("where") and record.get("project"):
+            records.append({key: record[key] for key in ("where", "project", "branch", "commit", "step",
+                            "state", "updated", "check", "who") if key in record})
+    for record in records:
+        machine = record["where"]
+        if machine not in hosts:
+            hosts[machine] = _containers(machine)
+    result = []
+    for name, services in hosts.items():
+        groups = {}
+        for record in records:
+            if record["where"] == name and record.get("state"):
+                project = record.get("project") or STACK_PROJECT
+                groups[project] = {**record, "project": project, "services": []}
+        for service in services or []:
+            project = service["project"]
+            if project:
+                groups.setdefault(project, {"project": project, "services": []})["services"].append(service)
+        result.append({"name": name, "answered": services is not None, "stacks": list(groups.values())})
+    return result
+
+
 def status(coordinator: "Coordinator | None" = None, folder: Path | None = None) -> dict[str, Any] | None:
     """{"deploy": ..., "stack": ..., "windows": ...} or None when no record folder is configured."""
     folder = folder or infra_dir()
@@ -171,4 +199,5 @@ def status(coordinator: "Coordinator | None" = None, folder: Path | None = None)
         return None
     containers = _containers()
     stack = _stack(folder, containers)
-    return {"deploy": _deploy(folder, containers, stack), "stack": stack, "windows": _windows(folder, coordinator)}
+    return {"deploy": _deploy(folder, containers, stack), "stack": stack, "windows": _windows(folder, coordinator),
+            "hosts": _hosts(folder, containers, stack)}

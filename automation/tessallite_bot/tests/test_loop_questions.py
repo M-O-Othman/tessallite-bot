@@ -6,6 +6,7 @@ from unittest import mock
 
 from tessallite_bot import conversation, harness_limits, issue_hub, loop_adapters, loop_questions, qa_ledger, scenario_runs
 from tessallite_bot.agents import AgentRun
+from tessallite_bot.coordinator import Coordinator
 from tessallite_bot.loop_driver import LoopDriver
 from tessallite_bot.tests.test_loop import LoopCase
 from tessallite_bot.web import chief_actions
@@ -62,6 +63,42 @@ class TestFixerQuestions(QuestionCase):
         run = scenario_runs.get(self.coordinator, self.task["run_id"])
         self.assertEqual((run["state"], run["context"]["questions:fix"]), ("PAUSED", 4),
                          "a fourth question in one pass goes to the owner even when the Chief is sure")
+
+    def test_outage_and_owner_question_survive_restarts_without_a_browser(self):
+        def restart():
+            config = self.coordinator.config
+            self.coordinator.close()
+            self.coordinator = Coordinator(config)
+            self.addCleanup(self.coordinator.close)
+            self.driver = LoopDriver(self.coordinator)
+            self.driver._recover()
+
+        config = self.coordinator.config
+        machine = config.operators["ada"].machine
+        line = "You have hit your usage limit"
+        until = harness_limits.note(config, machine, "fakeagent", line)
+        self.driver._retry_transient(self.task, line, {"transient": line, "harness": "fakeagent",
+                                                       "retry_at": until.isoformat()})
+        restart()
+        accept = self.driver._acceptor("fixer_bot")
+        self.assertIsNone(scenario_runs.claim(self.coordinator, "fixer", accept=accept))
+        self.assertFalse(conversation.open_run_cards(self.coordinator.db))
+        with mock.patch.object(loop_adapters, "settings", return_value={"limit_challenge_seconds": 0}):
+            self.driver._challenge_limits()
+        self.task = scenario_runs.claim(self.coordinator, "fixer", accept=accept)
+        self.assertIsNone(harness_limits.reserve(config, machine, "fakeagent"))
+        harness_limits.lift(config, machine, "fakeagent")
+        run = self.answer({"answer": "", "confidence": "low", "change": "process",
+                           "options": ["Widen the scope", "Keep the scope"], "reason": "No rule covers it.",
+                           "needs_owner": True})
+        restart()
+        card, = [e for e in conversation.entries(self.coordinator.db, "default") if e["kind"] == "decision"]
+        self.assertEqual(conversation.open_run_cards(self.coordinator.db), {run["id"]: card["id"]})
+        chief_actions.carry_out(self.coordinator, "default", card["decision"]["options"][1]["action"])
+        self.assertFalse(conversation.open_run_cards(self.coordinator.db))
+        self.assertEqual(scenario_runs.get(self.coordinator, run["id"])["state"], "QUEUED")
+        row, = qa_ledger.rows(self.coordinator.db)
+        self.assertEqual(row["answer"], "Keep the scope")
 
     def test_an_unsure_answer_asks_the_owner_and_the_owners_choice_continues_the_run(self):
         run = self.answer({"answer": "Widen the scope", "confidence": "low", "change": "process",
@@ -207,7 +244,8 @@ class TestFixerQuestions(QuestionCase):
         report.write_text("- [HIGH] F1: a.py:1 - T. E.\nREVIEW_SEVERITIES: CRITICAL=0 HIGH=1 MEDIUM=0 LOW=0")
         task = {**self.task, "context": {"report_path": str(report),
                                          "fixer_answer": {"question": QUESTION, "answer": "Keep the scope", "by": "the owner"}}}
-        with mock.patch.object(loop_adapters, "_start_plan", return_value="P-2") as start:
+        with mock.patch.object(loop_adapters, "_integration_tip", return_value="a" * 40), \
+                mock.patch.object(loop_adapters, "_start_plan", return_value="P-2") as start:
             loop_adapters.start_fix(self.coordinator, task, "ada")
         text = start.call_args.args[2]
         self.assertIn(QUESTION, text)

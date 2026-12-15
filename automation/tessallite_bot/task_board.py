@@ -21,7 +21,7 @@ import json
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from . import team_names
+from . import conversation, team_names
 from .loop_adapters import ALL_SEVERITIES
 
 if TYPE_CHECKING:
@@ -41,12 +41,16 @@ def _minutes(start: str | None, end: str | None) -> float | None:
         return None
 
 
-def _plan_times(db) -> dict[str, dict[str, str]]:
+def _plan_times(db, plans: set[str]) -> dict[str, dict[str, str]]:
     """plan id -> when its first job started and its last job ended."""
     times: dict[str, dict[str, str]] = {}
-    for row in db.execute("SELECT plan_id, kind, MIN(utc) AS first, MAX(utc) AS last FROM events "
-                          f"WHERE plan_id IS NOT NULL AND kind IN ('job_started', {','.join('?' * len(ENDED))}) "
-                          "GROUP BY plan_id, kind", ENDED):
+    if not plans:
+        return times
+    for row in db.execute(
+            "SELECT plan_id, kind, MIN(utc) AS first, MAX(utc) AS last FROM events "
+            "WHERE plan_id IN (SELECT value FROM json_each(?)) "
+            f"AND kind IN ('job_started', {','.join('?' * len(ENDED))}) GROUP BY plan_id, kind",
+            (json.dumps(list(plans)), *ENDED)):
         item = times.setdefault(row["plan_id"], {})
         if row["kind"] == "job_started":
             item["started"] = row["first"]
@@ -132,6 +136,8 @@ def _status(task: dict[str, Any] | None, run: dict[str, Any] | None, stages: dic
     if run["state"] == "BLOCKED":
         return "attention", f"stopped at {run['event'].replace('_', ' ')}: {reason or 'no reason recorded'}; ask the Chief of Staff to retry it"
     if run["state"] == "PAUSED":
+        if not run.get("decision_id"):
+            return "attention", f"paused at {run['event'].replace('_', ' ')}: {reason or 'no open question'}"
         return "attention", (f"waiting for your answer at {run['event'].replace('_', ' ')}"
                              + (f": {reason}" if reason else "") + "; the question is in the conversation")
     if run["state"] == "QUEUED":
@@ -158,35 +164,47 @@ def rows(coordinator: "Coordinator", project: str | None = None) -> dict[str, An
 
     db, config = coordinator.db, coordinator.config
     with coordinator._lock:
+        cards = conversation.open_run_cards(db, project)
         gone = team_names.retired(db)
-        times = _plan_times(db)
+        scope = " AND project=?" if project else ""
+        params = (project,) if project else ()
         tasks = [dict(r) for r in db.execute(
-            "SELECT * FROM work_tasks WHERE source_key LIKE 'change:%' AND (? IS NULL OR project = ?) "
-            "ORDER BY created_utc", (project, project))]
-        runs = [dict(r) for r in db.execute(
-            "SELECT * FROM scenario_runs WHERE state != 'SUPERSEDED' AND (? IS NULL OR project = ?) ORDER BY id",
-            (project, project))]
-        history: dict[int, list[dict[str, Any]]] = {}
-        for row in db.execute("SELECT run_id, utc, event, tool, outcome, evidence_json FROM scenario_history ORDER BY id"):
-            history.setdefault(row["run_id"], []).append(
+            "SELECT * FROM work_tasks WHERE source_key GLOB 'change:*'" + scope + " ORDER BY created_utc", params)]
+        for task in tasks:
+            task["context"] = json.loads(task.pop("context_json") or "{}")
+        # Old runs contribute stage durations and findings, but only the current run
+        # supplies a snapshot and determines the branch's state.
+        latest = {}
+        for row in db.execute(
+                "SELECT * FROM scenario_runs WHERE id IN (SELECT MAX(id) FROM scenario_runs "
+                "WHERE state!='SUPERSEDED'" + scope + " GROUP BY project,subject) ORDER BY id", params):
+            run = dict(row)
+            run["context"] = json.loads(run.get("context_json") or "{}")
+            run["snapshot"] = json.loads(run.get("snapshot_json") or "{}")
+            run["decision_id"] = cards.get(run["id"])
+            latest[run["project"], run["subject"]] = _scenario_run(coordinator, run)
+        plans = {t["context"].get("plan") for t in tasks}
+        plans.update(r["context"].get("loop_plan") for r in latest.values())
+        history: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for row in db.execute(
+                "SELECT r.project,r.subject,h.utc,h.event,h.tool,h.outcome,h.evidence_json "
+                "FROM scenario_runs r JOIN scenario_history h ON h.run_id=r.id "
+                "WHERE r.state!='SUPERSEDED'" + scope + " ORDER BY r.id,h.id", params):
+            evidence = json.loads(row["evidence_json"] or "{}")
+            plans.add(evidence.get("plan_id"))
+            history.setdefault((row["project"], row["subject"]), []).append(
                 {"utc": row["utc"], "event": row["event"], "tool": row["tool"], "outcome": row["outcome"],
-                 "evidence": json.loads(row["evidence_json"] or "{}")})
-    for task in tasks:
-        task["context"] = json.loads(task.pop("context_json") or "{}")
-    latest: dict[tuple[str, str], dict[str, Any]] = {}
-    all_runs: dict[tuple[str, str], list[int]] = {}
-    for run in runs:
-        run["context"] = json.loads(run.get("context_json") or "{}")
-        run["snapshot"] = json.loads(run.get("snapshot_json") or "{}")
-        key = (run["project"], run["subject"])
-        latest[key] = _scenario_run(coordinator, run)
-        all_runs.setdefault(key, []).append(run["id"])
+                 "evidence": evidence})
+        times = _plan_times(db, {plan for plan in plans if plan})
 
-    queued_in: dict[str, list[str]] = {}
+    queued_in: dict[tuple[str, str], int] = {}
+    positions = {}
     for task in sorted(tasks, key=lambda t: (t["context"].get("queue") or {}).get("order", 10 ** 6)):
         track = (task["context"].get("queue") or {}).get("track")
         if task["state"] == "QUEUED" and track:
-            queued_in.setdefault(track, []).append(task["id"])
+            queue = task["project"], track
+            queued_in[queue] = queued_in.get(queue, 0) + 1
+            positions[task["id"]] = queued_in[queue]
 
     # one row per branch: its newest change task speaks for it (an earlier task on the branch,
     # finished or failed, is its history; owner, 22 Nov 2026: an old L12 row said "needs you")
@@ -198,7 +216,7 @@ def rows(coordinator: "Coordinator", project: str | None = None) -> dict[str, An
             continue
         made.add(key)
         run = latest.get(key)
-        steps = [s for rid in all_runs.get(key, []) for s in history.get(rid, [])]
+        steps = history.get(key, [])
         stages = _run_stages(coordinator, run, steps, times)
         plan = task["context"].get("plan")
         span = times.get(plan or "", {})
@@ -218,7 +236,7 @@ def rows(coordinator: "Coordinator", project: str | None = None) -> dict[str, An
                 stages[later] = _stage("planned")
         queue = task["context"].get("queue") or {}
         track = queue.get("track")
-        position = queued_in.get(track, []).index(task["id"]) + 1 if task["id"] in queued_in.get(track, []) else None
+        position = positions.get(task["id"])
         fixer = team_names.bot_name(config, (run or {}).get("context", {}).get("loop_bot") or "", gone) if run else None
         tone, line = _status(task, run, stages, position, fixer if stages["fix"]["state"] == "running" else bot,
                              _stop_reason(steps))
@@ -229,7 +247,7 @@ def rows(coordinator: "Coordinator", project: str | None = None) -> dict[str, An
     for key, run in latest.items():
         if key in made:
             continue
-        steps = [s for rid in all_runs.get(key, []) for s in history.get(rid, [])]
+        steps = history.get(key, [])
         stages = _run_stages(coordinator, run, steps, times)
         fixer = team_names.bot_name(config, run["context"].get("loop_bot") or "", gone) if run["context"].get("loop_bot") else None
         tone, line = _status(None, run, stages, None, fixer, _stop_reason(steps))

@@ -5,7 +5,7 @@
 // the one chosen, the answer and who gave it, and any follow-up typed on the card.  The state is
 // written in words on every entry, so colour is never the only cue.  Data: /api/questions.
 
-import { api, esc } from './common.js';
+import { api, esc, projectDialog } from './common.js';
 import { goToCard } from './attention.js';
 import { renderMarkdown } from './markdown.js';
 import { currentProject } from './project-selector.js';
@@ -84,6 +84,7 @@ export function openQuestionLedger() {
   dialog.setAttribute('aria-label', 'Questions and answers');
   dialog.innerHTML = `<div class="net-dialog-head"><strong>Questions and answers</strong>
       <span class="net-dialog-note" data-totals></span><button class="btn" type="button" data-close>Close</button></div>
+    <p class="qa-daily" data-daily hidden></p>
     <div class="tb-filters" role="toolbar" aria-label="Filter the questions"><span data-states></span>
       <span class="tb-sep"></span><input type="search" class="qa-search" placeholder="Search questions, answers and tasks" aria-label="Search"></div>
     <div data-body class="qa-list">Loading the questions…</div>`;
@@ -94,20 +95,19 @@ export function openQuestionLedger() {
   let search = '';
   const expanded = new Set();
   const body = dialog.querySelector('[data-body]');
-  const close = () => { clearTimeout(timer); dialog.close(); dialog.remove(); };
-  dialog.querySelector('[data-close]').addEventListener('click', close);
-  dialog.addEventListener('cancel', () => { clearTimeout(timer); dialog.remove(); });
-
+  const project = currentProject();
+  const {signal, close} = projectDialog(dialog);
+  signal.addEventListener('abort', () => clearTimeout(timer));
   const FILTERS = [['all', 'All', () => true], ['open', 'Waiting', (r) => r.state === 'open'],
-    ['owner', 'Answered by you', (r) => r.state === 'answered' && r.answered_by === 'You'],
-    ['others', 'Answered by the Chief of Staff', (r) => r.state === 'answered' && r.answered_by !== 'You'],
+    ['owner', 'Answered by you', (r) => r.state === 'answered' && r.answered_by_id === 'owner'],
+    ['others', 'Answered by the Chief of Staff', (r) => r.state === 'answered' && r.answered_by_id === 'chief'],
     ['replaced', 'Replaced or withdrawn', (r) => r.state === 'replaced' || r.state === 'withdrawn']];
 
   function paint() {
     if (!rows) return;
     const count = (key) => rows.filter(FILTERS.find((f) => f[0] === key)[2]).length;
     dialog.querySelector('[data-totals]').textContent =
-      `${rows.length} questions · waiting ${count('open')} · answered by you ${count('owner')} · by the Chief of Staff ${count('others')}`;
+      `${rows.length} recent questions · waiting ${count('open')} · answered by you ${count('owner')} · by the Chief of Staff ${count('others')}`;
     dialog.querySelector('[data-states]').innerHTML = FILTERS.map(([key, label]) =>
       `<button type="button" class="tb-filter" data-filter="${key}" aria-pressed="${filter === key}">${esc(label)}</button>`).join('');
     const test = FILTERS.find((f) => f[0] === filter)[2];
@@ -119,16 +119,25 @@ export function openQuestionLedger() {
   }
   async function load() {
     try {
-      const project = currentProject();
-      rows = (await api('/api/questions' + (project ? '?project=' + encodeURIComponent(project) : ''))).questions;
+      const response = await api('/api/questions' + (project ? '?project=' + encodeURIComponent(project) : ''), {signal});
+      if (signal.aborted) return;
+      rows = response.questions;
+      const daily = response.daily_answers;
+      const summary = dialog.querySelector('[data-daily]');
+      summary.hidden = !daily;
+      if (daily) summary.textContent = `Answers on ${daily.day} UTC · You ${daily.owner} · Chief of Staff ${daily.chief}` +
+          (project ? ' · Includes shared questions' : '');
       paint();
     } catch (err) {
+      if (signal.aborted) return;
+      rows = null;
+      dialog.querySelector('[data-daily]').hidden = true;
+      dialog.querySelector('[data-totals]').textContent = '';
       body.textContent = 'Could not read the questions: ' + err.message;
     }
     if (dialog.open) timer = setTimeout(load, REFRESH_MS);
   }
   dialog.addEventListener('click', (e) => {
-    if (e.target === dialog) { close(); return; }
     const pick = e.target.closest('[data-filter]');
     if (pick) { filter = pick.dataset.filter; paint(); return; }
     const more = e.target.closest('[data-more]');

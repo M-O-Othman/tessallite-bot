@@ -44,11 +44,11 @@ intro = "Step through projects, machines and Bots on first use. It uses the same
 # saves every step together at the end, because a first configuration is valid only once it has
 # projects, machines and Bots.  `new` holds the values a new entry starts with.
 steps = [
-  { id = "project", page = "repositories", title = "Projects", new = { base_branch = "main" } },
-  { id = "machines", page = "machines", tables = ["machines"], title = "Machines", test = true, new = { enabled = true, local = true, python = "python3", create_worktree = true } },
-  { id = "operators", page = "operators", title = "Bots" },
-  { id = "chief", page = "chief", title = "Chief of Staff" },
-  { id = "web", page = "general", tables = ["web"], title = "Web server" },
+  { id = "project", primary = ["display_name", "remote_url", "base_branch", "protected_branches", "default"], page = "repositories", title = "Projects", new = { base_branch = "main" } },
+  { id = "machines", primary = ["enabled", "local", "agents", "repo", "checkouts", "worktree_root", "create_worktree"], page = "machines", tables = ["machines"], title = "Machines", test = true, new = { enabled = true, local = true, python = "python3", create_worktree = true } },
+  { id = "operators", primary = ["display_name", "machine", "allowed_harnesses", "preferred_harness", "roles"], page = "operators", title = "Bots" },
+  { id = "chief", primary = ["display_name", "agent", "fallback_agents"], page = "chief", title = "Chief of Staff" },
+  { id = "web", primary = ["host", "port", "background_tick"], page = "general", tables = ["web"], title = "Web server" },
 ]
 
 [[pages]]

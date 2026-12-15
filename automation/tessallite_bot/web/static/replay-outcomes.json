@@ -1,0 +1,8 @@
+[
+  {"name":"Reviewed", "outcomes":["reported"]},
+  {"name":"Fix requested", "outcomes":["needs_fix","change_requested"]},
+  {"name":"Fix pushed", "outcomes":["pushed","fixed"]},
+  {"name":"Ready to merge", "outcomes":["ready_to_merge"]},
+  {"name":"Merged", "outcomes":["merged"]},
+  {"name":"Other outcomes", "outcomes":[]}
+]

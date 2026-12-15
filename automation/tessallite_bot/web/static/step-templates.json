@@ -1,0 +1,44 @@
+[
+  {
+    "event": "review_changes",
+    "label": "Review branch changes",
+    "adapter": "gpt_bridge",
+    "task": "Review the branch diff against its stated goal. Report correctness issues and missing coverage with file locations, severity and supporting evidence.",
+    "outcomes": {"reported": null, "failed": "$blocked"}
+  },
+  {
+    "event": "check_regressions",
+    "label": "Check for regressions",
+    "adapter": "gpt_bridge",
+    "task": "Compare the changed behavior with existing callers and tests. Report regressions, affected workflows and any gaps in the available evidence.",
+    "outcomes": {"reported": null, "failed": "$blocked"}
+  },
+  {
+    "event": "check_fixes",
+    "label": "Verify previous fixes",
+    "adapter": "gpt_bridge",
+    "task": "Compare the current changes with the previous review. Identify findings that are resolved, still open or unverifiable and report any new issues.",
+    "outcomes": {"reported": null, "failed": "$blocked"}
+  },
+  {
+    "event": "resolve_findings",
+    "label": "Fix review findings",
+    "adapter": "fixer_bot",
+    "task": "Address the confirmed findings in the latest review. Keep changes scoped to the branch goal, verify the affected behavior and report unresolved items before pushing the fixes.",
+    "outcomes": {"pushed": null, "failed": "$blocked"}
+  },
+  {
+    "event": "check_evidence",
+    "label": "Is the evidence complete?",
+    "adapter": "chief_of_staff",
+    "task": "Is there enough evidence for every acceptance criterion on this branch? Choose yes only if each criterion has a recorded result. Choose no if any result is missing, inconclusive or failed.",
+    "outcomes": {"yes": null, "no": "$pause"}
+  },
+  {
+    "event": "check_review",
+    "label": "Are blocking findings resolved?",
+    "adapter": "chief_of_staff",
+    "task": "Does the latest review confirm that all blocking findings have been resolved? Choose yes only when the review covers the current revision and confirms resolution. Otherwise choose no.",
+    "outcomes": {"yes": null, "no": "$pause"}
+  }
+]

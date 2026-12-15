@@ -1,0 +1,74 @@
+.admin [hidden] {display:none!important}
+.admin .topbar-actions,.admin .automation-top-links {gap:22px;font-size:14px;font-weight:550}
+.admin .topbar a {text-decoration:none}
+.admin .topbar a:hover {text-decoration:underline}
+.admin .settings {max-width:1310px;gap:clamp(20px,4vw,65px);grid-template-columns:245px minmax(0,1fr);padding:32px clamp(16px,3vw,46px) 80px}
+.admin h1,.admin #settingsMain h1 {font-size:clamp(23px,2.2vw,30px)!important;margin:0 0 12px;line-height:1.25;letter-spacing:-.035em}
+.admin .page-intro,.admin .field label {font-size:14px}
+.admin .field .help {font-size:13px;line-height:1.55}
+.admin .settings-index,.admin #setupSteps {position:sticky;top:calc(var(--topbar-h) + 18px);align-self:start;max-height:calc(100dvh - var(--topbar-h) - 40px);overflow:auto}
+.admin #settingsNav {max-height:none;position:static}
+#settingsFind {font:inherit;font-size:14px;width:100%;padding:10px 12px;border:1px solid var(--border-strong);background:var(--bg);color:var(--text);border-radius:7px;margin:6px 0 19px}
+.admin .entry {padding:16px 0;border:0;border-top:1px solid var(--border);border-radius:0;margin:0}
+.admin .entry-head,.admin .actions {flex-wrap:wrap}
+.admin .entry-head .btn {font-size:13px}
+.admin #setupSteps a {padding:12px 15px}
+.admin .step-progress {display:flex;align-items:center;gap:12px;margin-bottom:12px;font-size:13px;color:var(--text-2)}
+.step-progress progress {height:8px;accent-color:var(--primary)}
+.setup-path {color:var(--text-2);font-size:13px;overflow-wrap:anywhere}
+.setup-path summary {cursor:pointer}
+.admin .step-actions:not(:empty) {position:sticky;bottom:0;z-index:2;display:flex;justify-content:space-between;background:var(--bg);border-top:1px solid var(--border);padding:16px 0}
+.step-actions a.btn-primary {margin-left:auto}
+.admin .automation-setup {max-width:1500px;padding-top:24px}
+.editor-head,.editor-nav {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.editor-head h1 {margin:0 auto 0 0}
+.editor-head select {font:inherit;font-size:14px;background:var(--bg);color:var(--text);padding:8px 12px;border-radius:7px;border:1px solid var(--border-strong);max-width:100%}
+.editor-nav {border-bottom:1px solid var(--border);margin:16px 0 22px}
+.editor-nav button {font:inherit;font-size:14px;cursor:pointer;color:var(--text-2);background:none;padding:12px;border:0;border-bottom:3px solid transparent}
+.editor-nav button[aria-pressed=true] {border-color:var(--primary);color:var(--primary);font-weight:650}
+.admin .routine-studio {grid-template-columns:minmax(0,1fr) minmax(300px,30%);gap:22px}
+.admin .routine-inspector {background:var(--surface);border-radius:8px;border:0;padding:20px}
+.admin .routine-board {border:0}
+.admin .routine-flow {border-top:1px solid var(--border);margin-top:10px}
+.admin .routine-toolbar {flex-wrap:wrap}
+.admin .routine-name {flex:1;min-width:150px}
+.admin .scenario-queue {margin-top:0;border:0;padding:0}
+@media(max-width:900px){
+  .admin .settings,.admin .routine-studio {grid-template-columns:minmax(0,1fr)}
+  .admin .settings-index,.admin #setupSteps {position:static;max-height:none}
+  .admin #setupSteps {display:flex;flex-direction:row;overflow-x:auto;flex-wrap:nowrap}
+  .admin #setupSteps a {white-space:nowrap}
+  .admin .automation-top-links a {display:block}
+  .admin .brand-title {display:none}
+  .admin .editor-head h1 {width:100%}
+}
+.admin .mode-nav a:hover {text-decoration:none}
+.admin.settings-page .settings {max-width:none;padding:0;gap:0;grid-template-columns:205px minmax(0,1fr)}
+.settings-page .settings-index {top:var(--topbar-h);height:calc(100dvh - var(--topbar-h));max-height:none;padding:25px 14px;background:var(--surface);border-right:1px solid var(--border)}
+.environment-home,.environment-links a,.settings-page #settingsNav a {display:flex;align-items:center;gap:9px;text-decoration:none;border-radius:7px;font-size:14px;font-weight:540;padding:9px 10px;color:var(--text-2)}
+.environment-home {font-weight:650;color:var(--primary);margin-bottom:10px}
+.settings-page #settingsNav a:is(:hover,[aria-current]),.environment-home:hover {background:var(--bg);color:var(--primary)}
+.settings-page #settingsMain {min-width:0;padding:clamp(14px,2vh,25px) clamp(16px,2.5vw,46px) 60px}
+.environment-heading {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--border)}
+.admin #settingsMain .environment-heading h1 {margin:0}
+.environment-links {display:flex;gap:10px;flex-wrap:wrap;padding:16px 0}
+.environment-links a {background:var(--surface);color:var(--primary);padding:12px 16px}
+.environment-links a:hover {background:var(--surface-2)}
+@media(max-width:900px){
+  .admin.settings-page .settings {grid-template-columns:minmax(0,1fr)}
+  .settings-page .settings-index {position:static;height:auto;padding:10px 14px;border:0;border-bottom:1px solid var(--border)}
+  .settings-page #settingsNav {display:flex;flex-direction:row;flex-wrap:wrap}
+  .settings-page .environment-home {display:none}
+}
+#settingsNav a small {margin-left:auto;font-variant-numeric:tabular-nums}
+#inventory {overflow-x:auto;margin-top:18px}
+#inventory table {width:100%;border-collapse:collapse;font-size:14px;text-align:left}
+#inventory :is(th,td) {padding:13px;border-bottom:1px solid var(--border)}
+#inventory th {font-size:13px;background:var(--surface);color:var(--text-2)}
+#inventory td:first-child,#inventory a {font-weight:600}
+#inventory .bot-avatar,#inventory .ui-icon {display:inline-flex;vertical-align:middle;margin-right:12px;color:var(--primary)}
+#inventory :is(.avatar,.avatar svg,.bot-avatar-image) {width:32px;height:32px;border-radius:50%;background:var(--surface)}
+#inventory .avatar svg {padding:4px}
+.environment-heading .btn {text-decoration:none}
+.automation-page .editor-head #routineList {width:auto;max-width:min(100%,32rem)}
+.admin .editor-head h1 {margin:0 auto 0 0}

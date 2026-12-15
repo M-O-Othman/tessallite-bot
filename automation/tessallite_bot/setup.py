@@ -26,13 +26,14 @@ import os
 import re
 import secrets
 import shlex
+import shutil
 import subprocess
 import tempfile
 import tomllib
 from pathlib import Path
 from typing import Any
 
-from . import settings_schema
+from . import settings_schema, setup_rehearsal
 from .config import ConfigError, load_config
 from .config_sections import AVATARS
 from .config_store import read_table, replace_table
@@ -144,8 +145,10 @@ def options(text: str) -> dict[str, list[str]]:
     data = tomllib.loads(text) if text.strip() else {}
     planner = data.get("planner") or {}
     _, roles = parse_roles(data.get("actions"), data.get("roles"))
+    agents = {**harness_templates(), **(data.get("agents") or {})}
     return {
-        "agents": sorted(set(harness_templates()) | set(data.get("agents") or {})),
+        "agents": sorted(agents),
+        "local_agents": sorted(name for name, body in agents.items() if shutil.which(body.get("command") or name)),
         "chief_agents": [a for a in dict.fromkeys((planner.get("agent"), *(planner.get("fallback_agents") or []))) if a],
         "avatars": list(AVATARS),
         "roles": sorted(name for name, role in roles.items() if not role.pinned),
@@ -185,6 +188,10 @@ def build_text(current: str | None, draft: dict[str, Any], bootstrap: bool) -> s
     are kept."""
     if bootstrap or not (current or "").strip():
         text = EXAMPLE_FILE.read_text(encoding="utf-8")
+        # The example's fallback is not a provider the owner selected.
+        planner = read_table(text, ("planner",)) or {}
+        planner.pop("fallback_agents", None)
+        text = replace_table(text, ("planner",), planner)
         for table in _EXAMPLE_ONLY:
             text = replace_table(text, (table,), None)
     else:
@@ -209,6 +216,7 @@ def build_text(current: str | None, draft: dict[str, Any], bootstrap: bool) -> s
         (name, body), = repositories.items()
         text = replace_table(text, ("repositories", name), {**body, "default": True})
     used = {str(data.get("planner", {}).get("agent") or "")}
+    used.update(data.get("planner", {}).get("fallback_agents") or [])
     for machine in (data.get("machines") or {}).values():
         used.update(machine.get("agents") or [])
     for operator in (data.get("operators") or {}).values():
@@ -233,38 +241,54 @@ def build_text(current: str | None, draft: dict[str, Any], bootstrap: bool) -> s
     return text
 
 
-def check(text: str, config_dir: Path) -> dict[str, Any]:
+def check(text: str, config_dir: Path, *, project: str = "", routine: str = "") -> dict[str, Any]:
     """Validate a configuration text with the real loader; summarise it in plain words."""
+    web = read_table(text, ("web",)) or {}
+    env_name = web.get("token_env")
+    # The real token is created on save. Avoid publishing a temporary placeholder to
+    # other requests or overwriting a token created by a concurrent save.
+    if env_name and not os.environ.get(env_name):
+        del web["token_env"]
+        text = replace_table(text, ("web",), web)
     with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False, encoding="utf-8", dir=str(config_dir)) as handle:
         handle.write(text)
         path = Path(handle.name)
-    env_name = (tomllib.loads(text).get("web") or {}).get("token_env")
-    added = False
-    if env_name and not os.environ.get(env_name):
-        os.environ[env_name] = "validation-placeholder"  # the real token is created on save
-        added = True
     try:
         config = load_config(path)
     except ConfigError as exc:
         return {"ok": False, "error": str(exc), "summary": "", "warnings": []}
     finally:
         path.unlink(missing_ok=True)
-        if added:
-            os.environ.pop(env_name, None)
     warnings = []
     for machine in config.enabled_machines():
         if not any(config.checkout(machine, r) for r in config.repositories):
             warnings.append(f"Machine {machine.name} has no checkout of any project; it cannot run project work.")
+    for project in config.repositories:
+        assigned = False
+        for machine in config.enabled_machines():
+            checkout = config.checkout(machine, project)
+            if not checkout:
+                continue
+            assigned = True
+            if machine.local and not (Path(checkout).expanduser() / ".git").exists():
+                warnings.append(f"{machine.name}: set the checkout for {project} to a local Git working tree. "
+                                f"No .git entry found in {checkout}.")
+        if not assigned:
+            warnings.append(f"Add a checkout for {project} on an enabled machine under Machines.")
     for operator in config.operators.values():
         if not config.machines[operator.machine].enabled:
             warnings.append(f"Operator {operator.display_name} works on {operator.machine}, which is disabled.")
-    if not is_loopback(config.web.host) and not config.web.token_env and not config.web.token:
+    if not is_loopback(config.web.host) and not env_name and not config.web.token:
         warnings.append("The web server would listen on the network without a token.")
     summary = (
         f"{len(config.repositories)} project(s) · {len(config.machines)} machine(s) · "
         f"{len(config.operators)} Bot(s) · {len(config.agents)} harness(es)"
     )
-    return {"ok": True, "error": "", "summary": summary, "warnings": warnings}
+    result = {"ok": True, "error": "", "summary": summary, "warnings": warnings,
+              "projects": setup_rehearsal.choices(config)}
+    if project:
+        result["rehearsal"] = setup_rehearsal.rehearse(config, project, routine)
+    return result
 
 
 def test_machine(machine: dict[str, Any], harness_commands: dict[str, str], timeout: int = 15) -> dict[str, Any]:

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import harness_limits
-from ..loop_adapters import ProviderError, _provider_line, severity_counts
+from ..loop_adapters import ProviderError, severity_counts
 from ..models import AgentContext, ConfigError
 from ..operations import job_project, summary as operations_summary
 from ..team_names import bot_name, performer, retired, roster
@@ -167,8 +167,7 @@ def ask_model(coordinator: "Coordinator", prompt: str, project: str | None = Non
                 sandbox=agent.sandbox_by_mode.get("read", ""),
             ), cwd=workdir)
             if response.exit_code or response.timed_out or not response.message.strip():
-                log = folder / "agent.log"
-                line = _provider_line(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "")
+                line = response.provider_line
                 if line:
                     raise ProviderError(line)
                 return None

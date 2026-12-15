@@ -752,73 +752,12 @@ button.flow-box:hover {border-color:var(--primary);}
 @media(max-width:600px){.tool-edit-fields {grid-template-columns:1fr;}.tool-library-row{align-items:start;}}
 
 
-/* ─── 2026 Chief-of-Staff workspace: conversation first, team always present ───
-   The large network is intentionally not the home screen. Work details stay
-   available through one narrative conversation and the Automation studio. */
-.shell.team-workspace {
-  display: grid;
-  /* the side panels' widths: natural shares, or the width a divider was dragged to (pane-resize.js) */
-  --team-w: minmax(200px, 20fr);
-  --live-w: minmax(275px, 26fr);
-  grid-template-columns: var(--team-w) 0 minmax(380px, 54fr) 0 var(--live-w);
-  height: calc(100dvh - var(--topbar-h));
-  min-height: 470px;
-  background: var(--bg);
-}
-.team-pane, .live-pane, .team-workspace .chat-pane {min-width:0;min-height:0;}
-.team-pane {
-  display:flex;flex-direction:column;gap:0;overflow-y:auto;
-  border-right:1px solid var(--border);padding:30px 14px 18px;
-  background:var(--surface);
-}
-.team-side-heading {display:flex;align-items:center;justify-content:space-between;gap:7px;padding:0 10px 22px;}
-.team-side-heading .eyebrow {font-size:10px;letter-spacing:.10em;}
-.team-count {font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;}
-.chief-profile {
-  display:flex;align-items:center;gap:10px;padding:13px 10px;
-  border:1px solid var(--border);border-radius:12px;
-  background:var(--bg);margin-bottom:22px;
-}
-.chief-profile > img {width:40px;height:40px;object-fit:contain;flex-shrink:0;}
-.chief-profile > div,.conversation-identity > div {display:flex;flex-direction:column;min-width:0;line-height:1.4;gap:3px;}
-.chief-profile strong {font-size:13px;font-weight:700;line-height:1.3;}
-.chief-profile span {font-size:11px;color:var(--text-2);}
-.team-divider {border-top:1px solid var(--border);margin-bottom:10px;padding:15px 10px 3px;}
-.team-divider span {font-size:10px;letter-spacing:.10em;color:var(--muted);font-weight:700;}
-.team-roster {display:flex;flex-direction:column;gap:3px;}
-.member-row {
-  display:flex;align-items:center;gap:10px;width:100%;text-align:left;
-  font:inherit;color:var(--text);border:1px solid transparent;border-radius:10px;
-  padding:10px 9px;background:transparent;min-height:84px;
-  transition:background .15s,border-color .15s;
-}
-.member-row:hover {background:var(--bg);border-color:var(--border);}
-.member-portrait {display:grid;place-items:center;flex:0 0 66px;width:66px;height:66px;position:relative;}
-.member-portrait .bot-avatar,.member-portrait .bot-avatar>.avatar {width:66px;height:66px;border-radius:50%;}
-.member-portrait .bot-avatar>.avatar svg {width:38px;height:38px;}
-.member-portrait .bot-avatar-image {border-radius:50%;border:1px solid var(--border);}
-.member-labels {flex:1;display:flex;flex-direction:column;gap:3px;min-width:0;}
-.member-name {font-size:14px;line-height:1.2;}
-.member-role {font-size:10.5px;color:var(--muted);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.member-update {
-  color:var(--text-2);font-size:11.5px;line-height:1.35;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-}
-/* the status is a 3px ring around the picture: grey available, green working or just
-   finished, amber waiting for approval, red needs attention or unreachable */
-.member-portrait .bot-avatar {box-shadow:0 0 0 3px var(--state-queued);border-radius:50%;}
-.member-row[data-status="Working"] .member-portrait .bot-avatar,
-.member-row[data-status="Completed"] .member-portrait .bot-avatar {box-shadow:0 0 0 3px var(--state-done);}
-.member-row[data-status="Waiting"] .member-portrait .bot-avatar,
-.member-row[data-status="Queued"] .member-portrait .bot-avatar {box-shadow:0 0 0 3px var(--state-blocked);}
-.member-row[data-status="Blocked"] .member-portrait .bot-avatar,
-.member-row[data-status="Unknown"] .member-portrait .bot-avatar {box-shadow:0 0 0 3px var(--state-failed);}
+.conversation-identity > div {display:flex;flex-direction:column;min-width:0;line-height:1.4;gap:3px;}
 .icon-button {display:grid;place-items:center;flex:none;width:28px;height:28px;padding:0;border:1px solid transparent;
   border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;}
 .icon-button svg {width:16px;height:16px;}
 .icon-button:hover {color:var(--primary);border-color:var(--border);background:var(--surface);}
 .icon-button:focus-visible {outline:2px solid var(--focus);}
-.member-edit {align-self:flex-start;}
 .bot-editor {width:min(640px,94vw);max-height:90vh;padding:18px;border:1px solid var(--border);
   border-radius:var(--radius-card);background:var(--bg);color:var(--text);}
 .bot-editor::backdrop {background:rgba(0,0,0,.45);}
@@ -827,8 +766,6 @@ button.flow-box:hover {border-color:var(--primary);}
 .bot-editor-head .bot-avatar, .bot-editor-head .avatar {width:66px;height:66px;border-radius:50%;}
 .bot-editor-head .bot-avatar-image {border-radius:50%;}
 .bot-editor-actions {position:sticky;bottom:-18px;background:var(--bg);padding:10px 0 2px;}
-.team-empty {font-size:12px;line-height:1.55;color:var(--text-2);padding:8px 11px;}
-.team-empty a {color:var(--primary);display:block;margin-top:5px;}
 /* The conversation is the main work surface, not a narrow console column. */
 .team-workspace .chat-pane {
   display:flex;flex-direction:column;overflow:hidden;
@@ -905,38 +842,8 @@ button.flow-box:hover {border-color:var(--primary);}
 .technical-details>.card-sub,.technical-details>.kv {margin-top:8px;}
 .briefing-points p {font-size:13px;margin:5px 0;line-height:1.5;}
 .briefing-points details {margin-top:10px;}
-@media (max-width:1280px) {
-  .shell.team-workspace {--team-w:minmax(174px,20fr);--live-w:minmax(255px,27fr);}
-  .team-pane {padding-left:10px;padding-right:10px;}
-  .live-pane {padding-left:14px;padding-right:14px;}
-}
-@media (max-width:1050px) {
-  .shell.team-workspace {display:grid;grid-template-columns:190px minmax(0,1fr);grid-template-rows:minmax(560px,1fr) auto;}
-  .pane-resize {display:none;}
-  .team-pane {grid-column:1;grid-row:1 / span 2;overflow-y:auto;}
-  .team-workspace .chat-pane {grid-column:2;grid-row:1;min-height:550px;}
-  .live-pane {grid-column:2;grid-row:2;overflow:visible;border-top:1px solid var(--border);padding:22px;}
-}
-@media (max-width:720px) {
-  .shell.team-workspace {display:flex;flex-direction:column;height:auto;min-height:0;}
-  .pane-resize {display:none;}
-  .team-pane {width:100%;display:block;overflow:visible;border-right:0;border-bottom:1px solid var(--border);padding:9px 13px;}
-  .team-side-heading,.team-divider {display:none;}
-  .chief-profile {display:none;}
-  .team-roster {display:flex;flex-direction:row;gap:8px;overflow-x:auto;}
-  .member-row {min-width:148px;max-width:190px;padding:7px;min-height:60px;}
-  .member-portrait {flex-basis:52px;width:52px;height:52px;}
-  .member-portrait .bot-avatar,.member-portrait .bot-avatar>.avatar {width:52px;height:52px;}
-  .member-portrait .bot-avatar>.avatar svg {width:30px;height:30px;}
-  .member-name {font-size:12.5px;}
-  .member-update {font-size:10px;}
-  .team-workspace .chat-pane {min-height:65vh;border-right:0;}
-  .conversation-top {padding:12px 18px;min-height:64px;}
-  .live-pane {padding:22px 17px;max-height:none;overflow:visible;}
-}
 @media (prefers-reduced-motion: reduce) {
   .live-indicator.is-active {animation:none;}
-  .member-row {transition:none;}
 }
 
 
@@ -982,14 +889,6 @@ button.flow-box:hover {border-color:var(--primary);}
 @keyframes typing { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .typing i { animation: none; opacity: 0.6; } }
 
-/* ---------------------------------------------------------------- team and routines (spec 3.1, 3.3) */
-.role-badge { display: inline-block; width: fit-content; max-width: 100%; padding: 1px 7px; border: 1px solid var(--border); border-radius: 6px; font-size: 10.5px; color: var(--text-2); }
-.member-update strong { font-weight: 600; color: var(--text); }
-.routine-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; }
-.routine-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.routine-title { font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.routine-state { font-size: 12px; color: var(--muted); }
-.routine-error { display: block; font-size: 12px; color: var(--state-failed); }
 .switch { position: relative; flex: none; width: 38px; height: 22px; cursor: pointer; }
 .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
 .switch-track { position: absolute; inset: 0; border-radius: 11px; background: var(--border-strong); transition: background 0.15s; }
@@ -1002,8 +901,6 @@ button.flow-box:hover {border-color:var(--primary);}
 /* ---------------------------------------------------------------- Tessallite Bot identity */
 .brand .brand-mark { height: 28px; width: 28px; object-fit: contain; }
 .brand-title { font-weight: 650; font-size: 16px; letter-spacing: 0.01em; color: var(--text); white-space: nowrap; }
-.chief-profile { text-decoration: none; color: inherit; position: relative; }
-.chief-profile:hover { border-color: var(--border-strong); }
 .chief-portrait .bot-avatar, .chief-portrait .avatar { width: 66px; height: 66px; }
 .chief-portrait .avatar svg { width: 36px; height: 36px; }
 .conversation-identity .chief-portrait .bot-avatar, .conversation-identity .chief-portrait .avatar { width: 66px; height: 66px; border-radius: 50%; }
@@ -1014,7 +911,6 @@ button.flow-box:hover {border-color:var(--primary);}
 .message-byline .avatar svg { width: 38px; height: 38px; }
 .message-byline .bot-avatar-image { border-radius: 50%; }
 .runtime-line { font-size: 10.5px; color: var(--text-2); line-height: 1.3; overflow-wrap: anywhere; }
-.chief-tools { font-size: 10.5px; color: var(--muted); line-height: 1.35; }
 
 /* ---------------------------------------------------------------- fleet panel and board dialog */
 .live-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -1063,17 +959,6 @@ button.flow-box:hover {border-color:var(--primary);}
 .sev-label { font-size: 10.5px; font-weight: 700; color: var(--text-2); }
 
 /* What needs the owner: the bell and its list in the top bar, and the access-token banner */
-.attention {position:relative;}
-.attention-bell {position:relative;}
-.attention-bell.has-items {color:var(--primary);border-color:var(--accent);}
-.attention-count {position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;
-  background:var(--accent);color:var(--tess-charcoal);font-size:11px;font-weight:700;line-height:18px;text-align:center;}
-.attention-list {position:absolute;right:0;top:calc(100% + 8px);z-index:40;width:320px;max-height:60vh;overflow:auto;
-  background:var(--bg);border:1px solid var(--border-strong);border-radius:var(--radius-card);box-shadow:var(--shadow);padding:6px;}
-.attention-row {display:block;width:100%;text-align:left;padding:9px 10px;border:0;border-radius:var(--radius-button);
-  background:transparent;color:var(--text);font:inherit;font-size:13px;cursor:pointer;}
-.attention-row:hover, .attention-row:focus-visible {background:var(--surface);}
-.attention-empty {margin:8px 10px;font-size:13px;color:var(--muted);}
 .token-banner {display:flex;gap:16px;align-items:center;justify-content:space-between;padding:10px 20px;
   background:var(--surface);border-bottom:2px solid var(--accent);color:var(--text);font-size:14px;}
 .token-banner[hidden] {display:none;}
@@ -1082,7 +967,6 @@ button.flow-box:hover {border-color:var(--primary);}
 /* the Setup Wizard inside the Settings page's tab */
 body.embedded .topbar {display:none;}
 body.embedded .settings {min-height:0;}
-.wizard-frame {width:100%;height:calc(100vh - var(--topbar-h) - 48px);border:1px solid var(--border);border-radius:var(--radius-card);background:var(--bg);}
 
 /* a harness's command line: fixed text plain, parts filled in per job marked */
 .command-preview {margin:8px 0 4px;}
@@ -1175,23 +1059,8 @@ body.embedded .settings {min-height:0;}
 /* Compact task cards on the right panel (workspace.js card) */
 .live-tools { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 10px; }
 .live-tools .btn { font-size: 12px; padding: 4px 10px; }
-.live-card { padding: 6px 8px; }
-.live-card-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; }
-.live-card-mark { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.6px solid var(--border-strong); box-sizing: border-box; }
-.live-card.is-active .live-card-mark { border-color: var(--primary); background: var(--primary); animation: tb-pulse 1.8s ease-in-out infinite; }
-.live-card.is-attention .live-card-mark { border-color: #b7791f; background: #b7791f; }
-.live-card.is-done .live-card-mark { border-color: var(--primary); background: var(--primary); }
-.live-card .live-card-id { display: inline; flex: none; font-weight: 700; overflow-wrap: normal; }
-.live-card-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
-.live-chip { flex: none; font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); }
-.live-chip-stage { border-color: var(--primary); color: var(--primary); }
-.live-card.is-attention .live-chip-stage { border-color: #b7791f; color: #8a5a12; }
-.live-card .live-card-line { margin: 2px 0 0 14px; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.live-card-meta { display: flex; align-items: center; gap: 6px; margin: 2px 0 0 14px; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.live-card-findings { display: inline-flex; gap: 2px; }
 .live-feed .live-queue-line { margin: 0 0 6px; cursor: pointer; font-size: 12px; color: var(--text-2); }
 .live-queue-line:hover { color: var(--primary); }
-@media (prefers-reduced-motion: reduce) { .live-card.is-active .live-card-mark { animation: none; } }
 
 
 /* Loop flowchart dialog (loop-flow.js): the branches at each step */
@@ -1227,9 +1096,18 @@ body.embedded .settings {min-height:0;}
 .live-secondary.drain-line {color:var(--text);border-left:3px solid var(--accent);padding-left:8px;}
 
 /* Setup page: pages grouped by area; the limits table; content sections (setup-pages.js) */
-.settings nav .nav-area { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; }
-.settings nav .nav-area-title { padding: 4px 10px; font-size: 11px; font-weight: 700; letter-spacing: .06em;
-  text-transform: uppercase; color: var(--text-2); }
+.settings nav .nav-area {display:flex; flex-direction:column; gap:2px; margin:0 0 8px 10px}
+#settingsNav {max-height:calc(100dvh - 78px); overflow-y:auto}
+#settingsNav > a {font-weight:600}
+.nav-group {border-top:1px solid var(--border)}
+.nav-group summary {padding:10px; font-size:14px; font-weight:600; color:var(--text-2); cursor:pointer}
+.nav-group summary:hover {background:var(--surface)}
+@media (max-width:700px) {
+  #settingsNav {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); max-height:none}
+  #settingsNav > a, .nav-group[open] {grid-column:1 / -1}
+  .settings:has(#settingsNav) {grid-template-columns:minmax(0,1fr); padding-inline:12px}
+  #settingsMain {min-width:0; overflow-wrap:anywhere}
+}
 .limits-table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 14px; }
 .limits-table th, .limits-table td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
 .limits-table th[scope="row"] { width: 38%; font-weight: 500; }
@@ -1241,23 +1119,13 @@ body.embedded .settings {min-height:0;}
 body.is-embedded > .topbar { display: none; }
 
 /* ---------------------------------------------------------------- the fleet at work (fleet-view.js) */
-/* a transit map: stages are stations on one line, lanes are tokens, the crew is joined to its work */
 .fleet { display: flex; flex-direction: column; gap: 12px; --tone: var(--primary); }
-.tone-making { --tone: var(--primary); }
-.tone-review { --tone: var(--state-running); }
-.tone-fixing { --tone: var(--accent); }
-.tone-merging { --tone: var(--state-done); }
-.tone-chief { --tone: var(--accent); }
-
 .fleet-strip { display: flex; flex-wrap: wrap; gap: 6px; }
 .fleet-stat { flex: 1 1 64px; display: flex; flex-direction: column; align-items: flex-start; gap: 0;
   padding: 6px 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); }
 .fleet-stat b { font-size: 20px; line-height: 1.1; font-weight: 750; font-variant-numeric: tabular-nums; color: var(--text); }
 .fleet-stat b small { font-size: 12px; color: var(--muted); font-weight: 600; }
 .fleet-stat span { font-size: 10px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
-.fleet-stat.is-making b { color: var(--primary); }
-.fleet-stat.is-review b { color: var(--state-running); }
-.fleet-stat.is-fixing b { color: var(--accent); }
 .fleet-stat.is-tests { cursor: help; }
 .fleet-stat.is-tests.is-full b { color: var(--state-blocked); }
 .fleet-stat.is-infra { cursor: help; }
@@ -1268,160 +1136,9 @@ body.is-embedded > .topbar { display: none; }
 .fleet-stat.is-mode { flex-direction: row; align-items: center; gap: 8px; }
 .fleet-stat.is-mode b { font-size: 14px; }
 .fleet-mode-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--primary);
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 50%, transparent); animation: fleet-beacon 2s ease-out infinite; }
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 50%, transparent);  }
 .fleet-stat.is-draining .fleet-mode-dot, .fleet-stat.is-paused .fleet-mode-dot { background: var(--state-blocked); animation: none; }
 .fleet-stat.is-draining b, .fleet-stat.is-paused b { color: var(--state-blocked); }
-
-.fleet-map { position: relative; border-radius: 14px; padding: 14px 12px 12px;
-  background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--primary) 9%, var(--bg)) 0%, var(--bg) 70%);
-  border: 1px solid var(--border); }
-.fleet-line, .fleet-crew, .fleet-bench { position: relative; }
-
-.fleet-line { display: grid; grid-template-columns: repeat(var(--stations), minmax(0, 1fr)); gap: 8px; }
-.fleet-line::before { content: ""; position: absolute; left: 6%; right: 6%; top: 16px; height: 4px; border-radius: 2px;
-  background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--primary) 55%, transparent) 0 14px, transparent 14px 24px);
-  background-size: 24px 4px; animation: fleet-flow 1.4s linear infinite; opacity: .55; }
-.fleet-station { display: flex; flex-direction: column; align-items: stretch; min-width: 0; }
-.fleet-stop { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.fleet-stop-dot { position: relative; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--bg); border: 3px solid var(--state-queued); }
-.fleet-stop-dot b { font-size: 14px; font-weight: 750; font-variant-numeric: tabular-nums; }
-.fleet-stop-name { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--text-2); }
-.is-making .fleet-stop-dot { border-color: var(--primary); }
-.is-review .fleet-stop-dot { border-color: var(--state-running); }
-.is-fixing .fleet-stop-dot { border-color: var(--accent); }
-.is-merging .fleet-stop-dot, .is-merged .fleet-stop-dot { border-color: var(--state-done); }
-.is-attention .fleet-stop-dot { border-color: var(--state-failed); }
-.fleet-station.is-live .fleet-stop-dot::after { content: ""; position: absolute; inset: -3px; border-radius: 50%;
-  border: 3px solid currentColor; color: inherit; animation: fleet-halo 2.2s ease-out infinite; }
-.fleet-station.is-making.is-live .fleet-stop-dot { color: var(--primary); }
-.fleet-station.is-review.is-live .fleet-stop-dot { color: var(--state-running); }
-.fleet-station.is-fixing.is-live .fleet-stop-dot { color: var(--accent); }
-.fleet-station.is-merging.is-live .fleet-stop-dot { color: var(--state-done); }
-.fleet-stop-dot b { color: var(--text); }
-
-.fleet-tokens { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; }
-.fleet-token { position: relative; background: var(--bg); border: 1px solid var(--border); border-left: 3px solid var(--border-strong);
-  border-radius: 9px; padding: 5px 7px; display: flex; flex-direction: column; gap: 2px; }
-.fleet-token-head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
-.fleet-token-head b { font-family: var(--font-mono); font-size: 12px; font-weight: 750; color: var(--text); }
-.fleet-token-title { font-size: 11px; line-height: 1.3; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical; overflow: hidden; }
-.fleet-token-note { font-size: 10px; color: var(--muted); }
-.fleet-token.is-waiting { border-style: dashed; border-left-style: solid; opacity: .8; }
-.fleet-token.is-integration { border-left-color: var(--accent); }
-.fleet-token.is-live { border-left-color: var(--tone); box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone) 35%, transparent),
-  0 4px 14px color-mix(in srgb, var(--tone) 22%, transparent); }
-.fleet-token.is-live .fleet-token-head b { color: var(--tone); }
-.is-queued .fleet-token { border-left-color: var(--state-queued); }
-.is-merged .fleet-token { border-left-color: var(--state-done); opacity: .85; }
-.fleet-more { font-size: 11px; color: var(--muted); align-self: center; }
-
-.fleet-crew { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; margin-top: 44px; }
-.fleet-crew-member { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; min-width: 0; }
-.fleet-crew-member strong { font-size: 12.5px; font-weight: 650; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fleet-doing { font-size: 11px; color: var(--text-2); white-space: nowrap; min-width: 0; max-width: 100%;
-  overflow: hidden; text-overflow: ellipsis; }
-.fleet-doing b { font-family: var(--font-mono); color: var(--tone); }
-.fleet-timer { display: inline-block; font-size: 10px; line-height: 15px; color: var(--text-2); font-variant-numeric: tabular-nums;
-  white-space: nowrap; padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); }
-.fleet-portrait { position: relative; width: 52px; height: 52px; border-radius: 50%; overflow: hidden; flex: none;
-  display: grid; place-items: center; background: var(--surface-2); box-shadow: 0 0 0 2px var(--border-strong); margin-bottom: 4px; }
-.fleet-portrait img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.fleet-initials { font-size: 13px; font-weight: 700; color: var(--text-2); }
-.fleet-crew-member.is-working .fleet-portrait { box-shadow: 0 0 0 3px var(--tone); animation: fleet-ring 2.4s ease-out infinite; }
-.fleet-crew-member.is-idle { opacity: .5; }
-.fleet-crew-member.is-idle img { filter: grayscale(1); }
-.fleet-crew-member.is-down .fleet-portrait { box-shadow: 0 0 0 3px var(--state-failed); }
-.fleet-crew-member.is-down .fleet-doing { color: var(--state-failed); }
-
-
-.fleet-findings { display: inline-flex; gap: 2px; align-items: center; }
-.fleet-token-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 2px; }
-
-/* side panel: the line with its counts, the members at work, the idle ones on one bench */
-.fleet-small .fleet-stat { padding: 4px 7px; }
-.fleet-small .fleet-stat b { font-size: 16px; }
-.fleet-small .fleet-map { padding: 10px 8px; }
-.fleet-small .fleet-tokens { display: none; }
-.fleet-small .fleet-line::before { top: 13px; }
-.fleet-small .fleet-stop-dot { width: 30px; height: 30px; border-width: 2px; }
-.fleet-small .fleet-stop-dot b { font-size: 12px; }
-.fleet-small .fleet-stop-name { font-size: 8.5px; letter-spacing: .03em; text-align: center; }
-.fleet-small .fleet-crew { grid-template-columns: 1fr; margin-top: 12px; gap: 6px; }
-.fleet-small .fleet-crew-member { display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto auto;
-  column-gap: 9px; text-align: left; align-items: center; }
-.fleet-small .fleet-portrait { width: 34px; height: 34px; grid-row: 1 / 3; margin: 0; }
-.fleet-small .fleet-crew-member strong { grid-column: 2; }
-.fleet-small .fleet-doing { grid-column: 2; grid-row: 2; }
-.fleet-small .fleet-timer { grid-column: 3; grid-row: 1 / 3; }
-.fleet-bench { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 10px; font-size: 11px; color: var(--muted); }
-.fleet-bench > span { display: inline-flex; align-items: center; gap: 5px; }
-.fleet-bench > span:first-child { font-size: 10px; text-transform: uppercase; letter-spacing: .07em; }
-.fleet-bench .fleet-portrait { width: 22px; height: 22px; margin: 0; box-shadow: 0 0 0 1px var(--border-strong); }
-.fleet-bench .fleet-portrait img { filter: grayscale(1); }
-.fleet-bench .fleet-initials { font-size: 9px; }
-
-@keyframes fleet-flow { to { background-position: 24px 0; } }
-/* a member at work sits on the top edge of its lane token, half over it */
-.fleet-token.has-riders { margin-top: 18px; }
-.fleet-riders { position: absolute; top: -17px; right: 8px; display: flex; z-index: 2; }
-.fleet-rider { position: relative; display: block; margin-left: -8px; border-radius: 50%; outline: none;
-  animation: fleet-rider-in .5s cubic-bezier(.3, 1.5, .5, 1) both; }
-.fleet-rider .fleet-portrait { width: 32px; height: 32px; margin: 0;
-  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--tone);
-  animation: fleet-rider-ring 2.4s ease-out infinite, fleet-rider-float 3.2s ease-in-out infinite; }
-.fleet-rider .fleet-initials { font-size: 11px; }
-/* a waiting lane: the member it waits for, greyed, a dashed ring, an hourglass mark, no motion */
-.fleet-rider.is-waiting .fleet-portrait { box-shadow: 0 0 0 2px var(--bg); outline: 2px dashed var(--border-strong);
-  outline-offset: 2px; filter: grayscale(.7); opacity: .85; animation: none; }
-.fleet-wait-mark { position: absolute; right: -5px; bottom: -5px; width: 16px; height: 16px; border-radius: 50%;
-  display: grid; place-items: center; background: var(--bg); border: 1px solid var(--border-strong); color: var(--text-2); }
-.fleet-wait-mark svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; }
-.fleet-rider::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 10px); right: -6px; z-index: 30;
-  width: max-content; max-width: 300px; padding: 6px 9px; border-radius: 8px; font-size: 11.5px; line-height: 1.4;
-  white-space: normal; text-align: left; color: var(--bg); background: var(--text); box-shadow: var(--shadow);
-  opacity: 0; transform: translateY(4px); transition: opacity .15s, transform .15s; pointer-events: none; }
-.fleet-rider:hover::after, .fleet-rider:focus-visible::after { opacity: 1; transform: none; }
-.fleet-rider:focus-visible .fleet-portrait { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--tone), 0 0 0 6px var(--text-2); }
-@keyframes fleet-rider-in { from { opacity: 0; transform: translateY(-10px) scale(.4); } to { opacity: 1; transform: none; } }
-@keyframes fleet-rider-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -2px; } }
-@keyframes fleet-rider-ring {
-  0% { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--tone), 0 0 0 4px color-mix(in srgb, var(--tone) 50%, transparent); }
-  70%, 100% { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--tone), 0 0 0 12px transparent; }
-}
-@keyframes fleet-halo { 0% { transform: scale(1); opacity: .55; } 100% { transform: scale(1.55); opacity: 0; } }
-@keyframes fleet-beacon { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent); } 100% { box-shadow: 0 0 0 9px transparent; } }
-@keyframes fleet-ring {
-  0% { box-shadow: 0 0 0 3px var(--tone), 0 0 0 3px color-mix(in srgb, var(--tone) 45%, transparent); }
-  70%, 100% { box-shadow: 0 0 0 3px var(--tone), 0 0 0 11px transparent; }
-}
-/* the board follows the room its box has (side panel, dragged wider or not, or the dialog) */
-.live-network { container: fleet / inline-size; }
-@container fleet (min-width: 560px) {   /* a wide side panel: the lanes at each stage too */
-  .fleet-small .fleet-tokens { display: flex; }
-  .fleet-small .fleet-stop-dot { width: 34px; height: 34px; border-width: 3px; }
-  .fleet-small .fleet-stop-name { font-size: 10px; }
-  .fleet-small .fleet-crew { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); margin-top: 16px; }
-  .fleet-small .fleet-strip .fleet-stat { flex: 0 1 160px; }
-}
-@container fleet (max-width: 700px) {   /* a narrow board: the stations stacked, the crew in rows */
-  .fleet-large .fleet-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
-  .fleet-large .fleet-line { grid-template-columns: 1fr; gap: 10px; }
-  .fleet-large .fleet-line::before { left: 17px; right: auto; top: 18px; bottom: 18px; width: 4px; height: auto;
-    background: repeating-linear-gradient(180deg, color-mix(in srgb, var(--primary) 55%, transparent) 0 14px, transparent 14px 24px);
-    background-size: 4px 24px; animation-name: fleet-flow-down; }
-  .fleet-large .fleet-station { display: grid; grid-template-columns: 112px 1fr; align-items: start; gap: 10px; }
-  .fleet-large .fleet-stop { flex-direction: row; justify-content: flex-start; }
-  .fleet-large .fleet-tokens { flex-direction: row; flex-wrap: wrap; padding-top: 0; }
-  .fleet-large .fleet-token { flex: 1 1 150px; }
-  .fleet-large .fleet-crew { margin-top: 16px; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
-}
-@keyframes fleet-flow-down { to { background-position: 0 24px; } }
-@media (prefers-reduced-motion: reduce) {
-  .fleet-line::before, .fleet-mode-dot, .fleet-rider, .fleet-rider .fleet-portrait, .fleet-crew-member.is-working .fleet-portrait,
-  .fleet-station.is-live .fleet-stop-dot::after { animation: none; }
-}
 
 /* Setup, harness entries: the harness's picture beside its name */
 .entry-head > div:has(> .entry-picture) { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; }
@@ -1430,13 +1147,6 @@ body.is-embedded > .topbar { display: none; }
 .entry-picture .bot-avatar > .avatar svg { width: 22px; height: 22px; }
 .chief-picture { margin-bottom: 10px; }
 .bot-editor-sub { margin: 18px 0 4px; font-size: 15px; }
-
-/* the dividers between the workspace panels: a zero-width grid column with a wider grab area */
-.pane-resize { position: relative; z-index: 5; width: 0; cursor: col-resize; touch-action: none; outline: none; }
-.pane-resize::before { content: ""; position: absolute; inset: 0 -5px; }
-.pane-resize::after { content: ""; position: absolute; top: 0; bottom: 0; left: -1.5px; width: 3px; background: transparent; transition: background .15s; }
-.pane-resize:hover::after, .pane-resize:focus-visible::after, .is-resizing .pane-resize::after { background: var(--primary); }
-.shell.is-resizing { cursor: col-resize; user-select: none; }
 
 /* a question waiting for the owner, scrolled out of view: one button leads to it */
 /* floats over the top of the conversation, under the header (chat.js sets top from the header's height) */
@@ -1458,6 +1168,7 @@ body.is-embedded > .topbar { display: none; }
 .qa-ledger { width: min(920px, 96vw); }
 .qa-search { flex: 1 1 220px; min-width: 160px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 6px;
   background: var(--bg); color: var(--text); font: inherit; font-size: 12px; }
+.qa-daily { margin: .75rem 0; font-size: 14px; color: var(--text-2); }
 .qa-list { max-height: 68vh; overflow: auto; }
 .qa-entry { border: 1px solid var(--border); border-left-width: 3px; border-radius: 6px; padding: 8px 10px;
   margin-bottom: 8px; background: var(--surface); font-size: 13px; }
@@ -1480,3 +1191,52 @@ body.is-embedded > .topbar { display: none; }
 .qa-thread li { margin: 4px 0; }
 .qa-notes { margin: 8px 0 0; }
 .qa-notes summary { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; cursor: pointer; }
+
+#setupMain .setup-advanced { margin-block: 1rem; border-block: 1px solid var(--border); }
+#setupMain .setup-advanced summary { padding-block: .8rem; cursor: pointer; font-weight: 600; }
+#setupMain #rehearsal { margin-block: 1.4rem; overflow-wrap: anywhere; }
+#setupMain #rehearsal .actions { flex-wrap: wrap; align-items: end; }
+#setupMain #rehearsal label { display: grid; gap: .35rem; min-width: 0; max-width: 100%; }
+#setupMain #rehearsal select { max-width: 100%; min-width: 0; }
+
+.mode-nav,.setup-actions {display:flex;align-items:center;gap:8px}
+.mode-nav {padding:3px;border:1px solid var(--border);background:var(--surface);border-radius:9px;gap:2px}
+.mode-nav a {padding:7px 14px;border-radius:6px;font-size:13px;font-weight:600;color:var(--text-2);text-decoration:none}
+.mode-nav a:hover {background:var(--surface-2)}
+.mode-nav a[aria-current] {background:var(--primary);color:var(--primary-text)}
+.setup-actions {flex-wrap:wrap;margin-block:8px}
+.setup-actions a {margin-right:auto}
+@media(max-width:800px){
+  .topbar .brand-title,.snapshot .topbar .brand:after {display:none}
+  .mode-nav a {padding:6px;font-size:12px}
+  .work-app .topbar select {min-width:0;max-width:22vw}
+}
+@media(max-width:460px){
+  .work-app .topbar .brand {display:none}
+  .work-app .topbar-actions {gap:2px;min-width:0}
+}
+
+.ui-icon {width:18px;height:18px;display:inline-block;vertical-align:middle;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.icon-control {display:inline-flex;justify-content:center;align-items:center;min-width:32px;min-height:32px}
+.icon-control:hover {background:var(--surface-2)}
+
+/* Keep the mode switch in the same position across all three workspaces. */
+:is(.admin,.work-app) .topbar {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+.topbar .topbar-actions {justify-self:end;min-width:0}
+.topbar .brand {justify-self:start}
+.topbar .mode-nav {grid-column:2}
+.topbar .mode-nav a {white-space:nowrap}
+@media(max-width:1080px) {
+  :is(.admin,.work-app) .topbar {grid-template-columns:auto 1fr auto}
+  .topbar .mode-nav {justify-self:center}
+  .topbar .mode-nav a {padding-inline:8px}
+  .topbar .brand-title,.snapshot .topbar .brand:after {display:none}
+}
+@media(max-width:760px) {
+  :is(.admin,.work-app):has(.topbar .mode-nav) {--topbar-h:96px}
+  :is(.admin,.work-app) .topbar {padding:5px 10px;gap:4px;grid-template-columns:auto 1fr}
+  .topbar .mode-nav {grid-area:2/1/3/-1;width:100%;justify-content:space-around}
+  .topbar .mode-nav a {padding:6px 3px;text-align:center;flex:auto;font-size:clamp(11px,3.1vw,13px)}
+  .topbar .topbar-actions {grid-area:1/2}
+  .work-app .topbar select.project-picker {max-width:58vw}
+}

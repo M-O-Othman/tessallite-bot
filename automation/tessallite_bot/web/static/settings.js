@@ -1,3 +1,5 @@
+import { icon } from './controls.js';
+import { openEditor } from './bot-editor.js';
 // tessallite-bot — the Setup page.
 // Its pages are grouped into areas (Start, Solution, Loop, Review browser, Team and machines,
 // System; data/settings_pages.toml).  Each page edits tables of the configuration file; the
@@ -10,7 +12,7 @@ import { renderHelper } from './helper.js';
 import { showRoles } from './roles-page.js';
 import { avatarControls, collect, formHtml as fieldsHtml, notice } from './settings-form.js';
 import { botAvatarMarkup, hydrateBotAvatars } from './avatars.js';
-import { renderContent, renderLimits, renderLimitsShown, renderRoutines, renderService, renderTracks } from './setup-pages.js';
+import { renderContent, renderLimits, renderLimitsShown, renderService, renderTracks } from './setup-pages.js';
 
 const nav = document.getElementById('settingsNav');
 const main = document.getElementById('settingsMain');
@@ -46,11 +48,36 @@ function renderNav(current) {
   }
   const areas = state.areas || { order: [] };
   nav.innerHTML = areas.order.map(area => {
-    const links = shownPages().filter(p => p.area === area).map(p =>
-      `<a href="#${esc(p.id)}" ${p.id === current ? 'aria-current="page"' : ''}>${esc(p.title)}</a>`).join('');
-    return links ? `<div class="nav-area"><div class="nav-area-title">${esc(areas[area] || area)}</div>${links}</div>` : '';
+    const pages = shownPages().filter(p => p.area === area && !['wizard','routines'].includes(p.custom));
+    const links = pages.map(p =>
+      `<a href="#${esc(p.id)}" data-page-id="${esc(p.id)}" ${p.id === current ? 'aria-current="page"' : ''}>${esc(p.title)}</a>`).join('');
+    if (!links) return '';
+    const selected = !current || pages.some(p => p.id === current);
+    return `<details class="nav-group" ${selected ? 'open' : ''}>
+      <summary>${esc(areas[area] || area)}</summary><div class="nav-area">${links}</div></details>`;
   }).join('');
+  filterSettings();
 }
+
+const find = document.getElementById('settingsFind');
+function filterSettings() {
+  const term=find.value.trim().toLowerCase();
+  for(const link of nav.querySelectorAll('[data-page-id]')) {
+    const page=shownPages().find(p=>p.id===link.dataset.pageId);
+    const labels=(page.sections||[]).flatMap(s=>[s.title,...(s.fields||[]).map(f=>f.label)]);
+    link.hidden=![page.title,page.intro,page.id,...labels].join(' ').toLowerCase().includes(term);
+  }
+  for(const group of nav.querySelectorAll('details')) {
+    group.hidden=!group.querySelector('a:not([hidden])');
+    if(term && !group.hidden) group.open=true;
+  }
+  document.getElementById('noSettings').hidden=!!nav.querySelector('a:not([hidden])');
+}
+find.addEventListener('input',filterSettings);
+find.addEventListener('keydown',event=>{
+  if(event.key==='Enter') nav.querySelector('a:not([hidden])')?.click();
+  if(event.key==='Escape'){find.value='';filterSettings();}
+});
 
 function showAccess() {
   renderNav('access');
@@ -60,10 +87,46 @@ function showAccess() {
       : 'The server needs an access token before anything can be shown or changed. Enter it above.'}</p>`));
 }
 
-function showSetup(stepId) {
-  renderNav('setup');
-  main.replaceChildren(el(`<iframe class="wizard-frame" title="Setup Wizard"
-    src="/setup?embedded=1${stepId ? '#' + encodeURIComponent(stepId) : ''}"></iframe>`));
+function showDirectory() {
+  renderNav('');
+  main.innerHTML = `<div class="environment-heading"><h1>Environment setup</h1>
+      <a class="btn btn-primary" href="/setup">Set up a project</a></div>
+    <div class="environment-links">
+      ${[['repositories','stack','Projects'],['machines','machine','Machines'],['operators','team','Agents'],['service','settings','Pause or resume']]
+        .map(([id,symbol,label])=>`<a href="#${id}">${icon(symbol)}${label}</a>`).join('')}
+    </div>
+    <section class="section"><h2>Team</h2><div class="setup-actions">
+      <button class="btn" data-chief>Edit Chief of Staff</button><button class="btn" data-new>Add agent</button>
+    </div></section>
+    <section class="section"><h2>Routine activation</h2>
+      <p>Switches apply across projects. Pausing lets running steps finish and holds queued branches.</p>
+      <div data-switches>Loading routines…</div></section>${ignoredNotice()}`;
+  const actions=main.querySelector('.setup-actions');
+  const onSaved=async()=>{if(await load()) show();};
+  actions.querySelector('[data-chief]').onclick=()=>openEditor({chief:true,onSaved});
+  actions.querySelector('[data-new]').onclick=()=>openEditor({onSaved});
+  for(const [id,bot] of Object.entries(state.values.operators||{})) {
+    const button=el('<button class="btn"></button>');
+    button.textContent='Edit '+(bot.display_name||id);
+    button.onclick=()=>openEditor({id,onSaved});
+    actions.append(button);
+  }
+  const switches=main.querySelector('[data-switches]');
+  function render({routines}) {
+    switches.textContent=routines.length?'':'Create a routine in the loop builder to enable it here.';
+    for(const r of routines) {
+      const row=el(`<div class="setup-actions"><a href="/automation?routine=${encodeURIComponent(r.id)}">${esc(r.title)}</a>
+        <span>${esc(r.state)}</span><button class="btn" ${!r.available&&!r.on?'disabled':''}>${r.on?'Pause':'Enable'}</button><output></output></div>`);
+      const button=row.querySelector('button');
+      button.onclick=async()=>{
+        button.disabled=true;
+        try {render(await api('/api/routines/'+encodeURIComponent(r.id),{method:'PUT',body:{on:!r.on}}));}
+        catch(error){row.querySelector('output').textContent=error.message;button.disabled=false;}
+      };
+      switches.append(row);
+    }
+  }
+  api('/api/routines').then(render).catch(error=>{switches.textContent=error.message;});
 }
 
 // This browser's own setting: the access token the pages send (the theme switch is in the main
@@ -310,21 +373,22 @@ function ignoredNotice() {
 // pages of the Setup page itself (`custom` in data/settings_pages.toml)
 const CUSTOM = {
   tracks: (box) => renderTracks(box),
-  routines: (box, name) => renderRoutines(box, name),
   service: (box) => renderService(box),
   roles: (box) => showRoles(box),
 };
 async function show() {
   const { page: pageId, name } = route();
+  find.value='';
   if (pageId === 'access' || !state) { showAccess(); return; }
-  if (pageId === 'setup') { showSetup(name); return; }
+  if (!pageId) { showDirectory(); return; }
   const page = shownPages().find(p => p.id === pageId) || shownPages().find(p => !p.custom) || shownPages()[0];
-  if (page.custom === 'wizard') { showSetup(name); return; }
+  if (page.custom === 'wizard') { location.replace('/setup'+(name?'#'+encodeURIComponent(name):'')); return; }
+  if (page.custom === 'routines') { location.replace('/automation'+(name?'?routine='+encodeURIComponent(name):'')); return; }
   if (page.custom === 'access') { showAccess(); return; }
   renderNav(page.id);
   const step = SETUP_STEP[page.id];
   main.innerHTML = `<div class="entry-head"><h1 style="font-size:22px;margin:0 0 6px">${esc(page.title)}</h1>
-    ${step ? `<a class="btn" href="#setup/${step}">Open in the guided setup</a>` : ''}</div>
+    ${step ? `<a class="btn" href="/setup#${step}">Open in the guided setup</a>` : ''}</div>
     <p class="page-intro">${esc(page.intro)}</p>
     ${page.custom ? '' : `<p class="card-sub mono">${esc(state.source)}</p>${ignoredNotice()}`}`;
   if (page.custom) { await CUSTOM[page.custom](main, name); return; }
@@ -339,6 +403,6 @@ async function show() {
   }
 }
 
-initTheme(null);
+initTheme(document.getElementById('themeSwitch'));
 window.addEventListener('hashchange', show);
 load().then(ok => { if (ok) show(); });

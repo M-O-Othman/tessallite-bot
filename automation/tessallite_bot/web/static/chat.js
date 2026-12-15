@@ -1,9 +1,10 @@
+import { navigate } from './navigation.js';
 // tessallite-bot — the chat page.
 // One conversation column with the Chief of Staff.  Its proposals arrive as cards:
 // a plan preview (Start work), the plan card (Stop, Resume, Approve) and a routine drawn
 // as a flow (Save, Change, Discard on its decision buttons).
 
-import { api, badge, decodeAnsi, el, esc, initTheme, openLogStream, shortTime } from './common.js';
+import { api, badge, decodeAnsi, el, esc, initTheme, openLogStream, projectDialog, shortTime } from './common.js';
 import { botAvatarMarkup, hydrateBotAvatars, runtimeLine } from './avatars.js';
 import { currentProject, initProjectSelector } from './project-selector.js';
 import { renderMarkdown } from './markdown.js';
@@ -22,6 +23,7 @@ const POLL_MS = 2500;
 let lastId = 0;
 let archivedUpto = null;   // the view's archive point; a change made elsewhere reloads the chat
 let polling = null;
+let conversationGeneration = 0;
 let thinking = null;
 
 // ---------------------------------------------------------------- conversation
@@ -39,14 +41,8 @@ const byline = () => `<div class="message-byline">${botAvatarMarkup('chief', chi
 async function loadChief() {
   try { chief = await api('/api/chief'); } catch (e) { return; }
   document.querySelectorAll('[data-chief-name]').forEach(n => { n.textContent = chief.name; });
-  document.querySelectorAll('[data-chief-role]').forEach(n => { n.textContent = chief.role; });
   document.querySelectorAll('[data-chief-avatar]').forEach(n => { n.innerHTML = botAvatarMarkup('chief', chief.avatar, chief.name); });
   document.querySelectorAll('[data-chief-runtime]').forEach(n => { n.textContent = runtimeLine(chief); });
-  const tools = (chief.tools || []).map(t => t.label);
-  document.querySelectorAll('[data-chief-tools]').forEach(n => {
-    n.textContent = tools.length ? 'Tools: ' + tools.join(', ') : 'No tools enabled';
-    n.title = (chief.tools || []).map(t => t.label + ': ' + t.description).join('\n');
-  });
   document.getElementById('chatInput').placeholder = `Message ${chief.name}…`;
   hydrateBotAvatars(document);
 }
@@ -107,7 +103,7 @@ function openCards() {
 // Shown while a question waiting for the owner is scrolled out of view; it leads to the oldest one.
 const jump = document.getElementById('questionJump');
 function updateJump() {
-  if (!jump) return;
+  if (!jump || pane.hidden) return;
   const view = scroller.getBoundingClientRect();
   const hidden = openCards().filter(n => {
     const box = n.getBoundingClientRect();
@@ -124,6 +120,7 @@ function updateJump() {
     setTimeout(() => card.classList.remove('flash'), 1600);
   };
 }
+window.addEventListener('workspace:page',updateJump);
 scroller.addEventListener('scroll', () => requestAnimationFrame(updateJump), { passive: true });
 
 function renderEntry(entry) {
@@ -172,12 +169,13 @@ function scrollDown() {
 async function poll() {
   if (document.hidden) return;   // a hidden tab asks nothing; it catches up when shown
   const project = currentProject() || '';
+  const generation = conversationGeneration;
   // decision cards still waiting here: the server says which were answered elsewhere
   const open = [...log.querySelectorAll('.decision-actions [data-decision]')].map(b => b.dataset.decision);
   try {
     const data = await api(`/api/conversation?project=${encodeURIComponent(project)}&after=${lastId}`
       + `&open=${[...new Set(open)].join(',')}`);
-    if ((currentProject() || '') !== project) return;   // the project changed meanwhile
+    if (generation !== conversationGeneration || (currentProject() || '') !== project) return;   // the project changed meanwhile
     // the archive point, a missing one read as 0 (a server without archiving sends none)
     const upto = data.archived_upto ?? 0;
     if (archivedUpto !== null && upto !== archivedUpto) { showConversation(); return; }
@@ -199,7 +197,7 @@ async function poll() {
       window.dispatchEvent(new CustomEvent('ops:refresh'));
     }
     showThinking(Boolean(data.pending));
-    // the bell in the top bar counts the decisions still waiting here
+    // The inbox links to the original unanswered entries.
     const waiting = openCards().map(n => ({
       id: n.dataset.entry,
       branches: (n.dataset.branches || '').split(' ').filter(Boolean),
@@ -213,10 +211,14 @@ async function poll() {
 }
 
 function showConversation() {
+  conversationGeneration++;
+  window.dispatchEvent(new CustomEvent('attention:decisions', {detail: {cards: []}}));
+  jump.hidden = true;
   timers.forEach(t => clearInterval(t));
   timers.clear();
   log.innerHTML = '';
   thinking = null;
+  delete scroller.dataset.visited;
   lastId = 0;
   archivedUpto = null;
   welcome.hidden = false;
@@ -275,13 +277,30 @@ log.addEventListener('submit', async (e) => {
   await poll();
 });
 
+function planError(node,message) {
+  const dialog=node.closest('.job-detail');
+  if(dialog) dialog.querySelector('[role=status]').textContent=message;
+  else if(node.isConnected) addError(message);
+}
+
 async function act(body, button) {
+  const dialog=button?.closest('.job-detail');
   if (button) button.disabled = true;
   try {
-    addReply(await api('/api/chat/action', { method: 'POST', body }));
+    const reply=await api('/api/chat/action', { method: 'POST', body });
+    if(!dialog) addReply(reply);
+    else if(dialog.open){
+      dialog.querySelector('[role=status]').textContent=reply.text||'';
+      const updated=reply.cards?.find(c=>c.plan?.id===body.plan_id);
+      if(updated){
+        disconnectLogs(dialog);
+        dialog.querySelector('[data-plan-body]').replaceChildren(renderPlan(updated));
+        hydrateBotAvatars(dialog);
+      }
+    }
     window.dispatchEvent(new CustomEvent('ops:refresh'));
   } catch (err) {
-    addError(err.message);
+    if(dialog) planError(dialog,err.message);else addError(err.message);
   } finally {
     if (button) button.disabled = false;
   }
@@ -352,11 +371,11 @@ function renderPlan(data) {
     if (what === 'resume') act({ action: 'resume', plan_id: plan.id }, b);
     if (what === 'log') {
       const box = node.querySelector('[data-log]');
-      if (box.childElementCount) { box.replaceChildren(); return; }
+      if (box.childElementCount) { disconnectLogs(box); box.replaceChildren(); return; }
       api(`/api/plans/${encodeURIComponent(plan.id)}/logs`)
-        .then(res => box.replaceChildren(renderLogs({ plan_id: plan.id, job: null, state: plan.state,
+        .then(res => box.isConnected && box.replaceChildren(renderLogs({ plan_id: plan.id, job: null, state: plan.state,
           jobs: (plan.jobs || []).map(j => j.short_id), logs: res.logs })))
-        .catch(err => addError(err.message));
+        .catch(err => planError(node,err.message));
     }
     if (what === 'amend') {
       const box = node.querySelector('[data-amend]');
@@ -368,7 +387,7 @@ function renderPlan(data) {
         if (!text) return;
         api(`/api/plans/${encodeURIComponent(plan.id)}/amend`, { method: 'POST', body: { amendment_text: text } })
           .then(() => { box.innerHTML = '<div class="card-sub">Amendment added. The team will take it into account.</div>'; })
-          .catch(err => addError(err.message));
+          .catch(err => planError(node,err.message));
       });
     }
   }));
@@ -378,6 +397,7 @@ function renderPlan(data) {
       if (!document.body.contains(node)) { clearInterval(timer); timers.delete(timer); return; }
       try {
         const fresh = await api(`/api/chat/plan/${encodeURIComponent(plan.id)}`);
+        if(!node.isConnected) return;
         const replacement = renderPlan(fresh);
         // keep what the owner opened: the log (with its live stream), an amendment being
         // written and the expanded plan text survive the refresh
@@ -388,6 +408,7 @@ function renderPlan(data) {
         const text = node.querySelector('details');
         if (text && text.open) replacement.querySelector('details').open = true;
         node.replaceWith(replacement);
+        hydrateBotAvatars(replacement);
         clearInterval(timer);
         timers.delete(timer);
       } catch (e) { /* keep the last view */ }
@@ -395,6 +416,13 @@ function renderPlan(data) {
     timers.add(timer);
   }
   return node;
+}
+
+function disconnectLogs(container){
+  for(const live of container.querySelectorAll('[data-live]')){
+    live.checked=false;
+    live.dispatchEvent(new Event('change'));
+  }
 }
 
 function renderLogs(data) {
@@ -438,6 +466,7 @@ function renderLogs(data) {
   jobSelect.addEventListener('change', async () => {
     const job = jobSelect.value;
     const res = await api(`/api/plans/${encodeURIComponent(data.plan_id)}/logs${job ? `?job=${encodeURIComponent(job)}` : ''}`);
+    if(!node.isConnected) return;
     raw = res.logs;
     paint();
     connect();
@@ -599,22 +628,31 @@ input.addEventListener('keydown', (e) => {
 });
 sendButton.addEventListener('click', () => send(input.value));
 window.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); input.focus(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); navigate('chat'); input.focus(); }
 });
 // requests from the operations panel (show a job, logs, probe a machine)
 window.addEventListener('chat:send', (e) => send(e.detail.text));
-// A click in the activity panel opens real work details, without echoing an
-// opaque database ID as though the user had typed it in the conversation.
-window.addEventListener('chat:open-plan', async (event) => {
-  const id = event.detail?.planId;
-  if (!id) return;
-  try {
-    const detail = await api('/api/chat/plan/' + encodeURIComponent(id));
-    addReply({intent:'show_plan',read_only:true,
-      text:(detail.plan.title || 'Work update') + ': ' + (detail.plan.update || ''),
-      cards:[detail]});
-  } catch (err) { addError(err.message); }
-});
+// Monitoring owns its drill-down. Reuse the same plan controls without
+// navigating away, adding chat messages or moving the dashboard timeline.
+function showJob(id) {
+  if(!id) return;
+  const dialog=el(`<dialog class="history-dialog job-detail" aria-label="Job details">
+    <div class="net-dialog-head"><strong>Job details</strong>
+      <button type="button" class="btn" data-close>Close</button></div>
+    <div role="status"></div><div data-plan-body>Loading job…</div></dialog>`);
+  document.body.append(dialog);
+  const {signal,close}=projectDialog(dialog);
+  const body=dialog.querySelector('[data-plan-body]');
+  window.addEventListener('workspace:page',close,{signal});
+  signal.addEventListener('abort',()=>disconnectLogs(dialog));
+  dialog.showModal();
+  api('/api/chat/plan/'+encodeURIComponent(id),{signal}).then(detail=>{
+    if(signal.aborted) return;
+    body.replaceChildren(renderPlan(detail));
+    hydrateBotAvatars(body);
+  }).catch(error=>{if(!signal.aborted)body.textContent=error.message;});
+}
+window.addEventListener('work:open-plan',event=>showJob(event.detail?.planId));
 
 // Ready-made questions under the box: questions are sent at once; the others are
 // put in the box to complete first.
@@ -655,15 +693,13 @@ initTheme(document.getElementById('themeSwitch'));
 window.addEventListener('projectchange', showConversation);
 window.addEventListener('chat:reload', showConversation);   // archived or restored (chat-archive.js)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
-initProjectSelector(document.getElementById('projectSelect'));
+const projectLoaded=initProjectSelector(document.getElementById('projectSelect'));
 loadPromptChips();
-loadChief().then(showConversation);
-// a Bot or Chief of Staff edit in the team panel: show the new name, picture and details
-window.addEventListener('chief:changed', () => loadChief());
+loadChief();
 refreshStatus();
 setInterval(refreshStatus, 30000);
 autoGrow();
 // deep link: /?plan=<id> or #plan=<id> opens that plan
-const linked = new URLSearchParams(window.location.search).get('plan') || (window.location.hash.match(/^#plan=(.+)$/) || [])[1];
-if (linked) window.dispatchEvent(new CustomEvent('chat:open-plan', { detail: { planId: decodeURIComponent(linked) } }));
-input.focus();
+const linked = new URLSearchParams(location.search).get('plan') || new URLSearchParams(location.hash.slice(1)).get('plan');
+if (linked) projectLoaded.then(()=>showJob(linked));
+if (!pane.hidden && !linked) input.focus();

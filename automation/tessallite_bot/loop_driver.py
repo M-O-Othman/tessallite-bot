@@ -515,7 +515,8 @@ class LoopDriver:
         only for the harness that refused."""
         config = self.coordinator.config
         if adapter == "fixer_bot":
-            return self._fixer_has_free_harness(candidate)
+            bot = self._free_bot(candidate["project"], candidate.get("scenario"))
+            return bot is not None and harness_limits.has_free_harness(config, config.operators[bot])
         if adapter in ("chief_of_staff", "chief_merge"):
             return any(not harness_limits.limited(config, harness_limits.CONTROLLER, name)
                        for name in harness_limits.chief_agents(config))
@@ -523,22 +524,26 @@ class LoopDriver:
 
     def _challenge_limits(self) -> None:
         """Every ``limit_challenge_seconds``, while a routine is on and work waits, the provider
-        limits noted that long ago are dropped and the runs they held are offered again
+        limits noted that long ago are offered one retry per resource
         (harness_limits.challenge; owner, 2 Dec 2026)."""
         db = self.coordinator.db
         with self.coordinator._lock:
             on = any(s.enabled and routines.is_on(db, s.name) for s in self.coordinator.config.scenarios.values())
-            waiting = on and db.execute("SELECT 1 FROM work_tasks WHERE state = 'QUEUED' AND source_key LIKE 'change:%' "
-                                        "LIMIT 1").fetchone() is not None
-        if not on or not (waiting or scenario_runs.held(self.coordinator)):
-            return
-        every = float(loop_adapters.settings().get("limit_challenge_seconds", 7200))
-        dropped = harness_limits.challenge(self.coordinator.config, every)
-        if not dropped:
-            return
-        released = scenario_runs.clear_holds(self.coordinator)
-        with self.coordinator._lock:
-            events.record(db, "provider_limits_challenged", limits=dropped, released=released)
+            if not on:
+                return
+            active = db.execute(
+                "SELECT state, machine, agent, purpose FROM jobs WHERE state IN ('QUEUED','RUNNING')"
+            ).fetchall()
+            waiting = any(row["state"] == "QUEUED" and row["purpose"] in ("fix", "implement") for row in active)
+            if not waiting and not scenario_runs.held(self.coordinator) and not db.execute(
+                    "SELECT 1 FROM work_tasks WHERE state = 'QUEUED' AND source_key GLOB 'change:*' LIMIT 1").fetchone():
+                return
+            busy = tuple((row["machine"], row["agent"]) for row in active if row["state"] == "RUNNING")
+            every = harness_limits.challenge_interval()
+            due = harness_limits.challenge(self.coordinator.config, every, busy)
+            if not due:
+                return
+            events.record(db, "provider_limits_challenged", limits=due, released=[])
             db.commit()
 
     def _is_set_aside(self, machine: str) -> bool:
@@ -868,8 +873,8 @@ class LoopDriver:
                     self._release(task, "no free fixer Bot")
                     return
                 self._bot_turns[bot] = max(self._bot_turns.values(), default=0) + 1
-                plan_id = loop_adapters.start_fix(self.coordinator, task, bot)
-                self._track_plan(task, plan_id, {"loop_bot": bot}, bot=bot)
+                plan_id, base = loop_adapters.start_fix(self.coordinator, task, bot)
+                self._track_plan(task, plan_id, {"loop_bot": bot, **base}, bot=bot)
                 self._activity(task, f"fix started as plan {plan_id}", plan_id=plan_id, bot=bot)
             elif adapter == "chief_merge" and len(stage := self._merge_stage(task)) > 1:
                 future = self._pool.submit(self._run_stage, stage)

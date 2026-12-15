@@ -1,0 +1,54 @@
+{
+  "snapshot": {
+    "captured": "2026-12-15T09:34:48Z",
+    "counts": {"Running": 8, "Queued": 34, "Done": 58}
+  },
+  "intervalMs": 5000,
+  "title": "Restore missing orders in CSV exports",
+  "branch": "fix/order-export",
+  "steps": [
+    {
+      "time": "09:00",
+      "actor": "Reviewer",
+      "stage": "Review",
+      "headline": "Found a missing page of orders",
+      "detail": "The export stops after 100 orders. A test with 125 orders reproduced the problem.",
+      "next": "Send the failing example to the fixer."
+    },
+    {
+      "time": "09:02",
+      "actor": "Scheduler",
+      "stage": "Recovery",
+      "headline": "Switching to an available provider",
+      "detail": "The first provider reached its usage limit. Its reset is due at 10:30. The scheduler kept the review and selected an available fallback.",
+      "next": "Resume the fix automatically. No owner action is needed."
+    },
+    {
+      "time": "09:03",
+      "actor": "Fixer",
+      "stage": "Fix",
+      "headline": "Updated the export to read every page",
+      "detail": "The fallback worker continued from the saved review and added a regression test for orders beyond the first page.",
+      "next": "Run the export tests and check for duplicate rows."
+    },
+    {
+      "time": "09:07",
+      "actor": "Test runner",
+      "stage": "Verification",
+      "headline": "All 12 export tests passed",
+      "detail": "The test file contains all 125 expected order IDs, each exactly once. The reviewer found no remaining issues.",
+      "next": "Request the approval required by this sample project."
+    },
+    {
+      "time": "09:08",
+      "actor": "Owner",
+      "stage": "Decision",
+      "headline": "Merge the verified fix?",
+      "detail": "This project requires your approval before merging into integration. You can also keep the branch open for another review.",
+      "choices": [
+        {"label": "Approve merge", "result": {"time": "09:11", "actor": "Chief of Staff", "stage": "Complete", "headline": "Merged and verified", "detail": "The integration checks passed. The export now includes all 125 orders without duplicates.", "next": "Work complete. No further action required."}},
+        {"label": "Keep open", "result": {"time": "09:09", "actor": "Chief of Staff", "stage": "On hold", "headline": "Branch kept open", "detail": "The verified fix and its test results are saved. Integration is unchanged.", "next": "The owner can request another review before merging."}}
+      ]
+    }
+  ]
+}

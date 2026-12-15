@@ -1,0 +1,104 @@
+.loop-flow [data-process] {margin:16px 0;font-size:13px}
+.process-bar {display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.process-bar select {color:var(--text);background:var(--bg);padding:8px;border:1px solid var(--border);border-radius:6px}
+.process-bar input {accent-color:var(--primary);flex:1;min-width:100px}
+.loop-flow [data-window] {color:var(--text-2);line-height:1.5}
+.process-chart {overflow:auto;max-height:50vh;border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:12px}
+.process-chart svg {display:block;margin:auto;max-width:100%;height:auto;min-width:min(880px,100%);font:600 13px var(--font-sans)}
+.process-chart [role=button] {cursor:pointer}
+.process-chart rect {fill:var(--bg);stroke:var(--border-strong)}
+.process-chart text {text-anchor:middle;fill:var(--text)}
+.process-chart [data-node] text:last-child {font-size:12px;font-weight:400;fill:var(--text-2)}
+.process-chart .occupied rect,.process-chart [role=button]:hover rect,.process-chart .passing rect {stroke:var(--primary);stroke-width:2}
+.process-chart [data-edge] path {stroke:var(--border-strong);fill:none}
+.process-chart marker path {fill:var(--text-2)}
+.process-chart .passing path,.process-chart [data-edge]:hover path {stroke:var(--primary)}
+.process-chart circle {fill:var(--primary);stroke:var(--bg);stroke-width:2;pointer-events:none}
+.loop-flow [data-caption] {padding:14px 0;overflow-wrap:anywhere}
+.loop-flow [data-detail] {max-height:14vh;overflow:auto}
+.loop-flow [data-detail] button {margin:4px 8px}
+.loop-flow > details {border-top:1px solid var(--border);padding:12px 0}
+.loop-flow > details summary {cursor:pointer;font-weight:600}
+@media(max-width:900px){.process-chart svg {max-width:none;min-width:0}}
+
+.flow-tabs {display:flex;gap:2px;padding:3px;background:var(--surface);border:1px solid var(--border);border-radius:9px}
+.flow-tabs button,[data-process] button,#dashboard [data-process] button {cursor:pointer;background:transparent;color:var(--primary);font:600 13px var(--font-sans);border:0;padding:6px 9px;border-radius:6px}
+.flow-tabs [aria-pressed=true],#dashboard [data-process] [data-expand] {background:var(--primary);color:var(--primary-text)}
+#dashboard [data-process] [data-backlog],.loop-flow [data-backlog] {color:var(--state-blocked);background:var(--surface-2)}
+#flowHome {min-width:0;min-height:260px}
+#flowHome [data-process] {height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;border:1px solid var(--border);border-radius:12px;overflow:hidden;font-size:13px}
+#flowHome :is(aside,[data-refresh],[data-window]),.loop-flow [data-expand] {display:none}
+#flowHome .process-chart {border:0;border-block:1px solid var(--border);border-radius:0;padding:0;height:100%;max-height:none}
+#flowHome .process-chart svg {height:100%;width:100%;min-width:740px;font-size:15px}
+#flowHome .process-chart [data-node] text:last-child {font-size:14px}
+.process-work {min-height:0;min-width:0}
+.process-bar {padding:6px 10px;gap:8px}
+.process-head strong {margin-right:auto;font-weight:500}
+.process-bar select {max-width:220px;font-size:13px}
+.process-chart .backlog rect {stroke:var(--state-blocked);stroke-width:2.5}
+.process-chart .backlog text:last-child {fill:var(--state-blocked);font-weight:650}
+.process-chart [data-edge].dimmed {opacity:.22}
+.process-chart [data-edge].selected path {stroke:var(--primary)}
+.process-chart [data-node].selected rect {stroke-width:4;fill:var(--surface-2)}
+.process-chart [role=button]:focus-visible rect {stroke:var(--primary);stroke-width:4}
+.process-foot [data-caption],#dashboard .process-foot [data-caption] {padding:4px;flex:2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.process-foot:before {content:'Replay';color:var(--muted);font-size:12px}
+.loop-flow.history-dialog {width:min(1550px,97vw);max-height:95dvh}
+.loop-flow .process-work {display:grid;grid-template-columns:minmax(0,1fr) minmax(285px,25%);gap:14px}
+.loop-flow .process-chart {display:flex;max-height:60vh;min-height:310px}
+.loop-flow .process-chart svg {min-width:840px;flex:none;max-width:100%}
+.loop-flow aside {display:flex;flex-direction:column;gap:7px;max-height:60vh;overflow:hidden}
+.loop-flow aside .process-bar {padding:0;justify-content:space-between}
+.loop-flow aside input {font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--border);padding:9px;border-radius:6px}
+.loop-flow [data-detail] {position:relative;max-height:none;overflow:auto;overflow-wrap:anywhere;line-height:1.45;padding-right:5px}
+.loop-flow [data-detail] button {padding:5px 6px;margin:0;text-align:left}
+.loop-flow [data-detail] p {margin:5px 0;color:var(--text-2)}
+.process-record {padding:10px 0;border-top:1px solid var(--border)}
+.loop-flow [data-process] button:hover {background:var(--surface-2)}
+[data-process] button:disabled {opacity:.55}
+@media(max-width:1050px){
+  .loop-flow .process-work {grid-template-columns:minmax(0,1fr)}
+  .loop-flow aside {max-height:40vh}
+  #flowHome {min-height:340px}
+  .process-foot [data-caption] {flex-basis:100%}
+}
+@media(max-width:700px){
+  #flowHome {min-height:445px}
+  .process-bar {gap:4px;padding:4px}
+  .process-foot input {order:1;flex-basis:100%}
+  .process-foot [data-caption] {min-width:100%}
+}
+[data-process].replaying [data-backlog],.replaying aside>input,.replaying aside>.process-bar,#flowHome [data-summary] {display:none}
+.process-head [data-transition] {font-weight:600;color:var(--primary);margin-right:auto;overflow-wrap:anywhere}
+.process-head [data-current] {background:var(--surface-2)}
+.process-head [data-expand] {margin-left:auto}
+.process-foot [data-run] {min-width:0;max-width:min(20vw,240px)}
+.process-foot [data-speed] {width:auto}
+.process-foot button.icon-control {display:inline-grid;place-items:center}
+#dashboard [data-process] [data-play],.loop-flow [data-play] {background:var(--primary);color:var(--primary-text);border-radius:50%}
+.process-chart .unseen {opacity:.23}
+.process-chart .seen rect {stroke:var(--primary);stroke-width:2}
+.process-chart .departing rect {stroke:var(--primary);stroke-dasharray:5 3;stroke-width:2.5}
+.process-chart .arrived rect,.process-chart .passing rect {fill:var(--primary);stroke:var(--primary)}
+.process-chart .arrived text,.process-chart .arrived text:last-child,.process-chart .passing text {fill:var(--primary-text)}
+.process-chart .passing path {stroke-width:6}
+.loop-flow [data-detail] [data-turn] {width:100%;display:block;color:var(--text-2);font-weight:400}
+.loop-flow [data-detail] [data-turn][aria-current=true] {color:var(--primary);background:var(--surface-2);font-weight:650}
+#flowHome {min-height:295px}
+#dashboard [data-process] .process-foot button:disabled {cursor:default}
+#dashboard .process-foot [data-caption] {min-width:0}
+@media(max-width:900px){
+  #flowHome {min-height:380px}
+  .process-foot [data-run] {max-width:35vw}
+  .process-foot [data-caption],#dashboard .process-foot [data-caption] {flex:1 1 100%}
+}
+@media(max-width:540px){
+  #flowHome {min-height:475px}
+  .process-foot [data-run] {max-width:100%}
+  .process-foot:before {display:none}
+}
+#flowHome [data-expand] {display:inline-flex;align-items:center;gap:7px;min-height:32px}
+.loop-flow .net-dialog-head {flex-wrap:wrap}
+@media(max-width:1050px) {
+  #flowHome [data-expand] span {display:none}
+}

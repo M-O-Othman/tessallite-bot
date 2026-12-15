@@ -9,6 +9,8 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import tomllib
 import unittest
 import unittest.mock
@@ -58,6 +60,30 @@ class TestBootstrap(SetupCase):
         self.client = TestClient(create_setup_app(self.config_path, "configuration file not found",
                                                   lambda: self.restarts.append(True)))
 
+    def test_rehearsal_reads_a_local_snapshot_without_saving_or_dispatching(self):
+        draft = self.draft()
+        body = {"draft": draft, "project": "demo"}
+        draft["machines"]["workstation"]["checkouts"]["demo"] = str(self.tmp / "missing")
+        missing = self.client.post("/api/setup/check", json=body).json()
+        self.assertTrue(missing["ok"])
+        self.assertFalse(missing["rehearsal"]["ok"])
+        self.assertIn("Git working tree", missing["rehearsal"]["checks"][0]["issues"][0])
+        draft["machines"]["workstation"]["checkouts"]["demo"] = str(self.checkout)
+        (self.checkout / "report.txt").write_text("sample")
+        git = ["git", "-C", str(self.checkout)]
+        subprocess.run([*git, "add", "report.txt"], check=True)
+        subprocess.run([*git, "-c", "user.name=Demo", "-c", "user.email=demo@example.invalid",
+                        "commit", "-qm", "sample"], check=True)
+        subprocess.run([*git, "remote", "add", "origin", draft["repositories"]["demo"]["remote_url"]], check=True)
+        with unittest.mock.patch("tessallite_bot.setup_rehearsal.shutil.which", return_value="/local/pi"):
+            trial = self.client.post("/api/setup/check", json=body).json()["rehearsal"]
+        self.assertTrue(trial["ok"], trial)
+        self.assertEqual(trial["checks"][0]["entries"], 1)
+        self.assertEqual(trial["checks"][0]["workers"][0]["name"], "Atlas")
+        self.assertFalse(self.config_path.exists())
+        self.assertFalse(self.restarts)
+        self.assertFalse(self.client.post("/api/setup/check", json={**body, "routine": "unknown"}).json()["rehearsal"]["ok"])
+
     def test_setup_mode_serves_only_the_wizard(self):
         first = self.client.get("/", follow_redirects=False)
         self.assertIn(first.status_code, (302, 307))
@@ -96,6 +122,24 @@ class TestBootstrap(SetupCase):
         config = load_config(self.config_path)
         self.assertEqual(config.operators["atlas"].preferred_harness, "pi")
         self.assertEqual(config.planner.agent, "pi")
+
+    def test_single_provider_and_explicit_chief_fallback_on_first_setup(self):
+        draft = self.draft()
+        draft["machines"]["workstation"]["agents"] = ["pi"]
+        draft["operators"]["atlas"]["allowed_harnesses"] = ["pi"]
+        for fallbacks in ([], ["codex"]):
+            if fallbacks:
+                draft["planner"]["fallback_agents"] = fallbacks
+            text = setup.build_text(None, draft, True)
+            self.assertEqual(set(tomllib.loads(text)["agents"]), {"pi", *fallbacks})
+            result = self.client.post("/api/setup/check", json={"draft": draft}).json()
+            self.assertTrue(result["ok"], result)
+            self.assertFalse(result["warnings"])
+        draft["machines"]["workstation"]["checkouts"]["demo"] = str(self.tmp / "missing")
+        check = self.client.post("/api/setup/check", json={"draft": draft}).json()
+        self.assertTrue(check["ok"])
+        self.assertIn("workstation: set the checkout for demo", check["warnings"][0])
+        self.assertFalse(self.config_path.exists())
 
     def test_an_incomplete_draft_is_refused_and_nothing_is_written(self):
         draft = self.draft()
@@ -151,6 +195,25 @@ class TestOnDemand(SetupCase):
         self.assertIn("mira", self.coordinator.config.operators)
         self.assertEqual(self.coordinator.config.repositories["demo"].label, "Demo")
         self.assertIsNotNone(self.coordinator.plan(plan.id), "plans are untouched")
+
+    def test_two_simultaneous_validations_cannot_overwrite_each_other(self):
+        base = self.client.get("/api/setup/state").json()["draft"]
+        ready = threading.Barrier(2)
+        validate = setup.check
+
+        def checked(*args, **kwargs):
+            result = validate(*args, **kwargs)
+            ready.wait(timeout=10)
+            return result
+
+        def save(name):
+            draft = {"operators": {name: {"display_name": name, "avatar": "prism", "machine": "localtest"}}}
+            return self.client.post("/api/setup/save", json={"draft": draft, "base": base}).status_code
+
+        with unittest.mock.patch.object(setup, "check", checked), ThreadPoolExecutor(2) as pool:
+            codes = list(pool.map(save, ["first", "second"]))
+        self.assertCountEqual(codes, [200, 409])
+        self.assertEqual(len({"first", "second"}.intersection(self.coordinator.config.operators)), 1)
 
     def test_a_draft_made_from_older_settings_is_refused(self):
         # 12 Dec 2026: a draft kept in the browser for three weeks was saved over newer settings

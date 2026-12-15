@@ -20,14 +20,14 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, events, harness_defaults, narrator, scenario_runs, task_board, task_ledger, test_infra, test_queue
+from . import conversation, events, fleet_read, harness_defaults, narrator, scenario_runs, task_board, task_ledger, test_infra, test_queue
 from .agents import harness_model
 from .config import ConfigError
 
 if TYPE_CHECKING:  # pragma: no cover
     from .coordinator import Coordinator
 
-__all__ = ["summary", "project_of_plan", "job_project", "projects"]
+__all__ = ["summary", "current", "project_of_plan", "job_project", "projects"]
 
 ATTENTION_WINDOW = timedelta(hours=24)
 RECENT_DONE = timedelta(minutes=30)
@@ -70,9 +70,10 @@ def project_of_plan(coordinator: "Coordinator", plan) -> set[str]:
     return {p for p in (job_project(coordinator, j.repository) for j in plan.jobs) if p}
 
 
-def _job_rows(coordinator: "Coordinator", project: str | None) -> list[dict[str, Any]]:
+def _job_rows(coordinator: "Coordinator", project: str | None, since: datetime | None = None) -> list[dict[str, Any]]:
     rows = []
-    for row in coordinator.db.execute("SELECT * FROM jobs ORDER BY id"):
+    source = fleet_read.jobs(coordinator, project, since) if since else coordinator.db.execute("SELECT * FROM jobs ORDER BY id")
+    for row in source:
         job = coordinator._job_view(row)
         repo = job_project(coordinator, job.repository)
         if project and repo != project:
@@ -81,12 +82,17 @@ def _job_rows(coordinator: "Coordinator", project: str | None) -> list[dict[str,
     return rows
 
 
-def _event_index(coordinator: "Coordinator") -> dict[str, dict[str, Any]]:
+def _event_index(coordinator: "Coordinator", job_ids: list[str] | None = None) -> dict[str, dict[str, Any]]:
     """Per job: start time, last event, observed commit, saved review.  The owner closing a job in
     Needs you is not job activity: it is left out, so the failure keeps its own time."""
     index: dict[str, dict[str, Any]] = {}
-    for row in coordinator.db.execute(
-            "SELECT * FROM events WHERE job_id IS NOT NULL AND kind != 'needs_you_closed' ORDER BY id"):
+    query = "SELECT * FROM events WHERE job_id IS NOT NULL AND kind != 'needs_you_closed'"
+    if job_ids is None:
+        source = coordinator.db.execute(query + " ORDER BY id")
+    else:
+        source = (event for key in job_ids for event in coordinator.db.execute(
+            query + " AND job_id=? ORDER BY id", (key,)))
+    for row in source:
         item = index.setdefault(row["job_id"], {})
         item["last_event"] = {"kind": row["kind"], "utc": row["utc"]}
         if row["kind"] == "job_started":
@@ -254,7 +260,7 @@ def _busy_elsewhere(coordinator, project: str | None) -> set[str]:
 
 
 def _operators(coordinator, rows, index, unreachable, cards: dict[str, dict[str, Any]],
-               project: str | None = None) -> list[dict[str, Any]]:
+               project: str | None = None, *, live: bool = False) -> list[dict[str, Any]]:
     """The team for one project: Bots whose machine has a checkout of it (all Bots for all projects)."""
     cfg = coordinator.config
     elsewhere = _busy_elsewhere(coordinator, project)
@@ -307,12 +313,13 @@ def _operators(coordinator, rows, index, unreachable, cards: dict[str, dict[str,
         chosen = cfg.model_for(bot, group["active_harness"]) if bot else ("", "")
         model, effort = running_model(coordinator, group["machine"], group["active_harness"], *chosen)
         group.update(model=model, effort=effort)
-        group.update(
-            current=current,
-            last_event=max((c["last_event"] for c in own if c["last_event"]), key=lambda e: e["utc"], default=None),
-            latest_sha=next((c["latest_sha"] for c in reversed(own) if c["latest_sha"]), None),
-            counters=_counters(rows_, index),
-        )
+        group["current"] = current
+        if not live:
+            group.update(
+                last_event=max((c["last_event"] for c in own if c["last_event"]), key=lambda e: e["utc"], default=None),
+                latest_sha=next((c["latest_sha"] for c in reversed(own) if c["latest_sha"]), None),
+                counters=_counters(rows_, index),
+            )
         group["activity"] = narrator.activity_line(group["status"], current or (own[-1] if own else None))
         if group["configured"] and group["status"] in {"Idle", "Completed"} and group["id"] in elsewhere:
             group.update(status="Elsewhere", activity=narrator.activity_line("Elsewhere", None))
@@ -358,36 +365,78 @@ def _branches(rows, index, cards: dict[str, dict[str, Any]]) -> list[dict[str, A
     return out
 
 
-def summary(coordinator: "Coordinator", project: str | None = None, event_limit: int = 40) -> dict[str, Any]:
+def current(coordinator: "Coordinator", project: str | None = None) -> dict[str, Any]:
+    """Read the current assignments and recent outcomes without reconciling past jobs."""
+    if project:
+        coordinator.config.repository(project)
+    scope = " AND project=?" if project else ""
+    params = (project,) if project else ()
+    with coordinator._lock:
+        db = coordinator.db
+        runs = [_scenario_run(coordinator, r) for r in scenario_runs.dashboard_runs(coordinator, project)]
+        lanes = narrator.loop_board(coordinator, runs, include_history=False)
+        jobs = []
+        for row in db.execute("SELECT * FROM jobs WHERE state IN ('QUEUED','RUNNING') ORDER BY id"):
+            repository = job_project(coordinator, row["repository"])
+            if project and repository != project:
+                continue
+            job = coordinator._job_view(row)
+            jobs.append(_job_card({"view": job, "repository": repository}, {}))
+        changes = [dict(row) for row in db.execute(
+            "SELECT project,branch,title,state,blocker,executor,created_utc,next_action, "
+            "json_extract(context_json, '$.routine') AS routine, json_extract(context_json, '$.plan') AS plan_id "
+            "FROM work_tasks t "
+            "WHERE source_key GLOB 'change:*' AND state IN ('QUEUED','RUNNING','ASSIGNED','BLOCKED','FAILED')"
+            + scope + " AND NOT EXISTS (SELECT 1 FROM work_tasks n WHERE n.project=t.project "
+            "AND n.branch=t.branch AND n.source_key GLOB 'change:*' AND n.created_utc>t.created_utc) "
+            "ORDER BY created_utc", params)]
+        results = [dict(row) for row in db.execute(
+            "SELECT project,branch,title,state,trigger_ref AS plan_id,updated_utc, "
+            "json_extract(evidence_json,'$.verification') AS verification, "
+            "json_extract(evidence_json,'$.end_sha') AS end_sha FROM work_tasks "
+            "WHERE source_type='job' AND state IN ('COMPLETED','FAILED','BLOCKED')"
+            + scope + " AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id=substr(source_key,5) "
+            "AND j.state IN ('RUNNING','QUEUED')) ORDER BY updated_utc DESC LIMIT ?",
+            (*params, coordinator.config.web.visible_cards or -1))]
+        return {"project": project, "lanes": lanes, "jobs": jobs, "results": results, "changes": changes,
+                "bots": [{"id": op.name, "name": op.display_name} for op in coordinator.config.operators.values()
+                         if not project or coordinator.config.checkout(coordinator.config.machines[op.machine], project)],
+                "service": narrator.service_flag(coordinator.config) or narrator.loop_flag(coordinator, project)}
+
+
+def summary(coordinator: "Coordinator", project: str | None = None, event_limit: int = 40, *, live: bool = False) -> dict[str, Any]:
     """Everything the Live Operations panel shows, for one project or all.
 
     The coordinator's single database connection is shared with the scheduler thread, so the
     whole read happens under its lock (a concurrent use fails with sqlite3.InterfaceError).
     """
     with coordinator._lock:
-        return _summary(coordinator, project, event_limit)
+        return _summary(coordinator, project, event_limit, live)
 
 
-def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) -> dict[str, Any]:
+def _summary(coordinator: "Coordinator", project: str | None, event_limit: int, live: bool) -> dict[str, Any]:
     if project:
         coordinator.config.repository(project)  # unknown project: ConfigError
-    rows = _job_rows(coordinator, project)
-    index = _event_index(coordinator)
+    since = _now() - ATTENTION_WINDOW
+    rows = _job_rows(coordinator, project, since if live else None)
+    index = _event_index(coordinator, [r["view"].id for r in rows] if live else None)
     unreachable = _unreachable(coordinator)
     views = {r["view"].id: r["view"] for r in rows}
     cards = {r["view"].id: _job_card(r, index.get(r["view"].id, {})) for r in rows}
-    active = [_with_task(coordinator, c) for c in cards.values() if c["state"] in {"RUNNING", "QUEUED"}]
-    since = _now() - ATTENTION_WINDOW
+    active = [c if live else _with_task(coordinator, c) for c in cards.values() if c["state"] in {"RUNNING", "QUEUED"}]
     attention = []
+    default = coordinator.config.default_repository()
     for c in cards.values():
         ended = _parse((c["last_event"] or {}).get("utc"))
         if c["waiting_approval"]:
             attention.append({"kind": "approval", "job": c, "text": f"{c['id']} waits for approval"})
         elif c["state"] in {"BLOCKED", "FAILED"} and (ended is None or ended >= since) \
-                and not events.settled(coordinator.db, c["branch"], c["purpose"], (c["last_event"] or {}).get("utc")):
+                and not events.settled(coordinator.db, c["branch"], c["purpose"], (c["last_event"] or {}).get("utc"),
+                                       repository=c["repository"], default=default.name if default else None):
             result = coordinator.job_result(views[c["id"]]) or {}
             reason = result.get("error") or c["error"] or "no reason recorded"
-            _with_task(coordinator, c)
+            if not live:
+                _with_task(coordinator, c)
             attention.append({"kind": c["state"].lower(), "job": c, "reason": str(reason)[:300],
                               "text": f"{c['id']} {c['state'].lower()}: {str(reason)[:200]}"})
     for machine in sorted(unreachable):
@@ -395,27 +444,40 @@ def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) 
     service = narrator.service_flag(coordinator.config)
     if service and service["mode"] == "pause":   # a restart drain ends by itself; a pause waits for the owner
         attention.append({"kind": "paused", "text": service["text"], "since": service["since"]})
-    branches = _branches(rows, index, cards)
-    with coordinator._lock:
-        task_ledger.reconcile_jobs(coordinator)
-        coordinator.db.commit()
-        task_brief = task_ledger.brief(coordinator.db, project)
-        task_brief["narration"] = task_ledger.narration(task_brief)
-        work_items = task_ledger.list_tasks(coordinator.db, project=project, limit=60)
     runs = [_scenario_run(coordinator, run) for run in scenario_runs.current_runs(coordinator, project)]
-    team = _operators(coordinator, rows, index, unreachable, cards, project)
+    team = _operators(coordinator, rows, index, unreachable, cards, project, live=live)
     today = _now().date().isoformat()
+    shared = {
+        "project": project, "bots": team, "attention": attention, "service": service,
+        "visible_cards": coordinator.config.web.visible_cards,
+        "loop": narrator.loop_board(coordinator, runs), "loop_off": narrator.loop_flag(coordinator, project),
+        "board": task_board.rows(coordinator, project),
+        "test_queue": test_queue.status(), "test_infra": test_infra.status(coordinator),
+    }
+    if live:
+        # Job events maintain the ledger. Only the full report repairs older records.
+        reviews = coordinator.db.execute(
+            "SELECT COUNT(*) FROM events WHERE kind='review_artifact_saved' AND utc>=? AND utc<? "
+            "AND (? IS NULL OR repository=? OR repository IS NULL)", (today, today + "T99", project, project)).fetchone()[0]
+        return {
+            **shared,
+            "machines": fleet_read.machines(coordinator, cards, unreachable),
+            "task_brief": fleet_read.brief(coordinator.db, project, today),
+            "counts": {"waiting": sum(1 for c in active if c["waiting_approval"])},
+            "today": {"reviews": reviews, "merged": _merged_today(coordinator, project, today)},
+        }
+    branches = _branches(rows, index, cards)
+    task_ledger.reconcile_jobs(coordinator)
+    coordinator.db.commit()
+    task_brief = task_ledger.brief(coordinator.db, project)
+    task_brief["narration"] = task_ledger.narration(task_brief)
+    work_items = task_ledger.list_tasks(coordinator.db, project=project, limit=60)
     day_events = events.on_day(coordinator.db, project, today)
     return {
-        "project": project,
+        **shared,
         "projects": projects(coordinator),
         # every lane once; the page reads the loop list below, so a run's context stays on the server
         "scenario_runs": [{k: v for k, v in run.items() if k != "context"} for run in runs],
-        "loop": narrator.loop_board(coordinator, runs),
-        # cards a fleet station or side panel list shows before its "+N more" button (Settings)
-        "visible_cards": coordinator.config.web.visible_cards,
-        # every task with its stages: the cards, the live network and the task list read it
-        "board": task_board.rows(coordinator, project),
         "tasks": work_items,
         "task_brief": task_brief,
         "counts": {
@@ -434,14 +496,8 @@ def _summary(coordinator: "Coordinator", project: str | None, event_limit: int) 
             "merged": _merged_today(coordinator, project, today),
         },
         "operators": team,
-        "bots": team,
         "active": active,
         "branches": branches,
-        "attention": attention,
-        "service": service,
-        "loop_off": narrator.loop_flag(coordinator, project),
-        "test_queue": test_queue.status(),   # who holds the Deploy machine's test slots (Q8 A)
-        "test_infra": test_infra.status(coordinator),   # Deploy machine, test stack, Windows testing
         "events": events.recent(coordinator.db, project, event_limit),
         "last_updated_utc": _now().isoformat(),
     }

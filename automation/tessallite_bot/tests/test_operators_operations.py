@@ -157,6 +157,19 @@ class TestCounters(OperationsCase):
         self.assertEqual(counters["errors"], 1)
         self.assertEqual(atlas["status"], "Working")
 
+    def test_current_work_separates_project_approvals_and_recorded_results(self):
+        self.seed("implement", "RUNNING", repository="other")
+        self.seed("test", "DONE")
+        job = self.seed("merge", "QUEUED")
+        self.coordinator.db.execute("UPDATE jobs SET approval='required' WHERE id=?", (job,))
+        self.coordinator.db.commit()
+        url = "/api/operations/current"
+        data = self.client.get(url, params={"project": "demo"}).json()
+        self.assertEqual([(j["id"], j["waiting_approval"]) for j in data["jobs"]], [(job, True)])
+        self.assertEqual([r["state"] for r in data["results"]], ["COMPLETED"])
+        self.assertEqual(len(self.client.get(url).json()["jobs"]), 2)
+        self.assertEqual(self.client.get(url, params={"project": "missing"}).status_code, 404)
+
     def test_attention_lists_failures_and_approvals(self):
         failed = self.seed("test", "FAILED")
         waiting = self.seed("merge", "QUEUED")

@@ -106,6 +106,7 @@ class AgentRun:
     stderr: str
     message: str
     timed_out: bool
+    provider_line: str = ""
 
 
 def run_agent(

@@ -394,7 +394,7 @@ class FakeWork:
         pid = f"P{self.counter}"
         self.plans[pid] = task["branch"]
         self.fixed_by.append(bot)
-        return pid
+        return pid, {}
 
     def collect_review(self, coordinator, plan_id, head_sha=None, task=None):
         return True, {"report": "r"}, {"report_path": "r"}
@@ -513,6 +513,19 @@ class TestGitFacts(LoopCase):
                 mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)):
             return loop_git.copy_branch(self.config, "default", source, target)
 
+    def test_setup_rehearses_the_selected_routine_against_its_local_target(self):
+        from tessallite_bot import setup_rehearsal
+
+        _git("branch", "loop-integration", "main", cwd=self.repo)
+        machine = dataclasses.replace(self.config.machines["localtest"], repo=str(self.repo))
+        config = dataclasses.replace(self.config, machines={machine.name: machine})
+        result = setup_rehearsal.rehearse(config, "default", "loop")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["checks"][0]["ref"], "refs/heads/loop-integration")
+        self.assertEqual(result["steps"][0]["event"], "queued")
+        self.assertEqual(result["steps"][0]["outcomes"]["reported"], "assess")
+        self.assertEqual(self.coordinator.db.execute("SELECT count(*) FROM jobs").fetchone()[0], 0)
+
     def test_the_chief_reads_the_integration_branchs_current_rules_not_the_checkouts(self):
         self.assertEqual(self.config.scenarios["loop"].integration_branch, "loop-integration")
         _git("checkout", "-b", "loop-integration", "origin/main", cwd=self.repo)
@@ -583,14 +596,38 @@ class TestGitFacts(LoopCase):
         _git("commit", "-m", name, cwd=cwd)
         return _git("rev-parse", "HEAD", cwd=cwd)
 
-    def _collect(self, end_sha: str | None):
+    def _collect(self, end_sha: str | None, **facts):
         job = SimpleNamespace(operator="ada")
         plan = SimpleNamespace(state="DONE", jobs=[job])
-        task = {"project": "default", "branch": "task-one", "context": {"head_sha": self.sha}}
+        task = {"project": "default", "branch": "task-one", "context": {"head_sha": self.sha, **facts}}
         with mock.patch.object(self.coordinator, "plan", lambda _id: plan), \
                 mock.patch.object(self.coordinator, "job_result", lambda _j: {"end_sha": end_sha}), \
                 mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)):
             return loop_adapters.collect_fix(self.coordinator, "P-1", task)
+
+    def test_fixer_must_include_dispatch_commit_even_when_integration_advances(self):
+        _git("checkout", "-B", "loop-integration", "main", cwd=self.repo)
+        required = self._commit(self.repo, "base.txt")
+        _git("push", "origin", "loop-integration", cwd=self.repo)
+        task = {"scenario": "loop", "project": "default", "branch": "task-one", "task": "fix", "context": {}}
+        with mock.patch.object(loop_git, "local_checkout", return_value=str(self.repo)), \
+                mock.patch.object(loop_adapters, "_start_plan", return_value="P-1") as start:
+            _, facts = loop_adapters.start_fix(self.coordinator, task, "ada")
+            self.assertIn(required, start.call_args.args[2])
+        self._commit(self.repo, "later.txt")
+        _git("push", "origin", "loop-integration", cwd=self.repo)
+        fixed = self._commit(self.repo, "fix.txt", "task-one")
+        _git("push", "origin", "task-one", cwd=self.repo)
+        ok, evidence, patch = self._collect(fixed, **facts)
+        self.assertFalse(ok)
+        self.assertEqual(patch, {})
+        self.assertIn(required, evidence["error"])
+        _git("merge", "--no-edit", required, cwd=self.repo)
+        _git("push", "origin", "task-one", cwd=self.repo)
+        merged = _git("rev-parse", "HEAD", cwd=self.repo)
+        ok, evidence, patch = self._collect(merged, **facts)
+        self.assertTrue(ok, evidence)
+        self.assertEqual(patch["head_sha"], merged)
 
     def test_a_fix_that_pushed_and_then_ran_out_of_time_goes_to_review(self):
         fixed = self._commit(self.repo, "fix.txt", "task-one")
@@ -605,6 +642,14 @@ class TestGitFacts(LoopCase):
             ok, evidence, facts = loop_adapters.collect_fix(self.coordinator, "P-1", task)
             self.assertTrue(ok, evidence)
             self.assertEqual((facts["head_sha"], evidence["unpushed_after_push"]), (fixed, ["notes.md"]))
+            job.machine, job.agent = "localtest", "fakeagent"
+            timed_out["session"] = "saved-session"
+            task["context"]["required_integration_sha"] = "f" * 40
+            ok, evidence, facts = loop_adapters.collect_fix(self.coordinator, "P-1", task)
+            self.assertFalse(ok)
+            self.assertTrue(evidence["timed_out"])
+            self.assertEqual(evidence["wip"]["session"], "saved-session")
+            self.assertEqual(facts, {})
             # a commit it made but did not push is still a timed-out attempt
             timed_out["end_sha"] = "f" * 40
             ok, evidence, _ = loop_adapters.collect_fix(self.coordinator, "P-1", task)

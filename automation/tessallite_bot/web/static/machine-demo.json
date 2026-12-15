@@ -1,0 +1,12 @@
+{
+  "hosts": [
+    {"name":"deploy","answered":true,"stacks":[
+      {"project":"release-check","state":"building","step":"Building images","branch":"demo/release","services":[]},
+      {"project":"smoke","state":"up","check":"passed","branch":"demo/smoke","services":[{"name":"api","status":"Up · healthy"},{"name":"database","status":"Up · healthy"}]}
+    ]},
+    {"name":"cleo","answered":true,"stacks":[
+      {"project":"review-a","state":"up","branch":"demo/validation","step":"Running integration tests","services":[{"name":"worker","status":"Up · healthy"},{"name":"web","status":"Up · healthy"}]},
+      {"project":"review-b","state":"up","branch":"demo/recovery","check":"failed","services":[{"name":"api","status":"Up · unhealthy"},{"name":"database","status":"Up · healthy"}]}
+    ]}
+  ]
+}

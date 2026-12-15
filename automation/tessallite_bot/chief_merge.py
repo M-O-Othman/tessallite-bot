@@ -389,8 +389,7 @@ def _call_chief(coordinator: "Coordinator", task: dict[str, Any], work_dir: Path
         job_sweep.remove_scratch(str(scratch), config.worker.leftover_cleanup_image)
     _record_steps(coordinator, task, progress)
     if run.exit_code != 0 or run.timed_out:
-        log = folder / "agent.log"
-        line = loop_adapters._provider_line(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "")
+        line = run.provider_line
         if line:
             raise loop_adapters.ProviderError(line)
         raise ConfigError(f"the Chief of Staff could not attend the merge (exit {run.exit_code})")

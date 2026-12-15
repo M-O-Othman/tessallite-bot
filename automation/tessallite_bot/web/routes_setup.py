@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from .. import config_store, settings_schema, setup
 from ..config import ConfigError, _default_env_path
 
+_bootstrap_lock = threading.Lock()
 router = APIRouter(prefix="/api/setup", tags=["setup"])
 
 
@@ -25,6 +26,11 @@ class Draft(BaseModel):
     draft: dict[str, Any]
     # the draft the page started from (GET /state); a save made from older settings is refused
     base: dict[str, Any] | None = None
+
+
+class Check(Draft):
+    project: str = ""
+    routine: str = ""
 
 
 class MachineTest(BaseModel):
@@ -49,6 +55,12 @@ def get_state(request: Request) -> dict[str, Any]:
         draft = setup.draft_from_config(text) if text.strip() and not bootstrap else setup.draft_from_config("")
     except Exception:  # an unreadable file starts the wizard empty; it is backed up on save
         draft = setup.draft_from_config("")
+    if bootstrap:
+        # Use the same web defaults the first save would inherit. Do not import any
+        # example repositories, workers, provider choices or token settings.
+        defaults = setup.draft_from_config(setup.EXAMPLE_FILE.read_text(encoding="utf-8"))
+        draft["web"] = {key: defaults["web"][key] for key in ("host", "port", "background_tick")
+                        if key in defaults["web"]}
     state = getattr(request.app.state, "setup", None) or {}
     try:
         options = setup.options(text if not bootstrap else "")
@@ -65,7 +77,7 @@ def get_state(request: Request) -> dict[str, Any]:
 
 
 @router.post("/check")
-def post_check(payload: Draft, request: Request) -> dict[str, Any]:
+def post_check(payload: Check, request: Request) -> dict[str, Any]:
     bootstrap, path, text = _context(request)
     stale = None if bootstrap else setup.outdated(text, payload.base)
     if stale:
@@ -74,7 +86,8 @@ def post_check(payload: Draft, request: Request) -> dict[str, Any]:
         candidate = setup.build_text(text, payload.draft, bootstrap)
     except ConfigError as exc:
         return {"ok": False, "error": str(exc), "summary": "", "warnings": []}
-    return setup.check(candidate, path.parent if path.parent.is_dir() else Path.cwd())
+    return setup.check(candidate, path.parent if path.parent.is_dir() else Path.cwd(),
+                       project=payload.project, routine=payload.routine)
 
 
 @router.post("/test-machine")
@@ -110,20 +123,26 @@ def post_save(payload: Draft, request: Request) -> dict[str, Any]:
     result = setup.check(candidate, path.parent if path.parent.is_dir() else Path.cwd())
     if not result["ok"]:
         raise HTTPException(status_code=400, detail=f"Not saved: {result['error']}")
-    token_env = (tomllib.loads(candidate).get("web") or {}).get("token_env")
-    token_created = bool(token_env) and setup.ensure_token(token_env, _default_env_path())
-    if bootstrap:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if path.is_file():  # an invalid earlier file is kept beside the new one
-            path.with_name(path.name + ".before-setup").write_text(text, encoding="utf-8")
-        temp = path.with_name(path.name + ".tmp")
-        temp.write_text(candidate, encoding="utf-8")
-        temp.chmod(0o600)
-        temp.replace(path)
-        _restart_later(request)
-        return {"success": True, "restarting": True, "token_created": token_created, **result}
-    try:
-        outcome = config_store.save_text(request.app.state.coordinator, candidate, "setup")
-    except ConfigError as exc:
-        raise HTTPException(status_code=400, detail=f"Not saved: {exc}") from None
-    return {"success": True, "restarting": False, "backup": outcome["backup"], "token_created": token_created, **result}
+    # Validation can run alongside reads. Recheck the exact source under the writer
+    # lock before any side effect, including token creation and backup.
+    lock = _bootstrap_lock if bootstrap else request.app.state.coordinator._lock
+    with lock:
+        if _context(request)[2] != text:
+            raise HTTPException(status_code=409, detail="Settings changed during validation. Reload before saving.")
+        token_env = (tomllib.loads(candidate).get("web") or {}).get("token_env")
+        token_created = bool(token_env) and setup.ensure_token(token_env, _default_env_path())
+        if bootstrap:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.is_file():  # an invalid earlier file is kept beside the new one
+                path.with_name(path.name + ".before-setup").write_text(text, encoding="utf-8")
+            temp = path.with_name(path.name + ".tmp")
+            temp.write_text(candidate, encoding="utf-8")
+            temp.chmod(0o600)
+            temp.replace(path)
+            _restart_later(request)
+            return {"success": True, "restarting": True, "token_created": token_created, **result}
+        try:
+            outcome = config_store.save_text(request.app.state.coordinator, candidate, "setup")
+        except ConfigError as exc:
+            raise HTTPException(status_code=400, detail=f"Not saved: {exc}") from None
+        return {"success": True, "restarting": False, "backup": outcome["backup"], "token_created": token_created, **result}

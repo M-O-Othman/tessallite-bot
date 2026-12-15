@@ -1,0 +1,59 @@
+.fb-board {font-size:13px;color:var(--text);gap:0}
+.fb-top {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:center;gap:5%;padding:4px 0 16px}
+.fb-headline {display:flex;flex-direction:column;gap:5px;margin:0 0 12px}
+.fb-headline strong {font-size:clamp(20px,2.2cqi,30px);line-height:1.2;letter-spacing:-.04em;overflow-wrap:anywhere}
+.fb-headline span {color:var(--state-blocked);font-weight:600}
+.fb-top .fleet-strip {gap:12px;margin-top:10px}
+.fb-top .fleet-stat {flex:0 1 auto;border:0;border-radius:0;padding:0 12px 0 0;border-right:1px solid var(--border)}
+.fb-top .fleet-stat:last-child {border:0}
+.fb-top .fleet-stat b {font-size:15px}
+.fb-plot {font-size:13px;font-variant-numeric:tabular-nums;min-width:0}
+.fb-plot button,.fb-axis {display:grid;grid-template-columns:5.6em 1fr 5em 5em;align-items:center;gap:8px;padding:5px 8px;width:100%;text-align:left}
+.fb-plot button,.fb-filters button,.fb-row {cursor:pointer;border:0;background:none;color:inherit;font:inherit}
+.fb-plot button {border-radius:5px;font-weight:550}
+.fb-axis,.fb-columns {color:var(--text-2);font-size:11px;font-weight:600;letter-spacing:.02em}
+.fb-axis {font-size:inherit}
+.fb-axis span {font-size:11px}
+.fb-axis span:nth-child(n+3),.fb-plot b {text-align:right}
+.fb-plot b:first-of-type,.fb-axis span:nth-child(3) {color:var(--primary)}
+.fb-plot b:last-of-type,.fb-axis span:last-child {color:var(--state-blocked)}
+.fb-track {height:11px;border-radius:3px;overflow:hidden;display:flex;background:var(--surface-2)}
+.fb-track i:first-child {background:var(--primary)}
+.fb-track i+i {background:repeating-linear-gradient(120deg,var(--state-blocked) 0 4px,color-mix(in srgb,var(--state-blocked) 65%,var(--bg)) 4px 6px)}
+.fb-plot button:hover,.fb-row:hover,.fb-filters button:hover {background:var(--surface)}
+.fb-plot button[aria-pressed=true] {background:var(--surface-2);box-shadow:inset 3px 0 var(--primary)}
+.fb-toolbar {position:sticky;top:-16px;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--bg);padding:10px 0;border-block:1px solid var(--border)}
+.fb-filters {display:flex;flex-wrap:wrap;gap:4px}
+.fb-filters button {border-radius:6px;padding:7px 9px;font-size:12px;font-weight:550}
+.fb-filters button[aria-pressed=true] {background:var(--primary);color:var(--primary-text)}
+.fb-filters b {font-variant-numeric:tabular-nums;margin-left:3px}
+.fb-toolbar input {background:var(--bg);color:var(--text);font:inherit;border:1px solid var(--border-strong);border-radius:7px;padding:8px 10px;width:min(255px,100%)}
+.fb-list summary {background:var(--surface);padding:10px 12px;font-weight:650;cursor:pointer;border-bottom:1px solid var(--border)}
+.fb-list details[data-section=attention] summary,.fb-list details[data-section=waiting] summary {color:var(--state-blocked)}
+.fb-list details[data-section=running] summary {color:var(--primary)}
+.fb-row,.fb-columns {display:grid;width:100%;grid-template-columns:minmax(0,1.25fr) minmax(0,.68fr) minmax(0,1.55fr) 105px;gap:16px;padding:9px 12px;align-items:center;text-align:left;border-bottom:1px solid var(--border)}
+.fb-row {line-height:1.45;overflow-wrap:anywhere;scroll-margin-top:90px}
+.fb-columns span:last-child,.fb-time {text-align:right}
+.fb-row small {display:block;color:var(--text-2);font-size:11px}
+.fb-time time,.fb-branch strong {font-family:var(--font-mono);font-size:12px}
+.fb-time small {color:var(--primary);font-weight:550}
+.fb-role {font-weight:600}
+.fb-role small {font-weight:400}
+.fb-detail {color:var(--text-2)}
+.fb-board button:focus-visible,.fb-plot button:focus-visible,.fb-list summary:focus-visible {outline:2px solid var(--focus);outline-offset:-2px}
+@container fleet (max-width:780px) {
+  .fb-top {grid-template-columns:1fr;gap:12px}
+  .fb-toolbar {position:static}
+  .fb-toolbar input {width:100%}
+  .fb-row {grid-template-columns:1fr 105px;gap:6px 10px}
+  .fb-columns {display:none}
+  .fb-detail {grid-row:2;grid-column:1}
+  .fb-role,.fb-time {text-align:right}
+  .fb-role {grid-column:2;grid-row:1}
+  .fb-plot {font-size:12px}
+  .fb-axis span:nth-child(2) {visibility:hidden}
+}
+@media(max-width:600px) {
+  .fb-row {padding:10px 4px;font-size:12px}
+  .fb-plot button,.fb-axis {gap:3px;padding-inline:2px;grid-template-columns:4.5em 1fr 4.5em 4.5em}
+}

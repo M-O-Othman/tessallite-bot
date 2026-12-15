@@ -10,6 +10,7 @@
 // (12 Dec 2026: a draft kept here for three weeks put three-week-old values back).
 
 import { api, esc, initTheme } from './common.js';
+import { offerRehearsal } from './setup-rehearsal.js';
 import { collect, formHtml } from './settings-form.js';
 
 const DRAFT_KEY = 'tessallite_bot_setup_draft_v2';
@@ -54,13 +55,26 @@ const values = (v) => Object.fromEntries(Object.entries(v || {}).filter(([k]) =>
 function toDraft() {
   const draft = Object.fromEntries(Object.entries(work.singles).map(([t, v]) => [t, values(v)]));
   for (const [table, entries] of Object.entries(work.lists)) {
-    draft[table] = Object.fromEntries(entries.filter(e => e.name).map(e => [e.name, values(e.values)]));
+    const section = state.steps.flatMap(step => step.sections).find(s => s.table === table);
+    const names = new Set();
+    for (const entry of entries) {
+      if (!entry.name) throw new Error(`${section.title} needs a name for each entry. Remove any unused entries.`);
+      if (names.has(entry.name)) throw new Error(`${section.title} contains the name “${entry.name}” twice.`);
+      names.add(entry.name);
+    }
+    draft[table] = Object.fromEntries(entries.map(e => [e.name, values(e.values)]));
   }
   return draft;
 }
 
 function saveWork() {
-  try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ mode: state.mode, path: state.config_path, base: state.draft, work })); } catch (e) { /* storage unavailable */ }
+  try {
+    const secrets = new Set(state.steps.flatMap(step => step.sections.flatMap(section =>
+      section.fields.filter(field => field.type === 'secret').map(field => field.key))));
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(
+      { mode: state.mode, path: state.config_path, base: state.draft, work },
+      (key, value) => secrets.has(key) && typeof value === 'string' ? '' : value));
+  } catch (e) { /* storage unavailable */ }
 }
 
 function loadWork() {
@@ -87,13 +101,27 @@ function current() {
 }
 
 // ---------------------------------------------------------------- one step
+function guidedFields(step, section, values, opts) {
+  const visible = field => !step.primary || step.primary.includes(field.key) ||
+    (section.table === 'machines' && !values.local && field.key === 'ssh');
+  const primary = section.fields.filter(visible);
+  const advanced = section.fields.filter(field => !visible(field));
+  const fields = list => formHtml({ ...section, fields: list }, values, opts);
+  return fields(primary) + (advanced.length ? `<details class="setup-advanced">
+    <summary>Advanced settings</summary>${fields(advanced)}</details>` : '');
+}
+
 function entryHtml(step, section, entry, i, opts) {
-  const test = step.test ? `<div class="actions"><button class="btn" type="button" data-test="${i}">Test connection</button></div>
+  const detected = entry.values.local && opts.local_agents?.length
+    ? `<p>Available on this computer · ${esc(opts.local_agents.join(', '))}</p>
+       <button class="btn" type="button" data-local>Use detected harnesses</button>` : '';
+  const test = step.test ? `${detected}<div class="actions"><button class="btn" type="button" data-test="${i}">Test connection</button></div>
     <div class="notice" data-result="${i}" hidden></div>` : '';
   return `<div class="entry" data-table="${esc(section.table)}" data-index="${i}">
     <div class="field"><label>Name</label><input type="text" data-name value="${esc(entry.name)}" ${entry.isNew ? '' : 'disabled'}>
       <div class="help">Short and stable: letters, digits, hyphens and underscores.${entry.isNew ? ' Empty: made from the name below.' : ''}</div></div>
-    ${formHtml(section, entry.values, opts)}${test}</div>`;
+    ${guidedFields(step, section, entry.values, opts)}${test}
+    ${entry.isNew ? '<button class="btn" type="button" data-remove>Remove entry</button>' : ''}</div>`;
 }
 
 function stepHtml(step) {
@@ -101,19 +129,20 @@ function stepHtml(step) {
   return step.sections.map(section => {
     if (section.kind !== 'collection') {
       return `<div class="section"><h2>${esc(section.title)}</h2>${section.help ? `<p class="page-intro">${esc(section.help)}</p>` : ''}
-        <div class="entry" data-table="${esc(section.table)}">${formHtml(section, work.singles[section.table] || {}, opts)}</div></div>`;
+        <div class="entry" data-table="${esc(section.table)}">${guidedFields(step, section, work.singles[section.table] || {}, opts)}</div></div>`;
     }
     const entries = work.lists[section.table] || [];
     return `<div class="section"><h2>${esc(section.title)}</h2>
       ${entries.map((e, i) => entryHtml(step, section, e, i, opts)).join('') || '<p class="card-sub">None yet.</p>'}
-      <button class="btn" type="button" data-add="${esc(section.table)}">Add</button></div>`;
+      <button class="btn" type="button" data-add="${esc(section.table)}">Add entry</button></div>`;
   }).join('');
 }
 
 function reviewHtml() {
-  return `<p class="page-intro">The configuration is checked by the same loader the coordinator uses. Saving keeps a backup of the current file; plans, logs, saved plans and running jobs are not touched.</p>
+  return `<p class="page-intro">This checks the settings and local checkout paths. Use Test connection under Machines to check access. Saving keeps a backup and does not run a trial job.</p>
     <div class="notice" id="checkResult">Checking...</div>
-    <div class="actions"><button class="btn btn-primary" type="button" id="btnSave" disabled>Save</button>
+    <section id="rehearsal"></section>
+    <div class="actions"><button class="btn btn-primary" type="button" id="btnSave" disabled>Save configuration</button>
     <button class="btn" type="button" id="btnReset">Start over from the current configuration</button></div>
     <div class="notice" id="saveResult" hidden></div>`;
 }
@@ -138,22 +167,46 @@ function render() {
   const index = steps.indexOf(step);
   nav.innerHTML = steps.map((s, i) =>
     `<a href="#${esc(s.id)}" ${s === step ? 'aria-current="step"' : ''}>${i + 1}. ${esc(s.title)}</a>`).join('');
-  main.innerHTML = `<h1 style="font-size:22px;margin:0 0 6px">${esc(step.title)}</h1>
+  main.innerHTML = `<div class="step-progress">Step ${index+1} of ${steps.length}
+    <progress aria-label="Setup step" value="${index+1}" max="${steps.length}"></progress></div><h1>${esc(step.title)}</h1>
     ${state.mode === 'bootstrap' ? `<div class="notice">First run: ${esc(state.reason)}. Setup mode is reachable from this machine only and runs no work.</div>` : ''}
     ${discarded ? '<div class="notice">Values left here on an earlier visit were not kept: the settings have changed since. The steps show the current settings.</div>' : ''}
-    <p class="card-sub mono">${esc(state.config_path)}</p>${step === REVIEW ? reviewHtml() : stepHtml(step)}
-    <div class="actions" style="margin-top:16px">
+    <details class="setup-path"><summary>Configuration file</summary><code>${esc(state.config_path)}</code></details>${step === REVIEW ? reviewHtml() : stepHtml(step)}
+    <div class="actions step-actions">
       ${index > 0 ? `<a class="btn" href="#${esc(steps[index - 1].id)}">Back</a>` : ''}
-      ${index < steps.length - 1 ? `<a class="btn btn-primary" href="#${esc(steps[index + 1].id)}">Next</a>` : ''}</div>`;
+      ${index < steps.length - 1 ? `<a class="btn btn-primary" href="#${esc(steps[index + 1].id)}">Next · ${esc(steps[index+1].title)}</a>` : ''}</div>`;
   wire(step);
+  window.scrollTo(0,0);
 }
 
 function wire(step) {
   main.querySelectorAll('input, select, textarea').forEach(n => n.addEventListener('change', collectStep));
+  main.querySelectorAll('[data-local]').forEach(button => button.onclick = () => {
+    collectStep();
+    const {table, index} = button.closest('.entry').dataset;
+    const entry = work.lists[table][index];
+    if (entry.values.local) {
+      const selected = Array.isArray(entry.values.agents) ? entry.values.agents : String(entry.values.agents || '').split('\n');
+      entry.values.agents = [...new Set([...selected.filter(Boolean), ...state.options.local_agents])];
+      saveWork();
+    }
+    render();
+  });
+  main.querySelectorAll('[name="f-local"]').forEach(field => field.addEventListener('change', render));
+  main.querySelectorAll('[data-remove]').forEach(button => button.onclick = () => {
+    collectStep();
+    const {table, index} = button.closest('.entry').dataset;
+    work.lists[table].splice(Number(index), 1);
+    saveWork();
+    render();
+  });
   main.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
     collectStep();
     const owner = state.steps.find(s => s.sections.some(x => x.table === b.dataset.add));
-    work.lists[b.dataset.add].push({ name: '', values: { ...(owner.new || {}) }, isNew: true });
+    const values = { ...(owner.new || {}) };
+    const machines = options().machines;
+    if (b.dataset.add === 'operators' && machines.length === 1) values.machine = machines[0];
+    work.lists[b.dataset.add].push({ name: '', values, isNew: true });
     saveWork();
     render();
   }));
@@ -179,30 +232,37 @@ function wire(step) {
 
 async function review() {
   const box = document.getElementById('checkResult');
+  const trial = document.getElementById('rehearsal');
+  const reset = document.getElementById('btnReset');
   const save = document.getElementById('btnSave');
   try {
-    const r = await api('/api/setup/check', { method: 'POST', body: { draft: toDraft(), base: state.draft } });
-    box.className = `notice ${r.ok ? 'notice-ok' : 'notice-error'}`;
+    const draft = toDraft();
+    const r = await api('/api/setup/check', { method: 'POST', body: { draft, base: state.draft } });
+    box.className = `notice ${r.ok ? (r.warnings.length ? '' : 'notice-ok') : 'notice-error'}`;
     box.innerHTML = r.ok
-      ? `<strong>${esc(r.summary)}</strong>${r.warnings.length ? '<ul>' + r.warnings.map(w => `<li>${esc(w)}</li>`).join('') + '</ul>' : ''}`
+      ? `<strong>Settings can be saved.</strong> ${esc(r.summary)}${r.warnings.length ? '<ul>' + r.warnings.map(w => `<li>${esc(w)}</li>`).join('') + '</ul>' : ''}`
       : `Not ready: ${esc(r.error)}`;
     save.disabled = !r.ok;
+    if (r.ok && trial.isConnected) offerRehearsal(trial, r.projects, draft, state.draft);
+    if (r.ok && r.warnings.length) save.textContent = 'Save with warnings';
   } catch (e) { box.className = 'notice notice-error'; box.textContent = e.message; }
   save.addEventListener('click', async () => {
     const out = document.getElementById('saveResult');
     out.hidden = false;
     out.className = 'notice';
+    save.disabled = true;
     out.textContent = 'Saving...';
     try {
       const r = await api('/api/setup/save', { method: 'POST', body: { draft: toDraft(), base: state.draft } });
       try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ }
+      save.textContent = 'Saved';
       out.className = 'notice notice-ok';
       out.innerHTML = `Saved: ${esc(r.summary)}.${r.token_created ? ' An access token was created in ~/.config/tessallite-bot/.env; enter it under Setup, System, Access.' : ''}
         ${r.restarting ? ' The server is restarting in normal mode...' : ' <a href="/" target="_top">Open the workspace</a> (upload Bot pictures with the pencil on each Bot).'}`;
       if (r.restarting) waitForRestart();
-    } catch (e) { out.className = 'notice notice-error'; out.textContent = e.message; }
+    } catch (e) { save.disabled = false; out.className = 'notice notice-error'; out.textContent = e.message; }
   });
-  document.getElementById('btnReset').addEventListener('click', async () => {
+  reset.addEventListener('click', async () => {
     try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ }
     // the settings as they are now, not as they were when this page opened
     try { state = await api('/api/setup/state'); } catch (e) { box.className = 'notice notice-error'; box.textContent = e.message; return; }
@@ -228,7 +288,7 @@ async function start() {
   try {
     state = await api('/api/setup/state');
   } catch (e) {
-    main.innerHTML = `<div class="notice notice-error">${esc(e.status === 401 ? 'The server needs the access token: open Setup (the gear), System, Access and enter it.' : e.message)}</div>`;
+    main.innerHTML = `<div class="notice notice-error">${esc(e.status === 401 ? 'Enter the server access token under Settings, System, Access.' : e.message)}</div>`;
     return;
   }
   if (state.mode === 'bootstrap') document.querySelectorAll('[data-configured-only]').forEach(n => n.remove());
@@ -240,5 +300,5 @@ window.addEventListener('hashchange', () => { if (work) render(); });
 window.addEventListener('beforeunload', () => { if (work) collectStep(); });
 nav.addEventListener('click', () => { if (work) collectStep(); });
 main.addEventListener('click', (e) => { if (e.target.matches('a[href^="#"]') && work) collectStep(); });
-initTheme(null);
+initTheme(document.getElementById('themeSwitch'));
 start();

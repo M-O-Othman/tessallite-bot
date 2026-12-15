@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 __all__ = ["QA_SCHEMA", "CHIEF", "OWNER", "keep_end", "ask", "answer", "answer_run", "note", "card_posted", "work_of", "digest", "project_decisions", "card_resolved",
-           "card_closed", "card_withdrawn", "card_thread", "rows", "backfill"]
+           "card_closed", "card_withdrawn", "card_thread", "rows", "daily_answers", "backfill"]
 
 CHIEF, OWNER = "chief", "owner"
 OPEN, ANSWERED, REPLACED, WITHDRAWN = "open", "answered", "replaced", "withdrawn"
@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS qa_ledger (
     thread_json TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS qa_ledger_asked ON qa_ledger(asked_utc);
+CREATE INDEX IF NOT EXISTS qa_ledger_answers ON qa_ledger(state,answered_utc,project,answered_by);
 """
 
 MAX_TEXT = 8000
@@ -209,6 +210,19 @@ def card_thread(db: sqlite3.Connection, entry_id: int, by: str, text: str) -> No
     lid = _by_card(db, entry_id)
     if lid:
         note(db, lid, by, text)
+
+
+def daily_answers(db: sqlite3.Connection, project: str | None = None) -> dict[str, Any]:
+    """Count actual answers by answer date, independent of the visible question list."""
+    day = datetime.now(timezone.utc).date().isoformat()
+    counts = {OWNER: 0, CHIEF: 0}
+    for by, total in db.execute(
+            "SELECT answered_by,COUNT(*) FROM qa_ledger WHERE state=? AND answered_utc>=? AND answered_utc<? "
+            "AND (? IS NULL OR project=? OR project IS NULL) GROUP BY answered_by",
+            (ANSWERED, day, day + "T99", project, project)):
+        if by in counts:
+            counts[by] = total
+    return {"day": day, **counts}
 
 
 def rows(db: sqlite3.Connection, project: str | None = None, *, limit: int = 500) -> list[dict[str, Any]]:

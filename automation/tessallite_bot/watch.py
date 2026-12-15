@@ -66,13 +66,15 @@ def _last_note(db, run_id: int) -> str:
 
 def _runs(coordinator: "Coordinator", now: datetime, limits: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
+    cards = conversation.open_run_cards(coordinator.db)
     paused_after = timedelta(minutes=int(limits["paused_after_minutes"]))
     for run in coordinator.db.execute("SELECT id, scenario, project, subject, state, event, updated_utc, "
                                       "context_json FROM scenario_runs WHERE state IN ('BLOCKED', 'PAUSED')"):
         if run["state"] == "PAUSED" and now - (_utc(run["updated_utc"]) or now) < paused_after:
             continue
         note = _last_note(coordinator.db, run["id"])
-        what = "is blocked" if run["state"] == "BLOCKED" else "has waited for the owner"
+        what = "is blocked" if run["state"] == "BLOCKED" else (
+            "has waited for the owner" if run["id"] in cards else "is paused without an open question")
         context = json.loads(run["context_json"] or "{}")
         out.append(_finding(
             f"run:{run['id']}:{run['state']}:{run['updated_utc']}", run["project"], f"run_{run['state'].lower()}",
@@ -144,29 +146,32 @@ def _failures(coordinator: "Coordinator", now: datetime, limits: dict[str, Any])
     from .loop_adapters import transient_error
 
     since = (now - timedelta(hours=int(limits["failure_window_hours"]))).isoformat()
-    groups: dict[str, list[tuple[Any, dict[str, Any]]]] = {}
+    default = coordinator.config.default_repository()
+    fallback = default.name if default else None
+    groups: dict[tuple[str | None, str], list[tuple[Any, dict[str, Any]]]] = {}
     for row in coordinator.db.execute(
-            "SELECT e.job_id, e.utc, e.repository, e.branch, e.operator, e.detail_json, j.agent, j.purpose "
+            "SELECT e.job_id, e.utc, COALESCE(j.repository,e.repository) AS repository, e.branch, e.operator, e.detail_json, j.agent, j.purpose "
             "AS job_purpose, j.branch AS job_branch FROM events e "
             "LEFT JOIN jobs j ON j.id = e.job_id WHERE e.kind IN ('job_finished', 'job_failed', 'job_blocked') "
             "AND e.utc >= ? ORDER BY e.id", (since,)):
         detail = json.loads(row["detail_json"] or "{}")
         error = str(detail.get("error") or "").strip()
         if error and not transient_error({"commands": [{"argv": ["<agent>"], "output": error}]}) \
-                and not events.settled(coordinator.db, row["job_branch"], row["job_purpose"], row["utc"]):
-            groups.setdefault(error[:160], []).append((row, detail))
+                and not events.settled(coordinator.db, row["job_branch"], row["job_purpose"], row["utc"],
+                                       repository=row["repository"], default=fallback):
+            groups.setdefault((row["repository"] or fallback, error[:160]), []).append((row, detail))
     out = []
-    for error, rows in groups.items():
+    for (project, error), rows in groups.items():
         if len(rows) < int(limits["failures_to_report"]):
             continue
         latest, detail = rows[-1]
         who = ", ".join(sorted({r["operator"] or r["agent"] or "?" for r, _ in rows}))
         what = (detail.get("purpose") or "job") + (f" on {latest['branch']}" if latest["branch"] else "")
-        digest = hashlib.sha1(error.encode()).hexdigest()[:12]
+        digest = hashlib.sha1(json.dumps([project, error]).encode()).hexdigest()[:12]
         # the day of the latest failure is part of the key: the same failure coming back weeks
         # later, or still failing the next day, is reported again rather than counted as known
         out.append(_finding(
-            f"failure:{digest}:{latest['utc'][:10]}", latest["repository"], "job_failure",
+            f"failure:{digest}:{latest['utc'][:10]}", project, "job_failure",
             f"{who}: {len(rows)} job(s) failed in the last {limits['failure_window_hours']} hours, the latest a "
             f"{what} at {latest['utc'][11:16]} UTC, with: {str(detail.get('error'))[:400]} "
             f"(jobs {', '.join(r['job_id'] for r, _ in rows[-4:])})"))

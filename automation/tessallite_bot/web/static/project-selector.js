@@ -6,12 +6,13 @@
 import { api, esc } from './common.js';
 
 const KEY = 'tessallite_bot_project';
-const MANAGE = '__manage__';
 let current = null;
 
 function stored() {
   try { return localStorage.getItem(KEY); } catch (e) { return null; }
 }
+
+export const projectReady = () => current !== null;
 
 export function currentProject() {
   return current || '';
@@ -44,15 +45,9 @@ export async function initProjectSelector(select) {
   current = wanted === 'all' ? '' : (known.has(wanted) ? wanted : fallback);
   select.innerHTML = projects.map((p) =>
     `<option value="${esc(p.id)}" title="${esc(p.remote || '')}">${esc(p.label)}</option>`).join('')
-    + '<option value="">All projects (overview)</option>'
-    + `<option value="${MANAGE}">Add or manage projects</option>`;
+    + '<option value="">All projects</option>';
   select.value = current;
   select.addEventListener('change', () => {
-    if (select.value === MANAGE) {
-      select.value = current;
-      window.location.href = '/settings#repositories';
-      return;
-    }
     setProject(select.value);
   });
   announce();

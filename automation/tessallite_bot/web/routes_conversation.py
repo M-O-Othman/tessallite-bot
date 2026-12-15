@@ -77,6 +77,7 @@ def get_questions(request: Request, project: str | None = None) -> dict[str, Any
     config = coordinator.config
     with coordinator._lock:
         rows = qa_ledger.rows(coordinator.db, project or None)
+        daily = qa_ledger.daily_answers(coordinator.db, project or None)
         gone = team_names.retired(coordinator.db)
 
     def who(value: str | None) -> str | None:
@@ -87,12 +88,13 @@ def get_questions(request: Request, project: str | None = None) -> dict[str, Any
         return team_names.bot_name(config, value, gone) if value and value != "bot" else ("A Bot" if value else None)
 
     for row in rows:
+        row["answered_by_id"] = row["answered_by"]
         row["asked_by"], row["answered_by"] = who(row["asked_by"]), who(row["answered_by"])
         row["question"] = team_names.render(config, row["question"], gone)
         row["answer"] = team_names.render(config, row["answer"] or "", gone)
         for item in row["thread"]:
             item["by"], item["text"] = who(item["by"]), team_names.render(config, item["text"], gone)
-    return {"questions": rows}
+    return {"questions": rows, "daily_answers": daily}
 
 
 def _instant(text: str | None) -> str | None:
