@@ -15,6 +15,7 @@ const input = document.getElementById('chatInput');
 const sendButton = document.getElementById('btnSend');
 const welcome = document.getElementById('welcome');
 const pane = document.getElementById('chatPane');
+const snapshot=document.body.classList.contains('snapshot');
 const scroller = document.getElementById('chatScroll');
 const sent = [];
 let recall = -1;
@@ -43,7 +44,7 @@ async function loadChief() {
   document.querySelectorAll('[data-chief-name]').forEach(n => { n.textContent = chief.name; });
   document.querySelectorAll('[data-chief-avatar]').forEach(n => { n.innerHTML = botAvatarMarkup('chief', chief.avatar, chief.name); });
   document.querySelectorAll('[data-chief-runtime]').forEach(n => { n.textContent = runtimeLine(chief); });
-  document.getElementById('chatInput').placeholder = `Message ${chief.name}…`;
+  document.getElementById('chatInput').placeholder = snapshot?'Ask about the fleet…':`Message ${chief.name}…`;
   hydrateBotAvatars(document);
 }
 
@@ -78,7 +79,7 @@ function decisionButtons(entry) {
   }
   // owner, 22 Nov 2026: besides the buttons, a question, a clarification or another option
   return `<div class="decision-actions">${(decision.options || []).map((o, i) =>
-    `<button class="${i === 0 ? 'primary' : 'ghost'}" data-decision="${entry.id}" data-choice="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>
+    `<button ${snapshot?'disabled title="Recorded decision"':''} class="${i === 0 ? 'primary' : 'ghost'}" data-decision="${entry.id}" data-choice="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>
     <form class="decision-reply" data-reply="${entry.id}">
       <input type="text" maxlength="4000" aria-label="Reply to this question"
              placeholder="Ask a question, ask for clarification, or give another option">
@@ -103,7 +104,7 @@ function openCards() {
 // Shown while a question waiting for the owner is scrolled out of view; it leads to the oldest one.
 const jump = document.getElementById('questionJump');
 function updateJump() {
-  if (!jump || pane.hidden) return;
+  if (!jump || pane.closest('[hidden]')) return;
   const view = scroller.getBoundingClientRect();
   const hidden = openCards().filter(n => {
     const box = n.getBoundingClientRect();
@@ -124,6 +125,8 @@ window.addEventListener('workspace:page',updateJump);
 scroller.addEventListener('scroll', () => requestAnimationFrame(updateJump), { passive: true });
 
 function renderEntry(entry) {
+  if(entry.kind==='snapshot') return el(`<div class="msg msg-bot" data-entry="${entry.id}">
+    <strong>Snapshot lookup</strong><div class="text lookup-result">${esc(entry.text)}</div></div>`);
   if (entry.kind === 'owner') {
     const about = entry.details?.reply_to ? `<div class="reply-about">Reply to: ${esc(entry.details.card || 'a question')}</div>` : '';
     return el(`<div class="msg msg-user" data-entry="${entry.id}"><div class="bubble">${about}${esc(entry.text)}</div></div>`);
@@ -230,6 +233,7 @@ function showConversation() {
 
 async function send(text) {
   const message = text.trim();
+  const project=currentProject();
   if (!message) return;
   sent.push(message);
   recall = -1;
@@ -239,6 +243,8 @@ async function send(text) {
     await api('/api/conversation', { method: 'POST', body: { message, project: currentProject() || null } });
     await poll();
   } catch (err) {
+    if(project!==currentProject()){if(!drafts.get(project))drafts.set(project,message);return;}
+    if(!input.value){input.value=message;autoGrow();}
     addError(err.status === 401 ? 'The server needs the access token: open Settings (the gear, top right) and enter it.' : err.message);
   }
 }
@@ -359,7 +365,7 @@ function renderPlan(data) {
     ${plan.interpretation_error ? `<div class="job-error">${esc(plan.interpretation_error)}</div>` : ''}
     <div data-jobs></div>
     <details><summary>Plan text${(plan.amendments || []).length ? ` and ${plan.amendments.length} amendment(s)` : ''}</summary>
-      <pre class="block">${esc(plan.raw_plan_text || '')}</pre>
+      <pre class="block">${esc(plan.raw_plan_text || (snapshot?'Workplan file unavailable in this snapshot.':''))}</pre>
       ${(plan.amendments || []).map(a => `<div class="card-sub">${esc(a.name)}</div><pre class="block">${esc(a.text)}</pre>`).join('')}
     </details><div data-amend></div><div data-log></div>`, planActions(plan));
   const jobs = node.querySelector('[data-jobs]');
@@ -634,7 +640,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('chat:send', (e) => send(e.detail.text));
 // Monitoring owns its drill-down. Reuse the same plan controls without
 // navigating away, adding chat messages or moving the dashboard timeline.
-function showJob(id) {
+function showJob(id,reason='') {
   if(!id) return;
   const dialog=el(`<dialog class="history-dialog job-detail" aria-label="Job details">
     <div class="net-dialog-head"><strong>Job details</strong>
@@ -649,10 +655,11 @@ function showJob(id) {
   api('/api/chat/plan/'+encodeURIComponent(id),{signal}).then(detail=>{
     if(signal.aborted) return;
     body.replaceChildren(renderPlan(detail));
+    if(reason) body.prepend(el(`<div class="job-error">${esc(reason)}</div>`));
     hydrateBotAvatars(body);
   }).catch(error=>{if(!signal.aborted)body.textContent=error.message;});
 }
-window.addEventListener('work:open-plan',event=>showJob(event.detail?.planId));
+window.addEventListener('work:open-plan',event=>showJob(event.detail?.planId,event.detail?.reason));
 
 // Ready-made questions under the box: questions are sent at once; the others are
 // put in the box to complete first.
@@ -675,6 +682,11 @@ async function loadPromptChips() {
 async function refreshStatus() {
   const line = document.getElementById('statusText');
   const dot = document.getElementById('statusDot');
+  if(snapshot){
+    dot.hidden=true;
+    line.textContent='Local lookup only. Messages stay on this device. No work is dispatched.';
+    return;
+  }
   try {
     const sys = await api('/api/system');
     dot.classList.remove('offline');
@@ -690,11 +702,21 @@ async function refreshStatus() {
 // ---------------------------------------------------------------- start
 // the theme switch is in this page's header; the token is set in Setup
 initTheme(document.getElementById('themeSwitch'));
-window.addEventListener('projectchange', showConversation);
+const drafts=new Map();
+let draftProject;
+window.addEventListener('projectchange',()=>{
+  if(draftProject!==undefined) drafts.set(draftProject,input.value);
+  draftProject=currentProject();
+  input.value=drafts.get(draftProject)||'';
+  sent.length=0;
+  recall=-1;
+  autoGrow();
+  showConversation();
+});
 window.addEventListener('chat:reload', showConversation);   // archived or restored (chat-archive.js)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 const projectLoaded=initProjectSelector(document.getElementById('projectSelect'));
-loadPromptChips();
+if(!snapshot) loadPromptChips();
 loadChief();
 refreshStatus();
 setInterval(refreshStatus, 30000);
@@ -702,4 +724,4 @@ autoGrow();
 // deep link: /?plan=<id> or #plan=<id> opens that plan
 const linked = new URLSearchParams(location.search).get('plan') || new URLSearchParams(location.hash.slice(1)).get('plan');
 if (linked) projectLoaded.then(()=>showJob(linked));
-if (!pane.hidden && !linked) input.focus();
+if (!pane.closest('[hidden]') && !linked) input.focus();

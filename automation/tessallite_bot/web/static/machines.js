@@ -1,3 +1,4 @@
+import {botAvatarMarkup,hydrateBotAvatars} from './avatars.js';
 import { api, esc, projectDialog } from './common.js';
 import { openJob } from './attention.js';
 
@@ -70,9 +71,10 @@ export function updateMachines(next) {
       work.length+' of '+m.capacity+' slots used',m.jobs.length-work.length+' queued',...work.map(jobTitle));
     return `<button type="button" class="${tone}" data-machine="${index}" data-host="${esc(m.name)}"
       data-kind="${m.test_slot?'test':'worker'}" title="${esc(tip)}" aria-label="${esc(tip)}">
-      <strong>${esc(m.name)}</strong><span>${esc(status)}</span>
+      <strong>${botAvatarMarkup(m.name,null,m.name,'machines')}${esc(m.name)}</strong><span>${esc(status)}</span>
       <i aria-hidden="true"><i style="width:${used}%"></i></i></button>`;
   }).join('') || '<span>No configured machines</span>');
+  hydrateBotAvatars(machineList);
   drawStacks();
   panel?.refresh();
 }
@@ -91,7 +93,8 @@ function details(machine,host,stack) {
     if(machine) {
       const m=data.machines.find(item=>item.name===machine);
       if(!m) return close();
-      modal.querySelector('h2').textContent=m.name;
+      modal.querySelector('h2').innerHTML=botAvatarMarkup(m.name,null,m.name,'machines')+esc(m.name);
+      hydrateBotAvatars(modal);
       const active=running(m);
       html=`<p>${esc(join(m.test_slot?'Test slot':'Worker',m.enabled?'Enabled':'Disabled',m.unreachable && 'Unreachable',snapshot && 'Recorded snapshot'))}</p>
         <p>${esc(join(m.operators.join(', '),m.agents.join(', '),m.capabilities.join(', ')))}</p>

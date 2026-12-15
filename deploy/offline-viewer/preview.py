@@ -18,6 +18,7 @@ from tessallite_bot.config import load_config
 from tessallite_bot.config_sections import OperatorConfig
 from tessallite_bot.coordinator import Coordinator
 from tessallite_bot.web.app import create_app
+from local_messages import LocalMessages
 from tessallite_bot.web.local_inventory import LocalInventory
 
 if __name__ != "__main__":
@@ -103,6 +104,9 @@ cfg = replace(
 
 # Never follow a copied absolute job path. A missing artifact stays missing.
 class Viewer(Coordinator):
+    def plan_workplan_path(self, plan):
+        return self.plan_dir(plan.id) / "original-workplan.md"
+
     def job_result(self, job):
         return None
 
@@ -137,7 +141,9 @@ operations.summary = lru_cache(maxsize=len(repositories) + 1)(operations.summary
 inventory = LocalInventory(
     root / "environment.sqlite3", coord, operations.summary.cache_clear
 )
+messages = LocalMessages(inventory.path, coord)
 app = create_app(cfg, coord)
+app.state.local_inventory = inventory
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 project = os.getenv("PREVIEW_PROJECT", "")
 routine = os.getenv("PREVIEW_ROUTINE", "")
@@ -178,6 +184,14 @@ async def restrict(request, call_next):
         response = await inventory.handle(request)
         response.headers["Cache-Control"] = "no-store"
         return response
+    parts = p.split("/")
+    if (len(parts) == 5 and parts[1] == "api" and parts[2] in {"bots","machines","harnesses","tools"}
+            and parts[4] == "avatar"):
+        if request.method != "GET" and request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            return JSONResponse({"detail":"Use the local viewer."},status_code=403)
+        return await call_next(request)
+    if request.method == "POST" and p in {"/api/conversation", "/api/local/review"}:
+        return await messages.write(request)
     if request.method != "GET":
         return JSONResponse(
             {"detail": "Read-only VM1 snapshot. No action was submitted."},
@@ -210,13 +224,20 @@ async def restrict(request, call_next):
         p in allowed
         or p == "/api/operations"
         or p.startswith(("/static/", "/api/chat/plan/"))
-        or (p.startswith("/api/bots/") and p.endswith("/avatar"))
     ):
         response = await call_next(request)
     else:
         return JSONResponse(
             {"detail": "Unavailable in this database snapshot."}, status_code=403
         )
+    if response.status_code == 200 and p in {"/api/operations", "/api/conversation"}:
+        data = json.loads(b"".join([part async for part in response.body_iterator]))
+        params = request.query_params
+        if p == "/api/operations":
+            data = messages.fleet(data)
+        elif params.get("archived") != "true":
+            data = messages.conversation(data, params.get("project", ""), int(params.get("after", 0)))
+        response = JSONResponse(data)
     response.headers["Cache-Control"] = "no-store"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'"

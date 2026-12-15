@@ -40,7 +40,11 @@ class LocalInventory:
         with closing(sqlite3.connect(path)) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS inventory (kind TEXT, name TEXT, body TEXT NOT NULL, "
-                "PRIMARY KEY(kind,name))"
+                "PRIMARY KEY(kind, name))"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS avatars (kind TEXT, name TEXT, media TEXT NOT NULL, "
+                "picture BLOB NOT NULL, PRIMARY KEY(kind, name))"
             )
             # Import only display metadata. No live connection details or source paths.
             for kind, keys in (
@@ -65,6 +69,17 @@ class LocalInventory:
                         (kind, name, json.dumps(body)),
                     )
             self.coord.config = self._config(self._values(db))
+
+    def picture(self, kind, name):
+        with closing(sqlite3.connect(self.path)) as db:
+            return db.execute("SELECT media,picture FROM avatars WHERE kind=? AND name=?", (kind, name)).fetchone()
+
+    def set_picture(self, kind, name, picture):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            if picture:
+                db.execute("INSERT OR REPLACE INTO avatars VALUES(?,?,?,?)", (kind, name, *picture))
+            else:
+                db.execute("DELETE FROM avatars WHERE kind=? AND name=?", (kind, name))
 
     def _values(self, db):
         values = {kind: {} for kind in self.sections}

@@ -1,3 +1,5 @@
+import {pictureEditor} from './settings-form.js';
+import {botAvatarMarkup,hydrateBotAvatars} from './avatars.js';
 // The tool library on the Automation page: tools are created once and used by any routine.
 import { api, esc } from './common.js';
 
@@ -17,12 +19,14 @@ export function renderToolList(list) {
   if (!tools.length) { host.textContent = 'No tools registered yet. Start with GPT review or ZIP.'; return; }
   for (const tool of tools) {
     const row = html('<div class="tool-library-row">' +
-      '<div><strong>' + esc(tool.label) + '</strong><p>' + esc(tool.description) + '</p>' +
+      '<div><strong>' + botAvatarMarkup(tool.id,null,tool.label,'tools') + esc(tool.label) + '</strong><p>' + esc(tool.description) + '</p>' +
       '<small>' + esc(Object.keys(tool.parameters || {}).join(' · ') || 'No inputs') + '</small></div>' +
       '<div class="tool-library-row-actions"><span>' + esc(tool.enabled ? (tool.adapter_connected ? 'Adapter installed' : 'Needs adapter') : 'Disabled') + '</span>' +
-      '<button type="button" class="btn">Edit</button></div></div>');
+      '<button type="button" class="btn">Edit</button><button type="button" class="btn" data-avatar>Avatar</button></div></div>');
     row.querySelector('button').addEventListener('click', () => showTool(tool));
+    row.querySelector('[data-avatar]').onclick=()=>pictureEditor('tools',tool.id,tool.label);
     host.appendChild(row);
+    hydrateBotAvatars(row);
   }
 }
 

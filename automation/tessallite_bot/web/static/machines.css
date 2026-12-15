@@ -51,7 +51,7 @@
   #dashboard .dash-totals strong {font-size:26px}
   #botRail,#machineList,#stackList {padding-block:3px}
   #dashboard #botRail .bot-avatar {width:32px;height:32px}
-  .dash-caption,.dash-foot {padding-block:4px}
+  .dash-foot {padding-block:4px}
   .work-list {grid-auto-rows:minmax(33px,1fr)}
   #dashboard .work-list button {padding-block:1px}
   .dash-map {padding-bottom:4px}

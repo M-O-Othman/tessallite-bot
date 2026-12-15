@@ -118,15 +118,12 @@ export function drawDashboard(data,rows,chief) {
   hydrateBotAvatars(byId('botRail'));
   metrics(data,rows);
   drawAssignments(data,rows,chief,branches);
-  const state=data.service?.label || data.loop_off?.label;
   const infra=data.test_infra;
   const health=[!snapshot && data.test_queue && data.test_queue.waiting.length+' waiting for tests',
     infra && 'Stack '+(infra.stack?.state || 'unknown'),infra && !infra.deploy?.answered && 'Deploy offline']
     .filter(Boolean).join(' · ');
   byId('dashHealth').textContent=health;
   byId('dashHealth').hidden=!health;
-  byId('fleetState').textContent=[snapshot?'Recorded assignments':state || 'Current assignments',
-    snapshot && state].filter(Boolean).join(' · ');
   const waiting=rows.filter(r=>r.group==='waiting').sort((a,b)=>(Date.parse(a.since)||Infinity)-(Date.parse(b.since)||Infinity));
   lines('dashWait',waiting.slice(0,2).map(row=>({
     title:label(row.branch),note:[time(row.since),row.line].filter(Boolean).join(' · '),
@@ -139,7 +136,7 @@ export function resetDashboard(message='Reading assignments…') {
   updateMachines(null);
   resetAssignments();
   keys.clear();
-  for(const id of ['fleetTotals','botRail','fleetState','dashInbox','dashWait','dashResults']) {
+  for(const id of ['fleetTotals','botRail','dashInbox','dashWait','dashResults']) {
     byId(id).replaceChildren();
     byId(id).onclick=null;
   }

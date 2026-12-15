@@ -1,3 +1,4 @@
+import {botAvatarMarkup,hydrateBotAvatars} from './avatars.js';
 // The definition owns routing. Canvas coordinates are browser preferences only.
 import { esc } from './common.js';
 import { words } from './flow.js';
@@ -148,12 +149,13 @@ export function createCanvas({host, select, connect, add}) {
           <button type="button" data-insert="${esc(name)}" title="Insert a step or condition" aria-label="Insert after ${esc(words(name))}">+</button></div>`;
       }).join('');
       node.innerHTML=`<button type="button" data-input aria-pressed="${step.event===selected}" title="Select or drag ${esc(step.event)}">
-        <small>${esc([start,decision?'Decision':tool?.label || step.tool || 'Choose a tool'].filter(Boolean).join(' · '))}</small>
+        <small>${tool?botAvatarMarkup(tool.id,null,tool.label,'tools'):''}${esc([start,decision?'Decision':tool?.label || step.tool || 'Choose a tool'].filter(Boolean).join(' · '))}</small>
         <strong>${esc(words(step.event))}</strong></button>
         ${outputs || (step.tool || draft.steps.length>1?'<button type="button" data-configure>Configure outcomes</button>':'<button type="button" data-configure>+ Choose an action</button>')}`;
       nodes.set(step.event,node);
       world.append(node);
     }
+    hydrateBotAvatars(world);
     for(const event of positions.keys()) if(!nodes.has(event)) positions.delete(event);
     if(!positions.size) arrange();
     for(const [event] of nodes) if(!positions.has(event)) {

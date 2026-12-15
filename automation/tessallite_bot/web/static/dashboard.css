@@ -13,9 +13,8 @@
 .dash-totals span {color:var(--text-2);font-size:13px;margin-top:3px;max-width:100%}
 .dash-totals [data-group=running] strong {color:var(--primary)}
 .dash-totals [data-group=waiting] strong {color:var(--state-blocked)}
-.dash-flow {display:grid;min-height:0;grid-template-rows:auto minmax(0,1fr) auto;border:1px solid var(--border);border-radius:12px;background:linear-gradient(120deg,var(--surface),var(--bg));padding:0 clamp(12px,1.6vw,26px);overflow:hidden}
-.dash-caption,.dash-foot {display:flex;gap:14px;align-items:center;justify-content:space-between;padding:clamp(6px,.95vh,10px) 0;color:var(--text-2);font-size:12px}
-.dash-caption h2 {font-size:16px;letter-spacing:-.02em;color:var(--text);margin:0}
+.dash-flow {display:grid;min-height:0;grid-template-rows:minmax(0,1fr) auto;border:1px solid var(--border);border-radius:12px;background:linear-gradient(120deg,var(--surface),var(--bg));padding:0 clamp(12px,1.6vw,26px);overflow:hidden}
+.dash-foot {display:flex;gap:14px;align-items:center;justify-content:space-between;padding:clamp(6px,.95vh,10px) 0;color:var(--text-2);font-size:12px}
 .dash-foot {border-top:1px solid var(--border)}
 #stageFilters {margin-right:auto;display:flex;gap:6px;flex-wrap:wrap}
 #dashboard a {font-weight:600;color:var(--primary);text-decoration:none}
@@ -31,7 +30,7 @@
   #dashboard {gap:8px;padding-bottom:6px}
   #livePanel .desk-heading {padding-block:8px}
   .dash-totals {padding-top:6px}
-  .dash-caption,.dash-foot {padding-block:5px}
+  .dash-foot {padding-block:5px}
   #dashboard .dash-bottom button {padding-block:4px}
 }
 @media(max-width:800px) {
@@ -39,12 +38,10 @@
   .dash-flow {overflow:visible}
   .dash-totals {grid-template-columns:repeat(3,minmax(0,1fr));row-gap:10px}
   .dash-bottom {grid-template-columns:1fr}
-  .dash-caption {flex-wrap:wrap;gap:3px}
   #livePanel .desk-heading {gap:10px}
   #workTitle {flex-basis:100%}
 }
 
-#fleetState {margin-right:auto}
 @media(min-width:801px) {
   .dash-flow {min-height:256px}
   #flowHome,.dash-flow {contain:size}

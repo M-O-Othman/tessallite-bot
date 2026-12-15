@@ -102,3 +102,10 @@
 @media(max-width:1050px) {
   #flowHome [data-expand] span {display:none}
 }
+.process-chart [data-edge].idle:not(.selected):not(:hover):not(:focus) {opacity:.48}
+.process-chart .idle path {stroke-dasharray:6 4}
+.process-chart .historic path {stroke-dasharray:2 5}
+#flowHome .process-chart .exit:not(.selected,.preview,:focus,.passing) {opacity:0;pointer-events:none}
+.process-chart .exit:not(.selected,.preview,:focus,.passing,:hover) g {visibility:hidden}
+.process-chart [data-edge].preview {opacity:1}
+.process-chart [data-edge].preview path {stroke:var(--primary)}

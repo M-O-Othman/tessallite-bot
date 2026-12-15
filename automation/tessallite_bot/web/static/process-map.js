@@ -6,7 +6,7 @@ import { openHistory } from './loop-history.js';
 import { icon, iconButton } from './controls.js';
 import { runs, replayFrame } from './flow-timeline.js';
 import { botAvatarMarkup, hydrateBotAvatars } from './avatars.js';
-import { graph, paint, key, label } from './process-graph.js';
+import { graph, paint, key } from './process-graph.js';
 
 const timestamp=row=>new Date(row.utc).toLocaleString();
 const identity=r=>JSON.stringify([r.project,r.branch]);
@@ -45,6 +45,7 @@ export async function startProcess(host,project,signal,current,{expand,reload}) 
   const select=get('[data-routine]'),play=get('[data-play]'),range=get('[type=range]');
   const chart=get('.process-chart'),detail=get('[data-detail]'),search=get('[type=search]');
   const backlog=get('[data-backlog]');
+  const label=id=>model.label(id);
   let rows=[],active=[],model,index=0,frame,progress=0,signature,focus=null,filtered=[];
   const run=get('[data-run]'),back=get('[data-current]'),transition=get('[data-transition]');
   const summary=get('[data-summary]');
@@ -193,10 +194,15 @@ export async function startProcess(host,project,signal,current,{expand,reload}) 
     detail.innerHTML=`<h3>${esc(title)}</h3>
       <p>${edge?'':here.length+' here · '}${past.length} transitions · ${new Set(past.map(r=>r.run_id)).size} runs</p>
       <p>${[...counts].map(([name,n])=>esc(words(name))+' '+n).join(' · ')}</p>`;
-    if(node){
-      const step=config.definitions.find(d=>d.id===select.value)?.steps.find(s=>s.event===node);
-      if(step) detail.insertAdjacentHTML('beforeend',`<p>${esc(words(step.tool))} · ${esc(step.task)}</p>`);
+    const selectedNode=model.nodes.get(node);
+    if(selectedNode?.step){
+      const {step,tool}=selectedNode;
+      const routes=Object.entries(step.outcomes).map(([result,to])=>esc(words(result))+' → '+esc(label(to)));
+      detail.insertAdjacentHTML('beforeend',`<strong>${esc(tool?.label||words(step.tool))}</strong>
+        <p>${routes.join('<br>')}</p><details><summary>Task instructions</summary>${esc(step.task)}</details>`);
     }
+    if(edge) detail.insertAdjacentHTML('beforeend',`<p>${edge.outcomes.size?
+      'Configured outcomes · '+[...edge.outcomes].map(o=>esc(words(o))).join(', '):'Recorded path only'}</p>`);
     const entries=new Map();
     for(const r of [...here,...past.slice().reverse()]){
       if(!entries.has(identity(r))) entries.set(identity(r),r);
@@ -276,7 +282,8 @@ export async function startProcess(host,project,signal,current,{expand,reload}) 
     active=next;
     rows=history.filter(r=>r.routine===id);
     if(reset){filtered=rows;runs(run,rows,project);}
-    model=graph(rows,active,config.definitions.find(d=>d.id===id)?.start_event);
+    const definition=config.definitions.find(d=>d.id===id);
+    model=graph(rows,active,definition,config.tools);
     paint(chart,model,active);
     const waiting=active.filter(r=>r.tone==='waiting');
     const queues=new Map();
@@ -289,8 +296,8 @@ export async function startProcess(host,project,signal,current,{expand,reload}) 
     }
     const repeats=rows.length-new Set(rows.map(r=>JSON.stringify([r.run_id,r.event]))).size;
     const runCount=new Set(rows.map(r=>r.run_id)).size;
-    get('[data-count]').textContent=`${runCount} run${runCount===1?'':'s'} · ${repeats} repeat step${repeats===1?'':'s'}`;
-    const windowText=rows.length?`Recorded playback · ${timestamp(rows[0])} – ${timestamp(rows.at(-1))} · Line counts include repeat visits.`:'No recorded transitions in this window.';
+    get('[data-count]').textContent=(definition?'':'Recorded paths only · ')+`${runCount} run${runCount===1?'':'s'} · ${repeats} repeat step${repeats===1?'':'s'}`;
+    const windowText=rows.length?`Recorded playback · ${timestamp(rows[0])} – ${timestamp(rows.at(-1))} · Line counts include repeat visits. Dashed paths have no recorded activity. Select a step to see all exits.`:'No recorded transitions in this window.';
     get('[data-window]').textContent=error?'History unavailable. '+error:windowText;
     present();if(!replaying){highlight();inspect();}
   }

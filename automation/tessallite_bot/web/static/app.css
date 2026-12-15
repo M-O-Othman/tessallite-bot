@@ -1240,3 +1240,17 @@ body.is-embedded > .topbar { display: none; }
   .topbar .topbar-actions {grid-area:1/2}
   .work-app .topbar select.project-picker {max-width:58vw}
 }
+:is(.loop-node,.tool-library-row,#machineList,.machine-panel h2) .bot-avatar {display:none}
+:is(.loop-node,.tool-library-row,#machineList,.machine-panel h2) .bot-avatar:has(img) {display:inline-block;vertical-align:middle;width:20px;height:20px;margin-right:5px;border-radius:50%}
+:is(.loop-node,.tool-library-row,#machineList,.machine-panel h2) .bot-avatar .avatar {display:none}
+:is(.loop-node,.tool-library-row,#machineList,.machine-panel h2) .bot-avatar img {border-radius:50%}
+#dashboard #machineList .bot-avatar:not(:has(img)) {display:none}
+#dashboard #machineList .bot-avatar:has(img) {width:24px;height:24px;flex:none}
+.topbar .mode-nav {min-width:0;overflow-x:auto}
+@media(max-width:840px) {
+  :is(.admin,.work-app):has(.topbar .mode-nav) {--topbar-h:96px}
+  :is(.admin,.work-app) .topbar {padding:5px 10px;gap:4px;grid-template-columns:auto 1fr}
+  .topbar .mode-nav {grid-area:2/1/3/-1;width:100%;justify-content:safe center}
+  .topbar .mode-nav a {padding:7px 5px;font-size:12px}
+  .topbar .topbar-actions {grid-area:1/2}
+}

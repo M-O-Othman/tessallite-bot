@@ -1,5 +1,4 @@
-"""Private PNG or JPEG identity pictures for Bots, the Chief of Staff and harnesses (for example the
-GPT review harness on the fleet board); no image data in TOML."""
+"""Private PNG or JPEG pictures for bots, harnesses, tools and machines."""
 from __future__ import annotations
 
 import os
@@ -10,12 +9,12 @@ import zlib
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from ..config_sections import CHIEF_ID
 
-router = APIRouter(prefix="/api/bots", tags=["bots"])
-harness_router = APIRouter(prefix="/api/harnesses", tags=["bots"])
+router = APIRouter(prefix="/api", tags=["avatars"])
+KINDS = {"bots": "bot", "harnesses": "harness", "tools": "tool", "machines": "machine"}
 MAX_AVATAR_BYTES = 2 * 1024 * 1024
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 BOT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
@@ -29,17 +28,17 @@ def avatar_files(config_source: Path, bot_id: str, kind: str = "bot") -> dict[st
     """Every possible picture file of a member (kind "bot") or a harness (kind "harness"), by media
     type.  Harness pictures have a folder of their own, so a Bot and a harness may share a name."""
     folder = config_source.parent / "bot-avatars"
-    if kind == "harness":
-        folder = folder / "harnesses"
+    if kind != "bot":
+        folder = folder / {"harness": "harnesses", "tool": "tools", "machine": "machines"}[kind]
     return {media: folder / f"{bot_id}{suffix}" for media, suffix in FORMATS.items()}
 
 
-def _avatar_files(request: Request, bot_id: str, kind: str = "bot") -> dict[str, Path]:
+def _check(request: Request, kind: str, name: str) -> None:
     config = request.app.state.coordinator.config
-    known = bot_id in config.agents if kind == "harness" else (bot_id == CHIEF_ID or bot_id in config.operators)
-    if not BOT_ID.fullmatch(bot_id) or not known:
-        raise HTTPException(status_code=404, detail="Harness not found" if kind == "harness" else "Bot not found")
-    return avatar_files(config.source, bot_id, kind)
+    entities = {"bots": config.operators, "harnesses": config.agents,
+                "machines": config.machines, "tools": config.tools}
+    if not BOT_ID.fullmatch(name) or not (name in entities.get(kind, {}) or (kind == "bots" and name == CHIEF_ID)):
+        raise HTTPException(status_code=404, detail="Unknown avatar owner")
 
 
 def valid_jpeg(blob: bytes) -> bool:
@@ -117,7 +116,7 @@ def _get(files: dict[str, Path]) -> FileResponse:
     raise HTTPException(status_code=404, detail="No picture uploaded")
 
 
-async def _put(files: dict[str, Path], request: Request) -> None:
+async def _read_picture(request: Request) -> tuple[str, bytes]:
     media = request.headers.get("content-type", "").split(";")[0].lower().strip()
     if media not in FORMATS:
         raise HTTPException(status_code=415, detail="Upload a PNG or JPG file")
@@ -137,6 +136,10 @@ async def _put(files: dict[str, Path], request: Request) -> None:
     blob = b"".join(chunks)
     if not (valid_png(blob) if media == "image/png" else valid_jpeg(blob)):
         raise HTTPException(status_code=400, detail="Invalid picture (PNG or JPG, at most 2048 px per side)")
+    return media, blob
+
+
+def _store(files: dict[str, Path], media: str, blob: bytes) -> None:
     file = files[media]
     folder = file.parent
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -155,37 +158,28 @@ async def _put(files: dict[str, Path], request: Request) -> None:
             path.unlink(missing_ok=True)
 
 
-@router.get("/{bot_id}/avatar")
-async def get_avatar(bot_id: str, request: Request) -> FileResponse:
-    return _get(_avatar_files(request, bot_id))
-
-
-@router.put("/{bot_id}/avatar")
-async def put_avatar(bot_id: str, request: Request) -> dict:
-    await _put(_avatar_files(request, bot_id), request)
-    return {"ok": True, "bot_id": bot_id}
-
-
-@router.delete("/{bot_id}/avatar")
-async def delete_avatar(bot_id: str, request: Request) -> dict:
-    for file in _avatar_files(request, bot_id).values():
-        file.unlink(missing_ok=True)
-    return {"ok": True, "bot_id": bot_id}
-
-
-@harness_router.get("/{name}/avatar")
-async def get_harness_avatar(name: str, request: Request) -> FileResponse:
-    return _get(_avatar_files(request, name, "harness"))
-
-
-@harness_router.put("/{name}/avatar")
-async def put_harness_avatar(name: str, request: Request) -> dict:
-    await _put(_avatar_files(request, name, "harness"), request)
-    return {"ok": True, "harness": name}
-
-
-@harness_router.delete("/{name}/avatar")
-async def delete_harness_avatar(name: str, request: Request) -> dict:
-    for file in _avatar_files(request, name, "harness").values():
-        file.unlink(missing_ok=True)
-    return {"ok": True, "harness": name}
+@router.get("/{kind}/{name}/avatar")
+@router.put("/{kind}/{name}/avatar")
+@router.delete("/{kind}/{name}/avatar")
+async def avatar(kind: str, name: str, request: Request) -> Response:
+    _check(request, kind, name)
+    inventory = getattr(request.app.state, "local_inventory", None)
+    files = avatar_files(request.app.state.coordinator.config.source, name, KINDS[kind])
+    if request.method == "GET":
+        if inventory is None:
+            return _get(files)
+        picture = inventory.picture(kind, name)
+        if not picture:
+            raise HTTPException(status_code=404, detail="No picture uploaded")
+        media, blob = picture
+        return Response(blob, media_type=media, headers={
+            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+    picture = await _read_picture(request) if request.method == "PUT" else None
+    if inventory is not None:
+        inventory.set_picture(kind, name, picture)
+    elif picture:
+        _store(files, *picture)
+    else:
+        for file in files.values():
+            file.unlink(missing_ok=True)
+    return JSONResponse({"ok": True, "bot_id" if kind == "bots" else KINDS[kind]: name})

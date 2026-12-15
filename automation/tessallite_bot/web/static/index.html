@@ -19,7 +19,7 @@
       <img class="brand-mark" src="/static/brand/bot-icon.png" alt="" width="28" height="28">
       <span class="brand-title">Tessallite Bot</span>
     </a>
-    <nav class="mode-nav" aria-label="Workspace mode"><a href="/" aria-current="page">Monitoring</a><a href="/settings">Environment setup</a><a href="/automation">Loop builder</a></nav>
+    <nav class="mode-nav" aria-label="Workspace mode"><a href="#work" aria-current="page">Dashboard</a><a href="#branches">Monitor</a><a href="#chat">Conversation</a><a href="/settings">Setup</a><a href="/automation">Loop builder</a></nav>
     <div class="topbar-actions">
       <select id="projectSelect" class="project-picker" aria-label="Project"></select>
       <span id="serviceFlag" class="service-flag" role="status" hidden></span>
@@ -36,14 +36,6 @@
   </div>
 
   <div class="desk team-workspace">
-    <nav class="desk-nav" aria-label="Workspace">
-      <a href="#work" aria-current="page"><svg class="ui-icon" aria-hidden="true"><use href="/static/controls.svg#home"/></svg>Dashboard</a>
-      <a id="inboxLink" href="#inbox"><svg class="ui-icon" aria-hidden="true"><use href="/static/controls.svg#inbox"/></svg>Inbox <span class="inbox-counts"><span id="attentionCount" aria-label="Decisions" hidden></span><span id="issueCount" aria-label="Operational issues" hidden></span></span></a>
-      <a href="#chat"><svg class="ui-icon" aria-hidden="true"><use href="/static/controls.svg#chat"/></svg>Conversation</a>
-      <div class="desk-admin">
-        <a href="/static/simulation.html"><svg class="ui-icon" aria-hidden="true"><use href="/static/controls.svg#play"/></svg>Simulation</a>
-      </div>
-    </nav>
     <section id="livePanel" class="desk-work" data-page="work" aria-labelledby="workTitle">
       <div class="desk-heading">
         <h1 id="workTitle">Fleet dashboard</h1>
@@ -53,7 +45,7 @@
         </div>
         <button class="link-button" id="replayOpen" type="button" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="/static/controls.svg#history"/></svg>Recorded activity</button>
         <button class="link-button" id="motionControl" type="button">Pause motion</button>
-        <a href="#branches" class="link-button">Branches</a>
+
         <a class="btn btn-primary" href="#chat" id="assignWork">Assign work</a>
       </div>
       <div id="dashboard" aria-label="Fleet activity">
@@ -62,7 +54,6 @@
           <div data-process data-duration="1450">Loading loop activity…</div>
         </section>
         <section class="dash-flow" hidden aria-label="Agent assignments and branch workload">
-          <div class="dash-caption"><h2>Assignments</h2><span id="fleetState"></span><span>Select a worker for details</span></div>
           <div class="dash-map" id="assignmentMap"></div>
           <div class="dash-foot"><div id="stageFilters" aria-label="Branch workload"></div><a id="dashHealth" href="#branches" hidden></a><button class="link-button" id="flowOpen" type="button" aria-haspopup="dialog">Explore loop flowchart</button></div>
         </section>
@@ -88,16 +79,10 @@
     <section data-page="branches" class="desk-work" hidden>
       <div class="desk-heading">
         <h1>Branches</h1>
-        <a class="link-button" href="#work">Dashboard</a>
+        <a class="link-button" href="/static/simulation.html">Simulation</a>
         <button class="link-button" id="tasksOpen" type="button" aria-haspopup="dialog">All tasks</button>
       </div>
       <div id="liveNetworkLarge" class="live-network" aria-label="Work by stage">Loading work…</div>
-    </section>
-    <section data-page="inbox" class="desk-page" hidden>
-      <div class="desk-heading"><h1>Inbox</h1>
-        <button class="link-button" id="questionsOpen" type="button">Question history</button>
-      </div>
-      <div id="attentionFeed" class="live-feed">Loading decisions…</div>
     </section>
     <dialog class="desk-page" id="fleetJobs" aria-labelledby="reportsTitle">
       <div class="reports-body">
@@ -119,7 +104,22 @@
         </div>
       </div>
     </dialog>
-    <section id="chatPane" data-page="chat" hidden class="chat-pane empty" aria-label="Chief of Staff conversation">
+    <section data-page="chat" class="messages" hidden aria-label="Conversation and inbox">
+      <aside class="desk-page inbox-panel">
+        <div class="desk-heading"><h1>Inbox</h1>
+          <span class="inbox-counts"><span id="attentionCount" aria-label="Decisions" hidden></span><span id="issueCount" hidden></span></span>
+          <button class="link-button" id="questionsOpen" type="button">Question history</button>
+        </div>
+        <div class="inbox-tools">
+          <input id="inboxSearch" type="search" placeholder="Search inbox" aria-label="Search inbox">
+          <select id="inboxFilter" aria-label="Filter inbox">
+            <option value="all">All open</option><option value="decisions">Decisions</option>
+            <option value="issues">Issues</option><option value="reviewed" hidden>Reviewed</option>
+          </select>
+        </div>
+        <div id="attentionFeed" class="live-feed">Loading decisions…</div>
+      </aside>
+      <section id="chatPane" class="chat-pane empty" aria-label="Chief of Staff conversation">
       <div class="conversation-top">
         <div class="conversation-identity">
           <span class="chief-portrait" data-chief-avatar></span>
@@ -150,6 +150,7 @@
         </details>
         <div class="statusline" role="status" aria-live="polite"><span id="statusDot" class="dot"></span><span id="statusText">Connecting</span></div>
       </div>
+    </section>
     </section>
 
   </div>

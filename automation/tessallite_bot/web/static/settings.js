@@ -1,3 +1,4 @@
+import {agentGroup,renderList} from './environment-list.js';
 import { openMachine } from './machine-editor.js';
 import { icon } from './controls.js';
 import { openEditor } from './bot-editor.js';
@@ -97,8 +98,8 @@ function showDirectory() {
         .map(([id,symbol,label])=>`<a href="#${id}">${icon(symbol)}${label}</a>`).join('')}
     </div>
     <section class="section"><h2>Agents and machines</h2><div class="setup-actions">
-      <button class="btn" data-chief>Edit Chief of Staff</button><button class="btn btn-primary" data-new>Add agent</button><button class="btn btn-primary" data-machine>Add machine</button>
-    </div></section>
+      <button class="btn" data-chief>Edit Chief of Staff</button><button class="btn btn-primary" data-machine>Add machine</button>
+    </div><div data-roster></div></section>
     <section class="section"><h2>Routine activation</h2>
       <p>Switches apply across projects. Pausing lets running steps finish and holds queued branches.</p>
       <div data-switches>Loading routines…</div></section>${ignoredNotice()}`;
@@ -106,13 +107,7 @@ function showDirectory() {
   const onSaved=async()=>{if(await load()) show();};
   actions.querySelector('[data-machine]').onclick=()=>openMachine({settings:state,onSaved});
   actions.querySelector('[data-chief]').onclick=()=>openEditor({chief:true,onSaved});
-  actions.querySelector('[data-new]').onclick=()=>openEditor({onSaved});
-  for(const [id,bot] of Object.entries(state.values.operators||{})) {
-    const button=el('<button class="btn"></button>');
-    button.textContent='Edit '+(bot.display_name||id);
-    button.onclick=()=>openEditor({id,onSaved});
-    actions.append(button);
-  }
+  renderList(main.querySelector('[data-roster]'),agentGroup(state),id=>openEditor({settings:state,id,onSaved}));
   const switches=main.querySelector('[data-switches]');
   function render({routines}) {
     switches.textContent=routines.length?'':'Create a routine in the loop builder to enable it here.';
