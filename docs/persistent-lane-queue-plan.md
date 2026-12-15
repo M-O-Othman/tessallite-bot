@@ -1,6 +1,6 @@
 # Persistent lane queue
 
-Status: implemented 15 Dec 2026; deploy and the restart of the leaked lanes follow.
+Status: implemented, deployed (f83a376, 15 Dec 2026 00:10 UTC) and the 56 leaked lanes restarted.
 
 ## Owner instructions (verbatim, 14 Dec 2026)
 
@@ -31,7 +31,8 @@ A queued lane leaves the queue only by entering its routine or by the owner's ex
 | Owner tries again | QUEUED at its place, fault count cleared | `requeue_lane`, Chief action `retry_lane` |
 
 Changes the owner asks for outside the queue keep their earlier behaviour (FAILED and a chat
-message asking how to go on), with their unfinished work now pushed the same way.
+message asking how to go on); when such a change belongs to a routine, its unfinished work is now
+pushed the same way.
 
 Settings and texts: `[lane_queue]` in `automation/tessallite_bot/data/loop_prompts.toml`.
 
@@ -47,3 +48,14 @@ Whether it should is put to the owner.
 |---|---|---|---|---|
 | 15 Dec 00:00 | `python3 -m pytest -q -x tessallite_bot/tests/test_work_order.py` | changed queue paths | 15 passed | 4.9 s |
 | 15 Dec 00:00 | `python3 -m pytest -q tessallite_bot/tests` | whole bot suite | 586 passed, 34 subtests | 25.4 s |
+
+## Deploy and restart record
+
+| When (UTC) | Step | Outcome |
+|---|---|---|
+| 15 Dec 00:02-00:10 | Deploy f83a376 on VM 1: state backup, fast-forward, `service drain --restart` | Drain waited for the M17-10 merge (merged 00:10:24); running f83a376 at 00:10:44 |
+| 15 Dec 00:05 | Restart script, dry run | 56 leaked lanes: 21 owner cards, 35 queued again |
+| 15 Dec 00:10:50 | Restart script, first apply | Stopped at the first card lane: the ledger refuses FAILED to BLOCKED; nothing changed except M01-07's work push |
+| 15 Dec 00:12-00:17 | Restart script, corrected apply (FAILED to QUEUED to BLOCKED in one transaction; an earlier `[wip]` push is recognised) | 35 QUEUED, 21 BLOCKED with 21 cards, work pushed to 21 branches, one chat summary; no FAILED queued lane left |
+
+The question texts are kept on VM 1 in `/root/leaked_lane_questions.json`.

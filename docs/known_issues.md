@@ -1,4 +1,4 @@
-## FIXED in code (2026-12-15), deploy pending: a lane whose first change was not pushed left the queue for good
+## FIXED (2026-12-15, deployed f83a376): a lane whose first change was not pushed left the queue for good
 
 52 of the 312 planned lanes (`work/fable-review-remediation-lanes.json`) never entered the loop.
 The loop enrols a lane only after its first change is pushed (`change_requests.py`, the closing of a
@@ -34,6 +34,13 @@ on purpose leaves the lane BLOCKED on a card (Go on as the fixer recommends, Rem
 own words). A start that could not begin counts as a fault instead of BLOCKED for good. A pushed
 change that cannot enter its routine stays open and is tried again. Tests:
 `test_work_order.py` (queued-lane fault, limit card, removal, start fault, saved-work push, enrolment retry).
+
+Deployed 15 Dec 00:10 UTC (f83a376, state backed up first). The 56 leaked lanes were put back
+through the new rule by a one-off script at 00:12-00:17: 35 queued again (26 Claude limit, 8 Codex
+model refusal since fixed by the Codex update, V-IW tool fault); 21 that stopped for a decision are
+BLOCKED with one card each; unfinished work was pushed to 21 lane branches (M17-09 had none). The
+task ledger refuses FAILED to BLOCKED, so the script moved those through QUEUED in the same
+transaction; live `follow()` only meets RUNNING tasks and is not affected.
 
 ## OPEN (2026-12-14): a conversation test fails about once in seven whole-suite runs
 
