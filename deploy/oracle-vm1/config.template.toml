@@ -214,7 +214,7 @@ GOOGLE_API_KEY = ""
 # pi needs its provider key on the machine before a machine lists it in `agents`.
 [agents.pi]
 command = "pi"
-args = ["-p", "--no-session", "--model", "deepseek/deepseek-v4-pro", "--thinking", "high"]
+args = ["-p", "--no-session", "--model", "deepseek/deepseek-flash", "--thinking", "high"]
 prompt_via = "stdin"
 message_file = false
 timeout_seconds = 3600
