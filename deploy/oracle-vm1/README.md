@@ -108,7 +108,10 @@ run fell back to Deploy.
 
 **The command owns no slot.** The command does not inherit test-slot's lock and record files, so
 a slot is free as soon as test-slot ends. Stopping test-slot (TERM, INT or HUP) stops the
-command's whole process tree and returns 143. To drop a run that is still waiting, stop the
+command's whole process tree and returns 143. It also removes the run's containers: the runner
+container on cleo, and the CI's job and database containers and networks of the run, which a
+signal never reaches (a container's first process ignores TERM, and each CI job runs in a
+container beside the command). To drop a run that is still waiting, stop the
 test-slot process named in its record file (`records/<machine>-<pid>-<time>.json`, state
 `waiting`). Stopping a holding test-slot ends its run.
 

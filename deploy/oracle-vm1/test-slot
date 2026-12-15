@@ -275,8 +275,39 @@ launch() {
   CHILD=$!
 }
 stop_tree() { local c; for c in $(ps -o pid= --ppid "$1" 2>/dev/null); do stop_tree "$c"; done; kill -TERM "$1" 2>/dev/null; }
+# Stopping a run also removes its containers (15 Dec 2026: a stopped full gate went on testing on
+# cleo). A signal never reaches them: the first process of a container ignores TERM unless it
+# handles it, so the runner's command did not hear the stop, and the product's CI starts each job
+# in a container of its own beside the command, not under it. So a stop removes the runner, then
+# every container of this run on the machine it ran on: one named after the runner's host name or
+# on a network named after it, or one created since this run began with a folder of its work tree
+# mounted (that last test only for a work tree at least four folders deep, never a shared parent).
+RUNNER_HOST=""
+LAUNCHED=$(( $(date +%s) - 120 ))   # margin for the two machines' clocks
+run_docker() {
+  if [ "$WHERE" = cleo ]; then env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" docker "$@"; else docker "$@"; fi
+}
+stop_containers() {
+  local c info word mine created deep=""
+  [ "$(printf '%s' "$WORKDIR" | tr -cd / | wc -c)" -ge 4 ] && deep=1
+  [ -z "$RUNNER_HOST" ] || run_docker rm -f "$RUNNER_HOST" >/dev/null 2>&1
+  for c in $(run_docker ps -q 2>/dev/null); do
+    info="$(run_docker inspect -f '{{.Created}} {{.Name}}{{range $net, $_ := .NetworkSettings.Networks}} {{$net}}{{end}}{{range .Mounts}} {{.Source}}{{end}}' "$c" 2>/dev/null)" || continue
+    created="$(date -d "${info%% *}" +%s 2>/dev/null || echo 0)"
+    mine=""
+    for word in ${info#* }; do
+      if [ -n "$RUNNER_HOST" ]; then case "$word" in *"$RUNNER_HOST"*) mine=1 ;; esac; fi
+      if [ -n "$deep" ] && [ "$created" -ge "$LAUNCHED" ]; then case "$word" in "$WORKDIR"|"$WORKDIR"/*) mine=1 ;; esac; fi
+    done
+    [ -z "$mine" ] || { run_docker rm -f "$c" >/dev/null 2>&1 && echo "test-slot: removed container $c of the stopped run" >&2; }
+  done
+  if [ -n "$RUNNER_HOST" ]; then
+    for c in $(run_docker network ls -q --filter "name=$RUNNER_HOST" 2>/dev/null); do run_docker network rm "$c" >/dev/null 2>&1; done
+  fi
+  return 0
+}
 STOPPED=""
-trap 'STOPPED=1; stop_tree "$CHILD"' TERM INT HUP
+trap 'STOPPED=1; stop_tree "$CHILD"; stop_containers' TERM INT HUP
 if [ "$WHERE" = cleo ] && [ "${TEST_SLOT_IN_RUNNER:-}" = 1 ]; then
   PASS=(); for name in ${TEST_SLOT_RUNNER_ENV:-}; do PASS+=(-e "$name"); done
   # A host name of its own: in the container the command is always PID 1 on host "cleo", and
@@ -284,7 +315,7 @@ if [ "$WHERE" = cleo ] && [ "${TEST_SLOT_IN_RUNNER:-}" = 1 ]; then
   # job collided on "network already exists" (6 Dec 2026)
   RUNNER_HOST="run-$(hostname -s | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9-' | cut -c1-20)-$$-$RANDOM"
   launch env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" docker run --rm -i --network host \
-    --hostname "$RUNNER_HOST" --add-host deploy:127.0.0.1 -v "$SHARED:$SHARED" -v "$CLEO_HOST_SOCK:/var/run/docker.sock" \
+    --name "$RUNNER_HOST" --hostname "$RUNNER_HOST" --add-host deploy:127.0.0.1 -v "$SHARED:$SHARED" -v "$CLEO_HOST_SOCK:/var/run/docker.sock" \
     -w "$WORKDIR" "${PASS[@]}" -e TESSALLITE_TEST_MACHINE=cleo -e TESSALLITE_CI_MAX_JOBS="$CLEO_CI_JOBS" tessbot-runner "$@"
 elif [ "$WHERE" = cleo ]; then
   launch env -u DOCKER_CONTEXT DOCKER_HOST="unix://$CLEO_SOCK" TESSALLITE_TEST_MACHINE=cleo TESSALLITE_CI_MAX_JOBS="$CLEO_CI_JOBS" "$@"

@@ -101,6 +101,59 @@ class TestQueue(unittest.TestCase):
         quick = subprocess.run(["bash", str(SCRIPT), "full", "--", "true"], env=self.env, cwd=self.dir, timeout=20)
         self.assertEqual(quick.returncode, 0)
 
+    def test_stopping_a_runner_run_removes_its_containers_and_no_others(self):
+        # 15 Dec 2026: a stopped full gate went on testing on cleo; its runner's first process
+        # ignored the stop, and the CI's job containers run beside the command, not under it
+        state, fake = self.dir / "docker-state", self.dir / "bin"
+        for sub in ("running", "containers", "networks", "removed"):
+            (state / sub).mkdir(parents=True)
+        fake.mkdir()
+        (fake / "docker").write_text(f"""#!/bin/bash
+S={state}; last="${{!#}}"
+case "$1" in
+  run) name=""; prev=""; for a in "$@"; do [ "$prev" = --name ] && name="$a"; prev="$a"; done
+       [ -n "$name" ] || exit 0
+       touch "$S/running/$name"; while [ -e "$S/running/$name" ]; do sleep 0.05; done; exit 137 ;;
+  ps) ls "$S/containers" ;;
+  inspect) cat "$S/containers/$last" ;;
+  rm) rm -f "$S/running/$last"; [ ! -e "$S/containers/$last" ] || mv "$S/containers/$last" "$S/removed/" ;;
+  network) if [ "$2" = ls ]; then ls "$S/networks" | grep -F -- "${{last#name=}}"; else mv "$S/networks/$last" "$S/removed/"; fi ;;
+esac
+exit 0
+""")
+        (fake / "rsync").write_text("#!/bin/sh\nexit 0\n")
+        for tool in ("docker", "rsync"):
+            (fake / tool).chmod(0o755)
+        sock = socket.socket(socket.AF_UNIX)
+        sock.bind(str(self.dir / "cleo.sock"))
+        self.addCleanup(sock.close)
+        work = self.dir / "w" / "a" / "work"
+        work.mkdir(parents=True)
+        env = {**self.env, "TESSALLITE_CLEO_DOCKER": str(self.dir / "cleo.sock"), "TEST_SLOT_TARGET": "cleo",
+               "TEST_SLOT_IN_RUNNER": "1", "PATH": f"{fake}:{os.environ['PATH']}"}
+        holder = subprocess.Popen(["bash", str(SCRIPT), "full", "--label", "gate", "--", "true"],
+                                  env=env, cwd=work, start_new_session=True)
+        self.procs.append(holder)
+        runner = self.until(lambda: next(iter(os.listdir(state / "running")), None))
+        now = time.strftime("%Y-%m-%dT%H:%M:%S.123456789Z", time.gmtime())
+        containers = {
+            "job": f"{now} /eager_job bridge {work}",                                      # a CI job of this run
+            "pg": f"{now} /tessallite-ci-pg-{runner}-1 tessallite-ci-net-{runner}-1",      # its database
+            "other": f"{now} /other_job bridge {self.dir / 'w' / 'b' / 'work'}",           # another run's job
+            "older": f"2020-01-01T00:00:00.0Z /older bridge {work}/sub",                  # older than this run
+            "idp": f"{now} /tessallite-idp bridge /srv/idp",
+        }
+        for cid, line in containers.items():
+            (state / "containers" / cid).write_text(line + "\n")
+        for net in (f"tessallite-ci-net-{runner}-1", "other-net"):
+            (state / "networks" / net).touch()
+        holder.send_signal(signal.SIGTERM)
+        self.assertEqual(holder.wait(20), 143)
+        self.assertEqual(sorted(os.listdir(state / "removed")), sorted(["job", "pg", f"tessallite-ci-net-{runner}-1"]))
+        self.assertEqual(sorted(os.listdir(state / "containers")), ["idp", "older", "other"])
+        self.assertEqual(os.listdir(state / "running"), [])   # the runner is gone
+        self.until(lambda: self.labels() == ([], []))
+
     def test_cleo_has_its_own_queue_and_a_run_falls_back_when_it_is_off(self):
         """A full run on the Deploy machine does not hold up a run on cleo (owner, 21 Nov 2026, Q10)."""
         fake = self.dir / "bin"

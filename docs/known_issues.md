@@ -1,3 +1,30 @@
+## FIXED (2026-12-15): stopping a test run on cleo did not stop its tests
+
+On 15 Dec at 09:51 UTC the owner had lane M20-01's full gate stopped. test-slot received the stop and
+signalled its command, but the gate went on starting jobs on cleo until its runner and nine CI
+containers were removed by hand. Two causes:
+
+- The runner form runs the command as the first process of the `tessbot-runner` container, and the
+  first process of a container ignores TERM unless it handles it; `run-like-ci.sh` does not.
+- The product's CI starts each job in a container of its own on the same Docker, beside the
+  command and not under it, so no signal to the command or its processes reaches a job. A
+  stopped run on the Deploy machine left its job containers running the same way.
+
+Fix: `deploy/oracle-vm1/test-slot` names the runner container after its host name, and on a stop
+(`stop_containers`) removes the runner, then every container of the run on the machine it ran on:
+named after the runner's host name or on a network named after it, or created since the run began
+with a folder of its work tree mounted (only for a work tree at least four folders deep). Networks
+named after the runner go too. Guard: `test_stopping_a_runner_run_removes_its_containers_and_no_others`.
+
+## OPEN (2026-12-15): a requested restart holds Chief decisions for as long as a merge waits for tests
+
+`service drain --restart` waits for steps inside the service, and holds new ones meanwhile: Chief of
+Staff decisions and merges (jobs keep starting, 22 Nov). A merge is such a step, and its tests wait
+for cleo; on 15 Dec a merge's tests waited behind full gates, so from 09:27 the restart held every
+Chief decision while reviews kept finishing, and the loop showed only GPT reviews. Workaround used:
+withdraw the request and make it again when no merge runs (no process works in
+`/shared/work/Elkabeer/merges/stage-*`).
+
 ## OPEN (2026-12-15): lanes are tested on a base days behind the batch branch, so they fail on what it already fixed
 
 Of the 58 lanes in the loop on 15 Dec at 09:05 UTC, 56 forked from integration-work on 10 to 13 Dec
