@@ -1,3 +1,15 @@
+## OPEN (2026-12-15): test images refill VM 1's disk within hours, and narrow runs fall back to cleo
+
+Since 15 Dec the Deploy machine also runs fixers' and merges' narrow runs (NARROW_ON_DEPLOY). Each
+run whose dependencies changed builds a new CI image (1.4 to 2.2 GB); `deploy-clean` removes unused
+images only once a day and only when more than a day old. On 15 Dec VM 1 went from 12 GB free at
+17:00 to 8 GB at 18:15 (four images built in that hour); below DEPLOY_MIN_FREE_GB (10) every narrow
+run went back to cleo and the merge's test run (stage-7a3db484) waited 10 minutes behind four
+lane-test runs. Removing the three images newer ones replaced gave back only 2 GB (shared layers).
+Files: `deploy/oracle-vm1/deploy-clean`, `deploy/oracle-vm1/deploy-start.sh`,
+`deploy/oracle-vm1/test-slot.env`. Not fixed: VM 1's disk (83 GB) holds the bots' homes (36 GB)
+and work (13 GB) too; a lasting fix needs more disk or a smaller image budget.
+
 ## OPEN (2026-12-15): a full run can take the test machine between two runs of one merge
 
 "Merges first" (test-slot) holds only while a merge's run waits. A merge runs its tests one
