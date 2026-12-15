@@ -1,0 +1,46 @@
+.topbar {font-size:14px}
+main {width:min(970px,92%); margin:clamp(22px,5vh,52px) auto}
+.label {font-size:12px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--state-done)}
+h1,h2,p {margin:0}
+h1 {margin-top:20px; font-size:clamp(24px,4vw,35px); letter-spacing:-.035em; line-height:1.2}
+h2 {font-size:17px; line-height:1.35}
+code,#notice,#capture,.snapshot a {font-size:14px; color:var(--text-2)}
+code {display:block; margin-top:6px}
+.layout {display:grid; grid-template-columns:minmax(0,2fr) minmax(220px,1fr); gap:5%; margin:26px 0}
+.focus {background:var(--surface); padding:clamp(20px,3vw,34px); border-radius:var(--radius-card);
+  display:flex; flex-direction:column; min-height:320px}
+.focus h2 {font-size:clamp(21px,3vw,26px); letter-spacing:-.02em; margin:10px 0}
+#next {font-weight:600; margin-top:14px}
+.controls,#choices,#counts {display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+.controls {padding-top:22px; margin-top:auto}
+#choices:not(:empty) {margin-top:18px}
+#restart {margin-left:auto}
+.btn {min-height:40px; font-size:14px}
+.btn[hidden] {display:none}
+#history {margin:12px 0 8px}
+ol,ul {padding:0; margin:0; list-style:none}
+#events li {display:flex; align-items:center; gap:16px; border-bottom:1px solid var(--border);
+  padding:10px 0; font-size:15px}
+#events li:last-child {color:var(--state-done); font-weight:700}
+time {font:13px var(--font-mono); color:var(--text-2)}
+.snapshot {border-top:1px solid var(--border); padding-top:20px}
+#capture {margin-top:4px}
+#bar {display:flex; height:9px; border-radius:4px; overflow:hidden; margin-top:16px}
+#counts {gap:8px 22px; margin:8px 0 14px; font-size:14px; font-weight:600}
+.snapshot {--series:var(--state-running)}
+.snapshot :is(span,li):nth-child(2) {--series:var(--state-queued)}
+.snapshot :is(span,li):nth-child(3) {--series:var(--state-done)}
+#bar span,#counts li::before {background:var(--series)}
+#counts li::before {content:""; display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:6px}
+@media(max-width:700px) {
+  .layout {grid-template-columns:1fr; gap:12px; margin:18px 0}
+  .topbar {font-size:13px; padding:8px 12px}
+  .focus {min-height:0}
+  .btn {padding:6px 9px; font-size:13px}
+}
+
+.sim-progress {display:flex;align-items:center;gap:20px;color:var(--text-2);font-size:13px;margin-top:24px}
+.sim-progress progress {flex:1;min-width:0;accent-color:var(--primary);height:8px}
+.snapshot summary {font-weight:600;cursor:pointer}
+#events li {font-size:13px;line-height:1.5}
+#events li[aria-current] {color:var(--primary);font-weight:650}

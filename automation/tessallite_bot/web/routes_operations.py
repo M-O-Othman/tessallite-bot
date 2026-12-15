@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from .. import operations
+from .. import fleet_read, operations
 from ..config import ConfigError
 from ..coordinator import Coordinator
 
@@ -18,10 +18,32 @@ def get_operations(
     request: Request,
     project: str | None = Query(default=None),
     events: int = Query(default=40, ge=1, le=200),
+    live: bool = False,
 ) -> dict[str, Any]:
     coordinator: Coordinator = request.app.state.coordinator
     try:
-        return operations.summary(coordinator, project or None, events)
+        return operations.summary(coordinator, project or None, events, live=live)
+    except ConfigError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+
+
+@router.get("/operations/current")
+def get_current_operations(request: Request, project: str | None = Query(default=None)) -> dict[str, Any]:
+    """The focused home view. Detailed job and review history loads on demand."""
+    try:
+        return operations.current(request.app.state.coordinator, project or None)
+    except ConfigError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+
+
+@router.get("/operations/replay")
+def get_replay(
+    request: Request,
+    project: str | None = Query(default=None),
+    events: int = Query(ge=1, le=200),
+) -> list[dict[str, Any]]:
+    try:
+        return fleet_read.recent_steps(request.app.state.coordinator, project or None, events)
     except ConfigError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
 

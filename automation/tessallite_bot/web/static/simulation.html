@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workflow simulation | Tessallite Bot</title>
+  <link rel="icon" href="brand/favicon.png">
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="simulation.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"><img src="brand/bot-icon.png" alt=""><strong>Tessallite Bot</strong></a>
+    <a href="/">Back to workspace</a>
+  </header>
+  <main>
+    <p class="label">Simulation</p>
+    <p id="notice" role="status">Loading sample…</p>
+    <div id="preview" hidden>
+      <h1 id="title"></h1>
+      <code id="branch"></code>
+      <div class="sim-progress"><progress id="progress" aria-label="Simulation progress"></progress><span id="position"></span></div>
+      <div class="layout">
+        <section class="focus" aria-label="Current work">
+          <div aria-live="polite" aria-atomic="true">
+            <p class="label" id="stage"></p>
+            <h2 id="headline"></h2>
+            <p id="detail"></p>
+            <p id="next"></p>
+          </div>
+          <div class="actions" id="choices"></div>
+          <div class="controls">
+            <button class="btn btn-primary" id="play">Pause</button>
+            <button class="btn" id="step">Next step</button>
+            <button class="btn" id="restart">Restart</button>
+          </div>
+        </section>
+        <section aria-labelledby="history">
+          <h2 id="history">Run history</h2>
+          <ol id="events"></ol>
+        </section>
+      </div>
+      <details class="snapshot">
+        <summary>Sample workload and source</summary>
+        <p id="capture"></p>
+        <div id="bar" aria-hidden="true"></div>
+        <ul id="counts"></ul>
+        <a href="working-status.json">View sample JSON</a>
+      </details>
+    </div>
+  </main>
+  <script type="module" src="simulation.js"></script>
+</body>
+</html>

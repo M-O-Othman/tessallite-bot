@@ -35,18 +35,27 @@ def _counts(value: Any) -> dict[str, int]:
     return {s: int(value.get(s, 0) or 0) for s in ALL_SEVERITIES}
 
 
-def review_series(coordinator: "Coordinator", limit: int = 12) -> dict[tuple[str, str], list[dict[str, Any]]]:
-    """(routine, branch) -> its reviews, oldest first: when, and the findings by severity."""
-    series: dict[tuple[str, str], list[dict[str, Any]]] = {}
+def review_series(coordinator: "Coordinator", limit: int = 12, *, project: str | None = None
+                  ) -> dict[tuple[str, str, str], list[dict[str, Any]]]:
+    """Recent review counts and lifetime total, isolated by project, routine and branch."""
+    series: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    scope = " AND r.project=?" if project else ""
+    params = (project, limit) if project else (limit,)
+    # Rank small identifiers first. Read the evidence only for points the chart displays.
     with coordinator._lock:
         rows = coordinator.db.execute(
-            "SELECT r.scenario, r.subject, h.utc, h.evidence_json FROM scenario_history h "
-            "JOIN scenario_runs r ON r.id = h.run_id WHERE h.outcome = 'reported' ORDER BY h.id").fetchall()
-    for scenario, subject, utc, raw in rows:
+            "WITH ranked AS (SELECT r.project,r.scenario,r.subject,h.id, "
+            "ROW_NUMBER() OVER (PARTITION BY r.project,r.scenario,r.subject ORDER BY h.id DESC) AS rank, "
+            "COUNT(*) OVER (PARTITION BY r.project,r.scenario,r.subject) AS total "
+            "FROM scenario_history h JOIN scenario_runs r ON r.id=h.run_id WHERE h.outcome='reported'"
+            + scope + ") SELECT ranked.project,ranked.scenario,ranked.subject,ranked.total,h.utc,h.evidence_json "
+            "FROM ranked JOIN scenario_history h ON h.id=ranked.id WHERE ranked.rank<=? ORDER BY h.id",
+            params).fetchall()
+    for repo, scenario, subject, total, utc, raw in rows:
         evidence = json.loads(raw or "{}")
-        series.setdefault((scenario, subject), []).append(
-            {"utc": utc, "counts": _counts(evidence.get("counts")), "plan_id": evidence.get("plan_id")})
-    return {key: items[-limit:] for key, items in series.items()}
+        series.setdefault((repo, scenario, subject), []).append(
+            {"utc": utc, "counts": _counts(evidence.get("counts")), "plan_id": evidence.get("plan_id"), "total": total})
+    return series
 
 
 @lru_cache(maxsize=512)

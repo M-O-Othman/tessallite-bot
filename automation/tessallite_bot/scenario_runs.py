@@ -43,6 +43,9 @@ CREATE INDEX IF NOT EXISTS scenario_run_queue
 CREATE UNIQUE INDEX IF NOT EXISTS scenario_one_active_branch
  ON scenario_runs(scenario, project, subject)
  WHERE state IN ('QUEUED','RUNNING','PAUSED');
+CREATE INDEX IF NOT EXISTS scenario_lane_latest ON scenario_runs(project,scenario,subject,id);
+CREATE INDEX IF NOT EXISTS scenario_recent ON scenario_runs(state,updated_utc DESC);
+CREATE INDEX IF NOT EXISTS scenario_project_recent ON scenario_runs(state,project,updated_utc DESC);
 CREATE TABLE IF NOT EXISTS scenario_history (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   run_id INTEGER NOT NULL,
@@ -54,6 +57,7 @@ CREATE TABLE IF NOT EXISTS scenario_history (
   evidence_json TEXT NOT NULL,
   FOREIGN KEY (run_id) REFERENCES scenario_runs(id)
 );
+CREATE INDEX IF NOT EXISTS history_run_latest ON scenario_history(run_id,id);
 CREATE TABLE IF NOT EXISTS integration_trust (
   scenario TEXT NOT NULL,
   project TEXT NOT NULL,
@@ -92,6 +96,21 @@ def list_runs(coordinator: "Coordinator", project: str | None = None) -> list[di
         rows = coordinator.db.execute(
             "SELECT * FROM scenario_runs WHERE (? IS NULL OR project = ?) ORDER BY id DESC", (project, project))
         return [_row(row) for row in rows.fetchall()]
+
+
+def dashboard_runs(coordinator: "Coordinator", project: str | None) -> list[dict[str, Any]]:
+    """Every open lane, then recent completions. Older attempts belong in branch history."""
+    scope = " AND r.project = ?" if project else ""
+    params = (project,) if project else ()
+    latest = (" AND NOT EXISTS (SELECT 1 FROM scenario_runs newer WHERE newer.project=r.project "
+              "AND newer.scenario=r.scenario AND newer.subject=r.subject AND newer.id>r.id)")
+    active = coordinator.db.execute(
+        "SELECT r.* FROM scenario_runs r WHERE r.state IN ('RUNNING','QUEUED','PAUSED','BLOCKED')"
+        + scope + latest + " ORDER BY r.id DESC", params).fetchall()
+    completed = coordinator.db.execute(
+        "SELECT r.* FROM scenario_runs r WHERE r.state='DONE'" + scope + latest
+        + " ORDER BY r.updated_utc DESC LIMIT ?", (*params, coordinator.config.web.visible_cards or -1))
+    return [_row(row) for row in (*active, *completed)]
 
 
 def current_runs(coordinator: "Coordinator", project: str | None = None) -> list[dict[str, Any]]:

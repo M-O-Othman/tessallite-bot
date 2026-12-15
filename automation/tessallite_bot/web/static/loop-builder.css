@@ -1,0 +1,99 @@
+.automation-page [hidden] {display:none!important}
+.automation-page .automation-setup {max-width:none;padding:18px clamp(12px,2vw,32px)}
+.automation-page .editor-nav {margin:10px 0}
+#routineExport {margin-left:auto}
+#walkOpen {color:var(--primary);font-weight:650}
+.automation-page .routine-toolbar {padding:8px 0;border:0}
+#routineFlow {--loop-width:230;--loop-gap:36;--loop-min:.35;--loop-readable:.86;--loop-max:1.6;--loop-slop:4;padding:0;border:1px solid var(--border);border-radius:9px;overflow:hidden}
+.loop-controls,#routineFlow [data-targets],#loopWalk form,#loopWalk footer {display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 10px}
+.loop-controls button,#routineFlow [data-targets] button {border:1px solid var(--border);border-radius:5px;background:var(--bg);color:var(--text);padding:6px 10px;cursor:pointer}
+.loop-controls button:disabled {opacity:.45;cursor:default}
+.loop-controls [data-arrange] {margin-left:auto}
+.loop-viewport {height:clamp(360px,54vh,850px);overflow:auto;overscroll-behavior:contain;border-block:1px solid var(--border);background:radial-gradient(var(--border) 1px,transparent 1px) 0 0/18px 18px,var(--surface)}
+.loop-plane {position:relative;overflow:hidden;min-width:100%;min-height:100%}
+.loop-world {position:absolute;inset:0 auto auto 0;transform-origin:top left}
+.loop-world svg {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.loop-world g path {fill:none;stroke:var(--border-strong);stroke-width:2.4}
+.loop-world marker path {fill:var(--primary)}
+.loop-world g .focus-wire,.loop-world g .preview-wire {stroke:var(--primary);stroke-width:3}
+.loop-world g .preview-wire {stroke-dasharray:5 3}
+.loop-node {position:absolute;top:0;left:0;width:calc(var(--loop-width)*1px);border-radius:10px;border:1px solid var(--border-strong);box-shadow:var(--shadow);background:var(--bg)}
+.loop-node.selected,.loop-node.tracing {box-shadow:0 0 0 3px var(--primary)}
+.loop-node button {display:flex;justify-content:space-between;align-items:center;position:relative;width:100%;text-align:left;gap:8px;background:none;border:0;color:var(--text);cursor:pointer;font:inherit;font-size:14px;padding:8px 12px;touch-action:none}
+.loop-node button:hover,.loop-node button.connecting {background:var(--surface-2)}
+.loop-node button[data-input] {cursor:grab;flex-direction:column;align-items:start;gap:3px;border-radius:10px 10px 0 0}
+.loop-node button[data-output] {border-top:1px solid var(--border)}
+.loop-node button[data-input]:before,.loop-node button[data-output]:after {content:'';width:12px;height:12px;position:absolute;top:calc(50% - 7px);border:2px solid var(--primary);background:var(--bg);border-radius:50%}
+.loop-node button[data-input]:before {left:-9px}
+.loop-node button[data-output]:after {right:-9px}
+.loop-node button.terminal:after {border-radius:3px;background:var(--primary)}
+.loop-node button.unlinked {color:var(--state-blocked)}
+.loop-node button.unlinked:after {border-color:var(--state-blocked)}
+.loop-node :is(strong,span,small) {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.loop-node small {color:var(--text-2);font-size:12px}
+.loop-node [data-input] small {color:var(--primary);font-weight:600}
+.loop-instruction,#loopProblems,#draftOnly {padding:8px 12px;color:var(--text-2);font-size:13px}
+#loopProblems {border-top:1px solid var(--border);cursor:pointer}
+#draftOnly {background:var(--surface-2);margin:6px 0}
+#loopWalk {width:min(540px,95vw);color:var(--text);background:var(--bg);border-radius:14px;border:1px solid var(--border);padding:20px}
+#loopWalk::backdrop {background:rgba(10,24,19,.3)}
+#loopWalk form {justify-content:space-between;border-bottom:1px solid var(--border)}
+#loopWalk .walk-option {display:block;width:100%;text-align:left;margin:8px 0}
+.walk-trail {max-height:90px;overflow:auto;font-size:13px;color:var(--text-2)}
+@media(min-width:901px) {.automation-page .routine-inspector {max-height:calc(100dvh - 190px);overflow:auto}}
+.route-edit {display:grid;grid-template-columns:minmax(0,1fr) auto}
+.loop-node .route-edit [data-output] {display:grid;gap:3px;padding-right:4px}
+.loop-node .route-edit [data-output]:after {display:none}
+.loop-node .route-edit [data-insert] {position:absolute;right:-15px;top:calc(50% - 15px);justify-content:center;border-radius:50%;border:1px solid var(--primary);background:var(--bg);color:var(--primary);font-size:21px;width:30px;height:30px;padding:0;touch-action:auto}
+.route-edit {position:relative}
+.loop-node .route-edit [data-output] {grid-template-columns:minmax(0,1fr);padding-right:20px}
+.loop-node .route-edit [data-insert]:hover {background:var(--primary);color:var(--primary-text)}
+.loop-node.decision [data-input] {background:var(--surface-2)}
+.admin .routine-studio:has(#routineInspector[hidden]) {grid-template-columns:minmax(0,1fr)}
+.automation-page [data-close-panel] {justify-self:end;color:var(--primary)}
+#routineFlow .loop-controls [aria-pressed=true] {color:var(--primary-text);background:var(--primary)}
+#routineFlow.list-mode :is([data-arrange],[data-scale],[data-zoom],.loop-instruction,[data-targets]) {display:none}
+#routineFlow.list-mode .loop-viewport {position:absolute;visibility:hidden;width:1px;pointer-events:none;overflow:hidden}
+#stepList {max-height:54vh;overflow:auto}
+#stepList section {display:grid;border-top:1px solid var(--border);padding:8px 14px}
+#stepList button {text-align:left;cursor:pointer;color:var(--primary);border:0;font-size:14px;background:none;padding:8px 20px}
+#stepList button:first-child {font-weight:650;color:var(--text);padding-left:0}
+#stepList button:hover {background:var(--surface)}
+.loop-node [data-insert]:hover {background:var(--surface-2)}
+#loopInsert {width:min(560px,95vw);max-height:92dvh;overflow:auto;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:22px}
+#loopInsert::backdrop {background:rgb(0 0 0 / .4)}
+#loopInsert form,#loopInsert label {display:grid;gap:8px;min-width:0}
+#loopInsert form {gap:14px;font-size:14px;grid-template-columns:minmax(0,1fr)}
+#loopInsert h2 {font-size:21px;margin:0}
+#loopInsert :is(select,input,textarea,.insert-kind button) {padding:9px;background:var(--bg);color:var(--text);font:inherit;border:1px solid var(--border-strong);border-radius:6px;width:100%;min-width:0}
+#loopInsert small {line-height:1.5;color:var(--text-2);font-size:13px}
+#loopInsert .insert-kind,#loopInsert [data-routes] {display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
+#loopInsert .insert-kind button {cursor:pointer}
+#loopInsert .insert-kind [aria-pressed=true] {background:var(--surface-2);border-color:var(--primary);color:var(--primary);font-weight:650}
+#loopInsert footer {display:flex;justify-content:flex-end;gap:8px}
+#loopInsert output:empty {display:none}
+#loopInsert output {color:var(--state-failed)}
+.loop-viewport {cursor:grab}
+.loop-viewport.panning {cursor:grabbing;user-select:none}
+#loopInsert [data-picker] {display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px;margin-top:8px;max-height:165px;overflow:auto}
+#loopInsert [data-picker] button {background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:10px;font:inherit;cursor:pointer;text-align:left}
+#loopInsert [data-picker] button[aria-pressed=true] {border-color:var(--primary);background:var(--surface-2);color:var(--primary);font-weight:650}
+#loopInsert [data-picker] button:hover {border-color:var(--primary)}
+#loopInsert [data-tool] {min-width:0}
+#loopInsert [data-help] {overflow-wrap:anywhere}
+#loopInsert [data-template-note] {margin-top:-7px}
+#loopInsert [data-picker] button:disabled {display:none}
+#templateAdd {color:var(--primary);border-color:var(--primary)}
+.template-info {display:flex;align-items:start;gap:12px;justify-content:space-between}
+.template-info button {flex:none;font-size:13px}
+#personalTemplates {background:var(--bg);color:var(--text);width:min(520px,94vw);max-height:88dvh;overflow:auto;border:1px solid var(--border);border-radius:12px;padding:20px;font-size:14px}
+#personalTemplates::backdrop {background:rgb(0 0 0 / .45)}
+#personalTemplates header,#personalTemplates form {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#personalTemplates h2 {margin:0;font-size:20px}
+#personalTemplates p {line-height:1.5;color:var(--text-2);overflow-wrap:anywhere}
+#personalTemplates form {align-items:end}
+#personalTemplates label {flex:1;min-width:160px;display:grid;gap:6px}
+#personalTemplates input {min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--border-strong);border-radius:6px;font:inherit;padding:9px}
+#personalTemplates output {display:block;margin:12px 0}
+#personalTemplates section {overflow-wrap:anywhere;border-top:1px solid var(--border);padding:12px 0}
+#personalTemplates section button {margin-right:8px}

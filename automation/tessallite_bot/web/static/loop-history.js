@@ -5,7 +5,7 @@
 // tokens: the greens validated as an ordinal ramp, gold checked against its neighbour, in
 // light and dark); a legend and the history table carry it too, so colour is never the only cue.
 
-import { api, esc } from './common.js';
+import { api, esc, projectDialog } from './common.js';
 
 const SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
 const SVG = 'http://www.w3.org/2000/svg';
@@ -21,13 +21,13 @@ function make(tag, attrs, parent) {
 
 // Stacked columns, one per review, oldest left.  4px rounded tops, 2px surface gap between
 // segments, a hairline baseline; each column's <title> is its tooltip.
-function columns(series, { width, height, bar }) {
+export function reviewColumns(series, { width, height, bar }) {
   const step = Math.min(bar + 4, width / Math.max(series.length, 1));
   width = Math.max(step * series.length, 40);   // drawn at its own size, left-aligned, never stretched
   const svg = make('svg', { viewBox: `0 0 ${width} ${height}`, width, height, class: 'findings-chart', role: 'img' });
   make('title', {}, svg).textContent = 'Findings per review, oldest left';
   const most = Math.max(1, ...series.map(total));
-  const w = Math.min(bar, step - 2);
+  const w = Math.min(bar, step - Math.min(2, step / 3));
   make('line', { x1: 0, x2: width, y1: height - 0.5, y2: height - 0.5, class: 'findings-axis' }, svg);
   series.forEach((counts, i) => {
     const g = make('g', { class: 'findings-col' }, svg);
@@ -124,15 +124,13 @@ export async function openHistory(entry) {
     <span class="net-dialog-note">${esc((entry.routine || '').replace(/_/g, ' '))}</span>
     <button class="btn" type="button" data-close>Close</button></div><div data-body>Loading the history…</div>`;
   document.body.appendChild(dialog);
-  const close = () => { dialog.close(); dialog.remove(); };
-  dialog.querySelector('[data-close]').addEventListener('click', close);
-  dialog.addEventListener('cancel', () => dialog.remove());
-  dialog.addEventListener('click', (e) => { if (e.target === dialog) close(); });
+  const {signal} = projectDialog(dialog);
   dialog.showModal();
   const body = dialog.querySelector('[data-body]');
   try {
     const q = new URLSearchParams({ project: entry.project, routine: entry.routine, branch: entry.branch });
-    const h = await api('/api/loop/history?' + q);
+    const h = await api('/api/loop/history?' + q, {signal});
+    if (signal.aborted) return;
     const s = h.summary;
     chiefName = h.chief || chiefName;
     body.innerHTML = `<div class="history-facts">
@@ -147,7 +145,7 @@ export async function openHistory(entry) {
       <h3>Findings per review</h3><div data-chart></div>${legend()}
       <h3>History</h3>${historyTable(h.entries)}`;
     const chart = body.querySelector('[data-chart]');
-    if (h.series.length) chart.appendChild(columns(h.series.map((x) => x.counts), { width: 640, height: 120, bar: 24 }));
+    if (h.series.length) chart.appendChild(reviewColumns(h.series.map((x) => x.counts), { width: 640, height: 120, bar: 24 }));
     else chart.textContent = 'No review yet.';
   } catch (err) {
     body.textContent = 'Could not read the history: ' + err.message;

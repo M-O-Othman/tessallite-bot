@@ -1,0 +1,83 @@
+.work-app {display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+.work-app .topbar {flex:none}
+.work-app [hidden] {display:none!important}
+.desk {display:grid;grid-template-columns:205px minmax(0,1fr);grid-template-rows:minmax(0,1fr);min-height:0;flex:1}
+.desk-nav {display:flex;flex-direction:column;gap:4px;padding:25px 14px;background:var(--surface);border-right:1px solid var(--border);overflow:auto}
+.desk-admin {margin-top:auto;padding-top:24px}
+.desk-nav a {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 13px;text-decoration:none;font-size:14px;font-weight:540;white-space:nowrap;color:var(--text-2);border-radius:7px}
+.desk-nav a:hover {background:var(--surface-2)}
+.desk-nav [aria-current] {background:var(--bg);box-shadow:inset 3px 0 var(--primary);color:var(--primary);font-weight:700}
+.inbox-counts {display:flex;gap:4px}
+#attentionCount,#issueCount {background:var(--state-blocked);color:var(--bg);font-weight:700;font-size:12px;min-width:22px;text-align:center;border-radius:5px}
+.desk-work,.desk-page {min-width:0;min-height:0;width:100%;justify-self:center;padding:0 clamp(18px,3.5vw,64px)}
+.desk-work {display:flex;flex-direction:column;max-width:1510px}
+.desk-heading {display:flex;align-items:center;justify-content:flex-start;gap:18px;flex-wrap:wrap;padding:23px 0 16px;border-bottom:1px solid var(--border)}
+.desk-heading h1,.desk-title {margin:0 auto 0 0;font-size:28px;line-height:1.25;letter-spacing:-.04em;font-weight:680}
+.desk .link-button {font-size:14px}
+.desk .live-network {flex:1;min-height:0;overflow-y:auto;container:fleet / inline-size;padding:16px 3px 55px}
+.desk-page {max-width:1140px;overflow:auto;padding-bottom:60px}
+.desk-page h2,.desk-page h3 {font-size:17px;margin:28px 0 10px}
+.desk-page .live-overview {margin:20px 0}
+.desk-page .live-item,.desk-page .live-item.urgency,:is(#jobReports,#resultReports) button {
+  margin:0;background:none;border:0;border-radius:0;border-bottom:1px solid var(--border);padding:17px 8px;box-shadow:none}
+.desk-page .live-item strong {font-size:15px}
+.desk-page .live-item p,.desk-page .live-feed {font-size:14px;line-height:1.55}
+.desk-page .live-item-open:hover,:is(#jobReports,#resultReports) button:hover {background:var(--surface)}
+.desk-page .live-empty {font-size:15px;padding:24px 0}
+.desk-service {display:inline-block;margin:24px 0;color:var(--primary);font-size:14px}
+:is(#jobReports,#resultReports) button {font:inherit;display:grid;width:100%;gap:4px;cursor:pointer;overflow-wrap:anywhere;text-align:left;color:var(--text)}
+:is(#jobReports,#resultReports) button span {font-size:13px;color:var(--text-2)}
+.desk .chat-pane {min-height:0;min-width:0;border:0}
+.desk .chat-scroll {max-height:none}
+.desk .chat,.desk .composer,.desk .conversation-identity,.desk .statusline {max-width:900px}
+.desk .conversation-top {gap:16px}
+.desk .fb-row {padding-block:12px}
+.desk .fb-headline strong {font-size:clamp(21px,2.5cqi,30px)}
+.desk .fb-top {padding:0 0 20px}
+.desk .fb-toolbar {top:-16px}
+@media(max-width:920px) {
+  .desk {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .desk-nav,.desk-admin {flex-direction:row;display:flex;gap:3px;align-items:center}
+  .desk-nav {padding:6px 10px;border-right:0;border-bottom:1px solid var(--border);overflow-x:auto}
+  .desk-admin {margin:0;padding:0}
+  .desk-nav a {padding:8px 10px;font-size:13px}
+  .desk-nav [aria-current] {box-shadow:inset 0 -2px var(--primary)}
+  .desk-heading {gap:10px;padding:15px 0}
+  .desk-heading h1,.desk-title {font-size:22px}
+  .desk .chat-pane {grid-column:auto;grid-row:auto}
+  .desk .conversation-top {padding:10px 16px}
+}
+@media(max-width:560px) {
+  .desk-page,.desk-work {padding-inline:12px}
+  .desk .fb-toolbar {position:static}
+  .work-app .topbar {padding-inline:10px;gap:6px}
+  .work-app .project-picker {max-width:36vw}
+  .work-app .brand-title {display:none}
+  .desk .conversation-identity span.runtime-line {display:none}
+  .desk .desk-heading .btn {font-size:13px;padding:7px 10px}
+}
+#issueCount {background:var(--surface-2);color:var(--text-2)}
+#attentionFeed .link-button {margin-right:12px}
+.desk .fb-time time {font-size:11px;white-space:normal}
+#issueCount {padding-inline:5px;font-weight:500;font-size:11px}
+.desk .inbox-counts {align-items:center}
+.desk #inboxLink {gap:4px}
+@media(min-width:921px){.desk #inboxLink {flex-wrap:wrap}}
+.work-app .desk-nav a {justify-content:flex-start;padding-inline:10px}
+.desk-nav .inbox-counts {margin-left:auto}
+#replayOpen {display:inline-flex;align-items:center;gap:6px}
+.job-detail .net-dialog-head {position:sticky;top:0;background:var(--bg);z-index:1;padding:8px 0}
+.job-detail [role=status]:not(:empty) {padding:12px;background:var(--surface);margin-block:10px}
+.job-detail .card {max-width:100%;overflow-wrap:anywhere}
+#attentionFeed [data-question]:focus {outline:2px solid var(--primary);outline-offset:2px}
+
+#fleetJobs {width:min(900px,94vw);max-height:90dvh;padding:0;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:14px;box-shadow:0 16px 64px #0002}
+#fleetJobs::backdrop {background:rgba(10,24,19,.48)}
+.reports-body {display:flex;flex-direction:column;height:min(78dvh,760px);min-height:360px;padding:0 clamp(12px,2vw,26px)}
+#fleetJobs .desk-heading {padding-block:15px;gap:12px}
+#reportsTitle {font-size:22px}
+#fleetJobs .live-overview {margin:14px 0}
+#fleetJobs nav {align-self:start;flex-wrap:wrap}
+.reports-scroll {overflow:auto;min-height:0;margin-top:10px;overscroll-behavior:contain;padding-bottom:14px}
+#fleetJobs .live-feed {overflow-wrap:anywhere}
+#fleetJobs .live-feed button[data-plan] {padding:12px 8px;gap:2px}

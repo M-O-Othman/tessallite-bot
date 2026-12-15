@@ -151,3 +151,19 @@ export function openLogStream(planId, jobId, onData) {
   source.onerror = () => source.close();
   return source;
 }
+
+// A project change invalidates both the open details and any response still in flight.
+export function projectDialog(dialog) {
+  const controller = new AbortController();
+  const {signal} = controller;
+  const close = () => {
+    controller.abort();
+    dialog.close();
+    dialog.remove();
+  };
+  window.addEventListener('projectchange', close, {signal});
+  dialog.querySelector('[data-close]').addEventListener('click', close);
+  dialog.addEventListener('cancel', close);
+  dialog.addEventListener('click', e => { if (e.target === dialog) close(); });
+  return {signal, close};
+}

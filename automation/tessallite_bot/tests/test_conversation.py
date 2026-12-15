@@ -220,6 +220,36 @@ class TestLoopBoard(ConversationCase):
         runs = [_scenario_run(self.coordinator, r) for r in scenario_runs.list_runs(self.coordinator, "default")]
         return narrator.loop_board(self.coordinator, runs)
 
+    def test_only_an_open_card_makes_a_pause_an_owner_decision(self):
+        from tessallite_bot import operations, task_board
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo", sha="f" * 40)
+        self.db.execute("UPDATE scenario_runs SET state='PAUSED' WHERE id=?", (run["id"],))
+        def lane():
+            return operations.current(self.coordinator, "default")["lanes"][0]
+
+        self.assertIsNone(lane()["decision_id"])
+        self.assertNotIn("your decision", lane()["line"])
+        self.assertNotIn("your answer", task_board.rows(self.coordinator)["tasks"][0]["status"])
+        card = conversation.append(self.db, "default", "decision", "Continue?", decision={"options": [
+            {"label": "Continue", "action": {"type": "answer_decision", "run_id": run["id"]}}]})
+        self.assertEqual(lane()["decision_id"], card)
+        self.assertIn("your decision", lane()["line"])
+        self.assertIn("your answer", task_board.rows(self.coordinator)["tasks"][0]["status"])
+        conversation.close(self.db, card, "Withdrawn")
+        self.assertIsNone(lane()["decision_id"])
+
+    def test_current_work_keeps_every_active_lane_and_limits_completed_history(self):
+        from tessallite_bot import operations
+        count = self.coordinator.config.web.visible_cards + 4
+        for n in range(count):
+            scenario_runs.enqueue(self.coordinator, "loop", "default", f"completed-{n}", sha="f" * 40)
+        self.db.execute("UPDATE scenario_runs SET state='DONE'")
+        for n in range(count):
+            scenario_runs.enqueue(self.coordinator, "loop", "default", f"active-{n}", sha="e" * 40)
+        lanes = operations.current(self.coordinator, "default")["lanes"]
+        self.assertEqual({r["branch"] for r in lanes if r["state"] == "QUEUED"}, {f"active-{n}" for n in range(count)})
+        self.assertEqual(sum(r["state"] == "DONE" for r in lanes), self.coordinator.config.web.visible_cards)
+
     def test_each_branch_is_one_plain_line(self):
         run = scenario_runs.enqueue(self.coordinator, "loop", "default", "demo-1", sha="f" * 40)
         self.assertEqual(self.board()[0]["line"], "Waiting: the loop is paused")
@@ -548,7 +578,7 @@ class TestFrontDoorSafety(ConversationCase):
 
         def refused(agent, context, cwd, env=None, grace_seconds=None):
             Path(context.log_file).write_text("[stderr] " + line + "\n", encoding="utf-8")
-            return SimpleNamespace(exit_code=1, timed_out=False, message="")
+            return SimpleNamespace(exit_code=1, timed_out=False, message="", stdout="", stderr=line)
 
         with mock.patch.object(harness_limits, "run_agent", side_effect=refused):
             chief_front.submit(self.coordinator, "default", "retry enhancement", background=False)
@@ -560,7 +590,7 @@ class TestFrontDoorSafety(ConversationCase):
     def test_an_ordinary_model_failure_still_says_try_again(self):
         from types import SimpleNamespace
         with mock.patch.object(harness_limits, "run_agent",
-                               return_value=SimpleNamespace(exit_code=1, timed_out=False, message="")):
+                               return_value=SimpleNamespace(exit_code=1, timed_out=False, message="", stdout="", stderr="")):
             chief_front.submit(self.coordinator, "default", "how are we doing?", background=False)
         self.assertIn("Send it again in a moment", self.entries()[-1]["text"])
 

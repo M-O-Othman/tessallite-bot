@@ -114,6 +114,10 @@ text = "Loop off: {routines} switched off; running steps finish and nothing new 
 # a stopped or waiting branch whose change a Bot is continuing (a newer change task runs on it)
 "CHANGING" = "{maker} is continuing the change; it re-enters the loop when pushed"
 "PAUSED" = "Waiting for your decision"
+"paused_without_card" = "Paused at {step}. {reason}"
+"provider_hold" = "Waiting for provider capacity. The controller can retry at {reset}."
+"provider_recheck" = "Waiting for provider capacity. The controller can retry from {check}. Reset expected at {reset}."
+"provider_eligible" = "Waiting for provider capacity. The controller can retry when a worker is free. Reset expected at {reset}."
 "DONE:chief_merge" = "Completed and merged into {integration}"
 "DONE" = "Completed"
 "paused_routine" = "Waiting: the {routine} is paused"

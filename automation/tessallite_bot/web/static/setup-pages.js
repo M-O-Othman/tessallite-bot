@@ -1,6 +1,6 @@
 // tessallite-bot — the Setup page's own pages (owner, 20 Nov 2026, questions_setup-pages.md):
-// Limits and pacing (Q3, Q9), Pause and resume (Q8), the change queue's tracks, the routines
-// (the Automation page, embedded) and content sections such as the ChatGPT sign-in steps (Q7).
+// Limits and pacing (Q3, Q9), Pause and resume (Q8), the change queue's tracks
+// and content sections such as the ChatGPT sign-in steps (Q7).
 // Every value is read from and saved through the server; nothing here holds a setting.
 
 import { api, el, esc } from './common.js';
@@ -112,11 +112,6 @@ export async function renderTracks(container) {
 }
 
 // ---------------------------------------------------------------- routines (the Automation page)
-export function renderRoutines(container, routine) {
-  container.appendChild(el(`<iframe class="wizard-frame automation-frame" title="Routines"
-    src="/automation?embedded=1${routine ? '&routine=' + encodeURIComponent(routine) : ''}"></iframe>`));
-}
-
 // ---------------------------------------------------------------- a Markdown content section
 export function renderContent(section, container) {
   container.appendChild(el(`<div class="section"><h2>${esc(section.title)}</h2>

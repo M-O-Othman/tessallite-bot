@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import dataclasses
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,12 +38,57 @@ class HarnessCase(LoopCase):
             calls.append(agent.name)
             if agent.name in refuse:
                 Path(context.log_file).write_text(USAGE_LIMIT + "\n")
-                return SimpleNamespace(exit_code=1, timed_out=False, message="")
+                return SimpleNamespace(exit_code=1, timed_out=False, message="", stdout="", stderr=USAGE_LIMIT)
             return SimpleNamespace(exit_code=0, timed_out=False, message="answer")
         return run
 
 
 class TestChiefOfStaff(HarnessCase):
+    def test_concurrent_recovery_uses_one_probe_and_a_free_fallback(self):
+        config = self.coordinator.config
+        harness_limits.note(config, harness_limits.CONTROLLER, "fakeplanner", USAGE_LIMIT)
+        harness_limits.challenge(config, 0)
+        started, finish = threading.Event(), threading.Event()
+        calls = []
+
+        def run(agent, *args, **kwargs):
+            calls.append(agent.name)
+            if agent.name == "fakeplanner":
+                started.set()
+                self.assertTrue(finish.wait(10))
+            return SimpleNamespace(exit_code=0, timed_out=False, message="answer")
+
+        with mock.patch.object(harness_limits, "run_agent", run), ThreadPoolExecutor(4) as pool:
+            def ask():
+                return harness_limits.run_chief(config, _context(self.tmp), str(self.tmp))[0].name
+
+            first = pool.submit(ask)
+            try:
+                self.assertTrue(started.wait(5))
+                self.assertEqual(harness_limits.challenge(config, 0), [])
+                others = [pool.submit(ask) for _ in range(3)]
+                self.assertEqual([f.result(timeout=5) for f in others], ["fakeagent"] * 3)
+            finally:
+                finish.set()
+            self.assertEqual(first.result(), "fakeplanner")
+        self.assertEqual(calls.count("fakeplanner"), 1)
+        self.assertEqual(harness_limits.in_force(config), [])
+
+    def test_worker_retry_is_exclusive_per_machine_until_success_reset_or_next_interval(self):
+        config = self.coordinator.config
+        for machine in ("one", "two"):
+            harness_limits.note(config, machine, "fakeagent", USAGE_LIMIT)
+        self.assertEqual(len(harness_limits.challenge(config, 0)), 2)
+        with ThreadPoolExecutor(8) as pool:
+            results = list(pool.map(lambda _: harness_limits.reserve(config, "one", "fakeagent"), range(8)))
+        self.assertEqual(results.count(None), 1)
+        self.assertIsNone(harness_limits.reserve(config, "two", "fakeagent"))
+        harness_limits.note(config, "two", "fakeagent", USAGE_LIMIT)
+        self.assertEqual(harness_limits.reserve(config, "two", "fakeagent"), USAGE_LIMIT)
+        self.assertEqual(harness_limits.challenge(config, 0, (("one", "fakeagent"),)), ["two/fakeagent"])
+        self.assertCountEqual(harness_limits.clear(config), ["one/fakeagent", "two/fakeagent"])
+        self.assertIsNone(harness_limits.reserve(config, "one", "fakeagent"))
+
     def test_a_refused_call_is_answered_by_the_next_harness_which_then_comes_first(self):
         calls: list[str] = []
         with mock.patch.object(harness_limits, "run_agent", self._runner({"fakeplanner"}, calls)):
@@ -53,6 +100,21 @@ class TestChiefOfStaff(HarnessCase):
             harness_limits.run_chief(self.coordinator.config, _context(self.tmp), str(self.tmp))
         self.assertEqual(calls, ["fakeagent"], "the limited harness is not asked again")
 
+    def test_fallback_failure_does_not_inherit_the_first_refusal(self):
+        def fail(agent, context, cwd, **kwargs):
+            error = USAGE_LIMIT if agent.name == "fakeplanner" else "Invalid configuration"
+            with Path(context.log_file).open("a") as log:
+                print(error, file=log)
+            return SimpleNamespace(exit_code=1, timed_out=False, stderr=error, stdout="", message="")
+
+        config = self.coordinator.config
+        with mock.patch.object(harness_limits, "run_agent", fail):
+            agent, run = harness_limits.run_chief(config, _context(self.tmp), str(self.tmp))
+        self.assertEqual(agent.name, "fakeagent")
+        self.assertFalse(run.provider_line)
+        self.assertIsNone(harness_limits.limited(config, harness_limits.CONTROLLER, agent.name))
+        self.assertTrue(harness_limits.limited(config, harness_limits.CONTROLLER, "fakeplanner"))
+
     def test_when_every_harness_is_refused_the_refusal_is_returned(self):
         calls: list[str] = []
         with mock.patch.object(harness_limits, "run_agent", self._runner({"fakeplanner", "fakeagent"}, calls)):
@@ -63,7 +125,7 @@ class TestChiefOfStaff(HarnessCase):
     def test_a_failure_that_is_not_a_provider_limit_is_not_retried_elsewhere(self):
         def broken(agent, context, cwd, env=None, grace_seconds=None):
             Path(context.log_file).write_text("SyntaxError: bad prompt\n")
-            return SimpleNamespace(exit_code=2, timed_out=False, message="")
+            return SimpleNamespace(exit_code=2, timed_out=False, message="", stdout="", stderr="SyntaxError: bad prompt")
         with mock.patch.object(harness_limits, "run_agent", side_effect=broken) as run:
             harness_limits.run_chief(self.coordinator.config, _context(self.tmp), str(self.tmp))
         self.assertEqual(run.call_count, 1, "the failure goes back to the caller as it is")
@@ -122,6 +184,11 @@ class TestAntigravityRefusals(HarnessCase):
         self.assertTrue(line)
         left = loop_adapters.retry_at(line) - datetime.now(timezone.utc)
         self.assertAlmostEqual(left.total_seconds(), 4 * 3600 + 32 * 60 + 10, delta=10)
+
+    def test_third_party_usage_duration_is_preserved(self):
+        message = "RESOURCE_EXHAUSTED (code 429): 5-hour third-party usage limit reached. Resets in 4h24m45s."
+        reset = loop_adapters.retry_at(message)
+        self.assertAlmostEqual((reset - datetime.now(timezone.utc)).total_seconds(), 15885, delta=2)
 
     def test_a_claude_session_limit_in_its_final_message_is_held_until_its_reset(self):
         # 5 Dec 2026: Claude Code prints the refusal as its final message, not on its output
@@ -202,7 +269,7 @@ class TestFixers(HarnessCase):
         # owner, 2 Dec 2026: "i want the limit record challenged every 2 hours if there are queued
         # jobs and the loop is running"
         import json
-        from tessallite_bot import change_requests, routines
+        from tessallite_bot import routines
         config = self.coordinator.config
         ada = config.operators["ada"]
         far = datetime.now(timezone.utc) + timedelta(days=5)
@@ -212,10 +279,10 @@ class TestFixers(HarnessCase):
         records = json.loads(path.read_text())
         records[f"{ada.machine}/fakeagent"]["noted"] = (datetime.now(timezone.utc) - timedelta(hours=2, minutes=1)).isoformat()
         path.write_text(json.dumps(records))
-        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "held", sha=SHA, start_event="fix")
-        self.coordinator.db.execute("UPDATE scenario_runs SET context_json = ? WHERE id = ?",
-                                    (json.dumps({"hold_until": far.isoformat()}), run["id"]))
-        self.coordinator.db.commit()
+        hold = {"hold_until": far.isoformat()}
+        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "held", sha=SHA,
+                                    start_event="fix", context=hold)
+        review = scenario_runs.enqueue(self.coordinator, "loop", "default", "review-held", sha=SHA, context=hold)
         driver = loop_driver.LoopDriver(self.coordinator)
 
         routines.switch(self.coordinator, "loop", False)
@@ -229,7 +296,12 @@ class TestFixers(HarnessCase):
         self.assertIsNone(harness_limits.limited(config, ada.machine, "fakeagent"), "two hours old: challenged")
         self.assertIsNotNone(harness_limits.limited(config, harness_limits.CONTROLLER, "fakeplanner"),
                              "noted just now: kept")
-        self.assertNotIn("hold_until", scenario_runs.get(self.coordinator, run["id"])["context"])
+        self.assertEqual(scenario_runs.get(self.coordinator, run["id"])["context"]["hold_until"], far.isoformat())
+        restarted = loop_driver.LoopDriver(self.coordinator)
+        self.assertIsNone(scenario_runs.claim(self.coordinator, "review", accept=restarted._acceptor("gpt_bridge")))
+        self.assertEqual(scenario_runs.get(self.coordinator, review["id"])["context"]["hold_until"], far.isoformat())
+        task = scenario_runs.claim(self.coordinator, "fixer", accept=restarted._acceptor("fixer_bot"))
+        self.assertEqual(task["run_id"], run["id"])
         kinds = [r[0] for r in self.coordinator.db.execute("SELECT kind FROM events")]
         self.assertIn("provider_limits_challenged", kinds)
 
@@ -287,7 +359,8 @@ class TestFixers(HarnessCase):
         report.write_text("- [HIGH] F1: a.py:1 - T. E.\nREVIEW_SEVERITIES: CRITICAL=0 HIGH=1 MEDIUM=0 LOW=0")
         task = {"run_id": 1, "scenario": "loop", "project": "default", "branch": "demo", "task": "fix",
                 "context": {"report_path": str(report)}}
-        with mock.patch.object(loop_adapters, "_start_plan", return_value="P-2") as start:
+        with mock.patch.object(loop_adapters, "_integration_tip", return_value="a" * 40), \
+                mock.patch.object(loop_adapters, "_start_plan", return_value="P-2") as start:
             loop_adapters.start_fix(self.coordinator, task, "ada")
         self.assertEqual(start.call_args.args[3]["agent"], "fakeplanner")
 

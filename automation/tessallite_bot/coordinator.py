@@ -57,6 +57,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   result_path TEXT,
   remote_pid INTEGER
 );
+CREATE INDEX IF NOT EXISTS jobs_plan_id ON jobs(plan_id,id);
+CREATE INDEX IF NOT EXISTS jobs_active ON jobs(state) WHERE state IN ('QUEUED','RUNNING');
 """
 
 # Columns added after the first release; existing databases are migrated in place.
@@ -231,6 +233,12 @@ class Coordinator:
             for column, kind in columns.items():
                 if column not in present:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        # The operator column is added above on older installations.
+        self.db.executescript("""
+            CREATE INDEX IF NOT EXISTS jobs_by_operator ON jobs(operator,id);
+            CREATE INDEX IF NOT EXISTS jobs_unnamed ON jobs(machine,id) WHERE operator IS NULL;
+            CREATE INDEX IF NOT EXISTS jobs_failed ON jobs(repository,id) WHERE state IN ('FAILED','BLOCKED');
+        """)
         task_ledger.reconcile_jobs(self)  # idempotent backfill after migrations
         qa_ledger.backfill(self.db)       # once: the questions asked before the ledger existed
         self.db.commit()
@@ -1297,6 +1305,9 @@ class Coordinator:
                     continue
                 error = placement.reason
             else:
+                if job.purpose in ("fix", "implement") and harness_limits.reserve(
+                        self.config, placement.machine.name, job.agent) is not None:
+                    continue
                 error = self._dispatch(plan, job, placement.machine)
             if error:
                 path = self._write_result(plan.id, job.short_id, job.machine, job.agent, "BLOCKED", error)

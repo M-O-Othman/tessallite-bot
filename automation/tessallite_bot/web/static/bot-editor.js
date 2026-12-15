@@ -1,4 +1,4 @@
-// tessallite-bot — the editor dialog for a Bot or the Chief of Staff, opened from the team
+// tessallite-bot — the editor dialog for a Bot or the Chief of Staff, opened from the Setup team
 // panel.  Fields come from data/settings_pages.toml (tables "operators", and "chief" with
 // "planner" for the Chief of Staff: the same fields as its Setup page) through /api/settings;
 // every save is validated by the server, which keeps a backup.

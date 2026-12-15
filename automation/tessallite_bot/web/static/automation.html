@@ -3,45 +3,83 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Automation · Tessallite Bot</title>
+  <title>Loop builder · Tessallite Bot</title>
   <link rel="icon" type="image/png" href="/static/brand/favicon.png">
   <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/administration.css">
+  <link rel="stylesheet" href="/static/loop-builder.css">
 </head>
-<body>
+<body class="admin automation-page">
   <header class="topbar">
     <a class="brand" href="/" aria-label="Tessallite Bot home">
       <img class="brand-mark" src="/static/brand/bot-icon.png" alt="" width="28" height="28">
       <span class="brand-title">Tessallite Bot</span>
     </a>
-    <nav class="automation-top-links" aria-label="Pages">
-      <a href="/settings#routines">Setup</a>
-      <a href="/" aria-label="Back to workspace">Workspace</a>
-    </nav>
+    <nav class="mode-nav" aria-label="Workspace mode"><a href="/">Monitoring</a><a href="/settings">Environment setup</a><a href="/automation" aria-current="page">Loop builder</a></nav>
+    <div class="topbar-actions"><button id="themeSwitch" class="gear theme-switch" type="button" aria-label="Switch theme">
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button></div>
   </header>
   <main class="automation-setup">
-    <div class="automation-intro">
-      <h1>Routines</h1>
-      <p>A routine is a flow of steps: each step gives one task to a tool or a Bot, and each outcome leads to the next step. The easiest way to build one is to <a href="/">describe it to the Chief of Staff</a>; it asks what it needs and draws it for you. You can also draw or change it here.</p>
+    <div class="editor-head">
+      <h1>Loop builder</h1>
+      <span id="draftOnly" hidden title="Download JSON to keep changes. Saving and execution are disabled.">Local draft only</span>
+      <select id="routineList" aria-label="Choose a routine"></select>
+      <button id="routineClone" type="button" class="btn">Duplicate</button>
+      <button id="routineNew" type="button" class="btn">New loop</button>
     </div>
+
     <div id="routineNotice" role="status" aria-live="polite"></div>
-    <section class="routine-studio" aria-label="Routine editor">
-      <nav class="routine-list" aria-label="Routines">
-        <div id="routineList"></div>
-        <button id="routineNew" type="button" class="btn">New routine</button>
-      </nav>
+    <div class="editor-nav" aria-label="Loop builder sections">
+      <button type="button" data-show="flow" aria-pressed="true">Workflow</button>
+      <button type="button" data-show="tools" aria-pressed="false">Tools</button>
+      <button id="routineExport" type="button">Download JSON</button>
+      <button type="button" id="walkOpen">Walk through</button>
+    </div>
+    <section class="routine-studio" data-editor="flow" aria-label="Loop builder">
       <div class="routine-board">
         <div class="routine-toolbar">
           <label class="routine-name">Name<input id="routineName" type="text" autocomplete="off" placeholder="e.g. branch_review"></label>
           <span class="routine-toolbar-gap"></span>
-          <button id="stepAdd" type="button" class="btn">Add step</button>
+          <button id="templateAdd" class="btn" type="button">Templates</button>
+          <button id="stepAdd" type="button" class="btn btn-primary">+ Step</button>
+          <button id="conditionAdd" type="button" class="btn">+ Condition</button>
           <button id="routineDiscard" type="button" class="btn">Discard changes</button>
           <button id="routineSave" type="button" class="btn btn-primary">Save</button>
         </div>
-        <div id="routineFlow" class="routine-flow"></div>
+        <div id="routineFlow" class="routine-flow" data-hint="Select + to insert a step or condition. Drag the background to pan. Drag an outcome to reconnect it.">
+          <div class="loop-controls">
+            <button type="button" id="canvasMode" aria-pressed="true">Canvas</button>
+            <button type="button" id="listMode" aria-pressed="false">List</button>
+            <button type="button" id="undoStep">Undo</button><button type="button" id="redoStep">Redo</button>
+            <button type="button" id="inspectRoutine">Loop settings</button>
+            <button type="button" data-arrange>Arrange</button>
+            <button type="button" data-scale="-0.1" aria-label="Zoom out">−</button>
+            <button type="button" data-zoom title="Fit workflow">100%</button>
+            <button type="button" data-scale="0.1" aria-label="Zoom in">+</button>
+          </div>
+          <div id="stepList" hidden></div>
+          <div class="loop-viewport" tabindex="0" aria-label="Loop canvas">
+            <div class="loop-plane"><div class="loop-world">
+              <svg aria-hidden="true"><defs><marker id="loopArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 Z"/></marker></defs><g></g></svg>
+            </div></div>
+          </div>
+          <div class="loop-instruction" data-instruction role="status"></div>
+          <div data-targets hidden>
+            <button type="button" data-add>Insert here</button>
+            <button type="button" data-end="$done">Done</button>
+            <button type="button" data-end="$pause">Pause</button>
+            <button type="button" data-end="$blocked">Stop</button>
+            <button type="button" data-end="">Disconnect</button>
+            <button type="button">Cancel</button>
+          </div>
+          <details id="loopProblems"><summary></summary><ul></ul></details>
+        </div>
       </div>
-      <aside id="routineInspector" class="routine-inspector" aria-label="Selected step"></aside>
+      <aside hidden id="routineInspector" class="routine-inspector" aria-label="Selected step"></aside>
     </section>
-    <section class="scenario-queue" aria-label="Tools">
+    <section class="scenario-queue" data-editor="tools" hidden aria-label="Tools">
       <details id="toolCatalogPanel" class="tool-library">
         <summary><span>Tools</span><span class="tool-muted">Create once, use in any routine</span></summary>
         <div id="toolCatalogList" class="tool-library-list"></div>
@@ -74,18 +112,46 @@
         </form>
       </details>
     </section>
-    <section class="scenario-queue" aria-labelledby="scenarioQueueTitle">
-      <div class="scenario-queue-header"><div>
-        <h2 id="scenarioQueueTitle">Branches in this routine</h2>
-      </div></div>
-      <form id="scenarioEnroll" class="scenario-enroll">
-        <label>Branch<input id="scenarioBranch" required placeholder="issue-group-10-FIELDLIST"></label>
-        <label>Exact commit (optional)<input id="scenarioSha" placeholder="Taken from the remote when empty" minlength="40" maxlength="40"></label>
-        <button type="submit" class="btn">Queue branch</button>
-      </form>
-      <div id="scenarioRuns"></div>
-    </section>
   </main>
+  <dialog id="personalTemplates" aria-labelledby="personalTitle">
+    <header><h2 id="personalTitle">My templates</h2><button type="button" class="btn" data-close>Close</button></header>
+    <p>Saved in this browser for this workspace. Copies keep the task, tool, outcomes, endings and evidence requirements. Choose local step destinations when inserting.</p>
+    <form>
+      <label>Template name<input required autocomplete="off"></label>
+      <button type="submit" class="btn btn-primary">Save template</button>
+    </form>
+    <output role="status"></output>
+    <div data-personal-list></div>
+  </dialog>
+  <dialog id="loopInsert" aria-labelledby="insertTitle" data-yes="If yes" data-no="If no">
+    <form>
+      <h2 id="insertTitle">Insert step</h2>
+      <label>Step template<select name="preset"><option value="">Start from scratch</option></select></label>
+      <div class="template-info"><small data-template-note></small>
+        <button type="button" class="link-button" data-manage-templates>Manage my templates</button>
+      </div>
+      <div class="insert-kind"><button type="button" data-kind="step">Step</button><button type="button" data-kind="condition">Condition</button></div>
+      <label>Insert on<select name="position"></select></label>
+      <label>Name<input name="title" required maxlength="64" autocomplete="off"></label>
+      <div data-tool>
+        <label>Choose an action<input type="search" name="find" placeholder="Search installed tools"></label>
+        <div data-picker role="group" aria-label="Available actions"></div>
+        <input type="hidden" name="tool">
+      </div>
+      <small data-help></small>
+      <label><span data-task></span><textarea name="task" rows="3" required></textarea></label>
+      <div data-routes></div><output role="alert"></output>
+      <footer><button type="button" class="btn" data-cancel>Cancel</button>
+        <button type="submit" class="btn btn-primary">Insert into loop</button></footer>
+    </form>
+  </dialog>
+  <dialog id="loopWalk">
+    <form method="dialog"><strong>Walkthrough · No tools run</strong><button class="btn">Close</button></form>
+    <div data-walk></div>
+    <footer><button type="button" class="btn" data-previous>Back</button>
+      <button type="button" class="btn" data-restart>Start again</button>
+      <button type="button" class="btn" data-integration-path>Integration path</button></footer>
+  </dialog>
   <script type="module" src="/static/automation.js"></script>
 </body>
 </html>

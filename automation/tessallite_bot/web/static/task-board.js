@@ -5,7 +5,7 @@
 // review count and the latest findings by severity.  The mark's shape and the words in each
 // cell's tooltip carry the state, so colour is never the only cue.  Data: /api/tasks/board.
 
-import { api, esc } from './common.js';
+import { api, esc, projectDialog } from './common.js';
 import { openHistory } from './loop-history.js';
 import { currentProject } from './project-selector.js';
 
@@ -97,10 +97,9 @@ export function openTaskBoard() {
   let timer = null;
   let data = null;
   const filter = { state: 'all', track: 'all' };
-  const close = () => { clearTimeout(timer); dialog.close(); dialog.remove(); };
-  dialog.querySelector('[data-close]').addEventListener('click', close);
-  dialog.addEventListener('cancel', () => { clearTimeout(timer); dialog.remove(); });
-  dialog.addEventListener('click', (e) => { if (e.target === dialog) close(); });
+  const project = currentProject();
+  const {signal} = projectDialog(dialog);
+  signal.addEventListener('abort', () => clearTimeout(timer));
   const body = dialog.querySelector('[data-body]');
 
   function buttons(where, options, key) {
@@ -111,9 +110,9 @@ export function openTaskBoard() {
     if (!data) return;
     const t = data.totals;
     dialog.querySelector('[data-totals]').textContent =
-      `planned ${t.planned} · active ${t.active} · done ${t.done}` + (t.attention ? ` · needs you ${t.attention}` : '');
+      `planned ${t.planned} · active ${t.active} · done ${t.done}` + (t.attention ? ` · attention ${t.attention}` : '');
     buttons(dialog.querySelector('[data-states]'), [['all', 'All'], ['planned', 'Planned'], ['active', 'Active'],
-      ['done', 'Done'], ['attention', 'Needs you']], 'state');
+      ['done', 'Done'], ['attention', 'Needs attention']], 'state');
     const tracks = [...new Set(data.tasks.map((r) => r.track).filter(Boolean))].sort();
     buttons(dialog.querySelector('[data-tracks]'), [['all', 'All tracks'], ...tracks.map((x) => [x, 'Track ' + x])], 'track');
     const rows = data.tasks.filter((r) => (filter.state === 'all' || r.state === filter.state)
@@ -122,10 +121,13 @@ export function openTaskBoard() {
   }
   async function load() {
     try {
-      const project = currentProject();
-      data = await api('/api/tasks/board' + (project ? '?project=' + encodeURIComponent(project) : ''));
+      data = await api('/api/tasks/board' + (project ? '?project=' + encodeURIComponent(project) : ''), {signal});
+      if (signal.aborted) return;
       paint();
     } catch (err) {
+      if (signal.aborted) return;
+      data = null;
+      dialog.querySelector('[data-totals]').textContent = '';
       body.textContent = 'Could not read the tasks: ' + err.message;
     }
     if (dialog.open) timer = setTimeout(load, REFRESH_MS);

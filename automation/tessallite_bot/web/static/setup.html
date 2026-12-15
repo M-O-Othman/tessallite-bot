@@ -3,22 +3,22 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Setup · Tessallite Bot</title>
+  <title>Environment setup · Tessallite Bot</title>
   <link rel="icon" type="image/png" href="/static/brand/favicon.png">
   <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/administration.css">
 </head>
-<body>
+<body class="admin setup-page">
   <header class="topbar">
     <a class="brand" href="/" aria-label="Tessallite Bot home">
       <img class="brand-mark" src="/static/brand/bot-icon.png" alt="" width="28" height="28">
       <span class="brand-title">Tessallite Bot</span>
     </a>
-    <div class="topbar-actions">
-      <a class="ghost" href="/" data-configured-only>Back to chat</a>
-      <a class="gear" href="/settings" aria-label="Setup" title="Setup" aria-current="page" data-configured-only>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.4 1a7.5 7.5 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.6A7.5 7.5 0 0 0 7 6.6l-2.4-1-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.4-1a7.5 7.5 0 0 0 2.6 1.5l.4 2.6h4l.4-2.6a7.5 7.5 0 0 0 2.6-1.5l2.4 1 2-3.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
-      </a>
-    </div>
+    <nav data-configured-only class="mode-nav" aria-label="Workspace mode"><a href="/">Monitoring</a><a href="/settings" aria-current="page">Environment setup</a><a href="/automation">Loop builder</a></nav>
+    <div class="topbar-actions"><button id="themeSwitch" class="gear theme-switch" type="button" aria-label="Switch theme">
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button></div>
   </header>
 
   <div class="settings">

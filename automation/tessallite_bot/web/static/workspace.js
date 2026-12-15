@@ -1,21 +1,19 @@
 // Tessallite workspace: named Bot team, real work and evidence, one Chief of Staff chat.
 // This module never manufactures progress or dispatches work.
-import { api, esc } from './common.js';
-import { botAvatarMarkup, hydrateBotAvatars, runtimeLine } from './avatars.js';
-import { openEditor } from './bot-editor.js';
+import { api } from './common.js';
 import { openHistory } from './loop-history.js';
-import { cardFor, goToCard } from './attention.js';
-import { duration, findings, nameParts, openTaskBoard, since } from './task-board.js';
+import { goToCard, openJob } from './attention.js';
+import { duration, openTaskBoard, since } from './task-board.js';
+import { monitor } from './monitor.js';
 import { currentProject } from './project-selector.js';
-import { renderMarkdown } from './markdown.js';
+import { refreshReports, resetReports } from './fleet-reports.js';
+import { dashboardInbox, resetDashboard } from './dashboard.js';
 import { renderFleet } from './fleet-view.js';
-import { initPaneResize } from './pane-resize.js';
 import { openLoopFlow, updateLoopFlow } from './loop-flow.js';
 import { openQuestionLedger } from './question-ledger.js';
 
 const $ = (id) => document.getElementById(id);
 let latest = null;
-let handle = null;
 let chiefProfile = null;
 // A section is drawn again only when its data changed: keyboard focus and screen
 // readers are not disturbed by a refresh that brings nothing new.
@@ -27,13 +25,6 @@ function changed(key, value) {
   return true;
 }
 
-function titleState(status) {
-  return ({
-    Working:'Working', Waiting:'Waiting for approval', Queued:'Queued',
-    Completed:'Recently finished', Blocked:'Needs attention',
-    Unknown:'Connection uncertain', Elsewhere:'Working on another project', Idle:'Available'
-  })[status] || status || 'Unknown';
-}
 function sentence(text, length=160) {
   const value=String(text||'').trim().replace(/\s+/g,' ');
   return value.length>length ? value.slice(0,length-1).trimEnd()+'…' : value;
@@ -46,23 +37,6 @@ function el(tag, cls, text) {
 }
 function empty(text) { return el('p','live-empty',text); }
 
-const PENCIL='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M13.5 6.5l4 4" stroke="currentColor" stroke-width="1.7"/></svg>';
-function editButton(label, open) {
-  const button=el('button','icon-button member-edit');
-  button.type='button';
-  button.title=label;
-  button.setAttribute('aria-label',label);
-  button.innerHTML=PENCIL;
-  button.addEventListener('click',open);
-  return button;
-}
-// after a save the team and the Chief of Staff are drawn again from the server
-function edited() {
-  chiefProfile=null;
-  shown.clear();
-  window.dispatchEvent(new CustomEvent('chief:changed'));
-  refresh();
-}
 // the drain or pause in force (operations "service"), else the project's loop switched off
 // (operations "loop_off"): the flag in the top bar
 function renderService(service, loopOff) {
@@ -74,45 +48,6 @@ function renderService(service, loopOff) {
   flag.classList.toggle('is-paused',service.mode==='pause'||service.mode==='off');
   const when=service.since?new Date(service.since).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
   flag.title=service.text+'.'+(when?' Since '+when+(service.by?', asked from '+service.by:'')+'.':'');
-}
-function renderTeam(ops, service) {
-  const roster=$('teamRoster');
-  const configured=ops.filter(op=>op.configured);
-  $('teamCount').textContent=configured.length ? `${configured.length} Agent${configured.length===1?'':'s'}` : '';
-  roster.replaceChildren();
-  if(!configured.length) {
-    const e=el('div','team-empty');
-    e.textContent='No Bots configured yet.';
-    const add=el('button','link-button','Create a Bot');
-    add.type='button';
-    add.addEventListener('click',()=>openEditor({onSaved:edited}));
-    e.appendChild(add);
-    roster.appendChild(e);return;
-  }
-  for(const bot of configured) {
-    // the status is the ring around the picture: no separate dot
-    const row=el('div','member-row');
-    row.dataset.botId=bot.id;
-    row.dataset.status=bot.status;
-    row.title=bot.name+': '+titleState(bot.status);
-    const portrait=el('span','member-portrait');
-    portrait.innerHTML=botAvatarMarkup(bot.id,bot.avatar,bot.name);
-    const labels=el('span','member-labels');
-    const name=el('strong','member-name',bot.name);
-    if(service?.bot){   // every Bot is held during a pause (a restart holds only decisions and merges)
-      const held=el('span','drain-tag',service.label);
-      held.title=service.bot;
-      name.append(' ',held);
-    }
-    const role=el('span','member-role role-badge',(bot.roles||[]).join(' · ')||bot.description||'Team member');
-    const runtime=el('span','runtime-line',runtimeLine(bot));
-    const detail=el('span','member-update');
-    detail.innerHTML=renderMarkdown(bot.activity||titleState(bot.status)).replace(/^<p>|<\/p>$/g,'');
-    labels.append(name,role,runtime,detail);
-    row.append(portrait,labels,editButton('Edit '+bot.name,()=>openEditor({id:bot.id,onSaved:edited})));
-    roster.appendChild(row);
-  }
-  hydrateBotAvatars(roster);
 }
 function updateSummary(data) {
   const report=data.task_brief||{}, c=report.counts||{}, today=data.today||{};
@@ -137,39 +72,6 @@ function updateSummary(data) {
   summary.appendChild(el('p','live-secondary',
     bits.join(' · ')||'The team is ready for its next assignment.'));
 }
-// The right panel speaks in the same plain sentences as the conversation: every
-// branch line comes from the server's loop board (narrator.loop_board).
-// A compact card: the task's id and name on one line with its track and stage, the
-// narrator's line beneath it (one line, in full on hover), then the Bot, the time at this
-// stage and the latest review's findings.
-const STAGE_OF={gpt_bridge:'Review',fixer_bot:'Fix',chief_merge:'Merge',chief_of_staff:'Chief'};
-function stageOf(entry) {
-  if(entry.tone==='attention') return entry.state==='PAUSED'?'Needs you':'Blocked';
-  if(entry.tone==='done') return entry.merged?'Merged':'Done';
-  if(entry.state==='QUEUED') return 'Queued';
-  return (entry.waiting?'Waiting: ':'')+(STAGE_OF[entry.adapter]||'Running');
-}
-function card({branch, track, stage, tone, line, bot, since:at, counts, reviews, urgent, integration}) {
-  const row=el('div','live-item live-card is-'+tone+(urgent?' urgency':''));
-  const [id,rest]=nameParts(branch);
-  const head=el('div','live-card-head');
-  head.appendChild(el('span','live-card-mark','')).setAttribute('aria-hidden','true');
-  head.appendChild(el('strong','live-card-id',id));
-  const name=el('span','live-card-name',rest||'');
-  name.title=branch;
-  head.appendChild(name);
-  if(integration) head.appendChild(el('span','live-chip','integration'));
-  if(track) head.appendChild(el('span','live-chip','Track '+track));
-  head.appendChild(el('span','live-chip live-chip-stage',stage));
-  row.appendChild(head);
-  if(line){ const said=el('p','live-card-line',line); said.title=line; row.appendChild(said); }
-  const meta=el('div','live-card-meta');
-  const bits=[bot, at?'elapsed: '+duration(since(at)):'', reviews?reviews+' review'+(reviews===1?'':'s'):''].filter(Boolean);
-  meta.appendChild(el('span','',bits.join(' · ')));
-  if(counts){ const chips=el('span','live-card-findings'); chips.innerHTML=findings(counts); meta.appendChild(chips); }
-  if(bits.length||counts) row.appendChild(meta);
-  return row;
-}
 function opens(row, label, open) {
   row.classList.add('live-item-open');
   row.tabIndex=0;
@@ -179,33 +81,13 @@ function opens(row, label, open) {
   row.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); open(); } });
   return row;
 }
-const boardRow=(data,branch)=>(data.board?.tasks||[]).find(t=>t.branch===branch);
-function loopRow(entry, urgent, data=latest) {
-  // the whole card opens the branch's history: steps, reviews, findings, questions
-  const task=boardRow(data,entry.branch);
-  const names=Object.fromEntries((data.bots||[]).map(b=>[b.id,b.name]));
-  const row=card({branch:entry.branch, track:task?.track, stage:stageOf(entry), tone:entry.tone, line:entry.line,
-    bot:entry.bot?names[entry.bot]||entry.bot:'', since:entry.tone==='done'?'':entry.updated,
-    counts:entry.series?.length?entry.series[entry.series.length-1]:null, reviews:entry.reviews, urgent,
-    integration:entry.integration});
-  // a branch waiting on the owner's answer leads to the question card first
-  const question=cardFor(entry.branch);
-  if(question) return opens(row, entry.branch+': go to the question waiting for you', ()=>goToCard(question.id)||openHistory(entry));
-  return opens(row, entry.branch+': show its history in the loop', ()=>openHistory(entry));
-}
-// a change being made: no routine history yet, so the card opens the task list
-function makingRow(task) {
-  const make=task.stages.make;
-  const row=card({branch:task.branch, track:task.track, stage:make.state==='running'?'Making':'Waiting: Make',
-    tone:'active', line:'', bot:make.bot, since:make.since});
-  return opens(row, task.branch+': open the task list', openTaskBoard);
-}
-const making=data=>(data.board?.tasks||[]).filter(t=>['running','waiting'].includes(t.stages.make.state));
-// the conversation's open question cards (chat.js sends them; the bell counts the same list):
-// a question whose run is parked rather than paused showed nowhere in Needs you (27 Nov 2026)
+// Decisions belong to the original conversation. A paused branch alone
+// does not imply a question for the owner.
 let openQuestions=[];
 window.addEventListener('attention:decisions',e=>{
-  openQuestions=e.detail?.cards||[];
+  const cards=e.detail?.cards||[];
+  if(!changed('decisions',cards)) return;
+  openQuestions=cards;
   if(latest) renderAttention(latest);
 });
 function renderAttention(data) {
@@ -213,8 +95,11 @@ function renderAttention(data) {
   const questions=openQuestions;
   // a change whose Bot stopped before pushing holds its track until the owner says how to go on
   const stopped=(data.board?.tasks||[]).filter(t=>t.stages?.make?.state==='failed');
-  const stuck=(data.loop||[]).filter(e=>e.tone==='attention');
-  const waiting=Number(data.counts?.waiting||0);
+  const stuck=(data.loop||[]).filter(e=>e.tone==='attention' &&
+    !questions.some(q=>Number(q.id)===Number(e.decision_id) || (data.project && q.branches.includes(e.branch))));
+  const approvals=(data.attention||[]).filter(a=>a.kind==='approval').map(a=>a.job);
+  const waiting=approvals.length;
+  const approvalTitle=job=>[!data.project && job.repository,job.branch||job.purpose||job.id,job.operator||job.harness].filter(Boolean).join(' · ');
   const machines=(data.attention||[]).filter(a=>a.kind==='unreachable');
   const paused=(data.attention||[]).filter(a=>a.kind==='paused');
   // a job that failed or was blocked and has not been done since: who, what, and the tool's reason
@@ -226,21 +111,32 @@ function renderAttention(data) {
     const who=names[j.operator]||j.operator||((j.harness||'a tool')+' on '+(j.machine||'?'));
     return who+': '+(j.purpose||'job')+(j.branch?' on '+j.branch:'')+(a.kind==='failed'?' failed':' is blocked');
   };
-  // the bell in the top bar counts the same things
-  window.dispatchEvent(new CustomEvent('attention:items',{detail:{items:[
-    ...stuck.map(e=>({text:e.branch+': '+(e.line||'needs attention'),target:'attentionFeed',branch:e.branch})),
-    ...(waiting?[{text:waiting+' task'+(waiting===1?' is':'s are')+' waiting for your approval',target:'attentionFeed'}]:[]),
-    ...stopped.map(s=>({text:s.branch+': stopped before pushing; tell the Chief of Staff how to go on',target:'attentionFeed',branch:s.branch})),
-    ...paused.map(p=>({text:p.text,target:'attentionFeed'})),
-    ...machines.map(m=>({text:m.machine+' is not answering; work there waits',target:'attentionFeed'})),
-    ...failed.map(a=>({text:failLine(a),target:'attentionFeed'})),
-  ]}}));
-  if(!questions.length&&!stopped.length&&!stuck.length&&!waiting&&!machines.length&&!failed.length&&!paused.length){box.appendChild(empty('Nothing needs you right now.'));return;}
+  const decisions=questions.length+waiting;
+  const issues=stopped.length+stuck.length+machines.length+failed.length+paused.length;
+  dashboardInbox(questions,approvals,issues,failed[0]?.job);
+  $('attentionCount').hidden=!decisions;
+  $('attentionCount').textContent=String(decisions);
+  $('attentionCount').title='Questions and approvals';
+  $('issueCount').hidden=!issues;
+  $('issueCount').textContent=issues+' issue'+(issues===1?'':'s');
+  $('issueCount').title='Operational issues';
+  $('inboxLink').setAttribute('aria-label',`Inbox, ${decisions} decisions and ${issues} operational issues`);
+  box.append(el('h2','','Decisions'));
+  if(!decisions) box.appendChild(empty('No questions or approvals waiting.'));
   for(const q of questions){
     const row=el('div','live-item urgency');
+    row.dataset.question=q.id;
     row.appendChild(el('strong','','Question'+(q.branches?.[0]?' on '+q.branches[0]:'')+': '+q.text));
     box.appendChild(opens(row,'Go to the question in the conversation',()=>goToCard(q.id)));
   }
+  for(const job of approvals){
+    const row=el('div','live-item urgency');
+    row.appendChild(el('strong','',approvalTitle(job)));
+    row.appendChild(el('p','',[job.machine,job.purpose,'Review approval request'].filter(Boolean).join(' · ')));
+    box.appendChild(opens(row,'Review '+approvalTitle(job),()=>openJob(job.plan_id)));
+  }
+  if(!issues) return;
+  box.append(el('h2','','Operational issues'));
   for(const s of stopped){
     const row=el('div','live-item urgency');
     row.appendChild(el('strong','',s.branch+': stopped before pushing'));
@@ -253,11 +149,10 @@ function renderAttention(data) {
     if(p.since) row.appendChild(el('span','live-item-meta','elapsed: '+duration(since(p.since))));
     box.appendChild(row);
   }
-  for(const entry of stuck) box.appendChild(loopRow(entry,true));   // waiting for you: always listed
-  if(waiting){
-    const row=el('div','live-item urgency');
-    row.appendChild(el('strong','',waiting+' task'+(waiting===1?' is':'s are')+' waiting for your approval'));
-    box.appendChild(row);
+  for(const entry of stuck) {
+    const row=el('div','live-item');
+    row.append(el('strong','',entry.branch),el('p','',entry.line));
+    box.appendChild(opens(row,'Open history for '+entry.branch,()=>openHistory(entry)));
   }
   overflowList(box,'failed',failed.map(a=>()=>{
     const row=el('div','live-item urgency');
@@ -265,6 +160,12 @@ function renderAttention(data) {
     const why=el('p','',sentence(a.reason||'',220));
     why.title=a.reason||'';
     row.appendChild(why);
+    if(a.job?.plan_id) {
+      const report=el('button','link-button report-open','Open report');
+      report.type='button';
+      report.onclick=()=>openJob(a.job.plan_id);
+      row.appendChild(report);
+    }
     if(a.job?.last_event?.utc) row.appendChild(el('span','live-item-meta','last activity, elapsed: '+duration(since(a.job.last_event.utc))));
     row.appendChild(closeButton('Close',[a],'Remove from Needs you. The task keeps its state and history.'));
     return row;
@@ -309,57 +210,24 @@ function closeButton(label,items,title) {
   });
   return button;
 }
-function renderRunning(data) {
-  const box=$('runningFeed');box.replaceChildren();
-  const active=(data.loop||[]).filter(e=>e.tone==='active');
-  const made=making(data);
-  // configured Bots only: a tool's machine (the reviewer) is not a team member
-  const busy=(data.bots||data.operators||[]).filter(b=>b.configured&&b.status==='Working'
-    &&!active.some(e=>e.bot===b.id)&&!made.some(t=>t.stages.make.bot_id===b.id));
-  if(!active.length&&!made.length&&!busy.length){box.appendChild(empty('Nobody is working on anything right now.'));return;}
-  const botRow=bot=>{
-    const row=el('div','live-item');
-    row.appendChild(el('strong','',bot.name));
-    const line=el('p','');line.innerHTML=renderMarkdown(bot.activity||'Working').replace(/^<p>|<\/p>$/g,'');
-    row.appendChild(line);
-    return row;
-  };
-  // at work now: always listed
-  for(const task of made) box.appendChild(makingRow(task));
-  for(const entry of active) box.appendChild(loopRow(entry,false,data));
-  for(const bot of busy) box.appendChild(botRow(bot));
-}
-function renderQueue(data) {
-  const box=$('queueFeed');box.replaceChildren();
-  const rest=(data.loop||[]).filter(e=>e.tone==='waiting'||e.tone==='done');
-  $('loopClear').hidden=!rest.some(e=>e.tone==='done');
-  // the change queue: how many wait to be made, and the next one in each track
-  const planned=(data.board?.tasks||[]).filter(t=>t.state==='planned');
-  if(planned.length){
-    const next={};
-    for(const t of planned) if(t.track&&!next[t.track]) next[t.track]=nameParts(t.branch)[0];
-    const line=el('p','live-queue-line',planned.length+' change'+(planned.length===1?'':'s')+' queued'
-      +(Object.keys(next).length?' · next: '+Object.entries(next).sort().map(([k,v])=>k+' '+v).join(', '):''));
-    box.appendChild(opens(line,'Open the task list',openTaskBoard));
-  }
-  if(!rest.length){box.appendChild(empty((data.loop||[]).length?'Every branch in the loop is shown above.':'No branches in a routine yet. Ask the Chief of Staff to add one.'));return;}
-  for(const entry of rest.filter(e=>e.tone==='waiting')) box.appendChild(loopRow(entry,false));   // waiting: always listed
-  overflowList(box,'queue-done',rest.filter(e=>e.tone==='done').map(entry=>()=>loopRow(entry,false)),data,()=>renderQueue(data));
-}
-// Up next: the next change in each track of the queue (the board lists them in queue order),
-// then other work waiting to be picked up.  A queued change names its branch before it is made,
-// so the tasks below are only those without one.
 function queuedChanges(data) { return (data.board?.tasks||[]).filter(t=>t.state==='planned'); }
 function renderNext(data) {
   const box=$('nextFeed');box.replaceChildren();
   const planned=queuedChanges(data);
   const heads=[];   // the first queued change of each track
   const seen=new Set();
-  for(const t of planned) if(!seen.has(t.track||'')){ seen.add(t.track||''); heads.push(t); }
+  for(const t of planned) {
+    const key=JSON.stringify([t.project,t.track]);
+    if(!seen.has(key)){ seen.add(key); heads.push(t); }
+  }
   const next=(data.task_brief?.next||[]).filter(t=>!t.branch);
   if(!planned.length&&!next.length){box.appendChild(empty('Nothing else is queued.'));return;}
-  overflowList(box,'next-tracks',heads.map(task=>()=>opens(card({branch:task.branch, track:task.track,
-    stage:'Next', tone:'waiting', line:task.status}), task.branch+': open the task list', openTaskBoard)),data,()=>renderNext(data));
+  overflowList(box,'next-tracks',heads.map(task=>()=>{
+    const row=el('div','live-item');
+    row.append(el('strong','',[!data.project && task.project,task.branch].filter(Boolean).join(' / ')),
+      el('p','',[task.track,task.status].filter(Boolean).join(' · ')));
+    return opens(row,task.branch+': open the task list',openTaskBoard);
+  }),data,()=>renderNext(data));
   if(planned.length>heads.length){
     const more=el('p','live-queue-line','+'+(planned.length-heads.length)+' more queued · open the task list');
     box.appendChild(opens(more,'Open the task list',openTaskBoard));
@@ -372,75 +240,59 @@ function renderNext(data) {
     return row;
   }),data,()=>renderNext(data));
 }
-function renderRoutines(list, service) {
-  const box=$('routineFeed');box.replaceChildren();
-  if(!list.length){box.appendChild(empty('No routines for this project.'));return;}
-  for(const routine of list) {
-    const row=el('div','routine-row');
-    const text=el('div','routine-text');
-    const title=el('span','routine-title',routine.title);
-    if(routine.description) title.title=routine.description;
-    text.append(title);
-    const waiting=routine.queued?` · ${routine.queued} waiting`:'';
-    const busy=routine.running?` · ${routine.running} in progress`:'';
-    const held=service&&routine.on?` · ${service.routine}`:'';
-    const state=el('span','routine-state',routine.state+busy+waiting+held);
-    if(held) state.title=service.text;
-    text.append(state);
-    const label=el('label','switch');
-    label.title=routine.available?(routine.on?'Pause this routine':'Switch this routine on'):'Disabled in the configuration';
-    const box_=document.createElement('input');
-    box_.type='checkbox';box_.checked=routine.on;box_.disabled=!routine.available;
-    box_.setAttribute('aria-label',(routine.on?'Pause ':'Switch on ')+routine.title);
-    box_.addEventListener('change',async()=>{
-      box_.disabled=true;
-      try{
-        await api('/api/routines/'+encodeURIComponent(routine.id),{method:'PUT',body:{on:box_.checked}});
-        window.dispatchEvent(new CustomEvent('ops:refresh'));
-      }catch(err){
-        box_.checked=!box_.checked;
-        shown.delete('routines');
-        row.querySelector('.routine-error')?.remove();
-        text.append(el('span','routine-error','Could not switch: '+err.message));
-      }
-      finally{box_.disabled=!routine.available;}
-    });
-    label.append(box_,el('span','switch-track'));
-    row.append(text,label);
-    box.appendChild(row);
-  }
+function clearFleet() {
+  latest=null;
+  resetDashboard();
+  resetReports();
+  $('liveNetworkLarge').scrollTop=0;
+  shown.clear();
+  openLists.clear();
+  renderService(null,null);
+  $('loopClear').hidden=true;
+  $('liveSummary').textContent='Loading current work…';
+  for(const id of ['liveNetworkLarge',
+                   'attentionFeed','nextFeed']) $(id).replaceChildren();
+  $('liveNetworkLarge').textContent='Loading work…';
+  $('inboxLink').removeAttribute('aria-label');
+  $('attentionCount').hidden=$('issueCount').hidden=true;
+  $('attentionFeed').textContent='Reading decisions…';
+  updateLoopFlow(null);
 }
-async function refresh() {
-  clearTimeout(handle);
-  try{
-    const project=currentProject();
-    const suffix=project?'?project='+encodeURIComponent(project):'';
-    latest=await api('/api/operations'+suffix);
-    if(!chiefProfile) chiefProfile=await api('/api/chief').catch(()=>null);
+
+async function readFleet({suffix,signal,stale}) {
+  try {
+    const snapshot=await api('/api/operations'+suffix+(suffix?'&':'?')+'live=true',{signal});
+    if(stale()) return;
+    if(!chiefProfile){
+      const profile=await api('/api/chief',{signal}).catch(()=>null);
+      if(stale()) return;
+      chiefProfile=profile;
+    }
+    latest=snapshot;
     $('livePanel').classList.remove('is-offline');
-    const bots=latest.bots||latest.operators||[];
     renderService(latest.service, latest.loop_off);
-    if(changed('team',[bots,latest.service])) renderTeam(bots,latest.service);
     if(changed('summary',[latest.task_brief?.counts,latest.task_brief?.today,latest.today,latest.counts,latest.service])) updateSummary(latest);
-    if(changed('attention',[latest.loop,latest.counts?.waiting,latest.attention,latest.board?.tasks?.map(t=>[t.branch,t.state,t.track])])) renderAttention(latest);
-    if(changed('running',[latest.loop,bots,making(latest)])) renderRunning(latest);
-    if(changed('queue',[latest.loop,latest.board?.tasks?.map(t=>[t.branch,t.state,t.track])])) renderQueue(latest);
+    if(changed('attention',[latest.loop,latest.counts?.waiting,latest.attention,latest.board?.tasks?.map(t=>[t.project,t.branch,t.state,t.track])])) renderAttention(latest);
+    $('loopClear').hidden=!(latest.loop||[]).some(e=>e.tone==='done');
     if(changed('next',[latest.task_brief?.next,queuedChanges(latest).map(t=>t.branch)])) renderNext(latest);
-    renderFleet($('liveNetwork'),latest,chiefProfile);
-    if($('netDialog').open) renderFleet($('liveNetworkLarge'),latest,chiefProfile,{size:'large'});
+    renderFleet($('liveNetworkLarge'),latest,chiefProfile);
     updateLoopFlow(latest);
-    const routines=await api('/api/routines'+suffix);
-    if(changed('routines',[routines.routines,latest.service])) renderRoutines(routines.routines||[],latest.service);
+    await refreshReports({suffix,signal,stale});
+    if(stale()) return;
+    window.dispatchEvent(new Event("ops:branches"));
   } catch(e){
-    shown.clear();
+    if(stale()) return;
+    clearFleet();
+    resetDashboard('Fleet unavailable. Reconnecting…');
     $('livePanel').classList.add('is-offline');
+    for(const id of ['liveNetworkLarge','attentionFeed','jobReports','resultReports']) {
+      $(id).textContent='Fleet data unavailable. Reconnecting…';
+    }
     $('liveSummary').textContent=e.status===401?
-      'Open Settings and enter the access token.':'Could not read live status: '+e.message;
+      'Open Environment setup and enter the access token.':'Could not read live status: '+e.message;
   }
-  // a hidden tab asks nothing; it catches up when it is shown again
-  handle=document.hidden?null:setTimeout(refresh,5000);
 }
-window.addEventListener('projectchange',()=>{shown.clear();refresh();});
+const refresh = monitor(readFleet, clearFleet);
 // completed branches leave the panel; their histories and today's counts keep them
 $('loopClear').addEventListener('click',async()=>{
   const project=currentProject();
@@ -448,19 +300,7 @@ $('loopClear').addEventListener('click',async()=>{
   catch(e){ $('liveSummary').textContent='Could not clear completed branches: '+e.message; return; }
   shown.clear();refresh();
 });
-$('chiefEdit').addEventListener('click',()=>openEditor({chief:true,onSaved:edited}));
 $('tasksOpen').addEventListener('click',openTaskBoard);
 $('questionsOpen').addEventListener('click',openQuestionLedger);
-$('flowOpen').addEventListener('click',()=>openLoopFlow(latest||{}));
-$('botAdd').addEventListener('click',()=>openEditor({onSaved:edited}));
-// the live network, enlarged in a dialog; it follows the same refreshes while open
-$('netEnlarge').addEventListener('click',()=>{
-  $('netDialog').showModal();
-  if(latest) renderFleet($('liveNetworkLarge'),latest,chiefProfile,{size:'large'});
-});
-$('netClose').addEventListener('click',()=>$('netDialog').close());
-$('netDialog').addEventListener('click',e=>{ if(e.target===$('netDialog')) $('netDialog').close(); });
-window.addEventListener('ops:refresh',refresh);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
-initPaneResize(document.querySelector('.shell.team-workspace'));
+$('flowOpen').onclick=()=>openLoopFlow(latest||{});
 refresh();

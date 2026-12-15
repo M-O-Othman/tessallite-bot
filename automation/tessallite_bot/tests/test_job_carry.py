@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import base64
 import json
-import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -432,7 +431,7 @@ class TestProviderLimitWithAResetTime(LoopCase):
 
         def refused(agent, context, cwd, env=None, grace_seconds=None):
             Path(context.log_file).write_text("[stderr] hook: SessionStart\n[stderr] " + USAGE_LIMIT + "\n")
-            return SimpleNamespace(exit_code=1, timed_out=False, message="")
+            return SimpleNamespace(exit_code=1, timed_out=False, message="", stdout="", stderr=USAGE_LIMIT)
 
         with mock.patch.object(harness_limits, "run_agent", refused):
             with self.assertRaises(loop_adapters.ProviderError) as caught:

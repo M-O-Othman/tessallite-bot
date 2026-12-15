@@ -529,7 +529,17 @@ def _earlier_review(context: dict[str, Any], cfg: dict[str, Any]) -> str:
                    out_of_scope=out_of_scope)
 
 
-def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str:
+def _integration_tip(coordinator: "Coordinator", project: str, branch: str) -> str:
+    repo = loop_git.local_checkout(coordinator.config, project)
+    loop_git.fetch(repo)
+    tip = loop_git.remote_sha(repo, branch)
+    if not tip:
+        raise ConfigError(f"Cannot start the fix because origin/{branch} has no integration commit")
+    return tip
+
+
+def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> tuple[str, dict[str, Any]]:
+    required = None
     cfg = settings()
     operator = coordinator.config.operators[bot]
     scenario = coordinator.config.scenarios[task["scenario"]]
@@ -556,8 +566,10 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
         handout = task["context"].get("handout")
         # a lane first takes in the integration branch's latest work (owner, 15 Dec 2026, option A)
         integration = scenario.integration_branch
-        update = ("\n   " + _render("fix_update", integration=integration)
-                  if integration and task["branch"] != integration else "")
+        update = ""
+        if integration and task["branch"] != integration:
+            required = _integration_tip(coordinator, task["project"], integration)
+            update = "\n   " + _render("fix_update", integration=integration, integration_sha=required)
         text = _render("fix", bot=operator.display_name, branch=task["branch"], repository=task["project"],
                        update=update,
                        task=task["task"], blocking=blocking, report=report, goal=_goal(coordinator, task),
@@ -593,7 +605,7 @@ def start_fix(coordinator: "Coordinator", task: dict[str, Any], bot: str) -> str
         _hand_on(coordinator, plan_id, task["context"].get("resume_from"), cfg,
                  machine=operator.machine, agent=job["agent"])
         seed_decisions(coordinator, plan_id, task["project"])
-    return plan_id
+    return plan_id, {"required_integration_sha": required}
 
 
 def _records_note(coordinator: "Coordinator", task: dict[str, Any]) -> str:
@@ -817,6 +829,17 @@ def collect_fix(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]) 
                              "someone else may have pushed during the fix")
         return False, evidence, {}
     evidence.update({"previous_sha": reviewed, "pushed_sha": pushed})
+    required = task["context"].get("required_integration_sha")
+    if required:
+        evidence["required_integration_sha"] = required
+        if not loop_git.is_ancestor(repo, required, pushed):
+            if result.get("error") == "agent timed out":
+                evidence["timed_out"] = True
+                if saved := saved_work(coordinator, plan_id, job, result):
+                    evidence["wip"] = saved
+            evidence["error"] = (f"Fix {pushed} omits required integration commit {required}. "
+                                 "Keep the pushed work and merge integration before review.")
+            return False, evidence, {}
     # the earlier review described the old SHA; the next review must start fresh
     # one more cycle in the loop (it sets the branch's priority); the question and answer are spent
     facts = {"head_sha": pushed, "report_path": None, "counts": None, "resume_from": None,
@@ -887,7 +910,7 @@ RETRY_AT = re.compile(r"try again (?:at|after) (.+?)(?:\.\s*$|$)", re.IGNORECASE
 
 
 # agy's wording only: the same function reads the GPT review's messages, which must not change
-RESETS_IN = re.compile(r"\bquota\b.*\bresets in "
+RESETS_IN = re.compile(r"\b(?:quota|third-party usage limit)\b.*\bresets in "
                        r"(?=\d)(?:(\d+)d\s*)?(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)(?:\.\d+)?s)?", re.IGNORECASE)
 
 
@@ -1111,8 +1134,7 @@ def decide(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, dict[
         sandbox=agent.sandbox_by_mode.get("read", ""),
     ), cwd=rules)
     if run.exit_code != 0 or run.timed_out:
-        log = folder / "agent.log"
-        line = _provider_line(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "")
+        line = run.provider_line
         if line:
             raise ProviderError(line)   # not the decision's fault: held like a fixer's provider error
         raise ConfigError(f"the Chief of Staff could not decide (exit {run.exit_code})")

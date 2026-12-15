@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS events (
   operator TEXT,
   detail_json TEXT NOT NULL DEFAULT '{}'
 );
+CREATE INDEX IF NOT EXISTS events_plan_kind ON events(plan_id,kind,utc) WHERE plan_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS events_job ON events(job_id,id) WHERE job_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS events_machine_status ON events(machine,id)
+ WHERE kind IN ('machine_unreachable','machine_reachable');
 CREATE INDEX IF NOT EXISTS events_repository ON events (repository, id);
 -- settled(): the finishes after a failure, read for every failure Needs you shows (12 Dec 2026:
 -- without it each read scanned every event, 3.6 s for one Live Operations read)
@@ -144,11 +148,14 @@ def last_for_machine(db: sqlite3.Connection, machine: str) -> str | None:
     return row["kind"] if row else None
 
 
-def settled(db: sqlite3.Connection, branch: str | None, purpose: str | None, after_utc: str) -> bool:
+def settled(db: sqlite3.Connection, branch: str | None, purpose: str | None, after_utc: str, *,
+            repository: str | None, default: str | None) -> bool:
     """A failed or blocked job is settled once a later job of the same kind (purpose) on the same
     branch has finished (the loop's retry, or the owner's rerun, did the work), or once the owner
     closed it from Needs you.  A later failure of that kind shows again.  The one rule for the
     watch and for Needs you."""
     return db.execute(
         "SELECT 1 FROM events e JOIN jobs j ON j.id = e.job_id WHERE e.kind IN ('job_finished', 'needs_you_closed') "
-        "AND j.branch IS ? AND j.purpose IS ? AND e.utc > ? LIMIT 1", (branch, purpose, after_utc or "")).fetchone() is not None
+        "AND j.branch IS ? AND j.purpose IS ? AND e.utc > ? "
+        "AND COALESCE(NULLIF(j.repository,''), ?) IS ? LIMIT 1",
+        (branch, purpose, after_utc or "", default, repository or default)).fetchone() is not None

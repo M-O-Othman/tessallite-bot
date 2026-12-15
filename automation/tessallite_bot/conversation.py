@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS conversation_entries (
   source_event INTEGER
 );
 CREATE INDEX IF NOT EXISTS conversation_project ON conversation_entries (project, id);
+CREATE INDEX IF NOT EXISTS conversation_unanswered ON conversation_entries(project,id)
+ WHERE kind = 'decision' AND decision_json IS NOT NULL AND json_extract(decision_json, '$.resolved') IS NULL;
 CREATE TABLE IF NOT EXISTS conversation_state (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -155,6 +157,19 @@ def _archive_key(project: str | None) -> str:
 # a question still waiting for the owner's answer is never archived
 _OPEN_DECISION = ("(kind = 'decision' AND decision_json IS NOT NULL"
                   " AND json_extract(decision_json, '$.resolved') IS NULL)")
+
+
+def open_run_cards(db: sqlite3.Connection, project: str | None = None) -> dict[int, int]:
+    """Map runs to their newest answerable card, including archived conversations."""
+    view, params = _view_where(project)
+    cards = {}
+    for row in db.execute(f"SELECT id, decision_json FROM conversation_entries WHERE {_OPEN_DECISION} "
+                          f"AND {view} ORDER BY project, id", params):
+        for option in json.loads(row["decision_json"]).get("options") or []:
+            run_id = (option.get("action") or {}).get("run_id")
+            if isinstance(run_id, int):
+                cards[run_id] = max(cards.get(run_id, 0), row["id"])
+    return cards
 
 
 def archived_upto(db: sqlite3.Connection, project: str | None) -> int:

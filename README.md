@@ -21,8 +21,8 @@ holding it sees in every turn (Setup, Team and machines, Roles).
 
 ![The workspace: the team on the left, the conversation with the Chief of Staff in the centre, the work under way on the right](docs/screenshots/workspace.png)
 
-The screenshots in this file are taken from a running service working on the Tessallite
-project.
+These screenshots show the earlier interface on the running Tessallite service.
+This branch organizes the workspace into **Monitoring**, **Environment setup** and **Loop builder**.
 
 ## Contents
 
@@ -34,30 +34,83 @@ project.
 
 ## What you see
 
-The workspace has three columns:
+**Monitoring** opens the dashboard. Select a machine to see its current queue and last
+recorded job. Test slots are logical workers. Each observed deployment is listed separately
+under its host. **Simulate stacks** reads machine-demo.json to illustrate service health
+when host telemetry is unavailable.
 
-- **Left:** your team, each member with a picture, a role and one line about what they are doing.
-- **Centre:** the conversation with the Chief of Staff, with the loop's progress told as short
-  event lines, and questions for you as buttons. Chat history archives old messages (by date,
-  or by telling the Chief "clear chat"), lists them and restores them.
-- **Right:** the fleet at work (the stages with their lane counts and who is doing what, the test
-  queue, the deploy machine, the test stack and Windows testing; Open the fleet board shows the
-  whole map), routines with their switches, what needs you, what is running, the branches in the loop
-  as compact cards (completed ones marked, with Clear completed) and what comes next. **All
-  tasks** opens every task with its make, review, fix and merge stages; **Loop flowchart** draws
-  the running routine with the branches at each step, where you are brought in and why, and the
-  limits in force. Each loop decision of the Chief of Staff reads a case file (earlier reviews,
-  repeating findings, notes, questions and your answers) and may ask you the first time a finding
-  needs your decision.
+**Loop flowchart** is the dashboard default. Choose **Assignments** for the agent view.
+The chart groups recorded transitions by source and destination for the selected routine.
+Select a line for outcomes or a step for current branches. **Follow branch** filters playback
+to that branch. Repeat steps count subsequent outcomes for the same step in the same run.
+The timeline replays the latest 100 project events available at opening. Select a run
+or keep **All runs**, then play, step or scrub. Path counts accumulate through the
+selected event. A solid step marks the destination and a dashed step marks the source.
+A run contributes to its last recorded destination in this window. These positions
+cannot reconstruct past queue sizes. **Back to current** or **Back to snapshot**
+restores assignments. **Refresh history** replaces the playback window.
 
-The project picker at the top chooses the project you look at; it changes only your view. The
-bell lists what needs you.
+**Agents** shows configured bot portraits or their avatar symbols, names and status.
+Select a bot to open its job or the team view. Agent and machine status stay outside
+historical playback.
+
+**Assignments** pairs each worker with the branch or branches they own. Animated
+illustrations identify editing, reviewing, testing and merging. They show activity type,
+not completion percentage. Select a worker for the machine, recorded task, job links
+and review findings. The bars show findings per review from oldest to newest.
+Select a stage below the roster to filter branches. **Pause motion** stops the illustrations.
+The VM1 preview shows assignments captured at snapshot time.
+
+**Recorded activity** opens a separate animation and reads the latest 100 recorded routine steps for the selected project.
+Each dot follows one run. It appears at its first recorded outcome in the window, then
+moves whenever another outcome is recorded. The counts describe this selection only.
+The timeline advances one event at a time regardless of elapsed time between events.
+Select **Branch history** to pause and inspect the evidence. Closing playback returns
+to the dashboard. Playback never submits work or changes a run.
+
+Select a stage or count to filter **Branches**. Select an agent to inspect a job or its
+branch history. Jobs, approvals and results open in a dialog over the current page.
+Dashboard questions focus the corresponding item in **Inbox**. **All tasks** opens
+the detailed record. **Assign work** opens the conversation.
+
+- **Inbox** separates questions and approvals from operational issues. Select a question
+  to answer it in context. The dashboard shows automatic waits.
+- **Conversation** accepts requests and shows updates, decisions and job controls.
+  Chat history lets you archive and restore messages.
+- **Active jobs** and **Recent results** open the same dashboard overlay. Select a job
+  to see its plan, or a result for verification and commit details. **Up next** shows the queue.
+- Select an agent on the dashboard for its role, machine, runtime and current job.
+  Select the Chief of Staff to see available tools.
+- **Explore loop flowchart** shows the selected routine's status. Select **Branches**
+  in the expanded chart for branch history or to queue a branch for the selected project.
+- **Simulation** plays a local JSON scenario without dispatching work.
+
+**Environment setup** contains project, machine and team configuration, service controls and routine
+activation. In **Loop builder**, select **+** beside an outcome and choose an installed action
+or **Condition**. A condition asks the Chief of Staff to evaluate a question and choose Yes
+or No. For fixed tool results, connect each named outcome directly. The first destination
+defaults to the existing route. Choose the remaining destinations and select **Insert into loop**.
+Select **Templates** or the **Step template** field on a route to reuse a review, fix or
+decision. Saved loops also supply reusable steps. Each copy has its own name, task and
+outcomes. Confirm its destinations in the new loop. A copied step retains its evidence
+requirements. The destination loop supplies the policy. Presets live in
+`automation/tessallite_bot/web/static/step-templates.json`.
+Select a step heading and choose **Save as template** to keep an independent copy from
+a draft. Find it under **Templates** in **My templates**. Use **Manage my templates** to
+rename or delete a copy. Personal templates live in this browser's local storage for this
+site and port. Clearing site data removes them. The snapshot and editable service have
+separate libraries. Keep credentials out of step descriptions.
+Use **Walk through** to follow a path without executing tools.
+Saving a definition and enabling it are separate actions. The snapshot allows drafts and
+JSON downloads only. Canvas positions are stored in this browser.
+
+The project picker changes your view. **Inbox** lists what needs your attention.
 
 ### Fleet board
 
 ![The fleet board: every lane from the queue to merged, with the member working on each](docs/screenshots/fleet-board.png)
 
-Open the fleet board shows every lane in one map, one column per stage: Queue, Making, In
+**Branches** opens the fleet board and shows every lane in one map, one column per stage: Queue, Making, In
 review, Fixing, Merging and Merged. A card names the lane, the time it has spent in its stage
 and the findings of its latest review by severity (H1 is one HIGH finding; "clean" means none).
 The picture on a card is the member working on it; an hourglass mark means the lane waits for
@@ -155,7 +208,7 @@ so does the job's scratch folder. Every agent works alone: no subagents and no o
 A routine is a flow of steps: each step gives one task to a tool or a Bot, and each outcome
 leads to the next step or to an end. Tell the Chief of Staff what you want ("build a routine that
 reviews every branch I add") and it drafts the routine as a card for you to save, or draw and
-change it on the Routines page. Either way the service checks the routine with its own
+change it in **Loop builder**. Either way the service checks the routine with its own
 configuration loader before it is saved. Each routine names its projects, the step it starts at
 and its integration branch, and runs only while its switch is on.
 
@@ -173,13 +226,13 @@ and its integration branch, and runs only while its switch is on.
 | Projects | the repositories the team works on: remote, base and protected branches, commands, fixer rules and Issue Hub project; `main` is always protected |
 
 Everything above lives in one configuration file (`~/.config/tessallite-bot/config.toml`); the
-code names no host, path or model. The Setup page (the gear) edits it in groups:
+code names no host, path or model. **Environment setup** groups related settings. Edit routines in **Loop builder**.
 
 | Group | Pages |
 |---|---|
 | Start | Guided setup |
 | Solution | Projects, Change queue tracks |
-| Loop | Routines, Limits and pacing, Plans, Schedules, Notifications, Pause and resume |
+| Loop | Limits and pacing, Plans, Schedules, Notifications, Pause and resume |
 | Review browser | how reviews are made: the ChatGPT page a review harness drives, the fallback reviewer, the harness each review tool uses |
 | Team and machines | Machines, Chief of Staff, Bots, Coding harnesses, Roles |
 | System | Task modes, General, Access, Advanced |
@@ -201,24 +254,26 @@ and [`deploy/cleo/`](deploy/cleo/README.md) describe the machines and the queue 
 python -m venv ~/.venv/tessallite-bot
 ~/.venv/tessallite-bot/bin/pip install -e '.[test]'
 
-mkdir -p ~/.config/tessallite-bot
-cp automation/tessallite_bot/config.example.toml ~/.config/tessallite-bot/config.toml
-# edit machines, harnesses, projects, Bots and routines
-
-# the access token: [web].token_env in the example names this variable
-echo "TESSALLITE_BOT_WEB_TOKEN=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')" \
-  >> ~/.config/tessallite-bot/.env
-chmod 600 ~/.config/tessallite-bot/.env
-
-~/.venv/tessallite-bot/bin/tessallite-bot web     # http://<host>:8123/
+~/.venv/tessallite-bot/bin/tessallite-bot web
 ```
 
-Open the page, select the gear (Setup), then System, **Access**, and paste the token there. Without a token
-the server only starts on 127.0.0.1.
+Open [the local workspace](http://127.0.0.1:8123/). Without a usable configuration the
+service opens **Guided setup**. Add one project, point a local machine at its Git checkout,
+test the connection and select the installed harness for a Bot and the Chief of Staff.
+On **Review and save**, choose the project and a configured routine, then select **Run rehearsal**.
+For a new project, **Local repository review** reads the local snapshot of the base branch.
+A routine rehearsal also shows the configured steps and outcomes and uses its integration
+branch when specified. It checks local Git and installed commands without fetching, starting
+an agent or changing the routine switch. Remote access and provider sign-in still require
+separate confirmation. Saving and activation are independent.
+
+If setup creates a token, copy its value from `~/.config/tessallite-bot/.env` into
+**Environment setup → System → Access**. For manual configuration see the
+[configuration guide](docs/architecture/configuration.md).
 
 Then tell the Chief of Staff what you want: "build a routine that reviews every branch I add"
 designs a routine with you; "add branch my-task to the loop" queues a branch. A routine runs
-only while its switch is on (Routines panel). See the [user guide](docs/guides/user-guide.md).
+only while enabled under **Environment setup → Routine activation**. See the [user guide](docs/guides/user-guide.md).
 
 ## Running the service
 
@@ -292,3 +347,13 @@ bring back; no ceremonial tests.
 ## Licence
 
 Proprietary. Copyright (c) 2026 Mohammed Othman. All rights reserved. See [LICENSE](LICENSE).
+
+## Local fleet preview
+
+Run `python3 deploy/fleet_preview.py deploy/oracle-vm1` from the repository root to compare
+the checked-in worker template with the setup team and SSH aliases. Append
+`--candidate /path/to/proposed.toml` to compare a proposed inventory with the template.
+The preview groups Bots by team machine and reports additions, changed workers, absent
+workers and mismatched references. It only reads local files. It never provisions a
+machine, edits an inventory, signs in or contacts the VM. The report covers worker
+definitions and references. It cannot indicate the state of running containers.

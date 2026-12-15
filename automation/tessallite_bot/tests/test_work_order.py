@@ -42,7 +42,8 @@ class TestWorkOrder(LoopCase):
     def test_a_fix_needs_no_review_and_a_change_request_carries_only_the_change(self):
         sent = []
         base = {"run_id": 1, "scenario": "loop", "project": "default", "branch": "demo", "task": "Fix"}
-        with mock.patch.object(loop_adapters, "_start_plan",
+        with mock.patch.object(loop_adapters, "_integration_tip", return_value="a" * 40), \
+                mock.patch.object(loop_adapters, "_start_plan",
                                lambda coordinator, project, text, job: sent.append(text) or "P-2"):
             loop_adapters.start_fix(self.coordinator, {**base, "context": {}}, "ada")
             loop_adapters.start_fix(self.coordinator, {**base, "context": {"change_request": {

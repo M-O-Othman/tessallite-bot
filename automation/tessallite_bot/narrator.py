@@ -11,10 +11,11 @@ project is written once.
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import conversation, service_state, team_names
+from . import conversation, harness_limits, service_state, team_names
 from .content import load_toml
 
 if TYPE_CHECKING:
@@ -227,7 +228,7 @@ def cleared_key(project: str) -> str:
     return f"loop_cleared:{project}"
 
 
-def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]], *, include_history: bool = True) -> list[dict[str, Any]]:
     """The newest run of each branch in each routine, told as one plain line.
 
     ``runs`` are routine runs newest first, each with the ``adapter`` of its current
@@ -235,25 +236,25 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
     """
     from . import loop_history, routines
     templates = _templates()
-    series = loop_history.review_series(coordinator)   # findings per review: the cards' progress chart
+    projects = {run["project"] for run in runs}
+    project = next(iter(projects)) if len(projects) == 1 else None
+    series = loop_history.review_series(coordinator, project=project) if include_history and runs else {}
     lines, words = templates["loop"], templates["words"]
     chief = coordinator.config.chief.display_name
-    # one query for every branch's review count, one switch read per routine
-    reviewed = {(r["scenario"], r["subject"]): r["n"] for r in coordinator.db.execute(
-        "SELECT r.scenario, r.subject, COUNT(*) AS n FROM scenario_history h "
-        "JOIN scenario_runs r ON r.id = h.run_id WHERE h.outcome = 'reported' "
-        "GROUP BY r.scenario, r.subject").fetchall()}
+    cards = conversation.open_run_cards(coordinator.db, project)
+    now = datetime.now(timezone.utc)
     switched_on: dict[str, bool] = {}
+    retries: dict[tuple[str, str], datetime | None] = {}
     cleared: dict[str, str] = {}
-    seen: set[tuple[str, str]] = set()
+    seen: set[tuple[str, str, str]] = set()
     board = []
     # branches whose change a Bot is making now: a stopped run there is being dealt with
     making = {(r["project"], r["branch"]): r["executor"] or _bot(coordinator, r["assignee"]) or words["bot_fallback"]
               for r in coordinator.db.execute(
-                  "SELECT project, branch, executor, assignee FROM work_tasks WHERE source_key LIKE 'change:%' "
-                  "AND state IN ('RUNNING', 'ASSIGNED')").fetchall()}
+                  "SELECT project, branch, executor, assignee FROM work_tasks WHERE source_key GLOB 'change:*' "
+                  "AND state IN ('RUNNING','ASSIGNED')").fetchall()}
     for run in runs:
-        key = (run["scenario"], run["subject"])
+        key = (run["project"], run["scenario"], run["subject"])
         if key in seen:
             continue
         seen.add(key)
@@ -291,27 +292,51 @@ def loop_board(coordinator: "Coordinator", runs: list[dict[str, Any]]) -> list[d
         if behind:
             values["marker"] = behind.get("marker", "")
             values["rounds"] = behind.get("rounds", "?")
+        decision_id = cards.get(run["id"])
+        hold = context.get("hold_until") if state == "QUEUED" else None
+        held = bool(hold and datetime.fromisoformat(hold) > now)
+        next_check = None
         if maker:
             template = lines["CHANGING"]
         elif behind:
             template = lines["behind_queue"]
         elif state == "QUEUED" and not switched_on[run["scenario"]]:
             template = lines["paused_routine"]
+        elif state == "PAUSED" and not decision_id:
+            values["step"] = run["event"].replace("_", " ")
+            template = lines["paused_without_card"]
+        elif held:
+            reset = datetime.fromisoformat(hold)
+            resource = (run["project"], adapter)
+            if resource not in retries:
+                retries[resource] = harness_limits.retry_schedule(coordinator.config, *resource)
+            next_check = min(reset, retries[resource] or reset)
+            values["reset"] = reset.astimezone(timezone.utc).strftime("%d %b %H:%M UTC")
+            values["check"] = next_check.astimezone(timezone.utc).strftime("%d %b %H:%M UTC")
+            template = lines["provider_hold"]
+            if next_check <= datetime.now(timezone.utc):
+                template = lines["provider_eligible"]
+                next_check = None
+            elif next_check < reset:
+                template = lines["provider_recheck"]
         elif waiting:
             template = lines.get("WAITING:tests" if testing else f"WAITING:{adapter}") or lines["WAITING"]
         elif testing:
             template = lines["RUNNING:tests"]
         else:
             template = lines.get(f"{state}:{adapter}") or lines.get(state) or lines["QUEUED:gpt_bridge"]
-        reviews = reviewed.get(key, 0)
+        history = series.get(key, [])
+        reviews = history[-1]["total"] if history else 0
         board.append({
             "branch": run["subject"], "routine": run["scenario"], "project": run["project"],
             "state": state, "adapter": adapter, "step": run["event"], "updated": run["updated_utc"],
             "bot": context.get("loop_bot") if state == "RUNNING" and adapter == "fixer_bot" else None,
             "integration": bool(scenario and scenario.integration_branch == run["subject"]),
             "line": template.format_map(values), "reviews": reviews,
-            "series": [item["counts"] for item in series.get(key, [])],
-            "waiting": waiting,
+            "series": [item["counts"] for item in history],
+            "decision_id": decision_id, "waiting": waiting,
+            "plan_id": context.get("loop_plan") if state == "RUNNING" else None,
+            "held": held, "next_check": next_check.isoformat() if next_check else None,
             "testing": testing,
             "merged": state == "DONE" and adapter == "chief_merge",
             "tone": ("active" if maker else "attention" if state in {"BLOCKED", "PAUSED"} else

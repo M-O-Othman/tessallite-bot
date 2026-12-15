@@ -45,6 +45,13 @@ CREATE TABLE IF NOT EXISTS work_tasks (
  updated_utc TEXT NOT NULL,
  completed_utc TEXT
 );
+CREATE INDEX IF NOT EXISTS work_status ON work_tasks(state,project,completed_utc);
+CREATE INDEX IF NOT EXISTS work_changes_active ON work_tasks(state,project,created_utc)
+ WHERE source_key GLOB 'change:*';
+CREATE INDEX IF NOT EXISTS work_job_results ON work_tasks(project,updated_utc DESC)
+ WHERE source_type='job' AND state IN ('COMPLETED','FAILED','BLOCKED');
+CREATE INDEX IF NOT EXISTS work_job_results_all ON work_tasks(updated_utc DESC)
+ WHERE source_type='job' AND state IN ('COMPLETED','FAILED','BLOCKED');
 CREATE INDEX IF NOT EXISTS work_tasks_project ON work_tasks(project,updated_utc);
 CREATE INDEX IF NOT EXISTS work_tasks_branch ON work_tasks(project,branch,created_utc);
 CREATE INDEX IF NOT EXISTS work_tasks_run ON work_tasks(run_id,created_utc);

@@ -6,30 +6,27 @@
   <title>Tessallite Bot</title>
   <link rel="icon" type="image/png" href="/static/brand/favicon.png">
   <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/fleet-board.css">
+  <link rel="stylesheet" href="/static/workspace.css">
+  <link rel="stylesheet" href="/static/dashboard.css">
+  <link rel="stylesheet" href="/static/machines.css">
+  <link rel="stylesheet" href="/static/replay.css">
+  <link rel="stylesheet" href="/static/process-map.css">
 </head>
-<body>
+<body class="work-app">
   <header class="topbar">
     <a class="brand" href="/" aria-label="Tessallite Bot home">
       <img class="brand-mark" src="/static/brand/bot-icon.png" alt="" width="28" height="28">
       <span class="brand-title">Tessallite Bot</span>
     </a>
+    <nav class="mode-nav" aria-label="Workspace mode"><a href="/" aria-current="page">Monitoring</a><a href="/settings">Environment setup</a><a href="/automation">Loop builder</a></nav>
     <div class="topbar-actions">
       <select id="projectSelect" class="project-picker" aria-label="Project"></select>
       <span id="serviceFlag" class="service-flag" role="status" hidden></span>
-      <div class="attention">
-        <button id="attentionBell" class="gear attention-bell" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Nothing needs you" title="What needs you">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M10 20.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-          <span id="attentionCount" class="attention-count" hidden></span>
-        </button>
-        <div id="attentionList" class="attention-list" role="menu" hidden></div>
-      </div>
       <button id="themeSwitch" class="gear theme-switch" type="button" aria-label="Switch theme">
         <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
         <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
       </button>
-      <a class="gear" href="/settings" aria-label="Setup" title="Setup: projects, the loop and its limits, the review browser, the team and machines">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.4 1a7.5 7.5 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.6A7.5 7.5 0 0 0 7 6.6l-2.4-1-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.4-1a7.5 7.5 0 0 0 2.6 1.5l.4 2.6h4l.4-2.6a7.5 7.5 0 0 0 2.6-1.5l2.4 1 2-3.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
-      </a>
     </div>
   </header>
 
@@ -38,33 +35,95 @@
     <a class="btn btn-primary" href="/settings#access">Enter the access token</a>
   </div>
 
-  <div class="shell team-workspace">
-    <aside id="teamPane" class="team-pane" aria-label="Your Bots">
-      <div class="team-side-heading">
-        <span class="eyebrow">Your team</span>
-        <span id="teamCount" class="team-count"></span>
-        <button id="botAdd" class="icon-button" type="button" title="Add a Bot" aria-label="Add a Bot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></button>
+  <div class="desk team-workspace">
+    <nav class="desk-nav" aria-label="Workspace">
+      <a href="#work" aria-current="page"><svg class="ui-icon" aria-hidden="true"><use href="/static/controls.svg#home"/></svg>Dashboard</a>
+      <a id="inboxLink" href="#inbox"><svg class="ui-icon" aria-hidden="true"><use href="/static/controls.svg#inbox"/></svg>Inbox <span class="inbox-counts"><span id="attentionCount" aria-label="Decisions" hidden></span><span id="issueCount" aria-label="Operational issues" hidden></span></span></a>
+      <a href="#chat"><svg class="ui-icon" aria-hidden="true"><use href="/static/controls.svg#chat"/></svg>Conversation</a>
+      <div class="desk-admin">
+        <a href="/static/simulation.html"><svg class="ui-icon" aria-hidden="true"><use href="/static/controls.svg#play"/></svg>Simulation</a>
       </div>
-      <div class="chief-profile">
-        <span class="chief-portrait" data-chief-avatar></span>
-        <div><strong data-chief-name>Chief of Staff</strong><span class="role-badge" data-chief-role>Chief of Staff</span>
-          <span class="runtime-line" data-chief-runtime></span>
-          <span class="chief-tools" data-chief-tools></span></div>
-        <button id="chiefEdit" class="icon-button member-edit" type="button" title="Edit the Chief of Staff" aria-label="Edit the Chief of Staff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M13.5 6.5l4 4" stroke="currentColor" stroke-width="1.7"/></svg></button>
+    </nav>
+    <section id="livePanel" class="desk-work" data-page="work" aria-labelledby="workTitle">
+      <div class="desk-heading">
+        <h1 id="workTitle">Fleet dashboard</h1>
+        <div class="flow-tabs" role="group" aria-label="Dashboard view">
+          <button id="showFlow" aria-pressed="true">Loop flowchart</button>
+          <button id="showAssignments" aria-pressed="false">Assignments</button>
+        </div>
+        <button class="link-button" id="replayOpen" type="button" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="/static/controls.svg#history"/></svg>Recorded activity</button>
+        <button class="link-button" id="motionControl" type="button">Pause motion</button>
+        <a href="#branches" class="link-button">Branches</a>
+        <a class="btn btn-primary" href="#chat" id="assignWork">Assign work</a>
       </div>
-      <div class="team-divider"><span>CODING BOTS</span></div>
-      <div id="teamRoster" class="team-roster">
-        <div class="team-empty">Loading the team…</div>
+      <div id="dashboard" aria-label="Fleet activity">
+        <div id="fleetTotals" class="dash-totals">Loading work…</div>
+        <section id="flowHome" aria-label="Loop flowchart">
+          <div data-process data-duration="1450">Loading loop activity…</div>
+        </section>
+        <section class="dash-flow" hidden aria-label="Agent assignments and branch workload">
+          <div class="dash-caption"><h2>Assignments</h2><span id="fleetState"></span><span>Select a worker for details</span></div>
+          <div class="dash-map" id="assignmentMap"></div>
+          <div class="dash-foot"><div id="stageFilters" aria-label="Branch workload"></div><a id="dashHealth" href="#branches" hidden></a><button class="link-button" id="flowOpen" type="button" aria-haspopup="dialog">Explore loop flowchart</button></div>
+        </section>
+        <section id="machines" hidden aria-label="Agents, machines and stacks">
+          <div class="machine-line"><h2><svg class="ui-icon" aria-hidden="true"><use href="/static/controls.svg#team"/></svg>Agents<small id="agentCount"></small></h2><div id="botRail"></div></div>
+          <div class="machine-line"><h2><svg class="ui-icon" aria-hidden="true"><use href="/static/controls.svg#machine"/></svg>Machines<small id="machineCount"></small></h2><div id="machineList"></div></div>
+          <div class="machine-line"><h2><svg class="ui-icon" aria-hidden="true"><use href="/static/controls.svg#stack"/></svg>Stacks <small>Simulated</small></h2><div id="stackList"></div>
+            <button type="button" id="demoStacks" class="link-button">Simulate stacks</button></div>
+        </section>
+        <div class="dash-bottom">
+          <section><a href="#inbox">Inbox</a><div id="dashInbox"></div></section>
+          <section><a href="#branches">Waiting · oldest updates</a><div id="dashWait"></div></section>
+          <section>
+            <div class="report-links">
+              <a href="#results" aria-haspopup="dialog">Recent results</a>
+              <a href="#reports" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="/static/controls.svg#reports"/></svg>Active jobs <span id="activeJobCount"></span></a>
+            </div>
+            <div id="dashResults"></div>
+          </section>
+        </div>
       </div>
-    </aside>
-
-    <div class="pane-resize" data-resize="team" role="separator" aria-orientation="vertical" tabindex="0"
-      aria-label="Width of the team panel" title="Drag to resize. Double-click: natural width."></div>
-    <section id="chatPane" class="chat-pane empty" aria-label="Chief of Staff conversation">
+    </section>
+    <section data-page="branches" class="desk-work" hidden>
+      <div class="desk-heading">
+        <h1>Branches</h1>
+        <a class="link-button" href="#work">Dashboard</a>
+        <button class="link-button" id="tasksOpen" type="button" aria-haspopup="dialog">All tasks</button>
+      </div>
+      <div id="liveNetworkLarge" class="live-network" aria-label="Work by stage">Loading work…</div>
+    </section>
+    <section data-page="inbox" class="desk-page" hidden>
+      <div class="desk-heading"><h1>Inbox</h1>
+        <button class="link-button" id="questionsOpen" type="button">Question history</button>
+      </div>
+      <div id="attentionFeed" class="live-feed">Loading decisions…</div>
+    </section>
+    <dialog class="desk-page" id="fleetJobs" aria-labelledby="reportsTitle">
+      <div class="reports-body">
+        <header class="desk-heading">
+          <h1 id="reportsTitle">Jobs and results</h1>
+          <button id="loopClear" class="link-button" type="button" hidden>Clear completed branches</button>
+          <button type="button" class="btn" data-close>Close</button>
+        </header>
+        <div id="liveSummary" class="live-overview" aria-live="polite"></div>
+        <nav class="mode-nav" aria-label="Jobs and results">
+          <a href="#reports">Active jobs</a>
+          <a href="#results">Recent results</a>
+          <a href="#up-next">Up next</a>
+        </nav>
+        <div class="reports-scroll">
+          <div id="jobReports" data-report="reports" class="live-feed" aria-live="polite"></div>
+          <div id="resultReports" data-report="results" class="live-feed" aria-live="polite" hidden></div>
+          <div id="nextFeed" data-report="up-next" class="live-feed" hidden></div>
+        </div>
+      </div>
+    </dialog>
+    <section id="chatPane" data-page="chat" hidden class="chat-pane empty" aria-label="Chief of Staff conversation">
       <div class="conversation-top">
         <div class="conversation-identity">
           <span class="chief-portrait" data-chief-avatar></span>
-          <div><strong data-chief-name>Chief of Staff</strong><span>One conversation. I coordinate the team and tools.</span>
+          <div><strong data-chief-name>Chief of Staff</strong><span>Describe work, ask for an update or respond to a decision.</span>
             <span class="runtime-line" data-chief-runtime></span></div>
         </div>
         <button id="chatHistory" class="link-button" type="button" aria-haspopup="dialog" title="Archive old messages, show or restore them">Chat history</button>
@@ -93,52 +152,71 @@
       </div>
     </section>
 
-    <div class="pane-resize" data-resize="live" role="separator" aria-orientation="vertical" tabindex="0"
-      aria-label="Width of the activity panel" title="Drag to resize. Double-click: natural width."></div>
-    <aside id="livePanel" class="live-pane" aria-label="Live work and activity">
-      <div class="live-panel-head">
-        <div><div class="eyebrow">Operations</div><h2>What's happening</h2></div>
-        <a href="/settings#routines" class="live-automation-link">Routines</a>
-      </div>
-      <div id="liveSummary" class="live-overview" aria-live="polite">Connecting to the coordinator…</div>
-      <div class="live-tools">
-        <button id="tasksOpen" class="btn" type="button" aria-haspopup="dialog" title="Every planned, active and finished task with its stages">All tasks</button>
-        <button id="questionsOpen" class="btn" type="button" aria-haspopup="dialog" title="Every question a Bot or the Chief of Staff asked, and how it was answered">Questions</button>
-        <button id="flowOpen" class="btn" type="button" aria-haspopup="dialog" title="The running loop drawn as a flowchart, with the branches at each step">Loop flowchart</button>
-      </div>
-      <section class="live-section">
-        <div class="live-section-head"><h3>Fleet at work</h3>
-          <button id="netEnlarge" class="link-button" type="button" aria-haspopup="dialog">Open the fleet board</button></div>
-        <div id="liveNetwork" class="live-network" aria-label="Who is doing what now, from recorded activity"></div>
-      </section>
-      <section class="live-section">
-        <h3>Routines</h3>
-        <div id="routineFeed" class="live-feed">Checking…</div>
-      </section>
-      <section class="live-section">
-        <h3>Needs you</h3>
-        <div id="attentionFeed" class="live-feed">Checking…</div>
-      </section>
-      <section class="live-section">
-        <h3>Working now</h3>
-        <div id="runningFeed" class="live-feed">Checking…</div>
-      </section>
-      <section class="live-section">
-        <div class="live-section-head"><h3>Branches in the loop</h3>
-          <button id="loopClear" class="link-button" type="button" hidden>Clear completed</button></div>
-        <div id="queueFeed" class="live-feed">Checking…</div>
-      </section>
-      <section class="live-section">
-        <h3>Up next</h3>
-        <div id="nextFeed" class="live-feed">Checking…</div>
-      </section>
-    </aside>
   </div>
-
+  <script type="module" src="/static/navigation.js"></script>
   <script type="module" src="/static/attention.js"></script>
   <script type="module" src="/static/chat.js"></script>
   <script type="module" src="/static/workspace.js"></script>
   <script type="module" src="/static/chat-archive.js"></script>
+  <template id="workMotion">
+    <svg data-motion="fixing" viewBox="0 0 72 44" aria-hidden="true">
+      <rect x="5" y="3" width="62" height="38" rx="5"/>
+      <path class="muted" d="M13 10h28m-28 24h36"/>
+      <path class="removed" d="M13 18h6m6 0h27"/>
+      <path class="written" d="M13 26h6m-3-3v6m9-3h34"/>
+    </svg>
+    <svg data-motion="review" viewBox="0 0 72 44" aria-hidden="true">
+      <rect x="10" y="3" width="41" height="38" rx="4"/>
+      <path class="muted" d="M17 11h26m-26 7h18m-18 7h25m-25 7h14"/>
+      <g class="lens"><circle cx="43" cy="22" r="10"/><path d="M51 30l9 9" stroke-width="4"/></g>
+    </svg>
+    <svg data-motion="merging" viewBox="0 0 72 44" aria-hidden="true">
+      <path class="muted" d="M9 10H22C37 10 32 22 48 22H63M9 34H22C37 34 32 22 48 22"/>
+      <g class="converge"><path pathLength="100" d="M9 10H22C37 10 32 22 48 22H63"/>
+        <path pathLength="100" d="M9 34H22C37 34 32 22 48 22H63"/></g>
+      <circle cx="9" cy="10" r="4"/><circle cx="9" cy="34" r="4"/><circle cx="63" cy="22" r="5"/>
+    </svg>
+    <svg data-motion="testing" viewBox="0 0 72 44" aria-hidden="true">
+      <rect x="4" y="4" width="64" height="36" rx="5"/>
+      <path class="muted" d="M11 13h50M11 22h50M11 31h50"/>
+      <path class="signal" pathLength="100" d="M10 24h11l5-8 7 16 7-22 6 14h16"/>
+    </svg>
+    <svg data-motion="making" viewBox="0 0 72 44" aria-hidden="true">
+      <rect x="4" y="4" width="64" height="36" rx="5"/>
+      <path d="M23 14l-9 8 9 8m16-18-7 20m15-18 9 8-9 8"/>
+      <path class="cursor" d="M60 12v20"/>
+    </svg>
+    <svg data-motion="other" viewBox="0 0 72 44" aria-hidden="true">
+      <rect x="4" y="4" width="64" height="36" rx="5"/>
+      <path d="M14 15l7 7-7 7"/><path class="cursor" d="M27 29h15"/>
+    </svg>
+  </template>
+  <template id="replayTemplate">
+    <dialog class="activity-replay" aria-labelledby="replayTitle" data-limit="100">
+      <header><h2 id="replayTitle">Recorded activity</h2>
+        <button type="button" class="btn" data-close>Close</button>
+      </header>
+      <p data-status role="status">Reading recent outcomes…</p>
+      <div data-player hidden>
+        <div class="replay-summary"><time></time><strong data-branch></strong><span data-change></span>
+          <button type="button" class="link-button" data-history>Branch history</button>
+        </div>
+        <div class="replay-chart" aria-label="Last observed outcome for each run"></div>
+        <div class="replay-scale"><span data-start></span><span data-position></span><span data-end></span></div>
+        <input type="range" min="1" value="1" aria-label="Recorded outcome">
+        <footer>
+          <button type="button" class="btn btn-primary" data-play>Play</button>
+          <button type="button" class="btn" data-back>Previous</button>
+          <button type="button" class="btn" data-next>Next</button>
+          <label>Speed <select data-pace>
+            <option value="1800">Slow</option><option selected value="800">Normal</option>
+            <option value="300">Fast</option>
+          </select></label>
+        </footer>
+      </div>
+    </dialog>
+  </template>
+  <script type="module" src="/static/replay.js"></script>
   <dialog id="archiveDialog" class="archive-dialog" aria-label="Chat history">
     <div class="net-dialog-head"><strong>Chat history</strong>
       <button class="btn" type="button" data-archive="close">Close</button></div>
@@ -156,12 +234,6 @@
       <span id="archiveNote" class="archive-note" role="status"></span>
     </div>
     <div id="archivedList" class="archived-list" hidden></div>
-  </dialog>
-  <dialog id="netDialog" class="net-dialog" aria-label="Fleet board">
-    <div class="net-dialog-head"><strong>Fleet board</strong>
-      <span class="net-dialog-note">Who is doing what, and every lane from the queue to merged. Updates as work is recorded.</span>
-      <button id="netClose" class="btn" type="button">Close</button></div>
-    <div id="liveNetworkLarge" class="live-network"></div>
   </dialog>
 </body>
 </html>
