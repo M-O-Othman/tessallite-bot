@@ -98,7 +98,7 @@ commit deep, into the slot's own clone (`deploy/cleo/README.md`, "How a test rea
 **A caller's own narrow runs run on Deploy** (owner, 15 Dec 2026: "route narrow fixes to the vm1 test
 machine"; on cleo they waited behind every full gate): with `NARROW_ON_DEPLOY=1` in `test-slot.env`, a
 fixer's or a merge's narrow run uses Deploy while VM 1's disk has at least `DEPLOY_MIN_FREE_GB`
-(10) free, else cleo. lane-tests' runs (`TEST_SLOT_IN_RUNNER=1`) and full runs stay on cleo. `TEST_SLOT_TARGET=deploy`
+(10) free, else cleo. lane-tests' runs of a pushed commit (`TEST_SLOT_GIT=1`) and full runs stay on cleo. `TEST_SLOT_TARGET=deploy`
 keeps an arm64 check on Deploy. Setup, containment and repairs: `deploy/cleo/README.md`.
 Before copying, test-slot removes cleo's copies of folders that no longer exist on VM 1, at most
 every 10 minutes and never during a copy: finished jobs' work trees and scratch folders (a Bot's,

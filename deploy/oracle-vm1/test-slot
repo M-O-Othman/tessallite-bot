@@ -79,7 +79,8 @@ TARGET="${TEST_SLOT_TARGET:-auto}"
 case "$TARGET" in auto|cleo|deploy) ;; *) echo "test-slot: TEST_SLOT_TARGET is auto, cleo or deploy" >&2; exit 2 ;; esac
 # A narrow run a fixer or a merge asks for itself goes to the Deploy machine on VM 1 when
 # NARROW_ON_DEPLOY=1 (owner, 15 Dec 2026: "route narrow fixes to the vm1 test machine"): on cleo it
-# waited behind every full gate. lane-tests' runs (TEST_SLOT_IN_RUNNER) and full runs stay on cleo.
+# waited behind every full gate. Fixers and merges ask in the runner form too (TEST_SLOT_IN_RUNNER);
+# lane-tests' runs, which test a pushed commit (TEST_SLOT_GIT), and full runs stay on cleo.
 # VM 1's one disk also holds the bot database and every bot's work: below DEPLOY_MIN_FREE_GB free
 # (a CI image is 2 to 3 GB; the disk filled up on 15 Dec 2026) the run stays on cleo.
 NARROW_ON_DEPLOY="${TEST_SLOT_NARROW_ON_DEPLOY:-$(setting NARROW_ON_DEPLOY)}"
@@ -89,7 +90,7 @@ deploy_has_room() {
   free="$(df -Pk "$SHARED" 2>/dev/null | awk 'NR == 2 { print int($4 / 1048576) }')"
   [ -n "$free" ] && [ "$free" -ge "$MIN_FREE_GB" ]
 }
-if [ "$TARGET" = auto ] && [ "$KIND" = narrow ] && [ "${TEST_SLOT_IN_RUNNER:-}" != 1 ] \
+if [ "$TARGET" = auto ] && [ "$KIND" = narrow ] && [ "${TEST_SLOT_GIT:-}" != 1 ] \
     && [ "${NARROW_ON_DEPLOY:-0}" = 1 ] && deploy_has_room; then
   TARGET=deploy
 fi

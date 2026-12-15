@@ -136,8 +136,9 @@ class TestQueue(unittest.TestCase):
         self.assertEqual(waiting.wait(10), 0)
 
     def test_a_callers_own_narrow_run_goes_to_the_deploy_machine_while_vm1_has_room(self):
-        """Owner, 15 Dec 2026: "route narrow fixes to the vm1 test machine"; full runs and
-        lane-tests' runs in cleo's runner stay on cleo, and so does everything when VM 1's disk is low."""
+        """Owner, 15 Dec 2026: "route narrow fixes to the vm1 test machine". A fixer's run in the
+        runner form goes too; full runs and lane-tests' runs of a pushed commit stay on cleo, and so
+        does everything when VM 1's disk is low."""
         fake = self.dir / "bin"
         fake.mkdir()
         for tool in ("docker", "rsync"):   # cleo answers and every copy succeeds
@@ -161,7 +162,8 @@ class TestQueue(unittest.TestCase):
 
         self.assertEqual(where("narrow"), "deploy")
         self.assertEqual(where("full"), "cleo")
-        self.assertEqual(where("narrow", TEST_SLOT_IN_RUNNER="1"), "cleo's runner")
+        self.assertEqual(where("narrow", TEST_SLOT_IN_RUNNER="1"), "deploy")   # a fixer's focused tests
+        self.assertEqual(where("narrow", TEST_SLOT_IN_RUNNER="1", TEST_SLOT_GIT="1"), "cleo's runner")
         self.assertEqual(where("narrow", TEST_SLOT_DEPLOY_MIN_FREE_GB="1000000"), "cleo")
         self.assertEqual(where("narrow", TEST_SLOT_NARROW_ON_DEPLOY="0"), "cleo")
 
