@@ -431,7 +431,14 @@ whole test machine). The project's CI runner also fails a run slower than its ti
 is set for the project's CI machine (the full gate: under 900 s); on the test machine the full gate
 takes about 1400 s. A run whose only failure is that budget counts as passed when it stayed within
 the test machine's own limit (`LANE_TESTS_RUN_SECONDS`, default 2400 s), and the report shows its
-time. The failing test the report names is the first failure of the pytest summary. The test run
+time. The failing test the report names is the first failure of the pytest summary. A failure
+that also fails on the base is not the lane's: the loop passes `BASE <sha>`, the commit of the
+integration branch the lane was last brought up to date with (its merge base), and each failing
+test (with its error type) or lint finding (without its line) runs again there, narrow, in a work
+tree of that commit. When every failure of a failed run fails the same way there, the run passes
+with an `OLDER:` line for each, and the review is told they are older failures (`tests_older` in
+`data/loop_prompts.toml`). A failure in a test file the lane changed, in a temporary test, or that
+names no test stays the lane's. The test run
 does not take the review's place (one review at a time). Passed,
 or unable to run, the branch goes back to its review step and the review starts. Failed, the run is
 the round's report, one HIGH finding with the log, registered in the Issue Hub, and the branch goes

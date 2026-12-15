@@ -11,6 +11,8 @@
 #                           GATE                           the project's full gate
 #                         and the fixer's temporary tests, each as "FILE <path>", its lines, then
 #                         "END FILE <path>" (path relative to the repository; written before the run)
+#                           BASE <sha>                     the integration branch commit the lane was
+#                                                          last brought up to date with (its fork point)
 #
 # Runs in the job's worktree (the branch at the pushed commit), each request through the project's
 # own CI runner in the test queue, one after another:
@@ -22,7 +24,13 @@
 #   LANE-TESTS: passed | failed
 #   FAILING: <first failing test file>          (when failed; from the pytest summary)
 #   - <job> (<files> | whole suite | full gate): exit <code> in <seconds>s
+#   OLDER: <test or lint finding>               (each failure that fails the same way on BASE)
 #   and the last lines of each failed job's log.
+# A run whose every failure also fails on BASE passes: those failures are older, not the lane's
+# (project rule: a base-proven failure does not become the lane's work; 15 Dec 2026, four lanes went
+# round fix and test for hours on tests/test_complex_sql_split.py and lint, both red on the base).
+# Each failing test or lint finding is run again on BASE in a separate work tree; a test in a file
+# the lane changed, or a temporary test, stays the lane's, as does a failure naming no test.
 # Exits 0 when it could run the tests, whatever they found; non-zero only when it could not
 # (also when the only failures were machine faults before any test ran: LANE_TESTS_MACHINE_FAULT).
 #
@@ -99,14 +107,81 @@ while IFS= read -r line || [ -n "$line" ]; do
     "JOB "*) specs+=("${line#JOB }") ;;
     "SUITE "*) suites+=("${line#SUITE }") ;;
     "GATE") gate=1 ;;
+    "BASE "*) BASE="${line#BASE }" ;;
   esac
 done
+case "${BASE:-}" in *[!0-9a-f]*|"") BASE="" ;; esac
 
 # The project's CI runner refuses a work tree with uncommitted files unless they are named
 # (TESSALLITE_GATE_SCOPE, scripts/check_worktree_scope.py): until 11 Dec 2026 a lane with a
 # temporary test failed before any test ran, and the "failure" went back to its fixers (M04-03)
 scope=""
 [ "${#temps[@]}" -gt 0 ] && scope="$(printf '%s\n' "${temps[@]}")"
+
+older=()      # the failures that fail the same way on BASE
+basetree=""   # BASE's work tree, made for the first failure to check and removed at the end
+trap '[ -z "$basetree" ] || git worktree remove --force "$basetree" >/dev/null 2>&1' EXIT
+
+# failure_ids LOG [JOB]: the failures a CI job's output names, one a line: a test (pytest's
+# "path::name ErrorType", vitest's "path > name") or a lint finding ("path CODE message", without the
+# line and column, which the lane's own edits move).  JOB: that job's section of a full gate's output.
+failure_ids() {
+  { if [ -n "${2:-}" ] && grep -qx "=== $2 ===" "$1"; then
+      awk -v head="=== $2 ===" '/^=== [a-z0-9-]+ ===$/ { s = ($0 == head) } s' "$1"
+    else cat "$1"; fi; } | sed 's/\x1b\[[0-9;]*m//g' | awk '
+    /^(FAILED|ERROR) [^ ]+\.py/ { t = ""; if (match($0, / - [A-Za-z_][A-Za-z0-9_.]*(:|$)/)) t = " " substr($0, RSTART + 3, RLENGTH - 3)
+                                   sub(/:$/, "", t); print $2 t; next }
+    /^ *FAIL +([^ ]+ +)?[^ ]+\.(test|spec)\.[cm]?[jt]sx?( |$)/ { sub(/^ *FAIL +/, ""); sub(/ +[0-9.]+m?s$/, ""); print; next }
+    /^[A-Z]+[0-9]+ / { code = $0; sub(/ \[\*\]/, "", code); sub(/ from line [0-9]+$/, "", code); next }
+    /^ *--> [^ ]+:[0-9]+:[0-9]+/ && code != "" { p = $2; sub(/:[0-9]+:[0-9]+$/, "", p); print p " " code; code = ""; next }
+  ' | sort -u
+}
+
+# changed_by_lane FILE: the lane changed that test file since BASE (a test path is relative to its
+# service), or it is one of the fixer's temporary tests
+changed_by_lane() {
+  { git diff --name-only "$BASE" HEAD 2>/dev/null; printf '%s\n' "${temps[@]}"; } |
+    awk -v f="$1" '$0 == f || substr($0, length($0) - length(f)) == "/" f { found = 1 } END { exit !found }'
+}
+
+# older_only LOG [JOB]: every failure of this run (of JOB, or of each job a full gate names as
+# failed) fails the same way on BASE.  Only the failing tests run there, narrow; lint runs whole.
+older_only() {
+  local log="$1" jobs job ids var files f base_log found=()
+  [ -n "$BASE" ] || return 1
+  jobs="${2:-$(sed -n 's/^Finished \([^:]*\): exit [1-9].*/\1/p' "$log")}"
+  [ -n "$jobs" ] || return 1
+  if [ -z "$basetree" ]; then
+    basetree="$logs/base-tree"
+    git worktree remove --force "$basetree" >/dev/null 2>&1; rm -rf "$basetree"
+    git worktree add -q -f --detach "$basetree" "$BASE" >/dev/null 2>&1 || { basetree=""; return 1; }
+  fi
+  for job in $jobs; do
+    case "$job" in
+      lint) var="" ;;
+      frontend) var=TESSALLITE_GATE_VITEST_ARGS ;;
+      *) case "$KNOWN" in *" $job "*) var=TESSALLITE_GATE_PYTEST_PATHS ;; *) return 1 ;; esac ;;
+    esac
+    ids="$(failure_ids "$log" "$job")"
+    [ -n "$ids" ] || return 1   # a failure that names no test or lint finding stays the lane's
+    files=""
+    if [ -n "$var" ]; then
+      # the test file: pytest's first word before "::", or vitest's word ending in .test.ts (after its project)
+      files="$(printf '%s\n' "$ids" | awk -v vitest="$([ "$job" = frontend ] && echo 1)" '
+        !vitest { f = $1; sub(/::.*/, "", f); print f; next }
+        { for (i = 1; i <= NF; i++) if ($i ~ /\.(test|spec)\.[cm]?[jt]sx?$/) { print $i; break } }' | sort -u | tr '\n' ' ')"
+      for f in $files; do changed_by_lane "$f" && return 1; done
+    fi
+    base_log="$logs/base-$job.log"
+    ( cd "$basetree" && TEST_SLOT_GIT=1 TEST_SLOT_IN_RUNNER=1 "$TEST_SLOT" narrow --label "lane-tests base $job" -- \
+        env TESSALLITE_CI_CACHE_DIR="$cache" ${var:+"$var=${files% }"} TESSALLITE_GATE_SCOPE= \
+        bash scripts/run-like-ci.sh --profile narrow "$job" ) >"$base_log" 2>&1
+    [ -z "$(comm -23 <(printf '%s\n' "$ids") <(failure_ids "$base_log" "$job"))" ] || return 1
+    while IFS= read -r f; do found+=("OLDER: $f"); done <<< "$ids"
+  done
+  older+=("${found[@]}")   # only when every failed job's failures are older
+  return 0
+}
 # run <shown name> <shown selection> <queue kind> <profile> <selection assignment or ""> [job]
 run() {
   local name="$1" shown="$2" kind="$3" profile="$4" select="$5" log code took ran start
@@ -135,6 +210,8 @@ run() {
   if [ "$code" -ne 0 ] && ! grep -qE "$TESTS_RAN" "$log" && grep -qE "$MACHINE_FAULT" "$log"; then
     not_run+=("$name: $(grep -m1 -oE "$MACHINE_FAULT" "$log")")
     tails+=("--- $name (not run): last $TAIL_LINES lines ---" "$(tail -n "$TAIL_LINES" "$log")")
+  elif [ "$code" -ne 0 ] && older_only "$log" "${1:-}"; then
+    lines+=("  every failure fails the same way on the base ${BASE:0:12}: older, not this lane's (OLDER lines)")
   elif [ "$code" -ne 0 ]; then
     status=failed
     if [ -z "$failing" ]; then
@@ -194,5 +271,6 @@ fi
 echo "LANE-TESTS: $status"
 [ -n "$failing" ] && echo "FAILING: $failing"
 printf '%s\n' "${lines[@]}"
+[ "${#older[@]}" -gt 0 ] && printf '%s\n' "${older[@]}"
 [ "${#tails[@]}" -gt 0 ] && printf '%s\n' "${tails[@]}"
 exit 0

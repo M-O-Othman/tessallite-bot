@@ -291,7 +291,8 @@ class LoopDriver:
             verdict, evidence, facts = "not run", {"plan_id": task["plan_id"], "lane_tests_error": str(exc)}, {}
         cleared = {"lane_tests": None, "lane_temp_tests": None, "lane_wider_tests": None, "loop_plan_stage": None,
                    "lane_tests_result": {"verdict": verdict, "sha": evidence.get("tests_sha"),
-                                         "plan_id": task["plan_id"]}}
+                                         "plan_id": task["plan_id"], "older": evidence.get("older_failures"),
+                                         "base": evidence.get("tests_base")}}
         if verdict == "failed":
             self._finish(task, "ok", evidence, {**facts, **cleared})
             return

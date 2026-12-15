@@ -593,7 +593,7 @@ class TestSoftwareTestRun(LoopCase):
                 mock.patch.object(loop_adapters, "settings", lambda: {**real, "lane_tests_agent": "fakeagent"}):
             # the real planner: it refuses a writing job on a branch its plan text does not name
             plan_id, facts = loop_adapters.start_tests(self.coordinator, task)
-        self.assertEqual(facts, {"head_sha": "b" * 40})
+        self.assertEqual(facts, {"head_sha": "b" * 40, "tests_base": None}, "no scenario: no base to compare with")
         plan = self.coordinator.plan(plan_id)
         job = plan.jobs[0]
         self.assertEqual((job.purpose, job.branch), ("test", "lane/x"))
@@ -634,6 +634,35 @@ class TestSoftwareTestRun(LoopCase):
         self.assertEqual(loop_adapters._tests_note({"context": {**tests, "head_sha": "b" * 40}}, "c" * 40), "",
                          "a later commit is not the one the fixer tested")
 
+    def test_the_test_run_knows_the_base_and_the_review_hears_of_failures_the_base_has_too(self):
+        # 15 Dec 2026: four lanes went round fix and test for hours on failures integration-work had
+        # too; the run compares each failure with the base (deploy/oracle-vm1/lane-tests)
+        from unittest import mock
+        real = loop_adapters.settings()
+        task = {"branch": "lane/x", "project": "default", "scenario": "loop",
+                "context": loop_adapters.fixer_tests("TESTS-RUN: passed\nWIDER-TESTS: query-router\n")}
+        with mock.patch.object(loop_adapters.loop_git, "local_checkout", return_value="/repo"), \
+                mock.patch.object(loop_adapters.loop_git, "fetch"), \
+                mock.patch.object(loop_adapters.loop_git, "remote_sha", return_value="b" * 40), \
+                mock.patch.object(loop_adapters.loop_git, "_git", return_value=(0, "c" * 40)) as git, \
+                mock.patch.object(loop_adapters, "settings", lambda: {**real, "lane_tests_agent": "fakeagent"}):
+            plan_id, facts = loop_adapters.start_tests(self.coordinator, task)
+        integration = self.coordinator.config.scenarios["loop"].integration_branch
+        git.assert_called_once_with("/repo", "merge-base", "b" * 40, f"refs/remotes/origin/{integration}")
+        self.assertEqual(facts, {"head_sha": "b" * 40, "tests_base": "c" * 40})
+        plan = self.coordinator.plan(plan_id)
+        self.assertEqual(self.coordinator._job_instructions(plan, plan.jobs[0]).splitlines()[1:],
+                         ["SUITE query-router", "BASE " + "c" * 40])
+
+        verdict, evidence, facts, hub = self.collect("LANE-TESTS: passed\n- query-router (whole suite): exit 1 in 30s\n"
+                                                     "OLDER: tests/test_split.py::test_cte[cte]\n")
+        self.assertEqual((verdict, evidence["older_failures"]), ("passed", ["tests/test_split.py::test_cte[cte]"]))
+        hub.assert_not_called()
+        note = loop_adapters._tests_note({"context": {"lane_tests_result": {
+            "verdict": "passed", "sha": "b" * 40, "older": evidence["older_failures"], "base": "c" * 40}}}, "b" * 40)
+        self.assertEqual(note, real["prompts"]["tests_passed"] + "  " + real["prompts"]["tests_older"].format(
+            base="c" * 40, tests="- tests/test_split.py::test_cte[cte]"))
+
     def test_tests_start_while_the_reviewer_is_busy_and_no_second_review_does(self):
         # 11 Dec 2026: a branch's tests started a median 3.5 hours after its push, only when it
         # reached the front of the review queue
@@ -668,7 +697,9 @@ class TestSoftwareTestRun(LoopCase):
             review.assert_not_called()
             self.assertEqual(driver._capacity("gpt_bridge"), 1, "the test run leaves the review slot free")
             report = {"report_path": "r.md", "counts": {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 0, "LOW": 0}}
-            outcome = (verdict, {"plan_id": "P-T", "tests_sha": "a" * 40},
+            # a passed run may name failures the base has too; the review step gets them
+            older = {} if verdict == "failed" else {"older_failures": ["tests/t.py::t"], "tests_base": "c" * 40}
+            outcome = (verdict, {"plan_id": "P-T", "tests_sha": "a" * 40, **older},
                        report if verdict == "failed" else {})
             with mock.patch.object(self.coordinator, "plan", return_value=SimpleNamespace(state="DONE", jobs=[])), \
                     mock.patch.object(loop_adapters, "collect_tests", return_value=outcome):
@@ -677,6 +708,8 @@ class TestSoftwareTestRun(LoopCase):
             self.assertIsNone(run["context"]["lane_tests"])
             if verdict == "passed":
                 self.assertEqual((run["state"], run["event"]), ("QUEUED", event), "back to its review step")
+                result = run["context"]["lane_tests_result"]
+                self.assertEqual((result["older"], result["base"]), (["tests/t.py::t"], "c" * 40))
                 again = scenario_runs.claim(self.coordinator, "review")
                 with mock.patch.object(loop_adapters, "start_tests") as tests, \
                         mock.patch.object(loop_adapters, "start_review", return_value=("P-R", {"head_sha": "a" * 40})) as review:

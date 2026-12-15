@@ -738,6 +738,10 @@ tests_plan = "Run the tests the fixer named or requested on branch {branch} at c
 tests_by_fixer = "The fixer ran the focused tests named on its TESTS lines through the project's CI runner before pushing this commit, and they passed.  Do not report them as unverified."
 tests_passed = "The tests the loop ran on this commit after the push passed: the wider run the fixer requested (a whole suite or the full gate) and the focused tests it could not run itself.  Do not report them as unverified; the merge runs focused tests again on the combined result."
 tests_not_run = "The tests the loop was to run on this commit after the push could not be run before this review; the merge runs focused tests on the combined result."
+# The loop's run found failures that fail the same way on the integration branch commit the lane
+# was last brought up to date with (owner rule: a base-proven failure is not the lane's work).
+tests_older = """These failures of that run also fail, the same way, on {base}, the integration branch commit this lane was last brought up to date with. They are older failures, not this lane's: do not report them, unless this lane's goal is to fix them and they still fail.
+{tests}"""
 compared_previous = "compared with {base_sha}, the commit its previous review covered"
 compared_fork = "compared with its fork point {base_sha} on {branch}"
 # Check 4 of a review (owner, 14 Dec 2026: "a lane review is stand alone, a merge review is

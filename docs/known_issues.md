@@ -1,3 +1,21 @@
+## FIXED (2026-12-15): lanes went back to fixers for failures integration-work had too
+
+On 15 Dec lanes went round fix, test and fix again for hours on failures that fail the same way on
+integration-work: `tests/test_complex_sql_split.py::...[cte]` (Bug-18539), 27 lint findings and
+`src/api/queryErrorTypes.test.ts`. `lane-tests` turned any failure into the lane's HIGH finding
+and the lane went to a fixer without a review; nothing compared it with the base (project rule: a
+base-proven pre-existing failure does not become the lane's work).
+Fix: `loop_adapters.start_tests` passes `BASE <merge base with the integration branch>`;
+`deploy/oracle-vm1/lane-tests` runs each failing test (with its error type) or lint finding again
+on that commit, narrow, and passes the run with `OLDER:` lines when every failure fails the same
+way there; the review is told (`tests_older`). A failure in a test file the lane changed, in a
+temporary test, or naming no test stays the lane's. Guards:
+`test_a_failure_the_base_has_too_is_older_and_does_not_fail_the_lane`,
+`test_lint_findings_the_base_has_too_are_older_wherever_the_lane_moved_their_lines`,
+`test_the_test_run_knows_the_base_and_the_review_hears_of_failures_the_base_has_too`.
+Limit: a full gate where one job fails only on the CI time budget and another on older failures
+still fails the lane (the budget job names no failure to compare).
+
 ## FIXED (2026-12-15): stopping a test run on cleo did not stop its tests
 
 On 15 Dec at 09:51 UTC the owner had lane M20-01's full gate stopped. test-slot received the stop and

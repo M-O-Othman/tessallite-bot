@@ -411,6 +411,14 @@ def start_tests(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, 
     spec += ["GATE"] if "gate" in wider else [f"SUITE {job}" for job in wider]
     for temp in context.get("lane_temp_tests") or []:
         spec += [f"FILE {temp['path']}", temp["content"].rstrip("\n"), f"END FILE {temp['path']}"]
+    # a failure that fails the same way on the integration branch commit the lane was last brought
+    # up to date with is older, not the lane's (deploy/oracle-vm1/lane-tests: OLDER lines)
+    scenario = coordinator.config.scenarios.get(task.get("scenario") or "")
+    integration = scenario.integration_branch if scenario else None
+    code, base = loop_git._git(repo, "merge-base", head, f"refs/remotes/origin/{integration}") if integration else (1, "")
+    base = base if code == 0 and len(base) == 40 else None
+    if base:
+        spec.append(f"BASE {base}")
     job = {"id": "J1", "machine": "any", "agent": cfg["lane_tests_agent"], "mode": cfg["fix_mode"],
            "branch": task["branch"], "branch_rule": "fixed", "repository": task["project"],
            "purpose": "test"}
@@ -418,10 +426,11 @@ def start_tests(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, 
     # the same text, so the worker does not add the plan a second time (each test would run twice)
     text = cfg["prompts"]["tests_plan"].format(branch=task["branch"], head_sha=head) + "\n" + "\n".join(spec)
     job["instructions"] = text
-    return _start_plan(coordinator, task["project"], text, job), {"head_sha": head}
+    return _start_plan(coordinator, task["project"], text, job), {"head_sha": head, "tests_base": base}
 
 
 TESTS_VERDICT = re.compile(r"^LANE-TESTS:\s*(passed|failed)\b", re.IGNORECASE | re.MULTILINE)
+OLDER_FAILURE = re.compile(r"^OLDER: (.+)$", re.MULTILINE)
 
 
 def collect_tests(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]
@@ -440,6 +449,10 @@ def collect_tests(coordinator: "Coordinator", plan_id: str, task: dict[str, Any]
         # the run itself did not work (no machine, the queue): the review goes ahead and the
         # merge gate still runs the tests
         return "not run", {**evidence, "lane_tests_error": str(result.get("error") or message[-300:])}, {}
+    older = OLDER_FAILURE.findall(message)
+    if older:
+        # failures the base has too: the review is told, and judges whether the lane was to fix them
+        evidence.update({"older_failures": older, "tests_base": (task.get("context") or {}).get("tests_base")})
     if verdict.group(1).lower() == "passed":
         return "passed", evidence, {}
     failing = re.search(r"^FAILING:\s*(\S+)", message, re.MULTILINE)
@@ -472,6 +485,9 @@ def _tests_note(task: dict[str, Any], head: str) -> str:
     notes = [texts["tests_by_fixer"]] if by_fixer else []
     if result.get("sha") == head:
         notes.append({"passed": texts["tests_passed"], "not run": texts["tests_not_run"]}.get(result.get("verdict"), ""))
+        if result.get("verdict") == "passed" and result.get("older"):
+            notes.append(texts["tests_older"].format(base=result.get("base") or "the integration branch",
+                                                     tests="\n".join(f"- {t}" for t in result["older"])))
     return "  ".join(note for note in notes if note)
 
 

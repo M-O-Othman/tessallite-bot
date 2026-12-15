@@ -151,6 +151,76 @@ class LaneTestsTest(unittest.TestCase):
         out = self.run_lane_tests("GATE\n")
         self.assertIn("FAILING: shared/semantic/tests/test_join_population_coverage.py\n", out)
 
+    def git_lane(self, base_out: str, head_out: str, head_files: dict[str, str] | None = None) -> str:
+        """A fresh repository with the base commit and the lane's commit over it, checked out at the
+        lane's.  The CI runner, standing in, prints its commit's out.txt (and fails when it says
+        something), and notes which commit it ran on and what it was asked.  Returns the base."""
+        self.repo = self.dir / f"repo-{len(list(self.dir.glob('repo-*')))}"
+        (self.repo / "scripts").mkdir(parents=True)
+        (self.repo / "scripts" / "run-like-ci.sh").write_text(
+            f'echo "$(cat which) $* | ${{TESSALLITE_GATE_PYTEST_PATHS-none}}" >> {self.dir}/runs\n'
+            'cat out.txt; [ ! -s out.txt ]\n')
+
+        def git(*args: str) -> str:
+            return subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True,
+                                  text=True).stdout.strip()
+
+        git("init", "-q")
+        git("config", "user.email", "t@example.invalid")
+        git("config", "user.name", "t")
+        for which, out, files in (("base", base_out, {}), ("head", head_out, head_files or {})):
+            (self.repo / "which").write_text(which)
+            (self.repo / "out.txt").write_text(out)
+            for path, text in files.items():
+                (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+                (self.repo / path).write_text(text)
+            git("add", "-A")
+            git("commit", "-q", "-m", which)
+            if which == "base":
+                base = git("rev-parse", "HEAD")
+        (self.dir / "runs").unlink(missing_ok=True)
+        return base
+
+    def test_a_failure_the_base_has_too_is_older_and_does_not_fail_the_lane(self):
+        # 15 Dec 2026: four lanes went round fix and test for hours on tests/test_complex_sql_split.py
+        # (and lint), which failed the same way on integration-work; a base-proven failure is not
+        # the lane's work
+        old = "FAILED tests/test_split.py::test_cte[cte] - AssertionError\n== 1 failed, 3 passed in 1s ==\n"
+        base = self.git_lane(old, old)
+        out = self.run_lane_tests(f"SUITE query-router\nBASE {base}\n")
+        self.assertIn("LANE-TESTS: passed", out)
+        self.assertIn("\nOLDER: tests/test_split.py::test_cte[cte] AssertionError\n", out)
+        self.assertEqual((self.dir / "runs").read_text().splitlines(), [
+            "head --profile extended query-router | none",
+            "base --profile narrow query-router | tests/test_split.py"], "on the base only the failing file runs")
+        self.assertIn("LANE-TESTS: failed", self.run_lane_tests("SUITE query-router\n"), "no base, no comparison")
+
+        new = old.replace("== 1 failed", "FAILED tests/test_new.py::test_b - AssertionError\n== 2 failed")
+        out = self.run_lane_tests(f"SUITE query-router\nBASE {self.git_lane(old, new)}\n")
+        self.assertIn("LANE-TESTS: failed", out, "a failure of the lane's own still fails it")
+        self.assertNotIn("OLDER:", out)
+        out = self.run_lane_tests(f"SUITE query-router\nBASE {self.git_lane(old.replace('AssertionError', 'TypeError'), old)}\n")
+        self.assertIn("LANE-TESTS: failed", out, "the same test failing another way is the lane's")
+
+        base = self.git_lane(old, old, {"tessallite/services/query-router/tests/test_split.py": "changed\n"})
+        self.assertIn("LANE-TESTS: failed", self.run_lane_tests(f"SUITE query-router\nBASE {base}\n"),
+                      "a test the lane changed is the lane's, even when it failed before")
+        self.assertEqual((self.dir / "runs").read_text().splitlines(), ["head --profile extended query-router | none"])
+
+    def test_lint_findings_the_base_has_too_are_older_wherever_the_lane_moved_their_lines(self):
+        def gate(*findings: str) -> str:
+            ruff = "".join(f"F401 [*] `{name}` imported but unused\n --> pkg/a.py:{line}:8\n" for name, line in findings)
+            return (f"Finished lint: exit 1, 20.0s\nFinished shared: exit 0, 300.0s\n=== lint ===\n{ruff}"
+                    f"Found {len(findings)} errors.\n=== shared ===\n== 10 passed in 2s ==\n"
+                    "gate FAILED (1 blocking job(s): lint)\n")
+        base_lint = "=== lint ===\nF401 [*] `x` imported but unused\n --> pkg/a.py:3:8\nFound 1 error.\n"
+        out = self.run_lane_tests(f"GATE\nBASE {self.git_lane(base_lint, gate(('x', 9)))}\n")
+        self.assertIn("LANE-TESTS: passed", out)
+        self.assertIn("OLDER: pkg/a.py F401 `x` imported but unused", out)
+        self.assertEqual((self.dir / "runs").read_text().splitlines()[-1], "base --profile narrow lint | none")
+        out = self.run_lane_tests(f"GATE\nBASE {self.git_lane(base_lint, gate(('x', 9), ('y', 10)))}\n")
+        self.assertIn("LANE-TESTS: failed", out, "an unused import of the lane's own fails it")
+
 
 if __name__ == "__main__":
     unittest.main()
