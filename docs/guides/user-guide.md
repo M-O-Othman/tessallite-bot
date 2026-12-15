@@ -723,7 +723,9 @@ settle it first; the patch itself is also in the job's scratch folder (`earlier-
 decisions file the worker writes into every worktree counts as work only once the job changed it,
 so an attempt refused before it did anything saves nothing, and the run goes on carrying the
 earlier attempt's work. A fix that reaches its harness's `timeout_seconds` uses a normal
-attempt, but its saved work is handed on in the same way. The patterns that mark a provider error are
+attempt, but its saved work is handed on in the same way. Time the fix's tests spend waiting in
+the test queue does not count against `timeout_seconds`. The job's result shows that time as
+`test_wait_seconds`. The patterns that mark a provider error are
 `transient_agent_errors` in `data/loop_prompts.toml`.
 
 Fixers address every review finding within the branch's task, whatever its severity: CRITICAL

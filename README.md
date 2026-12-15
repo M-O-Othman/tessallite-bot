@@ -244,7 +244,8 @@ nothing.
 
 Long test runs from Bots and merges share one queue per test machine (`test-slot`): a narrow
 run takes one slot, a full gate waits for the running narrow ones and then holds the whole
-machine, and a merge's runs go ahead of every other waiting run. The fleet board's test machine
+machine, and a merge's runs go ahead of every other waiting run. Time a Bot's run spends waiting
+in the queue does not count against the Bot's time limit. The fleet board's test machine
 tile shows the queue. The deployment notes in [`deploy/oracle-vm1/`](deploy/oracle-vm1/README.md)
 and [`deploy/cleo/`](deploy/cleo/README.md) describe the machines and the queue in full.
 

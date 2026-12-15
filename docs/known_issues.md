@@ -1,3 +1,18 @@
+## FIXED (2026-12-15): fixes ran out of time while their tests waited in the test queue
+
+On 15 Dec 8 fix jobs ran out of time (`agent timed out`). The worker gave each agent
+`timeout_seconds` (two hours) of wall-clock time (`agents.run_agent`), and the time its tests
+waited in the test queue counted too. That afternoon fixers' narrow runs waited behind a merge's
+tests, lane tests and a full gate on cleo. VM 1's two test slots stood idle because its disk had
+6.4 GB free, below `DEPLOY_MIN_FREE_GB` (10).
+Fix: while test-slot waits it keeps a lock on `test-slot-waiting.<pid>` in the caller's git folder;
+`worker._test_wait` reads it, and `agents.run_agent(paused=...)` moves the agent's end on by the
+time spent waiting (`test_wait_seconds` in the result). VM 1 disk freed to 12 GB (stale test folders
+from 27 Nov to 8 Dec, state backups older than the newest four, the Deploy build cache, and
+Bots' job folders older than a week, whose results the controller keeps).
+Guard: `test_a_fixs_time_limit_stands_still_while_its_tests_wait_in_the_queue` (fails on the old
+code: exit 124).
+
 ## FIXED (2026-12-15): a fix moved to another harness could lose the earlier attempt's work
 
 On 15 Dec the owner asked that a change of harness never drop the work done by the previous one.

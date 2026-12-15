@@ -26,7 +26,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 try:  # package import when run as ``python -m tessallite_bot.worker``
     from . import job_sweep
@@ -72,6 +72,26 @@ def _git(repo: str, *args: str, check: bool = False) -> tuple[int, str]:
         raise RuntimeError(f"git {' '.join(args)} failed: {output}")
     return completed.returncode, output
 
+
+def _test_wait(workdir: str) -> Callable[[], bool]:
+    """True while a test request of this job waits in the test queue: test-slot
+    (deploy/oracle-vm1/test-slot) keeps a lock on a marker in the work tree's git folder while it
+    waits, and the agent's time limit stands still meanwhile (owner, 15 Dec 2026).  A marker whose
+    lock can be taken was left by a request that has gone, and does not count."""
+    code, git_dir = _git(workdir, "rev-parse", "--absolute-git-dir")
+    folder = Path(git_dir) if code == 0 and git_dir else None
+
+    def waiting() -> bool:
+        for mark in folder.glob("test-slot-waiting.*") if folder else ():
+            try:
+                with mark.open("rb") as handle:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            except OSError:
+                continue
+        return False
+    return waiting
 
 
 def write_seed_files(workdir: str, files: dict[str, str]) -> list[str]:
@@ -650,7 +670,10 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             temp = str(Path(result["scratch"], "tmp"))
             job_env.update(TMPDIR=temp, TMP=temp, TEMP=temp, TESSALLITE_BOT_SCRATCH=result["scratch"])
         run = run_agent(agent, context, cwd=workdir, env=job_env,
-                        grace_seconds=float(worker_cfg.get("job_process_grace_seconds", 10.0)))
+                        grace_seconds=float(worker_cfg.get("job_process_grace_seconds", 10.0)),
+                        paused=_test_wait(workdir))
+        if run.paused_seconds:
+            result["test_wait_seconds"] = round(run.paused_seconds)
         result["cleanup"] = _end_job_processes(sweep, worker_cfg)
         record(["<agent>", agent.name], run.exit_code, run.stderr[-2000:])
 

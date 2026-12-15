@@ -27,7 +27,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping
+from typing import Callable, Mapping
 
 try:  # package import
     from .models import AgentConfig, AgentContext, ConfigError
@@ -107,6 +107,7 @@ class AgentRun:
     message: str
     timed_out: bool
     provider_line: str = ""
+    paused_seconds: float = 0.0   # time the limit stood still (``run_agent``'s ``paused``)
 
 
 def run_agent(
@@ -116,12 +117,13 @@ def run_agent(
     env: Mapping[str, str] | None = None,
     *,
     grace_seconds: float | None = None,
+    paused: Callable[[], bool] | None = None,
 ) -> AgentRun:
     """Run the configured agent CLI and collect its real output.
 
     The agent runs in its own process group.  When it runs out of time the whole group ends, with
     every command the agent started: TERM, then KILL after ``grace_seconds`` (at once without
-    one)."""
+    one).  While ``paused()`` is true the time does not count against the agent's limit."""
     argv = build_argv(agent, context)
     run_env = dict(os.environ)
     run_env.update(agent.env)
@@ -140,6 +142,7 @@ def run_agent(
     stdout_parts: list[str] = []
     stderr_parts: list[str] = []
     timed_out = False
+    held = [0.0]
     with log_path.open("a", encoding="utf-8") as handle:
         handle.write(f"\n===== {context.job_id} :: {agent.name} =====\n")
         handle.write(f"$ {command_summary(argv)}\n")
@@ -182,7 +185,7 @@ def run_agent(
             except BrokenPipeError:
                 pass
         try:
-            exit_code = process.wait(timeout=agent.timeout_seconds)
+            exit_code = _wait(process, agent.timeout_seconds, paused, held)
         except subprocess.TimeoutExpired:
             timed_out = True
             _stop_group(process, grace_seconds)
@@ -208,7 +211,34 @@ def run_agent(
         stderr=stderr,
         message=message,
         timed_out=timed_out,
+        paused_seconds=held[0],
     )
+
+
+PAUSE_CHECK_SECONDS = 15.0   # how often a run with a time limit asks whether its clock stands still
+
+
+def _wait(process: subprocess.Popen, timeout: float | None, paused: Callable[[], bool] | None,
+          held: list[float]) -> int:
+    """Wait for the agent until ``timeout``; each check that finds ``paused()`` true moves the end
+    on by the time since the last check, and adds it to ``held[0]`` (owner, 15 Dec 2026: "test are
+    slow so make sure the fixers do not time up": a fix's tests waited in the test queue for the
+    time the fix was given)."""
+    if not timeout or paused is None:
+        return process.wait(timeout=timeout)
+    end = time.monotonic() + timeout
+    while True:
+        left = end - time.monotonic()
+        if left <= 0:
+            raise subprocess.TimeoutExpired(process.args, timeout)
+        began = time.monotonic()
+        try:
+            return process.wait(timeout=min(left, PAUSE_CHECK_SECONDS))
+        except subprocess.TimeoutExpired:
+            if paused():
+                spent = time.monotonic() - began
+                end += spent
+                held[0] += spent
 
 
 def _stop_group(process: subprocess.Popen, grace_seconds: float | None) -> None:

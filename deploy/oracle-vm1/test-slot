@@ -255,12 +255,32 @@ WHERE=deploy; LOCKS="$QDIR"
 if cleo_up; then WHERE=cleo; LOCKS="$QDIR/cleo"; SLOTS="$SLOTS_CLEO"
 elif [ "$TARGET" = cleo ]; then echo "test-slot: cleo does not answer (TEST_SLOT_TARGET=cleo)" >&2; exit 75; fi
 
+# While this run waits, the time limit of the Bot that asked for it stands still (owner, 15 Dec
+# 2026: "test are slow so make sure the fixers do not time up"): the run keeps a lock on a marker in
+# its work tree's git folder, and the worker running the Bot (tessallite_bot/worker.py) does not
+# count the time. Outside a git work tree there is no marker, and the time counts as before.
+GIT_DIR_HERE="$(git rev-parse --absolute-git-dir 2>/dev/null || true)"
+WAIT_MARK=""
+start_waiting() {
+  [ -n "$GIT_DIR_HERE" ] && [ -w "$GIT_DIR_HERE" ] && [ -z "$WAIT_MARK" ] || return 0
+  WAIT_MARK="$GIT_DIR_HERE/test-slot-waiting.$$"
+  { exec 3>"$WAIT_MARK" && flock -s 3; } 2>/dev/null || WAIT_MARK=""
+}
+stop_waiting() {
+  [ -n "$WAIT_MARK" ] || return 0
+  exec 3>&-
+  rm -f "$WAIT_MARK"
+  WAIT_MARK=""
+}
+
 # the record exists, and is locked by this process, for as long as it waits or holds
 json waiting ""
 exec 7<"$RECORD"
 flock -s 7
-trap 'rm -f "$RECORD"' EXIT
+trap 'rm -f "$RECORD"; stop_waiting' EXIT
+start_waiting
 take "$LOCKS"
+stop_waiting
 
 WORKDIR="$PWD"   # where the command runs; in a fetched clone on cleo, the same place inside it
 if [ "$WHERE" = cleo ]; then
@@ -290,7 +310,8 @@ if [ "$WHERE" = cleo ]; then
   elif [ "$TARGET" = cleo ]; then
     exit 75
   else
-    release; WHERE=deploy; SLOTS="$SLOTS_DEPLOY"; WORKDIR="$PWD"; json waiting ""; take "$QDIR"
+    release; WHERE=deploy; SLOTS="$SLOTS_DEPLOY"; WORKDIR="$PWD"; json waiting ""
+    start_waiting; take "$QDIR"; stop_waiting
   fi
 fi
 json holding "$HELD"

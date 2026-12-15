@@ -104,6 +104,12 @@ machine"; on cleo they waited behind every full gate): with `NARROW_ON_DEPLOY=1`
 fixer's or a merge's narrow run uses Deploy while VM 1's disk has at least `DEPLOY_MIN_FREE_GB`
 (10) free, else cleo. lane-tests' runs of a pushed commit (`TEST_SLOT_GIT=1`) and full runs stay on cleo. `TEST_SLOT_TARGET=deploy`
 keeps an arm64 check on Deploy. Setup, containment and repairs: `deploy/cleo/README.md`.
+**A Bot's time limit stands still while its run waits** (owner, 15 Dec 2026: "test are slow so make
+sure the fixers do not time up"). A waiting run started in a git work tree keeps a lock on a
+marker, `test-slot-waiting.<pid>`, in that work tree's git folder. The marker goes when the run
+gets its slot. The worker running the job (`tessallite_bot/worker.py`) checks for a locked marker
+every 15 seconds and adds that time to the agent's `timeout_seconds`. A job's result records the
+time as `test_wait_seconds`. A marker left by a killed run holds no lock and does not count.
 Before copying, test-slot removes cleo's copies of folders that no longer exist on VM 1, at most
 every 10 minutes and never during a copy: finished jobs' work trees and scratch folders (a Bot's,
 under `worktrees/bots/<bot>`, and a test-run slot's, under `worktrees`), finished merges' work

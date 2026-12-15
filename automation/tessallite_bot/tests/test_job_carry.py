@@ -2,12 +2,17 @@
 from __future__ import annotations
 
 import base64
+import fcntl
 import json
+import os
+import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
+from unittest import mock
 
-from tessallite_bot import harness_limits, loop_adapters, scenario_runs
+from tessallite_bot import agents, harness_limits, loop_adapters, scenario_runs, test_queue, worker
 from tessallite_bot.loop_driver import LoopDriver
 from tessallite_bot.tests.test_loop import LoopCase
 from tessallite_bot.tests import test_orchestrator
@@ -15,6 +20,7 @@ from tessallite_bot.tests.test_orchestrator import ConfigDrivenTestCase, write_e
 from tessallite_bot.worker import execute_job
 
 CAPACITY = "ERROR: Selected model is at capacity. Please try a different model."
+SLOT = Path(__file__).resolve().parents[3] / "deploy" / "oracle-vm1" / "test-slot"
 
 
 def _running(pid: int) -> bool:
@@ -158,6 +164,43 @@ exit 0
         pid = int(pid_file.read_text())
         self.assertEqual([p["pid"] for p in result["cleanup"]["processes_stopped"]], [pid])
         self.assertFalse(_running(pid))
+
+    def test_a_fixs_time_limit_stands_still_while_its_tests_wait_in_the_queue(self):
+        # owner, 15 Dec 2026: "test are slow so make sure the fixers do not time up"
+        repo = self._make_repo("repo-queue", "https://example.invalid/mirror.git")
+        queue = self.tmp / "queue"
+        queue.mkdir()
+        queue_env = {"TESSALLITE_TEST_QUEUE_DIR": str(queue), "TEST_SLOTS": "1", "TEST_SLOT_POLL_SECONDS": "0.1",
+                     "TESSALLITE_SHARED_ROOT": str(queue), "TESSALLITE_CLEO_DOCKER": str(queue / "no-cleo.sock")}
+        go = queue / "go"
+        holder = subprocess.Popen(["bash", str(SLOT), "narrow", "--label", "other fix", "--", "bash", "-c",
+                                   f"while [ ! -e {go} ]; do sleep 0.05; done"],
+                                  env={**os.environ, **queue_env}, cwd=queue, start_new_session=True)
+        self.addCleanup(lambda: holder.poll() is None and os.killpg(holder.pid, signal.SIGKILL))
+        end = time.monotonic() + 10
+        while not test_queue.status(queue)["holding"] and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertTrue(test_queue.status(queue)["holding"])
+        # the fix has two seconds; its own tests wait about four for the other fix's
+        agent = write_executable(self.tmp / "testing-agent", f"#!/bin/sh\nbash {SLOT} narrow -- true\n")
+        payload = self._payload(repo, "W-1", str(agent))
+        payload["agent"].update(timeout_seconds=2, env=queue_env)
+        release = threading.Timer(4, go.touch)
+        release.start()
+        self.addCleanup(release.cancel)
+        with mock.patch.object(agents, "PAUSE_CHECK_SECONDS", 0.2):
+            result = execute_job(payload, self.tmp / "job-w1")
+        self.assertEqual(result["agent_exit_code"], 0)
+        self.assertGreaterEqual(result["test_wait_seconds"], 2)
+        # a marker left by a request that has gone does not stop the clock; a live one does
+        git_dir = Path(subprocess.run(["git", "-C", str(repo), "rev-parse", "--absolute-git-dir"],
+                                      capture_output=True, text=True, check=True).stdout.strip())
+        mark = git_dir / "test-slot-waiting.1"
+        mark.touch()
+        self.assertFalse(worker._test_wait(str(repo))())
+        with mark.open("rb") as handle:
+            fcntl.flock(handle, fcntl.LOCK_SH)
+            self.assertTrue(worker._test_wait(str(repo))())
 
 
 class TestProviderErrorRetry(LoopCase):
