@@ -21,9 +21,14 @@ class TestQueue(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp(prefix="test-queue-"))
         self.addCleanup(shutil.rmtree, self.dir, True)
-        self.env = {**os.environ, "TESSALLITE_TEST_QUEUE_DIR": str(self.dir), "TEST_SLOTS": "1",
+        # cleo is off, and so is this machine's own Docker: a stopped run looks for its containers
+        # (stop_containers), and on 15 Dec 2026 that scan of the host's 18 running containers took
+        # longer than the test's 10-second wait for the stop
+        env = {k: v for k, v in os.environ.items() if k != "DOCKER_CONTEXT"}
+        self.env = {**env, "TESSALLITE_TEST_QUEUE_DIR": str(self.dir), "TEST_SLOTS": "1",
                     "TEST_SLOT_POLL_SECONDS": "0.1", "TESSALLITE_SHARED_ROOT": str(self.dir),
-                    "TESSALLITE_CLEO_DOCKER": str(self.dir / "no-cleo.sock")}   # cleo is off
+                    "TESSALLITE_CLEO_DOCKER": str(self.dir / "no-cleo.sock"),
+                    "DOCKER_HOST": f"unix://{self.dir / 'no-docker.sock'}"}
         self.procs = []
 
     def tearDown(self):
