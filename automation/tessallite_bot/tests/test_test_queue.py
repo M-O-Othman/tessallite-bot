@@ -32,11 +32,11 @@ class TestQueue(unittest.TestCase):
                 os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
 
-    def start(self, kind: str, label: str, release: Path, **extra_env: str) -> subprocess.Popen:
+    def start(self, kind: str, label: str, release: Path, cwd: Path | None = None) -> subprocess.Popen:
         # the command runs until its release file appears
         command = f"while [ ! -e {release} ]; do sleep 0.05; done"
         proc = subprocess.Popen(["bash", str(SCRIPT), kind, "--label", label, "--", "bash", "-c", command],
-                                env={**self.env, **extra_env}, cwd=self.dir, start_new_session=True)
+                                env=self.env, cwd=cwd or self.dir, start_new_session=True)
         self.procs.append(proc)
         return proc
 
@@ -71,7 +71,10 @@ class TestQueue(unittest.TestCase):
         self.start("narrow", "fixer waiting", self.dir / "go-fixer")
         self.start("full", "full waiting", self.dir / "go-full")
         self.until(lambda: sorted(self.labels()[1]) == ["fixer waiting", "full waiting"])
-        merge = self.start("narrow", "merge", self.dir / "go-merge", TEST_SLOT_FIRST="1")
+        # a merge's tests run in its stage folder (chief_merge.py), here in a service below it
+        stage = self.dir / "merges" / "stage-0a1b2c3d" / "tessallite" / "services" / "gateway"
+        stage.mkdir(parents=True)
+        merge = self.start("narrow", "merge", self.dir / "go-merge", cwd=stage)
         self.until(lambda: len(self.labels()[1]) == 3)
         (self.dir / "go-holder").touch()
         self.assertEqual(holder.wait(10), 0)

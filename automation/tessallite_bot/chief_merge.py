@@ -384,10 +384,7 @@ def _call_chief(coordinator: "Coordinator", task: dict[str, Any], work_dir: Path
             log_file=str(folder / "agent.log"), plan_file=str(folder / "prompt.txt"),
             sandbox=agent.sandbox_by_mode.get("code", ""),
         ), cwd=work, env={"TMPDIR": str(temp), "TMP": str(temp), "TEMP": str(temp),
-                          "TESSALLITE_BOT_SCRATCH": str(scratch),
-                          # the merge's test runs go ahead of fixers' in the test queue (owner,
-                          # 15 Dec 2026: "merges first"; deploy/oracle-vm1/test-slot)
-                          "TEST_SLOT_FIRST": "1"})
+                          "TESSALLITE_BOT_SCRATCH": str(scratch)})
     finally:
         job_sweep.remove_scratch(str(scratch), config.worker.leftover_cleanup_image)
     _record_steps(coordinator, task, progress)
@@ -520,6 +517,8 @@ def attend_stage(coordinator: "Coordinator", tasks: list[dict[str, Any]]) -> dic
     scenario = config.scenarios[tasks[0]["scenario"]]
     project = tasks[0]["project"]
     repo = loop_git.local_checkout(config, project)
+    # test-slot puts a test run started in this folder ahead of the others (owner, 15 Dec 2026:
+    # "merges first"); it knows the folder by this name (deploy/oracle-vm1/test-slot)
     work = config.paths.merges / f"stage-{uuid.uuid4().hex[:8]}"
     results: dict[int, Any] = {}
     merged: list[dict[str, Any]] = []

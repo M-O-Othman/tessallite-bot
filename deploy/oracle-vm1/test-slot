@@ -4,7 +4,7 @@
 #   test-slot narrow [--label TEXT] -- <command...>   one of TEST_SLOTS shared slots (default 2)
 #   test-slot full   [--label TEXT] -- <command...>   the whole machine: a full gate or a stack deploy
 #
-# Waits first come, first served (a merge's run, TEST_SLOT_FIRST=1, goes ahead of the others),
+# Waits first come, first served (a merge's run, from its stage folder, goes ahead of the others),
 # runs the command, and returns its exit code. Every Bot
 # container, Elkabeer and the Deploy machine share /shared, so one set of lock files is one
 # queue. The locks are kernel file locks: a process that dies releases them. Each waiting or
@@ -198,10 +198,14 @@ from_git() {   # from_git TOP CLONE: CLONE on cleo at TOP's commit, with TOP's u
 
 # A merge's run goes ahead of every other run waiting for the same machine (owner, 15 Dec 2026:
 # "merges first"; a merge holds up every lane ready to merge, and its tests waited behind the
-# fixers'). The Chief of Staff's merge sets TEST_SLOT_FIRST=1. While such a run waits it holds
+# fixers'). A merge's run is one started in the merge's stage folder, stage-<8 hex>
+# (tessallite_bot/chief_merge.py), so it needs no restart of the bot. While such a run waits it holds
 # first.lock shared; any other run that finds it there steps back from the gate and from the
 # slots it took so far, and waits until no merge's run waits.
-FIRST="${TEST_SLOT_FIRST:-0}"
+case "$PWD/" in
+  */stage-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]/*) FIRST=1 ;;
+  *) FIRST=0 ;;
+esac
 first_waiting() {   # first_waiting LOCKDIR: a merge's run waits for this machine
   local rc=1
   exec 4>"$1/first.lock"
