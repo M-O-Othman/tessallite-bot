@@ -626,9 +626,17 @@ An earlier attempt at this fix (plan {plan}) stopped (a provider error or its ti
 Its unfinished changes are applied, uncommitted, in your worktree: {files}.
 Review them first: keep what is correct, finish the fix, then commit and push.
 """
+fix_resume_conflicts = """
+An earlier attempt at this fix (plan {plan}) stopped (a provider error or its time limit) before it committed,
+and the branch has moved on since.  Its unfinished changes are merged, uncommitted, into your worktree: {files}.
+These files have merge conflicts, marked in the file: {conflicts}.  Settle each one first (keep what both
+sides meant), then git add it; the earlier changes are also in {patch}.
+Review the rest: keep what is correct, finish the fix, then commit and push.
+"""
 fix_resume_unapplied = """
 An earlier attempt at this fix (plan {plan}) stopped (a provider error or its time limit) before it committed.
-Its unfinished changes could not be applied here ({reason}); start the fix from the branch as it is.
+Its unfinished changes were not applied here ({reason}).  They are saved in {patch}: carry over
+whatever the branch does not already hold, then finish the fix.
 """
 review = """
 Deep review (with your deep-review skill when you have one) of branch {branch} in repository {repository}: the change from {base_sha} to {head_sha},
@@ -1131,8 +1139,8 @@ The earlier attempt (plan {plan}) kept its work unpushed.  Its changes are appli
 in your worktree: {files}.  Review them first: keep what is correct and finish from there.
 """
 change_resume_unapplied = """
-The earlier attempt (plan {plan}) kept its work unpushed, but it could not be applied here
-({reason}); start from the branch as it is.
+The earlier attempt (plan {plan}) kept its work unpushed, but it was not applied here
+({reason}).  It is saved in {patch}: carry over whatever the branch does not already hold.
 """
 
 change_request = """

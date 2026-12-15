@@ -716,8 +716,13 @@ A fixer that stops on a provider error (the model at capacity, a rate limit, a u
 did nothing wrong. Such a failure does not use one of the step's `max_attempts`: it waits
 `transient_retry_after_seconds` (30 minutes by default) and is retried up to
 `max_transient_attempts` times. Its unfinished work is saved as `wip.patch` in the job folder,
-and the next attempt starts with those changes applied, uncommitted, on any machine, as long
-as the branch has not moved. A fix that reaches its harness's `timeout_seconds` uses a normal
+and the next attempt starts with those changes applied, uncommitted, on any machine and any
+harness. When the branch moved on between the attempts, the changes are merged onto its new
+commit: a file that conflicts is left with git's conflict marks, unmerged, and the fixer is told to
+settle it first; the patch itself is also in the job's scratch folder (`earlier-work.patch`). The
+decisions file the worker writes into every worktree counts as work only once the job changed it,
+so an attempt refused before it did anything saves nothing, and the run goes on carrying the
+earlier attempt's work. A fix that reaches its harness's `timeout_seconds` uses a normal
 attempt, but its saved work is handed on in the same way. The patterns that mark a provider error are
 `transient_agent_errors` in `data/loop_prompts.toml`.
 

@@ -1,3 +1,20 @@
+## FIXED (2026-12-15): a fix moved to another harness could lose the earlier attempt's work
+
+On 15 Dec the owner asked that a change of harness never drop the work done by the previous one.
+Of 1,171 resumed fix attempts in December, 11 did not get the earlier attempt's work: the branch
+had moved between the attempts, and `wip_carry.apply_resume` applied a patch only on the commit it
+was made from, so the fixer was told to start from the branch as it was. Checked on the real
+patches: two (36 and 25 files) applied as they were on the newer commit; four were already on the
+branch; one (22 files, P-20261210-006) merged except three conflicting files. That one was then
+lost for good: the next attempt, refused at once, saved a "work" patch holding only the seeded
+decisions file, which replaced the run's `resume_from`.
+Fix: `apply_resume` applies the patch where it still applies, otherwise merges it three ways onto
+the new commit (`git apply --3way`, from the blobs the `--full-index` patch names), leaves a
+conflict marked and unmerged for the fixer (`fix_resume_conflicts`), and puts the patch in the
+job's scratch folder (`earlier-work.patch`, named in the prompt); `save_wip` leaves out a seeded
+file the job did not change. Guard:
+`test_a_fix_on_another_harness_keeps_the_earlier_work_after_the_branch_moved` (fails on the old code).
+
 ## FIXED (2026-12-15): lanes went back to fixers for failures integration-work had too
 
 On 15 Dec lanes went round fix, test and fix again for hours on failures that fail the same way on

@@ -87,6 +87,13 @@ def write_seed_files(workdir: str, files: dict[str, str]) -> list[str]:
         written.append(name)
     return written
 
+
+def _seeded(payload: dict[str, Any], result: dict[str, Any]) -> dict[str, str]:
+    """The files the worker seeded into this job's worktree, with what it wrote."""
+    files = payload.get("seed_files") or {}
+    return {name: files[name] for name in result.get("seeded") or [] if name in files}
+
+
 def _acquire_lock(lock_path: Path, wait_seconds: float):
     """Take the machine lock; return the open handle (kept alive) or None."""
     lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -292,9 +299,13 @@ def _agent_session(agent_cfg: dict[str, Any], earlier: dict[str, Any] | None,
 
 def _resume_note(resume: dict[str, Any], report: dict[str, Any]) -> str:
     """The prompt note about an earlier attempt's work; the wording arrives in the payload."""
-    template = resume.get("note_applied" if report.get("applied") else "note_unapplied") or ""
+    if report.get("conflicts") and resume.get("note_conflicts"):
+        template = resume["note_conflicts"]
+    else:
+        template = resume.get("note_applied" if report.get("applied") else "note_unapplied") or ""
     values = {"plan": report.get("from_plan") or "", "reason": report.get("reason") or "",
-              "files": ", ".join(report.get("files") or resume.get("files") or [])}
+              "files": ", ".join(report.get("files") or resume.get("files") or []),
+              "conflicts": ", ".join(report.get("conflicts") or []), "patch": report.get("patch") or ""}
     return template.format_map(values)
 
 
@@ -507,10 +518,11 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             record(["git", "-C", workdir, "rev-parse", "HEAD"], code, wt_sha)
             result["start_sha"] = wt_sha if code == 0 else result["start_sha"]
 
-        # an earlier attempt's unfinished work, applied uncommitted on the same start commit
+        # an earlier attempt's unfinished work, applied uncommitted (merged when the branch moved on)
         resume = payload.get("resume") or None
         if resume and use_worktree and writes and resume.get("patch_b64"):
-            result["resume"] = apply_resume(workdir, result.get("start_sha"), resume, job_dir)
+            result["resume"] = apply_resume(workdir, result.get("start_sha"), resume, job_dir,
+                                            keep_dir=result.get("scratch"))
         # files the job commits with its change (the owner's decisions file), written last
         if use_worktree and writes and payload.get("seed_files"):
             result["seeded"] = write_seed_files(workdir, payload["seed_files"])
@@ -797,7 +809,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
             # kept for the next attempt (a failure, or a fixer that stopped before pushing, for
             # example to ask a question); the loop decides whether to hand it on
             result["wip"] = save_wip(workdir, result.get("start_sha"), job_dir,
-                                     int(worker_cfg.get("wip_patch_max_bytes", 5_000_000)))
+                                     int(worker_cfg.get("wip_patch_max_bytes", 5_000_000)), _seeded(payload, result))
         result["finished_utc"] = _now()
         return result
     except Exception as exc:  # pragma: no cover - defensive
@@ -819,7 +831,7 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         if (ended and writing and "wip" not in result and result.get("worktree")
                 and Path(result["worktree"]).is_dir()):
             result["wip"] = save_wip(result["worktree"], result.get("start_sha"), job_dir,
-                                     int(worker_cfg.get("wip_patch_max_bytes", 5_000_000)))
+                                     int(worker_cfg.get("wip_patch_max_bytes", 5_000_000)), _seeded(payload, result))
         saved = "wip" in result and not (result.get("wip") or {}).get("error")
         removable = result.get("state") == "DONE" or (ended and (saved or not writing))
         if payload.get("cleanup_worktree") and result.get("worktree") and removable:

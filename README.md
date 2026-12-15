@@ -141,7 +141,8 @@ integration_review ──review──► chief_assesses_integration ──truste
    way; it is trusted, and takes the next merge, only once it has converged.
 
 A fix stopped by a provider error (capacity, rate or usage limit) keeps its unfinished work
-for the next attempt and does not use up the step's attempts; a harness out of usage is left
+for the next attempt, on whichever machine and harness takes it (merged onto the branch if the
+branch moved on meanwhile), and does not use up the step's attempts; a harness out of usage is left
 until its limit ends, and the Bot (or the Chief of Staff, `[planner] fallback_agents`) carries on
 with its next allowed harness. Every process and container a job starts ends with the job, and
 so does the job's scratch folder. Every agent works alone: no subagents and no other worktrees

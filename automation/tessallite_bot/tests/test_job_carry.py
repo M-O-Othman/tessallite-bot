@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import json
 import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -61,6 +62,54 @@ class TestWorkerCarriesAndCleans(ConfigDrivenTestCase):
         worktree = Path(second["worktree"])
         self.assertEqual((worktree / "added.txt").read_text(), "new\n")
         self.assertIn("carried: README.md, added.txt", (self.tmp / "job-2" / "prompt.txt").read_text())
+
+    def test_a_fix_on_another_harness_keeps_the_earlier_work_after_the_branch_moved(self):
+        # 15 Dec 2026: seven attempts' work (up to 36 files) was dropped because the branch had
+        # moved between the attempts; a refusal that held only the seeded decisions file then
+        # replaced the earlier work the run carried
+        repo = self._make_repo("repo-moved", "https://example.invalid/mirror.git")
+        commit = ["git", "-C", str(repo), "-c", "user.email=a@b.c", "-c", "user.name=t", "commit", "-qam"]
+        (repo / "lines.txt").write_text("".join(f"{n}\n" for n in range(1, 11)), encoding="utf-8")
+        subprocess.run(["git", "-C", str(repo), "add", "lines.txt"], check=True)
+        subprocess.run([*commit, "lines"], check=True)
+        seed = {"work/decisions.md": "decided\n"}
+        failing = write_executable(self.tmp / "editing-agent",
+                                   "#!/bin/sh\nsed -i 's/^2$/two/' lines.txt\necho mine > README.md\n"
+                                   f"echo new > added.txt\necho '{CAPACITY}' >&2\nexit 1\n")
+        payload = self._payload(repo, "M-1", str(failing))
+        payload["seed_files"] = seed
+        first = execute_job(payload, self.tmp / "job-m1")
+        self.assertEqual(sorted(first["wip"]["files"]), ["README.md", "added.txt", "lines.txt"])
+
+        # the branch moves on: one change merges cleanly, one conflicts
+        (repo / "lines.txt").write_text((repo / "lines.txt").read_text().replace("9\n", "nine\n"), encoding="utf-8")
+        (repo / "README.md").write_text("theirs\n", encoding="utf-8")
+        subprocess.run([*commit, "moved"], check=True)
+        refusing = write_executable(self.tmp / "refusing-agent", f"#!/bin/sh\necho '{CAPACITY}' >&2\nexit 1\n")
+        second_payload = self._payload(repo, "M-2", str(refusing))
+        second_payload.update(seed_files=seed, cleanup_worktree=False)
+        patch = (self.tmp / "job-m1" / first["wip"]["patch"]).read_bytes()
+        second_payload["resume"] = {"from_plan": "M-1", "base_sha": first["wip"]["base_sha"],
+                                    "files": first["wip"]["files"], "patch_b64": base64.b64encode(patch).decode(),
+                                    "note_applied": "carried: {files}", "note_unapplied": "not carried: {reason}",
+                                    "note_conflicts": "settle {conflicts}; earlier work in {patch}"}
+        second = execute_job(second_payload, self.tmp / "job-m2")
+        self.assertTrue(second["resume"]["applied"])
+        self.assertEqual(second["resume"]["conflicts"], ["README.md"])
+        worktree = Path(second["worktree"])
+        self.assertEqual((worktree / "lines.txt").read_text().split(), ["1", "two", *map(str, range(3, 9)), "nine", "10"])
+        self.assertEqual((worktree / "added.txt").read_text(), "new\n")
+        self.assertIn("<<<<<<<", (worktree / "README.md").read_text())
+        self.assertIn(f"settle README.md; earlier work in {second['resume']['patch']}",
+                      (self.tmp / "job-m2" / "prompt.txt").read_text())
+        # refused at once, it still saves the merged earlier work, conflict marks and all
+        self.assertEqual(sorted(second["wip"]["files"]), ["README.md", "added.txt", "lines.txt"])
+
+        # a refusal that received only the seeded file saves nothing, so the run keeps the work it carries
+        third_payload = self._payload(repo, "M-3", str(refusing))
+        third_payload["seed_files"] = seed
+        third = execute_job(third_payload, self.tmp / "job-m3")
+        self.assertEqual((third["state"], third["wip"]), ("FAILED", None))
 
     def test_a_retried_fix_continues_the_earlier_conversation_in_its_new_worktree(self):
         repo = self._make_repo("repo-session", "https://example.invalid/mirror.git")

@@ -682,6 +682,7 @@ def _hand_on(coordinator: "Coordinator", plan_id: str, saved: dict[str, Any] | N
     if saved.get("patch") and patch.is_file():
         resume.update(patch_b64=base64.b64encode(patch.read_bytes()).decode("ascii"),
                       note_applied=cfg["prompts"][f"{notes}_applied"].strip(),
+                      note_conflicts=cfg["prompts"].get(f"{notes}_conflicts", "").strip(),
                       note_unapplied=cfg["prompts"][f"{notes}_unapplied"].strip())
     if saved.get("session") and machine and saved.get("machine") == machine and saved.get("agent") == agent:
         resume.update(session=saved["session"], note_session=cfg["prompts"]["session_resume"].strip())

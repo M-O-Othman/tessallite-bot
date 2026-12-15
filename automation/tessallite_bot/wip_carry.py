@@ -2,14 +2,18 @@
 
 The saved form is a binary-safe patch from the job's start commit to everything in its
 worktree at the end (local commits, edits and new files; ignored files are left out).
-A patch travels with the result, so the next attempt may run on any machine; it is
-applied uncommitted, and only on the same start commit.
+A patch travels with the result, so the next attempt may run on any machine, on any harness;
+it is applied uncommitted.  When the branch moved on between the attempts it is merged onto the
+new commit three ways, and a conflict stays marked in its file for the agent to settle, so a
+change of harness or machine never drops the earlier work (15 Dec 2026: seven attempts' work,
+up to 36 files, was dropped because the branch had moved).
 """
 from __future__ import annotations
 
 import base64
 import binascii
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -40,8 +44,23 @@ def tree_snapshot(workdir: str, index_file: Path) -> str | None:
     return out.decode("utf-8", "replace").strip() or None
 
 
-def save_wip(workdir: str, start_sha: str | None, job_dir: Path, max_bytes: int) -> dict[str, Any] | None:
-    """Write ``wip.patch`` into the job folder; None when there is nothing to keep."""
+def _as_seeded(workdir: str, name: str, seeded: dict[str, str]) -> bool:
+    """The file still holds exactly what the worker seeded into it (not the job's work)."""
+    if name not in seeded:
+        return False
+    try:
+        return (Path(workdir) / name).read_text(encoding="utf-8") == seeded[name]
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def save_wip(workdir: str, start_sha: str | None, job_dir: Path, max_bytes: int,
+             seeded: dict[str, str] | None = None) -> dict[str, Any] | None:
+    """Write ``wip.patch`` into the job folder; None when there is nothing to keep.
+
+    A file the worker seeded (``seeded``: path -> text, the owner's decisions file) is the job's
+    work only once the job changed it: an attempt refused before it did anything keeps nothing,
+    so the run goes on carrying the work an earlier attempt saved instead of replacing it."""
     if not start_sha:
         return None
     index_file = job_dir / "wip.index"
@@ -53,9 +72,12 @@ def save_wip(workdir: str, start_sha: str | None, job_dir: Path, max_bytes: int)
         return {"error": "the worktree could not be read"}
     code, names = _git(workdir, "diff", "--name-only", start_sha, tree)
     files = [n for n in names.decode("utf-8", "replace").splitlines() if n.strip()] if code == 0 else []
+    left_out = [n for n in files if _as_seeded(workdir, n, seeded or {})]
+    files = [n for n in files if n not in left_out]
     if not files:
         return None
-    code, patch = _git(workdir, "diff", "--binary", "--full-index", start_sha, tree)
+    spec = ["--", ".", *(f":(exclude,literal){n}" for n in left_out)] if left_out else []
+    code, patch = _git(workdir, "diff", "--binary", "--full-index", start_sha, tree, *spec)
     if code != 0:
         return {"error": patch.decode("utf-8", "replace")[-500:], "files": files}
     if len(patch) > max_bytes:
@@ -65,13 +87,23 @@ def save_wip(workdir: str, start_sha: str | None, job_dir: Path, max_bytes: int)
     return {"base_sha": start_sha, "patch": PATCH_NAME, "files": files, "bytes": len(patch)}
 
 
-def apply_resume(workdir: str, start_sha: str | None, resume: dict[str, Any], job_dir: Path) -> dict[str, Any]:
-    """Apply an earlier attempt's patch, uncommitted; report what happened."""
+def _unmerged(workdir: str) -> list[str]:
+    code, out = _git(workdir, "diff", "--name-only", "--diff-filter=U")
+    return [n for n in out.decode("utf-8", "replace").splitlines() if n.strip()] if code == 0 else []
+
+
+def apply_resume(workdir: str, start_sha: str | None, resume: dict[str, Any], job_dir: Path,
+                 keep_dir: str | None = None) -> dict[str, Any]:
+    """Apply an earlier attempt's patch, uncommitted, in a worktree nothing else has touched yet;
+    report what happened.
+
+    On the commit the earlier work started from, or wherever it still applies as it is, it is
+    applied as it is.  On a newer commit it is merged three ways: what merges is applied, and a
+    conflict is left marked and unmerged in its file (``conflicts``), so git refuses a commit
+    until the agent settles it.  The patch itself is also left in ``keep_dir`` (the job's
+    scratch folder) as ``earlier-work.patch``, for the agent to read whatever happened."""
     base = str(resume.get("base_sha") or "")
     report: dict[str, Any] = {"from_plan": resume.get("from_plan"), "base_sha": base, "applied": False}
-    if not start_sha or start_sha != base:
-        report["reason"] = f"the branch is at {str(start_sha)[:12]}, the earlier work started at {base[:12]}"
-        return report
     try:
         patch = base64.b64decode(str(resume.get("patch_b64") or ""), validate=True)
     except (binascii.Error, ValueError):
@@ -79,11 +111,36 @@ def apply_resume(workdir: str, start_sha: str | None, resume: dict[str, Any], jo
         return report
     patch_file = job_dir / "resume.patch"
     patch_file.write_bytes(patch)
-    for args in (["apply", "--check", "--binary", str(patch_file)], ["apply", "--binary", str(patch_file)]):
-        code, out = _git(workdir, *args)
-        if code != 0:
-            report["reason"] = out.decode("utf-8", "replace").strip()[-500:]
+    if keep_dir:
+        kept = Path(keep_dir) / "earlier-work.patch"
+        shutil.copyfile(patch_file, kept)
+        report["patch"] = str(kept)
+    if not start_sha:
+        report["reason"] = "the commit this attempt starts from is unknown"
+        return report
+    files = list(resume.get("files") or [])
+    code, out = _git(workdir, "apply", "--check", "--binary", str(patch_file))
+    if code == 0:
+        code, out = _git(workdir, "apply", "--binary", str(patch_file))
+        if code == 0:
+            report.update(applied=True, files=files)
             return report
-    report["applied"] = True
-    report["files"] = list(resume.get("files") or [])
+    elif start_sha != base:
+        # the branch moved on since: merged onto it from the blobs the patch names (--full-index)
+        code, out = _git(workdir, "apply", "--3way", "--binary", str(patch_file))
+        conflicts = _unmerged(workdir)
+        if conflicts:
+            report.update(applied=True, files=files, conflicts=conflicts, onto=start_sha)
+            return report
+        if code == 0:
+            _git(workdir, "reset", "--quiet")   # unstaged, as a plain apply leaves it
+            if not _git(workdir, "status", "--porcelain")[1].strip():
+                report["reason"] = "the branch already holds this work"
+                return report
+            report.update(applied=True, files=files, onto=start_sha)
+            return report
+        # nothing half-applied is left behind: the worktree is as the branch has it
+        _git(workdir, "reset", "--quiet", "--hard")
+        _git(workdir, "clean", "-fdq")
+    report["reason"] = out.decode("utf-8", "replace").strip()[-500:]
     return report
