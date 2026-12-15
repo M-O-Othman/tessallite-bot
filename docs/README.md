@@ -8,6 +8,7 @@
 | [decisions/](decisions/) | questions put to the owner and their answers | current |
 | [verification/](verification/) | [verification log](verification/verification-log.md) and [known issues](verification/known-issues.md) | current |
 | [brand/](brand/) | the Tessallite Bot icon, favicon sources and team pictures | current |
+| [screenshots/](screenshots/) | screenshots of the running service used in the [repository README](../README.md) | current |
 | [archive/](archive/) | superseded specifications, the v2 architecture and earlier design notes | history only |
 
 When documents disagree, [product/spec.md](product/spec.md) decides.
