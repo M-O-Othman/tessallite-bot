@@ -39,8 +39,8 @@ function fitHarnesses(form, settings) {
 }
 
 // openEditor({chief: true}) | openEditor({id}) | openEditor({}) for a new Bot
-export async function openEditor({ id = null, chief = false, onSaved = () => {} } = {}) {
-  const settings = await api('/api/settings');
+export async function openEditor({ id = null, chief = false, onSaved = () => {}, settings, localOnly } = {}) {
+  settings ??= await api('/api/settings');
   const table = chief ? 'chief' : 'operators';
   const section = sectionFor(settings, table);
   const planning = chief ? sectionFor(settings, 'planner') : null;   // its harness and planning
@@ -56,8 +56,9 @@ export async function openEditor({ id = null, chief = false, onSaved = () => {} 
     <div class="bot-editor-head">
       ${pictureId ? `<span>${botAvatarMarkup(pictureId, values.avatar, title)}</span>` : ''}
       <h2>${esc(title)}</h2><div class="actions" data-picture></div></div>
+    ${localOnly?'<p class="page-intro">Changes save to the local database. VM1 stays unchanged.</p>':''}
     ${!chief && !id ? `<div class="field"><label>Bot ID</label><input type="text" name="entry-name" required
-      pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,63}"><div class="help">Letters, digits, - and _. Upload its picture after the first save.</div></div>` : ''}
+      pattern="[A-Za-z0-9][A-Za-z0-9_\\x2D]{0,63}"><div class="help">Letters, digits, - and _. ${localOnly?'':'Upload its picture after the first save.'}</div></div>` : ''}
     ${fixed ? `<div class="help">Role: ${esc(fixed.role)}. Always on, on ${esc(fixed.machine)}, the machine
       this service is deployed on. These cannot be changed.</div>` : ''}
     ${formHtml(section, values, settings.options)}
@@ -65,15 +66,15 @@ export async function openEditor({ id = null, chief = false, onSaved = () => {} 
       ${formHtml(planning, settings.values.planner || {}, settings.options)}` : ''}
     <div class="notice" data-msg hidden></div>
     <div class="actions bot-editor-actions">
-      <button class="btn btn-primary" type="submit" data-save>Save</button>
+      <button class="btn btn-primary" type="submit" data-save>${id||chief?'Save changes':'Create agent'}</button>
       <button class="btn" type="button" data-cancel>Cancel</button>
-      ${!chief && id ? '<button class="btn btn-danger" type="button" data-delete>Delete Bot</button>' : ''}
+      ${!localOnly && !chief && id ? '<button class="btn btn-danger" type="button" data-delete>Delete Bot</button>' : ''}
     </div></form>`;
   document.body.appendChild(dialog);
   const form = dialog.querySelector('form');
   const msg = dialog.querySelector('[data-msg]');
   if (pictureId) {
-    avatarControls(dialog.querySelector('[data-picture]'), dialog, pictureId);
+    if(!localOnly) avatarControls(dialog.querySelector('[data-picture]'), dialog, pictureId);
     hydrateBotAvatars(dialog);
   }
   if (!chief) fitHarnesses(form, settings);
@@ -86,12 +87,14 @@ export async function openEditor({ id = null, chief = false, onSaved = () => {} 
     const name = chief ? null : (id || form.querySelector('[name="entry-name"]').value.trim());
     const url = chief ? '/api/settings/chief' : '/api/settings/operators/' + encodeURIComponent(name);
     try {
+      if(!chief && !id && Object.hasOwn(settings.values.operators||{},name)) throw Error('That agent ID already exists.');
       // the harness first: the Chief's models are offered for the harnesses it uses
       if (planning) await api('/api/settings/planner', { method: 'PUT', body: { values: collect(form, planning) } });
-      await api(url, { method: 'PUT', body: { values: collect(form, section) } });
+      const fields=collect(form,section);
+      await api(url, { method: 'PUT', body: localOnly?{values:fields,create:!id}:{values:fields} });
       close();
       onSaved();
-    } catch (err) { notice(msg, false, err.message); }
+    } catch (err) { notice(msg, false, err.message); msg.scrollIntoView({block:'nearest'}); }
   });
 
   const remove = dialog.querySelector('[data-delete]');
@@ -105,7 +108,7 @@ export async function openEditor({ id = null, chief = false, onSaved = () => {} 
         await api('/api/settings/operators/' + encodeURIComponent(id), { method: 'DELETE' });
         close();
         onSaved();
-      } catch (err) { notice(msg, false, err.message); }
+      } catch (err) { notice(msg, false, err.message); msg.scrollIntoView({block:'nearest'}); }
     });
   });
   dialog.showModal();

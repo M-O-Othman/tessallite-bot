@@ -1,3 +1,4 @@
+import { openMachine } from './machine-editor.js';
 import { icon } from './controls.js';
 import { openEditor } from './bot-editor.js';
 // tessallite-bot — the Setup page.
@@ -95,14 +96,15 @@ function showDirectory() {
       ${[['repositories','stack','Projects'],['machines','machine','Machines'],['operators','team','Agents'],['service','settings','Pause or resume']]
         .map(([id,symbol,label])=>`<a href="#${id}">${icon(symbol)}${label}</a>`).join('')}
     </div>
-    <section class="section"><h2>Team</h2><div class="setup-actions">
-      <button class="btn" data-chief>Edit Chief of Staff</button><button class="btn" data-new>Add agent</button>
+    <section class="section"><h2>Agents and machines</h2><div class="setup-actions">
+      <button class="btn" data-chief>Edit Chief of Staff</button><button class="btn btn-primary" data-new>Add agent</button><button class="btn btn-primary" data-machine>Add machine</button>
     </div></section>
     <section class="section"><h2>Routine activation</h2>
       <p>Switches apply across projects. Pausing lets running steps finish and holds queued branches.</p>
       <div data-switches>Loading routines…</div></section>${ignoredNotice()}`;
   const actions=main.querySelector('.setup-actions');
   const onSaved=async()=>{if(await load()) show();};
+  actions.querySelector('[data-machine]').onclick=()=>openMachine({settings:state,onSaved});
   actions.querySelector('[data-chief]').onclick=()=>openEditor({chief:true,onSaved});
   actions.querySelector('[data-new]').onclick=()=>openEditor({onSaved});
   for(const [id,bot] of Object.entries(state.values.operators||{})) {
@@ -208,6 +210,17 @@ function renderCollection(section, container, openName) {
     ${fixed ? '' : '<button class="btn" data-add>Add</button>'}</div>${section.help ? `<p class="page-intro">${esc(section.help)}</p>` : ''}
     <div data-new></div><div data-list></div></div>`);
   const list = node.querySelector('[data-list]');
+  const kind={machines:'machine',operators:'agent'}[section.table];
+  const openEntity=id=>{
+    const options={settings:state,id,onSaved:async()=>{if(await load()) show();}};
+    if(section.table==='machines') openMachine(options);
+    else openEditor(options);
+  };
+  if(kind && !fixed) {
+    const add=node.querySelector('[data-add]');
+    add.classList.add('btn-primary');
+    add.textContent='Add '+kind;
+  }
   if (!Object.keys(entries).length) list.innerHTML = '<div class="card-sub">None configured.</div>';
   for (const [name, values] of Object.entries(entries)) {
     const entry = el(`<div class="entry" id="entry-${esc(section.table)}-${esc(name)}"><div class="entry-head">
@@ -222,7 +235,13 @@ function renderCollection(section, container, openName) {
       avatarControls(entry.querySelector('.entry-head > .actions'), entry, name, 'harnesses');
       hydrateBotAvatars(entry);
     }
+    if(kind) entry.querySelector('[data-edit]').textContent='Edit '+kind;
+    if(section.table==='operators') {
+      entry.querySelector('.entry-name').textContent=values.display_name||name;
+      entry.querySelector('.entry-facts').textContent=[name,values.machine,values.preferred_harness].filter(Boolean).join(' · ');
+    }
     const openForm = () => {
+      if(kind) return openEntity(name);
       if (formBox.innerHTML) { formBox.innerHTML = ''; return; }
       if (section.helper) {
         renderHelper(formBox, { initial: { name, ...values }, onSaved: () => { load().then(show); }, onCancel: () => { formBox.innerHTML = ''; } });
@@ -272,6 +291,7 @@ function renderCollection(section, container, openName) {
     if (openName === name) { openForm(); entry.scrollIntoView(); }
   }
   node.querySelector('[data-add]')?.addEventListener('click', () => {
+    if(kind) return openEntity();
     const box = node.querySelector('[data-new]');
     if (box.innerHTML) { box.innerHTML = ''; return; }
     if (section.helper) {

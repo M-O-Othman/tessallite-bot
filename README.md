@@ -356,3 +356,24 @@ The preview groups Bots by team machine and reports additions, changed workers, 
 workers and mismatched references. It only reads local files. It never provisions a
 machine, edits an inventory, signs in or contacts the VM. The report covers worker
 definitions and references. It cannot indicate the state of running containers.
+
+## Local environment with recorded activity
+
+The offline viewer uses a private capture directory outside this checkout. It requires
+a consistent SQLite backup named `state.sqlite3` and its matching `display.json` with
+the captured Chief name, operators, machines, repositories and scenarios. The viewer
+uses the VM1 template to interpret these records. Keep both files private.
+
+With the project dependencies installed, start the viewer from the repository root
+with `CAPTURE_DIR` set to that directory and `PREVIEW_PORT` set to the local port.
+
+```sh
+PYTHONPATH=automation python deploy/offline-viewer/preview.py
+```
+
+**Environment setup → Agents → Edit agent** updates the selected agent.
+**Machines → Add machine** creates a machine that can be assigned to an agent.
+These actions save to `environment.sqlite3` in the capture directory. Use the same
+directory after restarting to keep edits. The viewer never dispatches work or connects
+to machines. Recorded activity remains read only. The regular service continues to
+use its validated configuration file.
