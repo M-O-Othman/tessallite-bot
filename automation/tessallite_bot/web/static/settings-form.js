@@ -3,7 +3,7 @@
 // from data/settings_pages.toml through /api/settings; the server validates every save.
 
 import { esc, headers } from './common.js';
-import { hydrateBotAvatars, invalidatePicture } from './avatars.js';
+import { botAvatarMarkup, hydrateBotAvatars, invalidatePicture, pictureUrl } from './avatars.js';
 
 function optionsFor(spec, options) {
   if (spec.options) return spec.options;
@@ -87,25 +87,33 @@ export function notice(box, ok, message) {
   box.textContent = message;
 }
 
-// Upload and remove a PNG or JPG picture through the authenticated API: kind 'bots' (Bots and the
-// Chief of Staff) or 'harnesses'.
 export function avatarControls(actions, scope, id, kind = 'bots') {
-  const label=document.createElement('label');
+  const label=document.createElement('button');
+  label.type='button';
   label.className='bot-avatar-upload';
   label.textContent='Upload picture';
-  label.title='Upload a PNG or JPG picture (2 MB maximum)';
+  label.title='PNG or JPG up to 2 MB and 2048 pixels per side';
   const input=document.createElement('input');
   input.type='file'; input.accept='image/png,image/jpeg'; input.setAttribute('aria-label','Upload a picture for '+id);
-  label.appendChild(input);
+  input.hidden=true;
+  input.disabled=false;
+  actions.append(input);
+  label.onclick=()=>input.click();
   actions.prepend(label);
   const remove=document.createElement('button');
   remove.type='button'; remove.className='btn'; remove.textContent='Remove picture';
   actions.insertBefore(remove,label.nextSibling);
   const msg=scope.querySelector('[data-msg]');
+  remove.hidden=true;
+  const showRemove=()=>pictureUrl(kind,id).then(url=>{remove.hidden=!url;});
+  showRemove();
   const refresh=()=>{
     invalidatePicture(kind, id);
-    scope.querySelector('.bot-avatar-image')?.remove();
-    hydrateBotAvatars(scope);
+    for(const node of document.querySelectorAll('[data-bot-avatar-id]')){
+      if(node.dataset.botAvatarId===id && node.dataset.pictureKind===kind) node.querySelector('.bot-avatar-image')?.remove();
+    }
+    hydrateBotAvatars(document);
+    showRemove();
   };
   input.addEventListener('change', async()=>{
     const file=input.files && input.files[0];
@@ -128,4 +136,20 @@ export function avatarControls(actions, scope, id, kind = 'bots') {
       refresh();notice(msg,true,'Picture removed. Fallback symbol restored.');
     }catch(err){notice(msg,false,err.message);}
   });
+}
+
+export function pictureEditor(kind,id,title){
+  const dialog=document.createElement('dialog');
+  dialog.className='bot-editor picture-editor';
+  dialog.setAttribute('aria-label','Edit avatar for '+title);
+  dialog.innerHTML=`<div class="bot-editor-head">${botAvatarMarkup(id,null,title,kind)}<h2>${esc(title)}</h2>
+    <button type="button" class="btn" data-close>Close</button></div>
+    <p>PNG or JPG up to 2 MB and 2048 pixels per side. Changes save immediately.</p>
+    <div class="actions" data-picture></div><div data-msg hidden></div>`;
+  document.body.append(dialog);
+  dialog.onclose=()=>dialog.remove();
+  dialog.querySelector('[data-close]').onclick=()=>dialog.close();
+  avatarControls(dialog.querySelector('[data-picture]'),dialog,id,kind);
+  hydrateBotAvatars(dialog);
+  dialog.showModal();
 }

@@ -10,6 +10,7 @@ from .. import config_store, events
 from ..models import ConfigError
 from ..tool_execution import run_zip
 from ..tool_invocation import propose_parameters
+from .routes_bots import avatar_files
 from ..tool_registry import ID, check_parameters, describe_tool, starter_tools
 
 router = APIRouter(prefix="/api/tools", tags=["tools"])
@@ -96,6 +97,8 @@ def delete_tool(tool_id: str, request: Request) -> dict[str, Any]:
             config_store.save_text(coordinator, updated, f"delete-tool-{tool_id}")
         except ConfigError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
+        for picture in avatar_files(coordinator.config.source, tool_id, "tool").values():
+            picture.unlink(missing_ok=True)
         return {"deleted": True, "tool": tool_id}
 
 

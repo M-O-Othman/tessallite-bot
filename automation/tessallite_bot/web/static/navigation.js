@@ -1,7 +1,7 @@
 // A page has one URL. Hash navigation keeps message drafts and the current
 // project alive, and browser Back returns to the previous activity.
 const pages = [...document.querySelectorAll('[data-page]')];
-const links = [...document.querySelectorAll('.desk-nav a[href^="#"]')];
+const links = [...document.querySelectorAll('.topbar .mode-nav a[href^="#"]')];
 const dialog=document.getElementById('fleetJobs');
 const panels=[...dialog.querySelectorAll('[data-report]')];
 const reportLinks=[...dialog.querySelectorAll('nav a')];
@@ -44,7 +44,8 @@ for(const link of document.querySelectorAll('.report-links a, #fleetJobs nav a')
 }
 
 function display() {
-  const route=location.hash.slice(1);
+  const route=location.hash==='#inbox'?'chat':location.hash.slice(1);
+  if(location.hash==='#inbox') window.dispatchEvent(new Event('inbox:open'));
   const selected = pages.find(p=>p.dataset.page===route) || pages[0];
   showReport(route);
   if (current === selected) return;

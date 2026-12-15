@@ -1,12 +1,7 @@
 document.title='VM1 snapshot · Tessallite Bot';
 document.querySelector('.brand-title').textContent='VM1 snapshot';
-const notice=document.createElement('div');
-notice.className='snapshot-caption';
-notice.textContent='Recorded activity is read only. Job logs and external report files are not in the database.';
-document.querySelector('#chatScroll').before(notice);
-
-function mark(){
- for(const button of document.querySelectorAll('.decision-actions button:not(:disabled),#attentionFeed button.link-button:not(.live-more):not(.report-open):not(:disabled)'))button.disabled=true;
-}
-new MutationObserver(mark).observe(document.body,{childList:true,subtree:true});
-mark();
+document.querySelector('.conversation-identity strong + span').textContent='Recorded conversation and local questions';
+document.querySelector('#inboxFilter [value=reviewed]').hidden=false;
+document.querySelector('#welcome h1').textContent='Explore the local snapshot';
+document.querySelector('#welcome p').textContent='Ask about agents, machines, waiting branches or failed jobs.';
+document.querySelector('#btnSend').textContent='Ask';

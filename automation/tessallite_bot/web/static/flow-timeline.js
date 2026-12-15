@@ -1,6 +1,6 @@
 // Replay only positions observed in the selected event window. A run enters
 // the map on its first recorded transition. Counts never imply queue sizes.
-import { key, label } from './process-graph.js';
+import { key } from './process-graph.js';
 import { words } from './flow.js';
 
 export function runs(select,rows,project){
@@ -18,6 +18,7 @@ export function runs(select,rows,project){
 }
 
 export function replayFrame(chart,model,events,index,summary,groups){
+  const {label}=model;
   const positions=new Map(),traversals=new Map();
   const row=events[index];
   for(const event of events.slice(0,index+1)){

@@ -49,6 +49,7 @@ function motion(stage){
 }
 
 function portrait(actor){
+  if(actor.configured===false && actor.current?.harness) return botAvatarMarkup(actor.current.harness,null,actor.name,'harnesses');
   return botAvatarMarkup(actor.id,actor.avatar,actor.name);
 }
 

@@ -1,5 +1,6 @@
 // Tessallite workspace: named Bot team, real work and evidence, one Chief of Staff chat.
 // This module never manufactures progress or dispatches work.
+import { navigate } from './navigation.js';
 import { api } from './common.js';
 import { openHistory } from './loop-history.js';
 import { goToCard, openJob } from './attention.js';
@@ -90,6 +91,13 @@ window.addEventListener('attention:decisions',e=>{
   openQuestions=cards;
   if(latest) renderAttention(latest);
 });
+const snapshot=document.body.classList.contains('snapshot');
+const search=$('inboxSearch'),filter=$('inboxFilter');
+function redrawInbox(){if(latest) renderAttention(latest);}
+function resetInbox(){search.value='';filter.value='all';redrawInbox();}
+search.oninput=filter.onchange=redrawInbox;
+window.addEventListener('inbox:open',resetInbox);
+window.addEventListener('projectchange',()=>{search.value='';filter.value='all';});
 function renderAttention(data) {
   const box=$('attentionFeed');box.replaceChildren();
   const questions=openQuestions;
@@ -104,7 +112,9 @@ function renderAttention(data) {
   const paused=(data.attention||[]).filter(a=>a.kind==='paused');
   // a job that failed or was blocked and has not been done since: who, what, and the tool's reason
   const names=Object.fromEntries((data.bots||[]).map(b=>[b.id,b.name]));
-  const failures=(data.attention||[]).filter(a=>a.kind==='failed'||a.kind==='blocked');
+  const incidents=(data.attention||[]).filter(a=>a.kind==='failed'||a.kind==='blocked');
+  const reviewed=filter.value==='reviewed';
+  const failures=incidents.filter(a=>Boolean(a.reviewed)===reviewed);
   const failed=failures.slice().reverse();
   const failLine=a=>{
     const j=a.job||{};
@@ -112,75 +122,97 @@ function renderAttention(data) {
     return who+': '+(j.purpose||'job')+(j.branch?' on '+j.branch:'')+(a.kind==='failed'?' failed':' is blocked');
   };
   const decisions=questions.length+waiting;
-  const issues=stopped.length+stuck.length+machines.length+failed.length+paused.length;
-  dashboardInbox(questions,approvals,issues,failed[0]?.job);
+  const issues=stopped.length+stuck.length+machines.length+incidents.filter(a=>!a.reviewed).length+paused.length;
+  dashboardInbox(questions,approvals,issues,incidents.findLast(a=>!a.reviewed)?.job);
   $('attentionCount').hidden=!decisions;
-  $('attentionCount').textContent=String(decisions);
+  $('attentionCount').textContent=decisions+' decision'+(decisions===1?'':'s');
   $('attentionCount').title='Questions and approvals';
   $('issueCount').hidden=!issues;
   $('issueCount').textContent=issues+' issue'+(issues===1?'':'s');
   $('issueCount').title='Operational issues';
-  $('inboxLink').setAttribute('aria-label',`Inbox, ${decisions} decisions and ${issues} operational issues`);
-  box.append(el('h2','','Decisions'));
-  if(!decisions) box.appendChild(empty('No questions or approvals waiting.'));
-  for(const q of questions){
-    const row=el('div','live-item urgency');
-    row.dataset.question=q.id;
-    row.appendChild(el('strong','','Question'+(q.branches?.[0]?' on '+q.branches[0]:'')+': '+q.text));
-    box.appendChild(opens(row,'Go to the question in the conversation',()=>goToCard(q.id)));
-  }
-  for(const job of approvals){
-    const row=el('div','live-item urgency');
-    row.appendChild(el('strong','',approvalTitle(job)));
-    row.appendChild(el('p','',[job.machine,job.purpose,'Review approval request'].filter(Boolean).join(' · ')));
-    box.appendChild(opens(row,'Review '+approvalTitle(job),()=>openJob(job.plan_id)));
-  }
-  if(!issues) return;
-  box.append(el('h2','','Operational issues'));
-  for(const s of stopped){
-    const row=el('div','live-item urgency');
-    row.appendChild(el('strong','',s.branch+': stopped before pushing'));
-    row.appendChild(el('p','','Its track waits. Read the Bot\u2019s reason in the conversation and tell the Chief of Staff how to go on.'));
-    box.appendChild(opens(row,s.branch+': open the task list',openTaskBoard));
-  }
-  for(const p of paused){
-    const row=el('div','live-item urgency');
-    row.appendChild(el('strong','',p.text));
-    if(p.since) row.appendChild(el('span','live-item-meta','elapsed: '+duration(since(p.since))));
-    box.appendChild(row);
-  }
-  for(const entry of stuck) {
-    const row=el('div','live-item');
-    row.append(el('strong','',entry.branch),el('p','',entry.line));
-    box.appendChild(opens(row,'Open history for '+entry.branch,()=>openHistory(entry)));
-  }
-  overflowList(box,'failed',failed.map(a=>()=>{
-    const row=el('div','live-item urgency');
-    row.appendChild(el('strong','',failLine(a)));
-    const why=el('p','',sentence(a.reason||'',220));
-    why.title=a.reason||'';
-    row.appendChild(why);
-    if(a.job?.plan_id) {
-      const report=el('button','link-button report-open','Open report');
-      report.type='button';
-      report.onclick=()=>openJob(a.job.plan_id);
-      row.appendChild(report);
+  const term=search.value.trim().toLowerCase();
+  const matches=(...values)=>!term||values.join(' ').toLowerCase().includes(term);
+  const visibleFailures=failed.filter(a=>matches(failLine(a),a.reason,a.job.id,a.job.machine));
+  if(!reviewed && filter.value!=='issues'){
+    if(decisions || filter.value==='decisions') box.append(el('h2','','Decisions'));
+    if(!decisions && !term && filter.value==='decisions') box.appendChild(empty('No questions or approvals waiting.'));
+    for(const q of questions){
+      if(!matches(q.text,...q.branches)) continue;
+      const row=el('div','live-item urgency');
+      row.dataset.question=q.id;
+      row.appendChild(el('strong','','Question'+(q.branches?.[0]?' on '+q.branches[0]:'')+': '+q.text));
+      box.appendChild(opens(row,'Go to the question in the conversation',()=>goToCard(q.id)));
     }
-    if(a.job?.last_event?.utc) row.appendChild(el('span','live-item-meta','last activity, elapsed: '+duration(since(a.job.last_event.utc))));
-    row.appendChild(closeButton('Close',[a],'Remove from Needs you. The task keeps its state and history.'));
-    return row;
-  }),data,()=>renderAttention(data));
-  if(failures.length>1){
-    const row=el('div','live-item');
-    row.appendChild(el('span','live-item-meta',failures.length+' failed or blocked jobs'));
-    row.appendChild(closeButton('Close all '+failures.length,failures,'Remove every failed or blocked job from Needs you. The tasks keep their state and history.'));
-    box.appendChild(row);
+    for(const job of approvals){
+      if(!matches(approvalTitle(job),job.machine,job.purpose)) continue;
+      const row=el('div','live-item urgency');
+      row.appendChild(el('strong','',approvalTitle(job)));
+      row.appendChild(el('p','',[job.machine,job.purpose,'Review approval request'].filter(Boolean).join(' · ')));
+      box.appendChild(opens(row,'Review '+approvalTitle(job),()=>openJob(job.plan_id)));
+    }
   }
-  overflowList(box,'machines',machines.map(item=>()=>{
-    const row=el('div','live-item urgency');
-    row.appendChild(el('strong','',item.machine+' is not answering; work there waits'));
-    return row;
-  }),data,()=>renderAttention(data));
+  if(filter.value!=='decisions'){
+    box.append(el('h2','',reviewed?'Reviewed locally':'Operational issues'));
+    if(!reviewed){
+      for(const s of stopped){
+        if(!matches(s.branch)) continue;
+        const row=el('div','live-item urgency');
+        row.appendChild(el('strong','',s.branch+': stopped before pushing'));
+        row.appendChild(el('p','','Its track waits. Read the Bot\u2019s reason in the conversation and tell the Chief of Staff how to go on.'));
+        box.appendChild(opens(row,s.branch+': open the task list',openTaskBoard));
+      }
+      for(const p of paused){
+        if(!matches(p.text)) continue;
+        const row=el('div','live-item urgency');
+        row.appendChild(el('strong','',p.text));
+        if(p.since) row.appendChild(el('span','live-item-meta','elapsed: '+duration(since(p.since))));
+        box.appendChild(row);
+      }
+      for(const entry of stuck) {
+        if(!matches(entry.branch,entry.line)) continue;
+        const row=el('div','live-item');
+        row.append(el('strong','',entry.branch),el('p','',entry.line));
+        box.appendChild(opens(row,'Open history for '+entry.branch,()=>openHistory(entry)));
+      }
+    }
+    overflowList(box,'failed',visibleFailures.map(a=>()=>{
+      const row=el('div','live-item urgency');
+      row.appendChild(el('strong','',failLine(a)));
+      const why=el('p','',sentence(a.reason||'',220));
+      why.title=a.reason||'';
+      row.appendChild(why);
+      if(a.job?.plan_id) {
+        const report=el('button','link-button report-open','Open report');
+        report.type='button';
+        report.onclick=()=>openJob(a.job.plan_id,a.reason);
+        row.appendChild(report);
+      }
+      if(a.job?.last_event?.utc) row.prepend(el('span','live-item-meta',new Date(a.job.last_event.utc).toLocaleString()));
+      const discuss=el('button','link-button',snapshot?'Ask about job':'Discuss');
+      discuss.onclick=()=>{
+        navigate('chat');
+        const input=$('chatInput');
+        const prompt='What happened on job '+a.job.id+'?';
+        input.value=[input.value,prompt].filter(Boolean).join('\n');
+        input.dispatchEvent(new Event('input'));input.focus();
+      };
+      row.appendChild(discuss);
+      row.appendChild(closeButton(snapshot?(reviewed?'Reopen':'Mark reviewed'):'Close',[a],'Remove from Needs you. The task keeps its state and history.'));
+      return row;
+    }),data,()=>renderAttention(data));
+    if(visibleFailures.length>1 && !reviewed){
+      const row=el('div','live-item');
+      row.appendChild(el('span','live-item-meta',visibleFailures.length+' failed or blocked jobs'));
+      row.appendChild(closeButton((snapshot?'Mark reviewed · ':'Close all ')+visibleFailures.length,visibleFailures,'Remove every failed or blocked job from Needs you. The tasks keep their state and history.'));
+      box.appendChild(row);
+    }
+    if(!reviewed) overflowList(box,'machines',machines.filter(item=>matches(item.machine)).map(item=>()=>{
+      const row=el('div','live-item urgency');
+      row.appendChild(el('strong','',item.machine+' is not answering; work there waits'));
+      return row;
+    }),data,()=>renderAttention(data));
+  }
+  if(!box.querySelector('.live-item') && !box.querySelector('.live-empty')) box.append(empty(term?'No matches.':reviewed?'No reviewed jobs.':'Nothing waiting.'));
 }
 // A list shows its first [web] visible_cards rows (Settings; 0 shows every row) and opens the rest
 // from its "+N more" button; an opened list stays open across refreshes (owner, 12 Dec 2026: the
@@ -201,10 +233,14 @@ function overflowList(box,name,rows,data,redraw) {
 // kind of job on the branch fails again.
 function closeButton(label,items,title) {
   const button=el('button','link-button',label);
-  button.type='button';button.title=title;
+  button.type='button';button.title=snapshot?'Changes only this local inbox. Job history is preserved.':title;
   button.addEventListener('click',async()=>{
     button.disabled=true;
-    try{ for(const a of items) await api('/api/operations/close/'+encodeURIComponent(a.job.id),{method:'POST'}); }
+    try{
+      if(snapshot) await api('/api/local/review',{method:'POST',body:{
+        project:currentProject(),jobs:items.map(a=>a.job.id),reviewed:!items[0].reviewed
+      }});
+      else for(const a of items) await api('/api/operations/close/'+encodeURIComponent(a.job.id),{method:'POST'}); }
     catch(e){ button.disabled=false; button.textContent='Could not close: '+e.message; return; }
     refresh();
   });
@@ -253,7 +289,7 @@ function clearFleet() {
   for(const id of ['liveNetworkLarge',
                    'attentionFeed','nextFeed']) $(id).replaceChildren();
   $('liveNetworkLarge').textContent='Loading work…';
-  $('inboxLink').removeAttribute('aria-label');
+
   $('attentionCount').hidden=$('issueCount').hidden=true;
   $('attentionFeed').textContent='Reading decisions…';
   updateLoopFlow(null);

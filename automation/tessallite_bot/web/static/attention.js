@@ -3,8 +3,8 @@ import { navigate } from './navigation.js';
 
 const banner = document.getElementById('tokenBanner');
 
-export function openJob(planId) {
-  window.dispatchEvent(new CustomEvent('work:open-plan', {detail: {planId}}));
+export function openJob(planId, reason='') {
+  window.dispatchEvent(new CustomEvent('work:open-plan', {detail: {planId,reason}}));
 }
 
 // Scroll the conversation to a card and mark it; false when it is not on the page.

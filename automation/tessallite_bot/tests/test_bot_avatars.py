@@ -121,6 +121,30 @@ instructions = "Review carefully"
             headers={**self.auth,"Content-Type":"image/png"}, content=valid_sample_png()).status_code, 404)
         self.assertEqual(self.client.get("/api/bots/..%2F..%2Fsecret/avatar", headers=self.auth).status_code, 404)
 
+    def test_machine_and_tool_with_same_name_have_independent_pictures(self):
+        source = self.coordinator.config.source
+        with source.open("a", encoding="utf-8") as config:
+            config.write("""
+[tools.localtest]
+label = "Chief"
+description = "Decide"
+adapter = "chief_of_staff"
+enabled = true
+""")
+        self.coordinator.config = load_config(source)
+        machine = "/api/machines/localtest/avatar"
+        tool = "/api/tools/localtest/avatar"
+        headers = {**self.auth, "Content-Type": "image/png"}
+        image = valid_sample_png()
+        for url in (machine, tool):
+            self.assertEqual(self.client.get(url).status_code, 401)
+            self.assertEqual(self.client.get(url, headers=self.auth).status_code, 404)
+            self.assertEqual(self.client.put(url, content=image, headers=headers).status_code, 200)
+            self.assertEqual(self.client.get(url, headers=self.auth).content, image)
+        self.assertEqual(self.client.delete(tool, headers=self.auth).status_code, 200)
+        self.assertEqual(self.client.get(tool, headers=self.auth).status_code, 404)
+        self.assertEqual(self.client.get(machine, headers=self.auth).content, image)
+
     def test_harness_picture_has_its_own_store_and_goes_with_the_harness(self):
         # the GPT reviewer has no Bot: the fleet board shows its harness's picture
         source = self.coordinator.config.source

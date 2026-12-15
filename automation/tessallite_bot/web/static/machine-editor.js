@@ -1,5 +1,6 @@
+import {botAvatarMarkup,hydrateBotAvatars} from './avatars.js';
 import {api,esc} from './common.js';
-import {collect,formHtml,notice} from './settings-form.js';
+import {avatarControls,collect,formHtml,notice} from './settings-form.js';
 
 export function openMachine({settings,id,onSaved,localOnly}) {
   const section=settings.pages.find(p=>p.id==='machines').sections.find(s=>s.table==='machines');
@@ -13,7 +14,8 @@ export function openMachine({settings,id,onSaved,localOnly}) {
   dialog.className='bot-editor';
   dialog.setAttribute('aria-labelledby','machineEditorTitle');
   dialog.innerHTML=`<form class="bot-editor-form">
-    <div class="bot-editor-head"><h2 id="machineEditorTitle">${id?'Edit machine · '+esc(id):'Add machine'}</h2></div>
+    <div class="bot-editor-head">${id?botAvatarMarkup(id,null,id,'machines'):''}<h2 id="machineEditorTitle">${id?'Edit machine · '+esc(id):'Add machine'}</h2><div class="actions" data-picture></div></div>
+    <small>${id?'Picture changes save immediately.':'Create the machine to upload a picture.'}</small>
     ${localOnly?'<p class="page-intro">Changes save to the local database. No machine will be contacted.</p>':''}
     ${id?'':'<div class="field"><label for="machineId">Machine name</label><input id="machineId" name="entry-name" type="text" required pattern="[A-Za-z0-9][A-Za-z0-9_\\x2D]{0,63}"></div>'}
     ${fields(true)}
@@ -24,6 +26,10 @@ export function openMachine({settings,id,onSaved,localOnly}) {
       <button class="btn" type="button" data-cancel>Cancel</button>
     </div></form>`;
   document.body.append(dialog);
+  if(id){
+    avatarControls(dialog.querySelector('[data-picture]'),dialog,id,'machines');
+    hydrateBotAvatars(dialog);
+  }
   const form=dialog.querySelector('form');
   const local=form.elements['f-local'];
   function connectionFields(){

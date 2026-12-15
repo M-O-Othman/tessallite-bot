@@ -22,7 +22,7 @@ from ..coordinator import Coordinator
 from .. import config_store, scheduler, service_state
 from ..loop_driver import LoopDriver
 from . import chief_front
-from .routes_bots import harness_router, router as bots_router
+from .routes_bots import router as bots_router
 from .routes_chat import router as chat_router
 from .routes_conversation import router as conversation_router
 from .routes_operations import router as operations_router
@@ -150,7 +150,6 @@ def create_app(config: Config, coordinator: Coordinator | None = None) -> FastAP
     app.include_router(chat_router)
     app.include_router(operations_router)
     app.include_router(bots_router)
-    app.include_router(harness_router)
     app.include_router(setup_router)
     app.include_router(scenarios_router)
     app.include_router(tools_router)

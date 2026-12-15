@@ -209,8 +209,9 @@ def delete_entry(table: str, name: str, request: Request) -> dict[str, Any]:
         result = _save(request, config_store.replace_table(text, (table, name), None), f"delete-{table}-{name}")
         if leaving is not None:
             result["handed_on"] = team_changes.hand_on(coordinator, leaving, getattr(request.app.state, "loop", None))
-    # Delete an uploaded picture when its Bot or harness is deleted. Keep images outside TOML.
-    if table in {"operators", "agents"} and NAME.fullmatch(name):
-        for avatar in avatar_files(coordinator.config.source, name, "harness" if table == "agents" else "bot").values():
+    # Delete an uploaded picture when its Bot, machine or harness is deleted. Keep images outside TOML.
+    if table in {"operators", "agents", "machines"} and NAME.fullmatch(name):
+        kind = {"operators": "bot", "agents": "harness", "machines": "machine"}[table]
+        for avatar in avatar_files(coordinator.config.source, name, kind).values():
             avatar.unlink(missing_ok=True)
     return result
