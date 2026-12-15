@@ -94,7 +94,11 @@ uses about 1.1 GB of Deploy's 6 GB; the two CPUs are the limit.
 `/shared/cleo/docker.sock`, test-slot queues the run for cleo (its own queue), copies the job's
 work tree, git folder and scratch folder there, runs the command with `DOCKER_HOST` on cleo and
 copies newer files back. A lane's tests copy no work tree: cleo fetches the pushed branch, one
-commit deep, into the slot's own clone (`deploy/cleo/README.md`, "How a test reaches cleo"). When cleo is off it uses Deploy as above. `TEST_SLOT_TARGET=deploy`
+commit deep, into the slot's own clone (`deploy/cleo/README.md`, "How a test reaches cleo"). When cleo is off it uses Deploy as above.
+**A caller's own narrow runs run on Deploy** (owner, 15 Dec 2026: "route narrow fixes to the vm1 test
+machine"; on cleo they waited behind every full gate): with `NARROW_ON_DEPLOY=1` in `test-slot.env`, a
+fixer's or a merge's narrow run uses Deploy while VM 1's disk has at least `DEPLOY_MIN_FREE_GB`
+(10) free, else cleo. lane-tests' runs (`TEST_SLOT_IN_RUNNER=1`) and full runs stay on cleo. `TEST_SLOT_TARGET=deploy`
 keeps an arm64 check on Deploy. Setup, containment and repairs: `deploy/cleo/README.md`.
 Before copying, test-slot removes cleo's copies of folders that no longer exist on VM 1, at most
 every 10 minutes and never during a copy: finished jobs' work trees and scratch folders (a Bot's,

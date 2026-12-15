@@ -245,7 +245,9 @@ and make the change again.
   system asks for reduced motion.
   The **test machine** figure counts the runs in the test queue; its tooltip names each run, its
   share and where it runs: on cleo when cleo is up, otherwise on the Deploy machine
-  (`deploy/cleo/README.md`).
+  (`deploy/cleo/README.md`). A fixer's or a merge's own narrow runs go to the Deploy machine
+  on VM 1 while VM 1's disk has at least `DEPLOY_MIN_FREE_GB` free (`NARROW_ON_DEPLOY=1` in
+  `test-slot.env`); the loop's test runs after a push and every full run stay on cleo.
   A second strip shows the test infrastructure (when Elkabeer's `.env` sets
   `TESSALLITE_TEST_INFRA_DIR`); point at a tile for its detail:
   **deploy machine** shows what the Deploy machine is doing (idle, building images, or no

@@ -17,7 +17,8 @@
 # For a cleo run the job's folders are copied to the same paths on cleo first (the git work tree,
 # its git folder, the job's scratch folder above TMPDIR, and TEST_SLOT_MIRROR, colon-separated),
 # the command runs with DOCKER_HOST pointed at cleo, and the work tree and scratch folder are
-# copied back (newer files only). TEST_SLOT_TARGET=deploy keeps a run on the Deploy machine;
+# copied back (newer files only). A caller's own narrow run goes to the Deploy machine instead
+# when test-slot.env sets NARROW_ON_DEPLOY=1 (below). TEST_SLOT_TARGET=deploy keeps a run on the Deploy machine;
 # TEST_SLOT_TARGET=cleo requires cleo (exit 75 when it is off). TEST_SLOT_IN_RUNNER=1 runs the
 # whole command on cleo, in the tessbot-runner container (cleo's Docker, host network, "deploy"
 # naming cleo itself), passing the variables named in TEST_SLOT_RUNNER_ENV: test-stack uses it,
@@ -76,6 +77,22 @@ CLEO_HOST_SOCK="${TESSALLITE_CLEO_HOST_DOCKER:-/run/user/1001/docker.sock}"   # 
 CLEO_CI_JOBS="${TESSALLITE_CI_MAX_JOBS:-${TESSALLITE_CLEO_CI_JOBS:-4}}"
 TARGET="${TEST_SLOT_TARGET:-auto}"
 case "$TARGET" in auto|cleo|deploy) ;; *) echo "test-slot: TEST_SLOT_TARGET is auto, cleo or deploy" >&2; exit 2 ;; esac
+# A narrow run a fixer or a merge asks for itself goes to the Deploy machine on VM 1 when
+# NARROW_ON_DEPLOY=1 (owner, 15 Dec 2026: "route narrow fixes to the vm1 test machine"): on cleo it
+# waited behind every full gate. lane-tests' runs (TEST_SLOT_IN_RUNNER) and full runs stay on cleo.
+# VM 1's one disk also holds the bot database and every bot's work: below DEPLOY_MIN_FREE_GB free
+# (a CI image is 2 to 3 GB; the disk filled up on 15 Dec 2026) the run stays on cleo.
+NARROW_ON_DEPLOY="${TEST_SLOT_NARROW_ON_DEPLOY:-$(setting NARROW_ON_DEPLOY)}"
+MIN_FREE_GB="${TEST_SLOT_DEPLOY_MIN_FREE_GB:-$(setting DEPLOY_MIN_FREE_GB)}"; MIN_FREE_GB="${MIN_FREE_GB:-10}"
+deploy_has_room() {
+  local free
+  free="$(df -Pk "$SHARED" 2>/dev/null | awk 'NR == 2 { print int($4 / 1048576) }')"
+  [ -n "$free" ] && [ "$free" -ge "$MIN_FREE_GB" ]
+}
+if [ "$TARGET" = auto ] && [ "$KIND" = narrow ] && [ "${TEST_SLOT_IN_RUNNER:-}" != 1 ] \
+    && [ "${NARROW_ON_DEPLOY:-0}" = 1 ] && deploy_has_room; then
+  TARGET=deploy
+fi
 cleo_up() {
   [ "$TARGET" != deploy ] && [ -S "$CLEO_SOCK" ] \
     && timeout 15 env DOCKER_HOST="unix://$CLEO_SOCK" docker exec "$CLEO_SYNC" true >/dev/null 2>&1

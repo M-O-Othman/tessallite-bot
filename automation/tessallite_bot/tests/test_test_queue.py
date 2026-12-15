@@ -135,6 +135,36 @@ class TestQueue(unittest.TestCase):
         (self.dir / "go-2").touch()
         self.assertEqual(waiting.wait(10), 0)
 
+    def test_a_callers_own_narrow_run_goes_to_the_deploy_machine_while_vm1_has_room(self):
+        """Owner, 15 Dec 2026: "route narrow fixes to the vm1 test machine"; full runs and
+        lane-tests' runs in cleo's runner stay on cleo, and so does everything when VM 1's disk is low."""
+        fake = self.dir / "bin"
+        fake.mkdir()
+        for tool in ("docker", "rsync"):   # cleo answers and every copy succeeds
+            (fake / tool).write_text("#!/bin/sh\nexit 0\n")
+            (fake / tool).chmod(0o755)
+        sock = socket.socket(socket.AF_UNIX)
+        sock.bind(str(self.dir / "cleo.sock"))
+        self.addCleanup(sock.close)
+        work = self.dir / "work"
+        work.mkdir()
+
+        def where(kind: str, **extra: str) -> str:
+            env = {**self.env, "TESSALLITE_CLEO_DOCKER": str(self.dir / "cleo.sock"),
+                   "PATH": f"{fake}:{os.environ['PATH']}", "TEST_SLOT_NARROW_ON_DEPLOY": "1",
+                   "TEST_SLOT_DEPLOY_MIN_FREE_GB": "0", **extra}
+            ran = subprocess.run(["bash", str(SCRIPT), kind, "--", "bash", "-c",
+                                  "echo ${TESSALLITE_TEST_MACHINE:-deploy}"],
+                                 env=env, cwd=work, timeout=20, capture_output=True, text=True)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+            return ran.stdout.strip() or "cleo's runner"   # the fake docker runs nothing there
+
+        self.assertEqual(where("narrow"), "deploy")
+        self.assertEqual(where("full"), "cleo")
+        self.assertEqual(where("narrow", TEST_SLOT_IN_RUNNER="1"), "cleo's runner")
+        self.assertEqual(where("narrow", TEST_SLOT_DEPLOY_MIN_FREE_GB="1000000"), "cleo")
+        self.assertEqual(where("narrow", TEST_SLOT_NARROW_ON_DEPLOY="0"), "cleo")
+
     def test_copies_of_one_folder_to_cleo_take_turns(self):
         """Parallel runs from one checkout must not copy its git folder at the same time (21 Nov 2026)."""
         fake = self.dir / "bin"
