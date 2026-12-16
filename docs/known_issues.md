@@ -29,6 +29,18 @@ Guard: `test_chief_merge.TestMergeStage.test_a_lane_whose_service_suites_fail_is
 `test_a_lane_whose_suites_cannot_run_is_not_merged`,
 `test_merge_batch.TestMergeSuites.test_a_merge_whose_suites_fail_is_not_merged_and_its_failure_goes_to_a_fixer`.
 
+## OPEN (2026-12-16): VM 1 stays below DEPLOY_MIN_FREE_GB without old test images; narrow runs still go to cleo
+
+After the image clean-up (below) was installed, a run on Deploy removed the one replaced image left
+and freed 0.3 GB: VM 1 went from 8.8 to 9.1 GB free, still under `DEPLOY_MIN_FREE_GB` (10), so
+fixers' and merges' narrow runs still queue on cleo behind full gates. The test images are no
+longer the cause: Deploy's images share most layers and total 5.8 GB (9.6 GB for all of Deploy's
+Docker). The 83 GB disk holds the bots' homes (30 GB; Elkabeer 13.3 GB, of which job records under
+`.local/share/tessallite-bot`: plans 4.6 GB, local-jobs 1.3 GB, test-jobs 1.5 GB), the host's
+container images (7.8 GB) and the shared work folders (14 GB). Job records older than 7 days come to
+1.2 GB. VM 1's size stays as it is (owner, 16 Dec 2026). Needs an owner decision: a lower
+`DEPLOY_MIN_FREE_GB` in `deploy/oracle-vm1/test-slot.env`, removal of old job records, or neither.
+
 ## FIXED (2026-12-16): test-slot stopped silently without its settings file, and its tests read the live one
 
 `setting()` in `deploy/oracle-vm1/test-slot` returned the failed file check when `test-slot.env`
@@ -36,9 +48,9 @@ was absent, and `set -e` ended the script with status 1 and no message at the fi
 although every setting has a default. The queue tests read the repository's live `test-slot.env`
 (`NARROW_ON_DEPLOY=1`, `DEPLOY_MIN_FREE_GB=10`), so where a narrow run went depended on the free
 disk of the machine running them: `test_cleo_has_its_own_queue_and_a_run_falls_back_when_it_is_off`
-expected cleo only because
-the development PC had less than 10 GB free. Fix: an absent settings file means the defaults; the
-tests point `TEST_SLOT_SETTINGS` at a file that does not exist and set routing explicitly.
+expected cleo only because the development PC had less than 10 GB free. Fix: an absent settings
+file means the defaults; the tests point `TEST_SLOT_SETTINGS` at a file that does not exist and set
+routing explicitly.
 Files: `deploy/oracle-vm1/test-slot`, `automation/tessallite_bot/tests/test_test_queue.py`.
 
 ## FIXED (2026-12-16): test images refill VM 1's disk within hours, and narrow runs fall back to cleo
