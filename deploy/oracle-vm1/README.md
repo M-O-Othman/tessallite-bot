@@ -106,7 +106,8 @@ commit deep, into the slot's own clone (`deploy/cleo/README.md`, "How a test rea
 **A caller's own narrow runs run on Deploy** (owner, 15 Dec 2026: "route narrow fixes to the vm1 test
 machine"; on cleo they waited behind every full gate): with `NARROW_ON_DEPLOY=1` in `test-slot.env`, a
 fixer's or a merge's narrow run uses Deploy while VM 1's disk has at least `DEPLOY_MIN_FREE_GB`
-(10) free, else cleo. lane-tests' runs of a pushed commit (`TEST_SLOT_GIT=1`) and full runs stay on cleo. `TEST_SLOT_TARGET=deploy`
+(7; owner, 16 Dec 2026) free, else cleo; before passing Deploy over for want of disk it removes
+the replaced test images (`deploy-clean test-images`) and checks again. lane-tests' runs of a pushed commit (`TEST_SLOT_GIT=1`) and full runs stay on cleo. `TEST_SLOT_TARGET=deploy`
 keeps an arm64 check on Deploy. Setup, containment and repairs: `deploy/cleo/README.md`.
 **A Bot's time limit stands still while its run waits** (owner, 15 Dec 2026: "test are slow so make
 sure the fixers do not time up"). A waiting run started in a git work tree keeps a lock on a

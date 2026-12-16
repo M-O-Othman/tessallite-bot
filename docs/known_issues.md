@@ -29,7 +29,7 @@ Guard: `test_chief_merge.TestMergeStage.test_a_lane_whose_service_suites_fail_is
 `test_a_lane_whose_suites_cannot_run_is_not_merged`,
 `test_merge_batch.TestMergeSuites.test_a_merge_whose_suites_fail_is_not_merged_and_its_failure_goes_to_a_fixer`.
 
-## OPEN (2026-12-16): VM 1 stays below DEPLOY_MIN_FREE_GB without old test images; narrow runs still go to cleo
+## FIXED (2026-12-16): VM 1 stays below DEPLOY_MIN_FREE_GB without old test images; narrow runs still go to cleo
 
 After the image clean-up (below) was installed, a run on Deploy removed the one replaced image left
 and freed 0.3 GB: VM 1 went from 8.8 to 9.1 GB free, still under `DEPLOY_MIN_FREE_GB` (10), so
@@ -38,8 +38,10 @@ longer the cause: Deploy's images share most layers and total 5.8 GB (9.6 GB for
 Docker). The 83 GB disk holds the bots' homes (30 GB; Elkabeer 13.3 GB, of which job records under
 `.local/share/tessallite-bot`: plans 4.6 GB, local-jobs 1.3 GB, test-jobs 1.5 GB), the host's
 container images (7.8 GB) and the shared work folders (14 GB). Job records older than 7 days come to
-1.2 GB. VM 1's size stays as it is (owner, 16 Dec 2026). Needs an owner decision: a lower
-`DEPLOY_MIN_FREE_GB` in `deploy/oracle-vm1/test-slot.env`, removal of old job records, or neither.
+1.2 GB. VM 1's size stays as it is (owner, 16 Dec 2026).
+Fix (owner, 16 Dec 2026: "Lower minimum to 7 GB"): `DEPLOY_MIN_FREE_GB=7` in
+`deploy/oracle-vm1/test-slot.env`. Replaced test images go after every run, so a run on Deploy
+adds at most one new image's own layers and its test containers. Job records were kept.
 
 ## FIXED (2026-12-16): test-slot stopped silently without its settings file, and its tests read the live one
 
