@@ -29,7 +29,7 @@ Guard: `test_chief_merge.TestMergeStage.test_a_lane_whose_service_suites_fail_is
 `test_a_lane_whose_suites_cannot_run_is_not_merged`,
 `test_merge_batch.TestMergeSuites.test_a_merge_whose_suites_fail_is_not_merged_and_its_failure_goes_to_a_fixer`.
 
-## OPEN (2026-12-15): test images refill VM 1's disk within hours, and narrow runs fall back to cleo
+## FIXED (2026-12-16): test images refill VM 1's disk within hours, and narrow runs fall back to cleo
 
 Since 15 Dec the Deploy machine also runs fixers' and merges' narrow runs (NARROW_ON_DEPLOY). Each
 run whose dependencies changed builds a new CI image (1.4 to 2.2 GB); `deploy-clean` removes unused
@@ -38,8 +38,16 @@ images only once a day and only when more than a day old. On 15 Dec VM 1 went fr
 run went back to cleo and the merge's test run (stage-7a3db484) waited 10 minutes behind four
 lane-test runs. Removing the three images newer ones replaced gave back only 2 GB (shared layers).
 Files: `deploy/oracle-vm1/deploy-clean`, `deploy/oracle-vm1/deploy-start.sh`,
-`deploy/oracle-vm1/test-slot.env`. Not fixed: VM 1's disk (83 GB) holds the bots' homes (36 GB)
-and work (13 GB) too; a lasting fix needs more disk or a smaller image budget.
+`deploy/oracle-vm1/test-slot.env`. On 16 Dec twelve such images left 8 GB free again and every
+narrow run queued on cleo behind its full gates (merges took up to 7 hours).
+Fix (owner, 16 Dec 2026: "ok , apply the fix , do not change the vm1 size"): the product's CI names each
+image `tessallite-ci-<job>:<digest of its inputs>`, so an older image of a job is one a newer
+digest replaced. `deploy-clean test-images` removes those whatever their age; each job keeps its
+newest, an image a container uses stays, no other image is touched. The daily run includes the
+step, and test-slot runs it after every run on Deploy while no other run holds a slot there, so
+no run is about to start a container from an image being removed. VM 1's disk was not resized.
+Files: `deploy/oracle-vm1/deploy-clean`, `deploy/oracle-vm1/test-slot`, `deploy/oracle-vm1/setup.sh`.
+Guard: `test_test_queue.TestQueue.test_a_run_on_the_deploy_machine_keeps_each_jobs_newest_test_image`.
 
 ## OPEN (2026-12-15): a full run can take the test machine between two runs of one merge
 

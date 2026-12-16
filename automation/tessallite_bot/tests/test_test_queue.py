@@ -248,6 +248,45 @@ exit 0
         self.assertEqual(where("narrow", TEST_SLOT_DEPLOY_MIN_FREE_GB="1000000"), "cleo")
         self.assertEqual(where("narrow", TEST_SLOT_NARROW_ON_DEPLOY="0"), "cleo")
 
+    def test_a_run_on_the_deploy_machine_keeps_each_jobs_newest_test_image(self):
+        """16 Dec 2026: twelve old test images left VM 1 below DEPLOY_MIN_FREE_GB, and every narrow
+        run queued on cleo. After a run, deploy-clean removes older images once no other run holds a
+        slot of the machine; the newest of each job, images in use and every other image stay."""
+        state, fake = self.dir / "docker-state", self.dir / "bin"
+        state.mkdir()
+        fake.mkdir()
+        (state / "images").write_text(
+            "tessallite-ci-query-router:aaa 2026-12-16 08:00:00 +0000 UTC\n"
+            "tessallite-ci-shared:ddd 2026-12-14 10:00:00 +0000 UTC\n"
+            "postgres:17 2026-12-01 10:00:00 +0000 UTC\n"
+            "tessallite-ci-query-router:bbb 2026-12-15 20:00:00 +0000 UTC\n"
+            "tessallite-ci-shared:ccc 2026-12-16 07:00:00 +0000 UTC\n"
+            "tessallite-ci-shared:eee 2026-12-13 10:00:00 +0000 UTC\n"
+            "tessallite-frontend:latest 2026-12-02 10:00:00 +0000 UTC\n")
+        (state / "in-use").write_text("tessallite-ci-shared:eee\n")
+        (fake / "docker").write_text(f"""#!/bin/bash
+S={state}
+case "$1" in
+  images) cat "$S/images" ;;
+  rmi) grep -qxF -- "$2" "$S/in-use" && exit 1; echo "$2" >> "$S/removed" ;;
+esac
+exit 0
+""")
+        (fake / "docker").chmod(0o755)
+        self.env = {**self.env, "TEST_SLOTS": "2", "PATH": f"{fake}:{os.environ['PATH']}"}
+        first = self.start("narrow", "lane-a tests", self.dir / "go-a")
+        self.until(lambda: self.labels() == (["lane-a tests"], []))
+        # another run holds a slot: nothing is removed
+        quick = subprocess.run(["bash", str(SCRIPT), "narrow", "--", "true"], env=self.env, cwd=self.dir,
+                               timeout=20, capture_output=True, text=True)
+        self.assertEqual(quick.returncode, 0, quick.stderr)
+        self.assertFalse((state / "removed").exists())
+        # the last run on the machine removes the older images
+        (self.dir / "go-a").touch()
+        self.assertEqual(first.wait(10), 0)
+        self.assertEqual(sorted((state / "removed").read_text().split()),
+                         ["tessallite-ci-query-router:bbb", "tessallite-ci-shared:ddd"])
+
     def test_copies_of_one_folder_to_cleo_take_turns(self):
         """Parallel runs from one checkout must not copy its git folder at the same time (21 Nov 2026)."""
         fake = self.dir / "bin"

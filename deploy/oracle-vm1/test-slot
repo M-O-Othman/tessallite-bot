@@ -250,6 +250,26 @@ take() {   # take LOCKDIR: wait for this run's share of that machine; sets HELD
 }
 release() { exec 8>&-; for i in $(seq 1 "$SLOTS"); do eval "exec $((8 + i))>&-"; done; }
 
+# After a run on the Deploy machine, deploy-clean removes the test images a newer image of the same
+# CI job replaced (16 Dec 2026: twelve of them left VM 1 below DEPLOY_MIN_FREE_GB, so every narrow
+# run queued on cleo behind its full gates; deploy-clean's daily run was too rare). Only while no
+# other run holds a slot of that machine, so no run is about to start a container from one.
+CLEAN="$(dirname "$(readlink -f "$0")")/deploy-clean"
+prune_deploy() {
+  local i busy=""
+  [ -x "$CLEAN" ] || return 0
+  if [ "$HELD" != all ]; then
+    for i in $(seq 1 "$SLOTS"); do
+      [ "$i" = "$HELD" ] && continue
+      eval "exec $((8 + i))>\"$QDIR/slot-$i.lock\""
+      flock -n $((8 + i)) || busy=1
+    done
+  fi
+  [ -n "$busy" ] || "$CLEAN" test-images >&2 || true
+  [ "$HELD" = all ] || for i in $(seq 1 "$SLOTS"); do [ "$i" = "$HELD" ] || eval "exec $((8 + i))>&-"; done
+  return 0
+}
+
 # the Deploy machine keeps the queue's original lock files; cleo's are in their own folder
 WHERE=deploy; LOCKS="$QDIR"
 if cleo_up; then WHERE=cleo; LOCKS="$QDIR/cleo"; SLOTS="$SLOTS_CLEO"
@@ -381,6 +401,8 @@ if [ "$WHERE" = cleo ]; then
   for d in "${BACK[@]}"; do
     [ -n "$d" ] && { from_cleo "$d" || echo "test-slot: copying $d back from cleo failed" >&2; }
   done
+elif [ -z "$STOPPED" ]; then
+  prune_deploy
 fi
 set -e
 exit "$STATUS"

@@ -88,6 +88,8 @@ if [ ! -f /etc/ssh/sshd_config.d/10-cleo-link.conf ]; then
   sshd -t && systemctl reload sshd
 fi
 place "$SRC/test-slot" /srv/agents-shared/bin/test-slot 755
+# test-slot runs deploy-clean test-images after a run on Deploy, from beside itself
+place "$SRC/deploy-clean" /srv/agents-shared/bin/deploy-clean 755
 place "$SRC/test-slot.env" /srv/agents-shared/bin/test-slot.env 644   # slots per machine
 # the loop's software run of a lane's focused tests, beside its review (README: "Lane tests")
 place "$SRC/lane-tests" /srv/agents-shared/bin/lane-tests 755

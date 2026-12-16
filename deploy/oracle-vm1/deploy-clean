@@ -7,10 +7,29 @@
 #     hours), except the builders' own containers and the test-stack relay (kept while a stack
 #     is up; test-stack removes it);
 #   - images no container uses, built more than a day ago (a run in progress keeps its own);
-#   - each builder's cache down to DEPLOY_BUILD_CACHE (the most recently used is kept).
+#   - each builder's cache down to DEPLOY_BUILD_CACHE (the most recently used is kept);
+#   - test images a newer image of the same CI job replaced, whatever their age (below).
 # A step that fails is reported and the others still run.
+#
+# deploy-clean test-images runs the last step alone; test-slot runs it after each run on Deploy
+# while no other run holds the machine (16 Dec 2026: the product's CI names its images
+# tessallite-ci-<job>:<digest of its inputs>, a new digest is a new 1.3 to 2.2 GB image, and the
+# daily run was too rare: twelve images left VM 1 below DEPLOY_MIN_FREE_GB, and every narrow run
+# queued on cleo). Each job keeps its newest image, which the next run most likely reuses; an
+# image a container uses stays (docker rmi refuses it). No other image is touched.
 MAX_AGE="${DEPLOY_CONTAINER_MAX_SECONDS:-86400}"
 KEEP="${DEPLOY_BUILD_CACHE:-2gb}"
+
+test_images() {
+    docker images --filter 'reference=tessallite-ci-*' --format '{{.Repository}}:{{.Tag}} {{.CreatedAt}}' 2>/dev/null \
+        | grep '^tessallite-ci-[^ ]*:[^ ]* ' | LC_ALL=C sort -k2r \
+        | awk '{ job = $1; sub(/:[^:]*$/, "", job); if (seen[job]++) print $1 }' \
+        | while read -r ref; do
+            docker rmi "$ref" >/dev/null 2>&1 && echo "deploy-clean: removed the older test image $ref"
+        done
+    return 0
+}
+if [ "${1:-}" = test-images ]; then test_images; exit 0; fi
 
 now=$(date -u +%s)
 docker ps --format '{{.ID}} {{.Names}}' | while read -r id name; do
@@ -23,6 +42,7 @@ docker ps --format '{{.ID}} {{.Names}}' | while read -r id name; do
         docker rm -f "$id" >/dev/null || echo "deploy-clean: could not remove $name"
     fi
 done
+test_images
 docker image prune -af --filter until=24h >/dev/null || echo "deploy-clean: image prune failed"
 # buildx ls lists each builder and its nodes (tessallite-fast-deploy, tessallite-fast-deploy0):
 # only a builder's own name passes inspect
