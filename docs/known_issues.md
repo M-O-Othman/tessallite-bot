@@ -1,3 +1,19 @@
+## FIXED (2026-12-16): pi's DeepSeek account ran out of credit and the Chief of Staff kept calling pi
+
+From about 22:25 on 16 Dec every pi call ended with `402 Insufficient Balance`: the Chief of Staff's
+assessments and merge calls, Hadeya's build jobs and pi fixes. The provider-limit patterns
+(`transient_agent_errors`) had no entry for it, so each refusal counted as an ordinary failure: it
+used up one of the lane's attempts (19 jobs failed in 15 minutes, two assessments reached attempt 2
+of 3), and pi was never recorded as limited, so the Chief never moved to `[planner]
+fallback_agents` (codex, then claude).
+Fix: `402 insufficient balance` is a provider-limit pattern, so the refusal holds pi on that machine
+(no reset time is given: `provider_limit_hold_seconds`, then the hourly recheck) and the Chief's
+calls and Bots' fixes go to their next harness. Until the service restarts onto this commit, pi was
+recorded as limited by hand with `harness_limits.note` on the controller, hadeya and hazal2om for
+12 hours; a successful recheck lifts it once the account has credit again.
+File: `automation/tessallite_bot/data/loop_prompts.toml`.
+Guard: `test_harness_limits.TestAntigravityRefusals.test_a_deepseek_account_without_credit_is_a_provider_limit`.
+
 ## FIXED (2026-12-15): a test-queue test reached the host's own Docker and timed out on a busy machine
 
 `test_test_queue.TestQueue.test_stopping_the_wrapper_stops_its_command_and_frees_the_slot` waits 10

@@ -207,6 +207,20 @@ class TestAntigravityRefusals(HarnessCase):
         self.assertIn("5-hour limit", line)
         self.assertEqual((loop_adapters.retry_at(line).hour, loop_adapters.retry_at(line).minute), (17, 0))
 
+    def test_a_deepseek_account_without_credit_is_a_provider_limit(self):
+        # 16 Dec 2026: every pi call failed with this, as its final message or on its output;
+        # read as an ordinary failure, it used up lanes' attempts and the Chief kept calling pi
+        refusal = "402 Insufficient Balance (request_id: 69d9f423-1048-43b4-b99b-e571da40efaf)"
+        final = {"agent_exit_code": 1, "agent_message": refusal,
+                 "commands": [{"argv": ["<agent>", "pi"], "output": ""}]}
+        printed = {"agent_exit_code": 1, "agent_message": "",
+                   "commands": [{"argv": ["<agent>", "pi"], "output": f"[stderr] {refusal}\n"}]}
+        for result in (final, printed):
+            line = loop_adapters.transient_error(result)
+            self.assertIn("Insufficient Balance", line)
+            self.assertIsNone(loop_adapters.retry_at(line), "no reset time: held for the default hold")
+        self.assertEqual(loop_adapters._provider_line("Checked the balance column: 402 rows match.\n"), "")
+
     def test_a_machine_that_is_not_signed_in_waits_instead_of_failing_the_lane(self):
         self.assertTrue(loop_adapters._provider_line("Error: authentication required. Run 'agy' to log in, then retry.\n"
                                                      "error: authentication failed or timed out"))

@@ -79,6 +79,8 @@ transient_agent_errors = [
   "exhausted your quota",                       # agy
   "AGY_ERROR.*RESOURCE_EXHAUSTED",              # agy
   "credits balance is too low",                 # agy
+  "402 insufficient balance",                   # pi on DeepSeek: the account has no credit left (16 Dec 2026:
+                                                # every pi call failed and the Chief of Staff never moved to codex)
   "authentication required. Run 'agy'",         # agy is not signed in: waits for the owner to sign in
   "the chatgpt browser is busy",                 # another review held the shared browser past --lock-wait
   "timeout waiting for chatgpt response",       # no answer within --answer-timeout
