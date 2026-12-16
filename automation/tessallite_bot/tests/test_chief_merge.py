@@ -581,4 +581,21 @@ class TestMergeStage(AttendedMerge):
         self.answers = [self.merged(), loop_adapters.ProviderError("You've hit your session limit")]
         results = self.stage(("task-one", self.sha), ("task-two", two))
         self.assertEqual(self.remote("loop-integration"), results[1]["merged_sha"], "the first lane was pushed")
+        self.assertIn("gate did not complete", results[1]["stage_gate_problem"])
         self.assertIsInstance(results[2], loop_adapters.ProviderError)
+
+    def test_a_failed_gate_call_keeps_every_lane_already_decided(self):
+        # 16 Dec 2026: the gate's Chief call failed after 7 hours of suites and every lane of the
+        # stage went back to the merge step, the pushed one and those whose suites failed included
+        two = self.lane("task-two", "tessallite/services/query-router/src/x.py")
+        three = self.lane("task-three", "tessallite/frontend/src/y.ts")
+        self.answers = [self.merged(), self.merged(),
+                        ConfigError("the Chief of Staff could not attend the merge (exit 1)")]
+        with self.suites("LANE-TESTS: failed\nFAILING: tests/test_x.py\n- query-router (whole suite): exit 1 in 30s",
+                         "LANE-TESTS: passed\n- frontend (whole suite): exit 0 in 20s"), \
+                mock.patch.object(loop_adapters.issue_hub, "register_report",
+                                  lambda coordinator, project, branch, path, **kw: ({"F1": "Bug-7"}, "")):
+            results = self.stage(("task-two", two), ("task-three", three))
+        self.assertTrue(results[1]["merge_tests_failed"], "the failed suites still send the lane to a fixer")
+        self.assertEqual(self.remote("loop-integration"), results[2]["merged_sha"], "the pushed lane stays merged")
+        self.assertIn("could not attend", results[2]["stage_gate_problem"])

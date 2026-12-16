@@ -1,3 +1,20 @@
+## FIXED (2026-12-16): a failed Chief call at a merge stage's gate sent every lane of the stage back
+
+The merge stage of 16 Dec (14 lanes, 15:47 to 22:49) pushed M10-06 into the batch branch at 16:18
+and ran the whole suites of five more lanes; M18-07 and M16-03 failed theirs (Bug-18838,
+Bug-18854). The Chief's calls then failed with DeepSeek's `402 Insufficient Balance` (above), not
+yet a provider limit. The per-lane failures were handled, but the gate's failed call raised a
+`ConfigError` out of `chief_merge.attend_stage`; `loop_driver._run_stage` read that as "the stage
+could not start" and returned all 14 lanes to the merge step at attempt 1 of 3: the pushed lane,
+the two failed verdicts and seven hours of suites were lost. A provider limit at the same point
+kept only the pushed lanes and dropped the failed verdicts too.
+Fix: a provider limit or a failed Chief call during a stage keeps the outcome of every lane decided
+so far (pushed lanes stay merged and carry `stage_gate_problem`: the gate did not complete; lanes
+whose suites failed go to their fixers); only the undecided lanes wait.
+File: `automation/tessallite_bot/chief_merge.py`.
+Guard: `test_chief_merge.TestMergeStage.test_a_failed_gate_call_keeps_every_lane_already_decided`,
+`test_each_lane_is_pushed_before_the_next_and_a_limit_keeps_the_pushed_ones`.
+
 ## FIXED (2026-12-16): pi's DeepSeek account ran out of credit and the Chief of Staff kept calling pi
 
 From about 22:25 on 16 Dec every pi call ended with `402 Insufficient Balance`: the Chief of Staff's

@@ -584,9 +584,15 @@ def attend_stage(coordinator: "Coordinator", tasks: list[dict[str, Any]]) -> dic
                     results[t["run_id"]] = {**results[t["run_id"]], "stage_gate_problem": problem, "note": note}
             else:
                 loop_git.push_stage(merge)   # the gate's repairs, when it made any
-    except loop_adapters.ProviderError as exc:
+    except (loop_adapters.ProviderError, ConfigError) as exc:
+        # a provider limit, or a Chief call that failed (a lane's own failures are caught above):
+        # every lane decided so far keeps its outcome, the rest wait.  16 Dec 2026: the gate's
+        # Chief call failed and all 14 lanes of a 7-hour stage went back to the merge step, the
+        # one already pushed and the two whose suites had failed included
         pushed = {t["run_id"] for t in merged}
-        return {t["run_id"]: results[t["run_id"]] if t["run_id"] in pushed else exc for t in tasks}
+        unfinished = f"the merge stage's gate did not complete: {exc}"
+        return {t["run_id"]: {**results[t["run_id"]], "stage_gate_problem": unfinished} if t["run_id"] in pushed
+                else results.get(t["run_id"], exc) for t in tasks}
     finally:
         loop_git.close_merge(repo, merge, work)
     return results
