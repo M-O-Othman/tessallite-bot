@@ -63,8 +63,8 @@ than a day ago, and each builder's cache beyond its latest 2 GB (owner, 15 Dec 2
 disk had filled up). It also removes the test images a newer image of the same CI job replaced
 (`tessallite-ci-<job>:<digest>`), whatever their age: each job keeps its newest. test-slot runs
 that step alone (`deploy-clean test-images`, installed beside it in `/shared/bin`) after every run
-on Deploy while no other run holds the machine, so new images no longer fill the disk between two
-daily runs. The image cache (`deploy-docker` volume) keeps what is in use. Start test
+on Deploy, and before a narrow run passes Deploy over for want of disk (below), each time only
+while no other run holds the machine, so new images no longer fill the disk between two daily runs. The image cache (`deploy-docker` volume) keeps what is in use. Start test
 containers with `--rm`.
 
 Deploy runs privileged: anything that can reach `tcp://deploy:2375` (every container on the

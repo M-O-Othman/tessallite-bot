@@ -49,7 +49,7 @@ QDIR="${TESSALLITE_TEST_QUEUE_DIR:-/shared/test-queue}"
 # Deploy machine's two CPUs). Every caller reads the same file, so a full run takes them all.
 # TEST_SLOTS in the environment sets both (the queue's own tests).
 SETTINGS="${TEST_SLOT_SETTINGS:-$(dirname "$(readlink -f "$0")")/test-slot.env}"
-setting() { [ -f "$SETTINGS" ] && sed -n "s/^$1=\([0-9][0-9]*\)$/\1/p" "$SETTINGS" | tail -1; }
+setting() { [ -f "$SETTINGS" ] || return 0; sed -n "s/^$1=\([0-9][0-9]*\)$/\1/p" "$SETTINGS" | tail -1; }
 SLOTS_CLEO="${TEST_SLOTS:-$(setting TEST_SLOTS_CLEO)}"; SLOTS_CLEO="${SLOTS_CLEO:-2}"
 SLOTS_DEPLOY="${TEST_SLOTS:-$(setting TEST_SLOTS_DEPLOY)}"; SLOTS_DEPLOY="${SLOTS_DEPLOY:-2}"
 SLOTS="$SLOTS_DEPLOY"
@@ -86,13 +86,33 @@ case "$TARGET" in auto|cleo|deploy) ;; *) echo "test-slot: TEST_SLOT_TARGET is a
 # (a CI image is 2 to 3 GB; the disk filled up on 15 Dec 2026) the run stays on cleo.
 NARROW_ON_DEPLOY="${TEST_SLOT_NARROW_ON_DEPLOY:-$(setting NARROW_ON_DEPLOY)}"
 MIN_FREE_GB="${TEST_SLOT_DEPLOY_MIN_FREE_GB:-$(setting DEPLOY_MIN_FREE_GB)}"; MIN_FREE_GB="${MIN_FREE_GB:-10}"
+# deploy-clean removes the test images a newer image of the same CI job replaced (16 Dec 2026:
+# twelve of them left VM 1 below DEPLOY_MIN_FREE_GB, so every narrow run queued on cleo behind its
+# full gates; deploy-clean's daily run was too rare). test-slot runs it after a run on Deploy, and
+# before a narrow run passes Deploy over for want of disk; only while no other run holds a slot of
+# Deploy, so no run is about to start a container from an image it removes.
+CLEAN="$(dirname "$(readlink -f "$0")")/deploy-clean"
+prune_deploy() {
+  local i busy="" held="${HELD:-}"
+  [ -x "$CLEAN" ] || return 0
+  if [ "$held" != all ]; then
+    for i in $(seq 1 "$SLOTS"); do
+      [ "$i" = "$held" ] && continue
+      eval "exec $((8 + i))>\"$QDIR/slot-$i.lock\""
+      flock -n $((8 + i)) || busy=1
+    done
+  fi
+  [ -n "$busy" ] || "$CLEAN" test-images >&2 || true
+  [ "$held" = all ] || for i in $(seq 1 "$SLOTS"); do [ "$i" = "$held" ] || eval "exec $((8 + i))>&-"; done
+  return 0
+}
 deploy_has_room() {
   local free
   free="$(df -Pk "$SHARED" 2>/dev/null | awk 'NR == 2 { print int($4 / 1048576) }')"
   [ -n "$free" ] && [ "$free" -ge "$MIN_FREE_GB" ]
 }
 if [ "$TARGET" = auto ] && [ "$KIND" = narrow ] && [ "${TEST_SLOT_GIT:-}" != 1 ] \
-    && [ "${NARROW_ON_DEPLOY:-0}" = 1 ] && deploy_has_room; then
+    && [ "${NARROW_ON_DEPLOY:-0}" = 1 ] && { deploy_has_room || { prune_deploy; deploy_has_room; }; }; then
   TARGET=deploy
 fi
 cleo_up() {
@@ -249,26 +269,6 @@ take() {   # take LOCKDIR: wait for this run's share of that machine; sets HELD
   return 0
 }
 release() { exec 8>&-; for i in $(seq 1 "$SLOTS"); do eval "exec $((8 + i))>&-"; done; }
-
-# After a run on the Deploy machine, deploy-clean removes the test images a newer image of the same
-# CI job replaced (16 Dec 2026: twelve of them left VM 1 below DEPLOY_MIN_FREE_GB, so every narrow
-# run queued on cleo behind its full gates; deploy-clean's daily run was too rare). Only while no
-# other run holds a slot of that machine, so no run is about to start a container from one.
-CLEAN="$(dirname "$(readlink -f "$0")")/deploy-clean"
-prune_deploy() {
-  local i busy=""
-  [ -x "$CLEAN" ] || return 0
-  if [ "$HELD" != all ]; then
-    for i in $(seq 1 "$SLOTS"); do
-      [ "$i" = "$HELD" ] && continue
-      eval "exec $((8 + i))>\"$QDIR/slot-$i.lock\""
-      flock -n $((8 + i)) || busy=1
-    done
-  fi
-  [ -n "$busy" ] || "$CLEAN" test-images >&2 || true
-  [ "$HELD" = all ] || for i in $(seq 1 "$SLOTS"); do [ "$i" = "$HELD" ] || eval "exec $((8 + i))>&-"; done
-  return 0
-}
 
 # the Deploy machine keeps the queue's original lock files; cleo's are in their own folder
 WHERE=deploy; LOCKS="$QDIR"

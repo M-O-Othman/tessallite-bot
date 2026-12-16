@@ -29,6 +29,18 @@ Guard: `test_chief_merge.TestMergeStage.test_a_lane_whose_service_suites_fail_is
 `test_a_lane_whose_suites_cannot_run_is_not_merged`,
 `test_merge_batch.TestMergeSuites.test_a_merge_whose_suites_fail_is_not_merged_and_its_failure_goes_to_a_fixer`.
 
+## FIXED (2026-12-16): test-slot stopped silently without its settings file, and its tests read the live one
+
+`setting()` in `deploy/oracle-vm1/test-slot` returned the failed file check when `test-slot.env`
+was absent, and `set -e` ended the script with status 1 and no message at the first setting read,
+although every setting has a default. The queue tests read the repository's live `test-slot.env`
+(`NARROW_ON_DEPLOY=1`, `DEPLOY_MIN_FREE_GB=10`), so where a narrow run went depended on the free
+disk of the machine running them: `test_cleo_has_its_own_queue_and_a_run_falls_back_when_it_is_off`
+expected cleo only because
+the development PC had less than 10 GB free. Fix: an absent settings file means the defaults; the
+tests point `TEST_SLOT_SETTINGS` at a file that does not exist and set routing explicitly.
+Files: `deploy/oracle-vm1/test-slot`, `automation/tessallite_bot/tests/test_test_queue.py`.
+
 ## FIXED (2026-12-16): test images refill VM 1's disk within hours, and narrow runs fall back to cleo
 
 Since 15 Dec the Deploy machine also runs fixers' and merges' narrow runs (NARROW_ON_DEPLOY). Each
@@ -44,8 +56,10 @@ Fix (owner, 16 Dec 2026: "ok , apply the fix , do not change the vm1 size"): the
 image `tessallite-ci-<job>:<digest of its inputs>`, so an older image of a job is one a newer
 digest replaced. `deploy-clean test-images` removes those whatever their age; each job keeps its
 newest, an image a container uses stays, no other image is touched. The daily run includes the
-step, and test-slot runs it after every run on Deploy while no other run holds a slot there, so
-no run is about to start a container from an image being removed. VM 1's disk was not resized.
+step; test-slot runs it after every run on Deploy, and before a narrow run passes Deploy over for
+want of disk (otherwise, once short, no run would reach Deploy to free it), each time only while
+no other run holds a slot there, so no run is about to start a container from an image being
+removed. VM 1's disk was not resized.
 Files: `deploy/oracle-vm1/deploy-clean`, `deploy/oracle-vm1/test-slot`, `deploy/oracle-vm1/setup.sh`.
 Guard: `test_test_queue.TestQueue.test_a_run_on_the_deploy_machine_keeps_each_jobs_newest_test_image`.
 

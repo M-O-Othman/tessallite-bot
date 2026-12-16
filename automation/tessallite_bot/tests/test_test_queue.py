@@ -23,9 +23,11 @@ class TestQueue(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir, True)
         # cleo is off, and so is this machine's own Docker: a stopped run looks for its containers
         # (stop_containers), and on 15 Dec 2026 that scan of the host's 18 running containers took
-        # longer than the test's 10-second wait for the stop
+        # longer than the test's 10-second wait for the stop. The live test-slot.env is not read:
+        # its NARROW_ON_DEPLOY made where a run goes depend on this machine's free disk (16 Dec 2026)
         env = {k: v for k, v in os.environ.items() if k != "DOCKER_CONTEXT"}
         self.env = {**env, "TESSALLITE_TEST_QUEUE_DIR": str(self.dir), "TEST_SLOTS": "1",
+                    "TEST_SLOT_SETTINGS": str(self.dir / "no-test-slot.env"),
                     "TEST_SLOT_POLL_SECONDS": "0.1", "TESSALLITE_SHARED_ROOT": str(self.dir),
                     "TESSALLITE_CLEO_DOCKER": str(self.dir / "no-cleo.sock"),
                     "DOCKER_HOST": f"unix://{self.dir / 'no-docker.sock'}"}
@@ -250,8 +252,9 @@ exit 0
 
     def test_a_run_on_the_deploy_machine_keeps_each_jobs_newest_test_image(self):
         """16 Dec 2026: twelve old test images left VM 1 below DEPLOY_MIN_FREE_GB, and every narrow
-        run queued on cleo. After a run, deploy-clean removes older images once no other run holds a
-        slot of the machine; the newest of each job, images in use and every other image stay."""
+        run queued on cleo. After a run there, and before a narrow run passes the machine over for want
+        of disk, deploy-clean removes older images once no other run holds a slot of the machine; the
+        newest of each job, images in use and every other image stay."""
         state, fake = self.dir / "docker-state", self.dir / "bin"
         state.mkdir()
         fake.mkdir()
@@ -268,7 +271,8 @@ exit 0
 S={state}
 case "$1" in
   images) cat "$S/images" ;;
-  rmi) grep -qxF -- "$2" "$S/in-use" && exit 1; echo "$2" >> "$S/removed" ;;
+  rmi) grep -qxF -- "$2" "$S/in-use" && exit 1; echo "$2" >> "$S/removed"
+       grep -vF -- "$2 " "$S/images" > "$S/left"; mv "$S/left" "$S/images" ;;
 esac
 exit 0
 """)
@@ -286,6 +290,16 @@ exit 0
         self.assertEqual(first.wait(10), 0)
         self.assertEqual(sorted((state / "removed").read_text().split()),
                          ["tessallite-ci-query-router:bbb", "tessallite-ci-shared:ddd"])
+        # a narrow run that finds VM 1 short of disk removes them before it chooses a machine
+        (state / "removed").unlink()
+        (state / "images").write_text("tessallite-ci-gateway:fff 2026-12-16 09:00:00 +0000 UTC\n"
+                                      "tessallite-ci-gateway:ggg 2026-12-15 09:00:00 +0000 UTC\n")
+        short = subprocess.run(["bash", str(SCRIPT), "narrow", "--", "test", "-s", str(state / "removed")],
+                               env={**self.env, "TEST_SLOT_NARROW_ON_DEPLOY": "1",
+                                    "TEST_SLOT_DEPLOY_MIN_FREE_GB": "1000000"},
+                               cwd=self.dir, timeout=20, capture_output=True, text=True)
+        self.assertEqual(short.returncode, 0, short.stderr)
+        self.assertEqual((state / "removed").read_text().split(), ["tessallite-ci-gateway:ggg"])
 
     def test_copies_of_one_folder_to_cleo_take_turns(self):
         """Parallel runs from one checkout must not copy its git folder at the same time (21 Nov 2026)."""
