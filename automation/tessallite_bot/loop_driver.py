@@ -923,17 +923,27 @@ class LoopDriver:
         return stage
 
     def _run_stage(self, stage: list[dict[str, Any]]) -> None:
+        # a lane that leaves the stage unpushed moves on at once (a fixer, the owner, a retry);
+        # its outcome is applied once, never again when the stage ends
+        applied: set[int] = set()
+
+        def decided(task: dict[str, Any], outcome: Any) -> None:
+            applied.add(task["run_id"])
+            self._apply_merge(task, outcome)
+
         try:
-            results = chief_merge.attend_stage(self.coordinator, stage)
+            results = chief_merge.attend_stage(self.coordinator, stage, on_decided=decided)
         except ConfigError as exc:   # the stage could not start: every lane is retried as one would be
             results = {t["run_id"]: exc for t in stage}
         except Exception as exc:  # pragma: no cover - a thread must never die silently
             for task in stage:
-                self._release(task, f"{type(exc).__name__}: {exc}")
+                if task["run_id"] not in applied:
+                    self._release(task, f"{type(exc).__name__}: {exc}")
             return
         for task in stage:
-            self._apply_merge(task, results.get(task["run_id"],
-                                                ConfigError("the merge stage gave this lane no outcome")))
+            if task["run_id"] not in applied:
+                self._apply_merge(task, results.get(task["run_id"],
+                                                    ConfigError("the merge stage gave this lane no outcome")))
 
     def _apply_merge(self, task: dict[str, Any], result: Any) -> None:
         """What a merge attempt's outcome does to its run: evidence, or the exception it raised."""

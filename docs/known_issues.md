@@ -1,3 +1,44 @@
+## FIXED (2026-12-21): a lane that dropped out of a merge stage waited for the whole stage to end
+
+The merge stage of 21 Dec took the 25 lanes waiting at the merge step at 08:06 UTC. Each lane's
+whole suites run one after another, so the stage runs for many hours. M05-01's suites failed at
+08:26 and M16-03's at 11:27, but `chief_merge.attend_stage` returned every lane's outcome only
+when the stage ended, and `loop_driver._run_stage` applied them then: lanes with failed suites
+waited all day before reaching a fixer, and so did lanes waiting for the owner or for a retry.
+Fix: `attend_stage` takes `on_decided(task, outcome)` and calls it as soon as a lane leaves the
+stage unpushed (suites failed or could not run, owner decision, branch moved, nothing recorded to
+merge, the batch branch moved under the push). `_run_stage` applies that outcome at once and
+never a second time when the stage ends. Pushed lanes still wait for the stage gate. A lane
+released this way cannot start a second stage meanwhile: the stage's lanes fill the merge
+capacity (`[capacity] chief_merge = 1`) until it ends.
+Files: `automation/tessallite_bot/chief_merge.py`, `automation/tessallite_bot/loop_driver.py`.
+Guard: `test_chief_merge.TestMergeStage.test_a_lane_whose_service_suites_fail_is_not_merged_and_the_next_lane_is`,
+`test_a_lane_whose_branch_moved_drops_out_and_the_others_merge`,
+`test_loop.TestDriverFlow.test_a_lane_that_drops_out_of_a_merge_stage_moves_on_before_the_stage_ends`.
+
+## FIXED (2026-12-21): finished plans' folders were never removed and filled VM 1's disk
+
+Nothing removed a plan's folder on the controller (`plans/<plan>`: instructions, logs, reviews,
+saved work) or a job's folder on a machine (`jobs/<plan>/<job>`). By 21 Dec VM 1 had 8,690 plan
+folders from 26 Oct on and 4.3 GB free, below the 7 GB the VM 1 test machine needs
+(`DEPLOY_MIN_FREE_GB`), so every narrow test run went to cleo and queued there. At the owner's
+request, 6,142 finished plans' folders unchanged for 7 days (4.07 GB) were removed by hand; 8.5 GB
+are free now and narrow runs go to the VM 1 test machine again.
+Fix: once a day the controller removes every finished plan's folder in which nothing changed for
+`[worker] folder_retention_days` (7) days (`plan_retention.sweep`, from the dispatch tick), and
+each machine removes its job folders by the same rule at its next job (`worker.execute_job`).
+Both use `job_sweep.sweep_old_folders`, which touches only folders named as plan ids; a machine
+sweeps only when its job runs in the controller's `jobs/<plan>/<job>` layout. A plan that has
+not finished, a plan with a job not finished, and a plan named by a routine run that is not DONE
+or SUPERSEDED keep their folder. 0 keeps every folder.
+Files: `automation/tessallite_bot/plan_retention.py`, `automation/tessallite_bot/job_sweep.py`,
+`automation/tessallite_bot/worker.py`, `automation/tessallite_bot/coordinator.py`,
+`automation/tessallite_bot/config.py`, `automation/tessallite_bot/config.example.toml`.
+Guard: `test_job_carry.TestPlanFolderRetention`,
+`test_job_carry.TestJobScratch.test_job_folders_unchanged_past_the_retention_go_at_the_next_job_once_a_day`.
+Open: the other folders under the work folder (`owner-cards`, `fixer-questions`, `merge-saved`,
+`merge-decisions`, `merge-suites`, `decisions`) also grow without limit; they are small today.
+
 ## OPEN (2026-12-21): when every provider is out of quota for days, lanes stop as failed instead of waiting
 
 On 17 Dec, Claude (weekly limit until 21 Dec 07:00 UTC), Codex (until 21 Dec 23:35 UTC),

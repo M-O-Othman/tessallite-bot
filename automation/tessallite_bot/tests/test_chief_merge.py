@@ -464,7 +464,7 @@ class TestMergeStage(AttendedMerge):
         _git("push", "-f", "origin", name, cwd=self.repo)
         return _git("rev-parse", "HEAD", cwd=self.repo)
 
-    def stage(self, *lanes: tuple[str, str]):
+    def stage(self, *lanes: tuple[str, str], on_decided=None):
         repository = SimpleNamespace(protected_branches=("main",), base_branch="main", instructions="",
                                      owner_documents=())
         tasks = [{"run_id": i, "scenario": "loop", "project": "default", "branch": branch,
@@ -472,7 +472,7 @@ class TestMergeStage(AttendedMerge):
         with mock.patch.object(type(self.config), "repository", lambda _self, name: repository), \
                 mock.patch.object(loop_git, "local_checkout", lambda config, project: str(self.repo)), \
                 mock.patch.object(harness_limits, "run_chief", self.chief):
-            return chief_merge.attend_stage(self.coordinator, tasks)
+            return chief_merge.attend_stage(self.coordinator, tasks, on_decided=on_decided)
 
     @staticmethod
     def gate(passed: bool = True) -> dict:
@@ -499,9 +499,14 @@ class TestMergeStage(AttendedMerge):
     def test_a_lane_whose_branch_moved_drops_out_and_the_others_merge(self):
         self.lane("task-two", "c.txt")
         self.answers = [self.merged(), self.gate()]
-        results = self.stage(("task-two", "d" * 40), ("task-one", self.sha))
+        decided = []
+        results = self.stage(("task-two", "d" * 40), ("task-one", self.sha),
+                             on_decided=lambda task, outcome: decided.append((task["run_id"], outcome, len(self.prompts))))
         self.assertIsInstance(results[1], loop_git.BranchMoved)
         self.assertEqual(self.remote("loop-integration"), results[2]["merged_sha"])
+        # the lane that dropped out moves on before the next lane is merged, not when the stage ends
+        self.assertEqual([(run, prompts) for run, _, prompts in decided], [(1, 0)])
+        self.assertIs(decided[0][1], results[1])
 
     def test_a_failed_stage_gate_keeps_the_pushed_lanes_and_records_the_failure(self):
         # owner, 8 Dec 2026: lanes are pushed one by one, so a failed gate no longer discards them
@@ -544,13 +549,18 @@ class TestMergeStage(AttendedMerge):
         start = _git("rev-parse", "main", cwd=self.repo)
         self.answers = [self.merged(), self.merged(), self.gate()]
         registered = []
+        decided = []
         with self.suites("LANE-TESTS: failed\nFAILING: tests/test_x.py\n- query-router (whole suite): exit 1 in 30s",
                          "LANE-TESTS: passed\n- frontend (whole suite): exit 0 in 20s"), \
                 mock.patch.object(loop_adapters.issue_hub, "register_report",
                                   lambda coordinator, project, branch, path, **kw:
                                   registered.append((branch, Path(path).read_text())) or ({"F1": "Bug-7"}, "")):
-            results = self.stage(("task-two", two), ("task-three", three))
+            results = self.stage(("task-two", two), ("task-three", three),
+                                 on_decided=lambda task, outcome: decided.append((task["run_id"], len(self.specs))))
         self.assertEqual(self.specs, [f"SUITE query-router\nBASE {start}\n", f"SUITE frontend\nBASE {start}\n"])
+        # 21 Dec 2026: the failed lane goes to its fixer before the next lane's suites, and the
+        # pushed lane waits for the gate (it is not reported early)
+        self.assertEqual(decided, [(1, 1)])
         failed = results[1]
         self.assertTrue(failed["merge_tests_failed"])
         self.assertNotIn("merged_sha", failed, "an unpushed merge never moves the integration tip")

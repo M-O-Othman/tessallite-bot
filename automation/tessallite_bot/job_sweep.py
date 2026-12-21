@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import subprocess
 import time
@@ -17,10 +18,13 @@ from pathlib import Path
 from typing import Any
 
 __all__ = ["MARKER", "marked_processes", "stop_marked", "running_containers", "remove_job_containers",
-           "remove_left_worktree", "remove_scratch", "sweep_kept_worktrees"]
+           "remove_left_worktree", "remove_scratch", "sweep_kept_worktrees", "newest_change",
+           "plan_folders", "plan_prefix", "sweep_old_folders"]
 
 MARKER = "TESSALLITE_BOT_JOB"
 SCRATCH = "scratch"   # the folder, next to the job worktrees, that holds each job's scratch folder
+RETENTION_STAMP = ".folder-retention"   # in a swept folder: when its last retention pass ran
+DAY = 86400.0
 
 
 def marked_processes(token: str) -> list[int]:
@@ -156,7 +160,7 @@ def remove_left_worktree(repo: str, path: str, image: str, *, released: bool = F
     return {"removed": True}
 
 
-def _newest(folder: Path, limit: int = 2000) -> float:
+def newest_change(folder: Path, limit: int = 2000) -> float:
     """The latest modification time among a folder's first entries (a job still writing is recent)."""
     newest = folder.lstat().st_mtime
     if folder.is_dir():
@@ -203,7 +207,7 @@ def sweep_kept_worktrees(repo: str, space: str, jobs_root: str, hours: float, im
     # (a crash, or the Bot-wide scratch folder of earlier versions)
     for entry in sorted((Path(space) / SCRATCH).glob("*")):
         try:
-            if _newest(entry) > limit:
+            if newest_change(entry) > limit:
                 continue
             if entry.is_dir():
                 gone = remove_scratch(str(entry), image)["removed"]
@@ -229,4 +233,60 @@ def sweep_kept_worktrees(repo: str, space: str, jobs_root: str, hours: float, im
                               capture_output=True, text=True, check=False)
         if done.returncode == 0 or remove_left_worktree(repo, str(folder), image, released=True)["removed"]:
             removed.append(folder.name)
+    return removed
+
+
+PLAN_ID_SHAPE = r"-\d{8}-\d{3,}"   # after the prefix, in the plan ids the controller gives (<prefix>-YYYYMMDD-NNN)
+
+
+def plan_folders(prefix: str) -> "re.Pattern[str]":
+    """The names of plans' folders (their plan ids) with this prefix."""
+    return re.compile(re.escape(prefix) + PLAN_ID_SHAPE)
+
+
+def plan_prefix(name: str) -> str | None:
+    """The prefix of a plan id, None when ``name`` is no plan id."""
+    found = re.fullmatch("(.+)" + PLAN_ID_SHAPE, name)
+    return found.group(1) if found else None
+
+
+def sweep_old_folders(root: str | Path, days: float, names: "re.Pattern[str]",
+                      keep: "set[str] | frozenset[str]" = frozenset(), now: float | None = None) -> list[str] | None:
+    """Remove the folders in ``root`` named in full by ``names`` in which nothing changed for
+    ``days`` days, so finished plans' and jobs' folders cannot fill the disk (owner, 21 Dec 2026:
+    keep 7 days); the names removed, or None when no pass was due.  At most one pass a day: a stamp
+    in ``root`` records the last one and what it removed.  ``keep`` names folders that stay whatever
+    their age; ``days`` 0 keeps everything."""
+    folder_root = Path(root)
+    if days <= 0 or not folder_root.is_dir():
+        return None
+    now = time.time() if now is None else now
+    stamp = folder_root / RETENTION_STAMP
+    try:
+        if stamp.is_file() and stamp.stat().st_mtime > now - DAY:
+            return None
+        entries = sorted(folder_root.iterdir())
+    except OSError:
+        return None
+    import shutil
+    limit = now - days * DAY
+    removed = []
+    for folder in entries:
+        try:
+            if (not names.fullmatch(folder.name) or folder.name in keep or folder.is_symlink()
+                    or not folder.is_dir()):
+                continue
+            # every entry is read: a folder is old only when nothing in it is recent
+            if newest_change(folder, limit=10**9) > limit:
+                continue
+        except OSError:
+            continue
+        shutil.rmtree(folder, ignore_errors=True)
+        if not folder.exists():
+            removed.append(folder.name)
+    try:
+        stamp.write_text(f"{len(removed)} folders unchanged for {days:g} days removed\n", encoding="utf-8")
+        os.utime(stamp, (now, now))
+    except OSError:
+        pass   # the pass is tried again at the next chance
     return removed

@@ -186,6 +186,12 @@ wip_patch_max_bytes = 5000000
 # crash is removed at the next job on the machine once it is this many hours old.
 kept_worktree_hours = 48
 
+# Finished plans' folders on the controller (instructions, logs, reviews, saved work) and
+# job folders on every machine are removed once nothing in them changed for this many days,
+# checked once a day. A plan still running, or named by a routine run that has not finished,
+# keeps its folder whatever its age. 0 keeps every folder.
+folder_retention_days = 7
+
 # --------------------------------------------------------------------------
 # [dispatch] — scheduling behaviour
 # --------------------------------------------------------------------------

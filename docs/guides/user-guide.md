@@ -224,7 +224,8 @@ and make the change again.
   Making, In review, Fixing, Merging, Merged), each with its lane count; a station with work
   under way has a moving halo. In review covers the GPT review and the Chief of Staff reading
   it; Merging holds the lanes at the merge step, dashed while they wait for their turn, and the
-  lanes merged together in one merge stage stay there until the stage ends. A merged lane
+  lanes merged together in one merge stage stay there until the stage ends; a lane that drops
+  out of the stage leaves it at once. A merged lane
   stays under Merged with the time it was merged. Every lane in the loop is on the line. A lane at
   work or waiting for an event (its review, the Chief of Staff, a fixer Bot, a merge) is always
   shown. A waiting lane carries the member it waits for, greyed, with a dashed ring and an
@@ -572,8 +573,12 @@ branch is not merged: it goes back to a fixer with the failing tests as its repo
 others go on. When the suites cannot run at all, the branch waits unmerged for the next stage.
 One stage gate on the combined result runs at the end; when it fails, the merged branches stay
 and one HIGH record is registered on the integration branch. A branch that needs your decision
-or whose branch moved drops out of the stage alone. Branches that become ready during a stage
-form the next stage, on top of the batch.
+or whose branch moved drops out of the stage alone. A branch that drops out (its suites failed or
+could not run, it needs your decision, its branch moved) moves on at once, while the stage goes
+on: to its fixer, to you, or back to the merge step for a later stage. Before, it waited for the
+whole stage to end (21 Dec 2026: lanes whose suites failed in the first hour of a 25-lane stage
+waited all day). The branches pushed in the stage wait for its gate. Branches that become ready
+during a stage form the next stage, on top of the batch.
 
 The batch lands when the integration branch is trusted at its tip and no branch is about to join
 it: none waiting at the merge step, none being merged, none whose merge waits for you, and none
@@ -902,6 +907,20 @@ when the job ends, whatever the outcome (root-owned files through `leftover_clea
 Anything in `scratch` older than `kept_worktree_hours` is swept at the next job. Before, every
 Bot shared one `../scratch` folder that nothing emptied (42 GB on cleo by 28 Oct). The text the
 agent gets is `[workspace] scratch_note` in `data/roles.toml`.
+
+Finished work does not stay for ever. Once a day the controller removes the folder of every
+finished plan (its instructions, logs, reviews and saved work) in which nothing changed for
+`[worker] folder_retention_days` (7) days, and each machine removes its job folders by the same
+rule at its next job. A plan that has not finished, a plan with a job still at work, and a plan
+named by a routine run that has not finished (a stopped fix's saved work is handed on from it)
+keep their folder whatever its age. Only folders named as plans are (`P-20261221-001`); anything
+else placed there stays, and a job started by hand outside a `jobs` folder removes nothing. The
+plan's record stays: the Plans page shows an old plan
+without its instructions and logs. The last pass is noted in `.folder-retention` in the plans
+folder and in each machine's jobs folder; a pass that fails is written to `retention-error.txt`
+in the state folder and dispatch goes on. 0 keeps every folder. On 21 Dec 2026, 6,142
+finished plans' folders (4 GB, from 26 Oct on) had left VM 1 below the free space its test
+machine needs.
 
 A merge the Chief of Staff attends works the same way: its temporary files (test copies, test
 databases, logs) go to a folder of its own, `merge-scratch-<id>` in the service's temporary

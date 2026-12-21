@@ -44,6 +44,8 @@ from .models import AgentContext, ConfigError
 from .planner import _extract_json
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from .coordinator import Coordinator
 
 __all__ = ["attend", "attend_stage", "in_progress", "owner_documents"]
@@ -508,12 +510,18 @@ def in_progress(coordinator: "Coordinator", project: str | None) -> list[dict[st
     return found
 
 
-def attend_stage(coordinator: "Coordinator", tasks: list[dict[str, Any]]) -> dict[int, Any]:
+def attend_stage(coordinator: "Coordinator", tasks: list[dict[str, Any]],
+                 on_decided: "Callable[[dict[str, Any], Any], None] | None" = None) -> dict[int, Any]:
     """Merge every lane waiting at the merge step together into the batch branch, in one worktree,
     pushing after each lane (owner, 8 Dec 2026), with one gate at the end (owner, 6 Dec 2026: "when the chief of staff starts a merge, it
     looks at all available candidates at that point of time, merges them together, then merges
     the resulting branch into integration work").  {run_id: evidence or the exception} per lane:
-    a lane that needs the owner or whose branch moved drops out alone, the others go on."""
+    a lane that needs the owner or whose branch moved drops out alone, the others go on.
+
+    ``on_decided(task, outcome)`` is called as soon as a lane leaves the stage unpushed, so it
+    moves on (to a fixer, the owner or a retry) while the stage goes on; its outcome is in the
+    returned results too.  A pushed lane waits for the stage's gate.  21 Dec 2026: lanes whose
+    suites failed in the first hour of a 25-lane stage waited all day for the stage to end."""
     config = coordinator.config
     scenario = config.scenarios[tasks[0]["scenario"]]
     project = tasks[0]["project"]
@@ -525,11 +533,16 @@ def attend_stage(coordinator: "Coordinator", tasks: list[dict[str, Any]]) -> dic
     merged: list[dict[str, Any]] = []
     merge = None
     note = loop_adapters._render("chief_merge_stage_lane", lanes=", ".join(t["branch"] for t in tasks))
+
+    def drop_out(task: dict[str, Any], outcome: Any) -> None:
+        results[task["run_id"]] = outcome
+        if on_decided is not None:
+            on_decided(task, outcome)
     try:
         for task in tasks:
             sha = task["context"].get("head_sha") or task["context"].get("submitted_sha")
             if not sha:
-                results[task["run_id"]] = ConfigError("the run has not recorded which state of the branch to merge")
+                drop_out(task, ConfigError("the run has not recorded which state of the branch to merge"))
                 continue
             target, start_from, _ = batch_branch.merge_target(scenario, task["branch"])
             try:
@@ -547,30 +560,30 @@ def attend_stage(coordinator: "Coordinator", tasks: list[dict[str, Any]]) -> dic
             except ConfigError as exc:   # BranchMoved included: this lane alone starts again
                 if merge is not None:
                     loop_git.drop_merge(merge)
-                results[task["run_id"]] = exc
+                drop_out(task, exc)
                 continue
             if evidence.get("owner_decision"):
                 loop_git.drop_merge(merge)
-                results[task["run_id"]] = evidence
+                drop_out(task, evidence)
                 continue
             try:
                 failed = _merge_suites(coordinator, task, merge)
             except ConfigError as exc:   # the suites could not run: the lane waits, unmerged
                 loop_git.drop_merge(merge)
-                results[task["run_id"]] = exc
+                drop_out(task, exc)
                 continue
             if failed:
                 # never pushed: its local merge commit is no merged_sha, which would move the trusted tip
                 loop_git.drop_merge(merge)
-                results[task["run_id"]] = {**{k: v for k, v in evidence.items() if k != "merged_sha"},
-                                           **failed, "unpushed_sha": evidence.get("merged_sha")}
+                drop_out(task, {**{k: v for k, v in evidence.items() if k != "merged_sha"},
+                                **failed, "unpushed_sha": evidence.get("merged_sha")})
                 continue
             # pushed lane by lane (owner, 8 Dec 2026): the stage's progress shows on the batch
             # branch, and a provider limit later in the stage no longer discards merged lanes
             try:
                 merge.opened_at, merge.created = loop_git.push_stage(merge), False   # the next push leases this tip
             except ConfigError as exc:   # the batch branch moved under the stage: stop here
-                results[task["run_id"]] = exc
+                drop_out(task, exc)
                 break
             merged.append(task)
             results[task["run_id"]] = evidence

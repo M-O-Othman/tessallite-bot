@@ -620,6 +620,81 @@ class TestJobScratch(ConfigDrivenTestCase):
         self.assertEqual(swept, ["scratch/faza3-old"])
         self.assertTrue(new.exists())
 
+    def test_job_folders_unchanged_past_the_retention_go_at_the_next_job_once_a_day(self):
+        # owner, 21 Dec 2026: keep 7 days; finished plans' folders (4 GB) had filled VM 1's disk
+        import os
+        jobs = self.tmp / "jobs"   # the controller's layout: <state>/jobs/<plan>/<job>
+        past = time.time() - 8 * 86400
+
+        def job_folder(root: Path, plan: str, recent_log: bool = False) -> None:
+            folder = root / plan / "J1"
+            folder.mkdir(parents=True)
+            (folder / "result.json").write_text("{}")
+            for item in (folder / "result.json", folder, folder.parent):
+                os.utime(item, (past, past))
+            if recent_log:
+                (folder / "agent.log").write_text("still writing")
+
+        job_folder(jobs, "T-20261201-001")
+        job_folder(jobs, "T-20261201-002", recent_log=True)
+        job_folder(jobs, "notes")   # not a plan's folder: never swept
+        repo = self._make_repo("repo-retention", "https://example.invalid/mirror.git")
+        agent = write_executable(self.tmp / "retention-agent", "#!/bin/sh\nexit 0\n")
+        payload = self._payload(repo, "T-20261221-005", str(agent))
+        payload["worker"]["folder_retention_days"] = 7
+        result = execute_job(payload, jobs / "T-20261221-005" / "J1")
+        self.assertEqual(result["swept_job_folders"], 1)
+        self.assertEqual(sorted(p.name for p in jobs.iterdir() if p.is_dir()),
+                         ["T-20261201-002", "T-20261221-005", "notes"])
+        job_folder(jobs, "T-20261201-003")   # old already, but the day's pass has run
+        later = execute_job({**payload, "plan_id": "T-20261221-006"}, jobs / "T-20261221-006" / "J1")
+        self.assertNotIn("swept_job_folders", later)
+        self.assertTrue((jobs / "T-20261201-003").exists())
+        # a job run outside that layout (worker.py --job-dir by hand) removes nothing around it
+        elsewhere = self.tmp / "elsewhere"
+        job_folder(elsewhere, "T-20261201-004")
+        apart = execute_job({**payload, "plan_id": "T-20261221-007"}, elsewhere / "T-20261221-007" / "J1")
+        self.assertNotIn("swept_job_folders", apart)
+        self.assertTrue((elsewhere / "T-20261201-004").exists())
+
+
+class TestPlanFolderRetention(LoopCase):
+    """Finished plans' folders on the controller go after the retention, once a day."""
+
+    def test_a_finished_plan_no_unfinished_run_names_goes_and_every_other_folder_stays(self):
+        import os
+        from tessallite_bot import plan_retention
+        db = self.coordinator.db
+        root = self.coordinator.config.paths.plans_dir
+        past = time.time() - 8 * 86400
+        p = self.coordinator.config.validation.plan_id_prefix + "-20261201-"
+        plans = {p + "001": "DONE", p + "002": "RUNNING", p + "003": "DONE",
+                 p + "004": "STOPPED", p + "005": "DONE", p + "006": "DONE"}
+        for plan, state in plans.items():
+            db.execute("INSERT INTO plans (id, revision, raw_plan_path, state, created_utc) VALUES (?,1,'',?,'')",
+                       (plan, state))
+        db.execute("INSERT INTO jobs (id, plan_id, machine, agent, mode, depends_on_json, state) "
+                   "VALUES (?, ?, 'm', 'a', 'code', '[]', 'RUNNING')", (p + "003-J1", p + "003"))
+        for state, named in (("STOPPED", p + "004"), ("DONE", p + "005")):
+            db.execute("INSERT INTO scenario_runs (scenario, project, subject, state, event, context_json, "
+                       "snapshot_json, created_utc, updated_utc) VALUES ('loop', 'default', ?, ?, 'fix', ?, '{}', '', '')",
+                       (f"lane-{named[-1]}", state, json.dumps({"resume_from": {"plan_id": named}})))
+        db.commit()
+        # 007: a folder whose plan record is gone; "other": not a plan's folder, never swept
+        for plan in [*plans, p + "007", "other"]:
+            report = root / plan / "reviews" / "J1" / "report.md"
+            report.parent.mkdir(parents=True)
+            report.write_text("findings")
+            if plan != p + "006":   # 006 changed today
+                for item in (report, report.parent, report.parent.parent, root / plan):
+                    os.utime(item, (past, past))
+        removed = plan_retention.sweep(self.coordinator)
+        # 002 still runs, 003 has a running job, 004's saved work goes to the run's next attempt
+        self.assertEqual(removed, [p + "001", p + "005", p + "007"])
+        self.assertEqual(sorted(f.name for f in root.iterdir() if f.is_dir()),
+                         [p + "002", p + "003", p + "004", p + "006", "other"])
+        self.assertIsNone(plan_retention.sweep(self.coordinator), "one pass a day")
+
 
 class TestConversationHandOn(LoopCase):
     def test_the_conversation_goes_on_only_on_the_same_machine_and_harness(self):

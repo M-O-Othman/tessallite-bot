@@ -406,7 +406,7 @@ class FakeWork:
         outcome = self.decisions[task["branch"]].pop(0)
         return outcome, {"final": outcome, "reason": "test"}
 
-    def merge_stage(self, coordinator, tasks):
+    def merge_stage(self, coordinator, tasks, on_decided=None):
         self.stages.append([t["branch"] for t in tasks])
         return {t["run_id"]: self.merge(coordinator, t) for t in tasks}
 
@@ -460,6 +460,29 @@ class TestDriverFlow(LoopCase):
         self.run_driver(fake, passes=6)
         self.assertEqual(fake.merged, [])
         self.assertEqual(self.states()["task-two"], ("QUEUED", "merge"))
+
+    def test_a_lane_that_drops_out_of_a_merge_stage_moves_on_before_the_stage_ends(self):
+        # 21 Dec 2026: lanes whose merge suites failed early in a 25-lane stage waited all day for it to end
+        for branch in ("task-one", "task-two"):
+            scenario_runs.enqueue(self.coordinator, "loop", "default", branch, sha=SHA, start_event="merge")
+        tasks = [scenario_runs.claim(self.coordinator, "merger") for _ in range(2)]
+        first, second = (t["run_id"] for t in tasks)
+        during = {}
+
+        def stage(coordinator, stage_tasks, on_decided=None):
+            on_decided(stage_tasks[0], ConfigError("the merge's suites could not run"))
+            during.update({t["run_id"]: scenario_runs.get(coordinator, t["run_id"])["state"] for t in stage_tasks})
+            return {first: ConfigError("the merge's suites could not run"), second: ConfigError("the batch moved")}
+
+        driver = loop_driver.LoopDriver(self.coordinator)
+        with mock.patch.object(chief_merge, "attend_stage", stage), \
+                mock.patch.object(driver, "_apply_merge", wraps=driver._apply_merge) as applied:
+            driver._run_stage(tasks)
+        self.assertEqual(during, {first: "QUEUED", second: "RUNNING"}, "back in the queue while the stage runs")
+        self.assertEqual([c.args[0]["run_id"] for c in applied.call_args_list], [first, second],
+                         "each lane's outcome is applied once")
+        for run in (first, second):
+            self.assertEqual(scenario_runs.get(self.coordinator, run)["context"]["attempts:merge"], 1)
 
     def test_a_failed_decision_is_not_retried_in_rapid_succession(self):
         scenario_runs.enqueue(self.coordinator, "loop", "default", "task-three", sha=SHA)

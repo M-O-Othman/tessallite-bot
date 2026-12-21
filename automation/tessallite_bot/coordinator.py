@@ -25,7 +25,7 @@ from typing import Any, Iterable
 
 import fcntl
 
-from . import config_watch, service_state, conversation, watch, events, fleet, harness_limits, issue_hub, notify, qa_ledger, roles, routines, saved_plans, schedules, scenario_runs, task_ledger
+from . import config_watch, service_state, conversation, watch, events, fleet, harness_limits, issue_hub, notify, plan_retention, qa_ledger, roles, routines, saved_plans, schedules, scenario_runs, task_ledger
 from .agents import args_with_model
 from .branches import protected_set, protected_write_allowed, render_branch_name
 from .config import Config, ConfigError, MachineConfig
@@ -869,6 +869,7 @@ class Coordinator:
                 "wip_patch_max_bytes": self.config.worker.wip_patch_max_bytes,
                 "leftover_cleanup_image": self.config.worker.leftover_cleanup_image,
                 "kept_worktree_hours": self.config.worker.kept_worktree_hours,
+                "folder_retention_days": self.config.worker.folder_retention_days,
             },
             # an earlier attempt's unfinished work, left by the loop in the job folder
             "resume": self._resume_work(plan, job),
@@ -1039,6 +1040,13 @@ class Coordinator:
                 changed += len(schedules.run_due(self))
             except Exception as exc:  # a broken schedule must never stop dispatch
                 (self.config.paths.state_root / "schedule-error.txt").write_text(
+                    f"{_now()} {type(exc).__name__}: {exc}", encoding="utf-8"
+                )
+            # finished plans' folders past the retention, once a day, also outside the lock
+            try:
+                plan_retention.sweep(self)
+            except Exception as exc:  # a failed sweep must never stop dispatch
+                (self.config.paths.state_root / "retention-error.txt").write_text(
                     f"{_now()} {type(exc).__name__}: {exc}", encoding="utf-8"
                 )
             return changed

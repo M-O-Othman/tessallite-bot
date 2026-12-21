@@ -389,6 +389,17 @@ def execute_job(payload: dict[str, Any], job_dir: Path) -> dict[str, Any]:
         return result
 
     try:
+        # finished jobs' folders on this machine go after the controller's retention, once a day;
+        # the controller collected their results long before (no setting sent: nothing goes).
+        # Only in the controller's layout, <state>/jobs/<plan>/<job>, and only plans' folders
+        prefix = job_sweep.plan_prefix(job_dir.parent.name)
+        if prefix and job_dir.parent.parent.name == "jobs":
+            swept_jobs = job_sweep.sweep_old_folders(
+                job_dir.parent.parent, float(worker_cfg.get("folder_retention_days", 0)),
+                job_sweep.plan_folders(prefix), keep={job_dir.parent.name})
+            if swept_jobs:
+                result["swept_job_folders"] = len(swept_jobs)
+
         # -- 2. repository checks ----------------------------------------
         if not repo or not Path(repo).is_dir():
             result["state"] = "BLOCKED"

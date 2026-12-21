@@ -172,6 +172,9 @@ class WorkerConfig:
     leftover_cleanup_image: str = ""
     # a job worktree kept for unsaved work (or left by a crash) is removed after this many hours
     kept_worktree_hours: float = 48.0
+    # finished plans' folders on the controller, and job folders on every machine, are removed once
+    # nothing in them changed for this many days, checked once a day (owner, 21 Dec 2026); 0 keeps them
+    folder_retention_days: float = 7.0
 
 
 @dataclass(frozen=True)
@@ -602,6 +605,7 @@ def _parse_worker(raw: dict[str, Any]) -> WorkerConfig:
         wip_patch_max_bytes=_int(raw, "wip_patch_max_bytes", where, 5_000_000),
         leftover_cleanup_image=_str(raw, "leftover_cleanup_image", where, ""),
         kept_worktree_hours=_float(raw, "kept_worktree_hours", where, 48.0),
+        folder_retention_days=_float(raw, "folder_retention_days", where, 7.0),
     )
 
 
