@@ -1,3 +1,19 @@
+## OPEN (2026-12-21): when every provider is out of quota for days, lanes stop as failed instead of waiting
+
+On 17 Dec, Claude (weekly limit until 21 Dec 07:00 UTC), Codex (until 21 Dec 23:35 UTC),
+Antigravity (until 24 Dec) and DeepSeek (no credit) all refused on the same day. A refusal with a
+reset time holds the run, but the holds kept returning to refusals: a refusal without a reset
+time is retried `max_transient_attempts` (6) times 30 minutes apart, then counts as an
+attempt, and an unrecognised one (DeepSeek's 402 until `109b87c`; a review harness answering
+"Could not select model 'latest' with effort 'extra-high'") counts at once. Between 06:00 and 14:00,
+62 lanes stopped (25 at merge, 19 at fix, 18 at review), and the loop had no work from 17 Dec 17:12
+until the owner's answers on 20 Dec 05:32. `scenario_runs.resume` restarts a stopped run at its
+step only when it holds saved work (27 of the 62); the others could only restart from review.
+On 21 Dec, at the owner's request, all 62 went back to the queue at their own step with fresh
+attempts (same update as `resume`, by hand).
+Open: whether a lane whose step failed only on provider refusals should wait for a free harness
+instead of stopping, and whether `resume` should restart such a run at its step without saved work.
+
 ## FIXED (2026-12-16): a failed Chief call at a merge stage's gate sent every lane of the stage back
 
 The merge stage of 16 Dec (14 lanes, 15:47 to 22:49) pushed M10-06 into the batch branch at 16:18
