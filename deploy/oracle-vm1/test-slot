@@ -29,9 +29,26 @@
 # does not hold up the other; the records of both are in <queue dir>/records.
 set -euo pipefail
 
-usage() { echo "usage: test-slot narrow|full [--label TEXT] -- <command...>" >&2; exit 2; }
+usage() { echo "usage: test-slot narrow|full [--label TEXT] -- <command...> | test-slot is-merge" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 KIND="$1"; shift
+
+# A merge's run: one started in a merge's stage folder, stage-<8 hex>, or in a merge's scratch
+# folder, merge-scratch-<name> (tessallite_bot/chief_merge.py, loop_git.merge_scratch_root), where
+# lane-tests checks a merge's failures on the base. Its runs go first (below); lane-tests runs a
+# merge's whole suites together (test-slot is-merge: exit 0 when the current folder is a merge's).
+# Until 21 Dec 2026 only the stage folder counted: a merge's base check waited behind the fixers'
+# runs, 20 minutes and more, while every lane ready to merge waited for it.
+is_merge_folder() {
+  case "$1/" in
+    */stage-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]/*|*/merge-scratch-?*/*) return 0 ;;
+  esac
+  return 1
+}
+if [ "$KIND" = is-merge ]; then
+  is_merge_folder "$PWD" && exit 0
+  exit 1
+fi
 case "$KIND" in narrow|full) ;; *) usage ;; esac
 LABEL=""
 while [ $# -gt 0 ]; do
@@ -218,14 +235,12 @@ from_git() {   # from_git TOP CLONE: CLONE on cleo at TOP's commit, with TOP's u
 
 # A merge's run goes ahead of every other run waiting for the same machine (owner, 15 Dec 2026:
 # "merges first"; a merge holds up every lane ready to merge, and its tests waited behind the
-# fixers'). A merge's run is one started in the merge's stage folder, stage-<8 hex>
-# (tessallite_bot/chief_merge.py), so it needs no restart of the bot. While such a run waits it holds
-# first.lock shared; any other run that finds it there steps back from the gate and from the
-# slots it took so far, and waits until no merge's run waits.
-case "$PWD/" in
-  */stage-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]/*) FIRST=1 ;;
-  *) FIRST=0 ;;
-esac
+# fixers'). A merge's run is one started in a merge's folder (is_merge_folder, above), so it needs
+# no restart of the bot. While such a run waits it holds first.lock shared; any other run that finds
+# it there steps back from the gate and from the slots it took so far, and waits until no merge's
+# run waits.
+FIRST=0
+is_merge_folder "$PWD" && FIRST=1
 first_waiting() {   # first_waiting LOCKDIR: a merge's run waits for this machine
   local rc=1
   exec 4>"$1/first.lock"

@@ -19,7 +19,13 @@
 #   JOB:   TEST_SLOT_IN_RUNNER=1 /shared/bin/test-slot narrow -- env TESSALLITE_CI_CACHE_DIR=... TESSALLITE_GATE_PYTEST_PATHS=...
 #              bash scripts/run-like-ci.sh --profile narrow <job>     (frontend: TESSALLITE_GATE_VITEST_ARGS)
 #   SUITE: test-slot narrow -- ... run-like-ci.sh --profile extended <job>   (no selection: the whole suite)
+#          a merge's (test-slot is-merge) two or more whole suites: one run of them all, on the whole
+#          machine: test-slot full -- ... run-like-ci.sh --profile extended <job> <job>...
 #   GATE:  test-slot full -- ... run-like-ci.sh --profile extended            (every job: the whole machine)
+# A merge's suites run together as the full gate runs its jobs: the CI runner's own parallel run, its
+# service jobs side by side in one work tree (TESSALLITE_CI_MAX_JOBS on cleo).  One after another,
+# each in a slot of its own, a merge's lane took about 70 minutes, and every lane ready to merge
+# waited for it (owner, 21 Dec 2026: "i need the converged lanes to get merged soonest").
 # Prints the result as the job's final message:
 #   LANE-TESTS: passed | failed
 #   FAILING: <first failing test file>          (when failed; from the pytest summary)
@@ -182,10 +188,11 @@ older_only() {
   older+=("${found[@]}")   # only when every failed job's failures are older
   return 0
 }
-# run <shown name> <shown selection> <queue kind> <profile> <selection assignment or ""> [job]
+# run <shown name> <shown selection> <queue kind> <profile> <selection assignment or ""> [job...]
 run() {
-  local name="$1" shown="$2" kind="$3" profile="$4" select="$5" log code took ran start
+  local name="$1" shown="$2" kind="$3" profile="$4" select="$5" log code took ran start only=""
   shift 5
+  [ $# -eq 1 ] && only="$1"   # a run of one job; a run of several names each in its own output
   log="$logs/$name.log"
   start=$(date +%s)
   # the whole CI runner on cleo (TEST_SLOT_IN_RUNNER): it creates folders it mounts into its test
@@ -207,10 +214,13 @@ run() {
     return 0
   fi
   lines+=("- $name ($shown): exit $code in ${took}s")
+  # a run of several jobs: each job's own result ("Finished <job>: exit <n>, <s>s")
+  [ -n "$only" ] || while IFS= read -r line; do lines+=("  $line"); done < <(
+    sed -n 's/^Finished \([^:]*\): exit \([0-9]*\), \([0-9]*\)\(\.[0-9]*\)\{0,1\}s$/\1: exit \2 in \3s/p' "$log")
   if [ "$code" -ne 0 ] && ! grep -qE "$TESTS_RAN" "$log" && grep -qE "$MACHINE_FAULT" "$log"; then
     not_run+=("$name: $(grep -m1 -oE "$MACHINE_FAULT" "$log")")
     tails+=("--- $name (not run): last $TAIL_LINES lines ---" "$(tail -n "$TAIL_LINES" "$log")")
-  elif [ "$code" -ne 0 ] && older_only "$log" "${1:-}"; then
+  elif [ "$code" -ne 0 ] && older_only "$log" "$only"; then
     lines+=("  every failure fails the same way on the base ${BASE:0:12}: older, not this lane's (OLDER lines)")
   elif [ "$code" -ne 0 ]; then
     status=failed
@@ -222,6 +232,7 @@ run() {
                      s && /^(FAILED|ERROR) / { sub(/::.*/, "", $2); print $2; exit }' "$log")
       [ -n "$failing" ] || failing="${select#*=}"
       failing="${failing%% *}"
+      [ -n "$failing" ] || failing="$(sed -n 's/^Finished \([^:]*\): exit [1-9].*/\1/p' "$log" | head -n 1)"
       [ -n "$failing" ] || failing="$name"
     fi
     # the full gate prints every CI job's output after the others, in a fixed order: the end of the
@@ -242,10 +253,16 @@ if [ -n "$gate" ]; then
   # the full gate holds every job's whole suite: nothing else runs beside it
   run gate "full gate" full extended ""
 else
+  known=()
   for job in "${suites[@]}"; do
-    case "$KNOWN" in *" $job "*) ;; *) lines+=("- $job: refused (not a CI job of the project)"); continue ;; esac
-    run "$job" "whole suite" narrow extended "" "$job"
+    case "$KNOWN" in *" $job "*) known+=("$job") ;; *) lines+=("- $job: refused (not a CI job of the project)") ;; esac
   done
+  if [ "${#known[@]}" -gt 1 ] && "$TEST_SLOT" is-merge; then
+    # a merge's whole suites: one run of them all, side by side, on the whole test machine
+    run suites "whole suites of $(printf '%s, ' "${known[@]}" | sed 's/, $//'), side by side" full extended "" "${known[@]}"
+  else
+    for job in "${known[@]}"; do run "$job" "whole suite" narrow extended "" "$job"; done
+  fi
   for spec in "${specs[@]}"; do
     read -r job paths <<< "$spec"
     case "$KNOWN" in *" $job "*) ;; *) lines+=("- $job: refused (not a CI job of the project)"); continue ;; esac

@@ -567,7 +567,10 @@ the loop gives the retry to that Bot when it is free, and the Bot is told only h
 branch waiting at the merge step at that moment and merges them together as one stage: one after
 another in one worktree. After the Chief of Staff merges a branch, software runs the whole test
 suite of every service the branch changes (`merge_suite_paths` in `data/loop_prompts.toml`) on
-the merged commit; a failure that the batch branch's tip has too does not count. When the suites
+the merged commit; a failure that the batch branch's tip has too does not count. Two or more
+suites run together, side by side, in one run on the whole test machine, as the full gate runs its
+jobs; the merge's runs, its checks on the batch branch's tip included, go ahead of every other
+waiting test run. When the suites
 pass, the branch is pushed to the batch branch before the next one merges. When they fail, the
 branch is not merged: it goes back to a fixer with the failing tests as its report, and the
 others go on. When the suites cannot run at all, the branch waits unmerged for the next stage.

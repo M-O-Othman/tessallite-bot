@@ -1,3 +1,21 @@
+## FIXED (2026-12-21): a merge's whole suites ran one after another, and its base checks waited behind fixers
+
+In the merge stage of 21 Dec each lane took about 70 minutes: `lane-tests` ran each changed
+service's whole suite in turn, each on one test slot (lane 317: 589 + 984 + 1028 + 220 + 137 +
+435 s), while the other slots served fixers. A failure was then checked on the base in a work tree
+in the merge's scratch folder (`merge-scratch-suites-<hex>`), which `test-slot` did not count as a
+merge's folder, so that check waited in line behind the fixers' runs (20 minutes and more on
+21 Dec, behind a fixer's full gate). Every lane ready to merge waited for both.
+Fix: `test-slot` has one rule for a merge's folders (`is_merge_folder`: the stage folder or a
+merge's scratch folder), used for merges first and asked by `lane-tests` through
+`test-slot is-merge`. `lane-tests` runs a merge's two or more whole suites as one run of the CI
+runner on the whole machine (`test-slot full`), whose own parallel run puts the service jobs side
+by side in one work tree, as the full gate does, and reports each job's own result. The same
+suites run with the same assertions. Fixers' suites still run one after another, each on a slot:
+a run of the whole machine would leave slots idle for a fixer's one or two suites.
+Files: `deploy/oracle-vm1/lane-tests`, `deploy/oracle-vm1/test-slot`; tests in
+`tests/test_lane_tests.py` and `tests/test_test_queue.py`.
+
 ## FIXED (2026-12-21): a lane that dropped out of a merge stage waited for the whole stage to end
 
 The merge stage of 21 Dec took the 25 lanes waiting at the merge step at 08:06 UTC. Each lane's

@@ -21,7 +21,9 @@ class LaneTestsTest(unittest.TestCase):
             f'printf "%s" "${{TESSALLITE_GATE_SCOPE:-}}" > {self.dir}/scope\n'
             f'echo "$* | ${{TESSALLITE_GATE_PYTEST_PATHS-none}}" >> {self.dir}/runs\necho "== 1 passed in 0.1s"\n')
         queue = self.dir / "test-slot"   # the queue, standing in: notes the slot kind, runs what follows "--"
-        queue.write_text(f'#!/bin/sh\necho "$1" >> {self.dir}/kinds\n'
+        # asked whether its folder is a merge's (is-merge): yes when the file "merge" exists
+        queue.write_text(f'#!/bin/sh\n[ "$1" = is-merge ] && {{ [ -e {self.dir}/merge ]; exit $?; }}\n'
+                         f'echo "$1" >> {self.dir}/kinds\n'
                          'while [ "$1" != "--" ]; do shift; done; shift; exec "$@"\n')
         queue.chmod(0o755)
         self.env = {**os.environ, "LANE_TESTS_TEST_SLOT": str(queue), "TMPDIR": str(self.dir)}
@@ -61,6 +63,41 @@ class LaneTestsTest(unittest.TestCase):
         self.assertIn("- gate (full gate): exit 0", out)
         self.assertEqual((self.dir / "runs").read_text().splitlines(), ["--profile extended | none"])
         self.assertEqual((self.dir / "kinds").read_text().split(), ["full"], "the gate takes the whole test machine")
+
+    def test_a_merges_whole_suites_run_together_on_the_whole_test_machine(self):
+        # owner, 21 Dec 2026: "i need the converged lanes to get merged soonest"; run one after
+        # another, each in a slot of its own, a merge's whole suites took about 70 minutes a lane
+        (self.repo / "scripts" / "run-like-ci.sh").write_text(
+            f'echo "$* | ${{TESSALLITE_GATE_PYTEST_PATHS-none}}" >> {self.dir}/runs\n'
+            'echo "Finished gateway: exit 0, 104.2s"\necho "Finished shared: exit 0, 350.1s"\n'
+            'echo "== 10 passed in 2s =="\n')
+        prompt = "SUITE shared\nSUITE gateway\nSUITE nonsense\n"
+        out = self.run_lane_tests(prompt)
+        self.assertIn("LANE-TESTS: passed", out)
+        self.assertEqual((self.dir / "runs").read_text().splitlines(), [
+            "--profile extended shared | none", "--profile extended gateway | none"],
+            "a fixer's suites run one after another")
+        self.assertEqual((self.dir / "kinds").read_text().split(), ["narrow", "narrow"])
+        for name in ("runs", "kinds"):
+            (self.dir / name).unlink()
+        (self.dir / "merge").touch()
+        out = self.run_lane_tests(prompt)
+        self.assertIn("LANE-TESTS: passed", out)
+        self.assertEqual((self.dir / "runs").read_text().splitlines(), ["--profile extended shared gateway | none"])
+        self.assertEqual((self.dir / "kinds").read_text().split(), ["full"], "they hold the whole test machine")
+        self.assertIn("- suites (whole suites of shared, gateway, side by side): exit 0", out)
+        self.assertIn("\n  gateway: exit 0 in 104s\n  shared: exit 0 in 350s\n", out)
+        self.assertIn("- nonsense: refused", out)
+        (self.dir / "runs").unlink()
+        self.assertEqual(self.run_lane_tests("SUITE shared\n").count("(whole suite)"), 1,
+                         "one suite of a merge's runs as before")
+        self.assertEqual((self.dir / "runs").read_text().splitlines(), ["--profile extended shared | none"])
+        self.runner_prints("Finished gateway: exit 1, 10.0s\nFinished shared: exit 0, 350.1s\n"
+                           "=== gateway ===\nno tests could be collected\ngate FAILED (1 blocking job(s): selected-jobs)", 1)
+        out = self.run_lane_tests(prompt)
+        self.assertIn("LANE-TESTS: failed", out)
+        self.assertIn("FAILING: gateway\n", out, "a failure that names no test file names its job")
+        self.assertIn("CI job gateway", out)
 
     def runner_prints(self, text: str, code: int) -> None:
         """The CI runner, standing in: prints ``text`` and exits ``code``."""

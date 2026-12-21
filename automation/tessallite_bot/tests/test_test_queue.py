@@ -92,6 +92,32 @@ class TestQueue(unittest.TestCase):
         # with no merge's run waiting the others go on as before
         self.until(lambda: self.labels()[0] in (["fixer waiting"], ["full waiting"]))
 
+    def test_a_merges_stage_and_scratch_folders_are_a_merges(self):
+        # 21 Dec 2026: a merge's check of its failures on the base, in a work tree in its scratch
+        # folder, waited behind the fixers' runs for 20 minutes while every lane ready to merge
+        # waited for it.  is-merge is the same rule that puts a run first (lane-tests asks it).
+        for folder, merge in (("merges/stage-0a1b2c3d/tessallite/services/gateway", True),
+                              ("work/merge-scratch-suites-0a1b2c3d/tmp/lane-tests/base-tree", True),
+                              ("work/worktrees/P-20261221-138_J1", False),
+                              ("merges/stage-notahex1", False)):
+            where = self.dir / folder
+            where.mkdir(parents=True)
+            done = subprocess.run(["bash", str(SCRIPT), "is-merge"], cwd=where, env=self.env,
+                                  capture_output=True, text=True, timeout=10)
+            self.assertEqual(done.returncode, 0 if merge else 1, (folder, done.stderr))
+        scratch = self.dir / "work" / "merge-scratch-suites-0a1b2c3d" / "tmp" / "lane-tests" / "base-tree"
+        holder = self.start("narrow", "fixer running", self.dir / "go-holder")
+        self.until(lambda: self.labels() == (["fixer running"], []))
+        self.start("narrow", "fixer waiting", self.dir / "go-fixer")
+        self.until(lambda: self.labels()[1] == ["fixer waiting"])
+        base = self.start("narrow", "merge base check", self.dir / "go-base", cwd=scratch)
+        self.until(lambda: len(self.labels()[1]) == 2)
+        (self.dir / "go-holder").touch()
+        self.assertEqual(holder.wait(10), 0)
+        self.until(lambda: self.labels()[0] == ["merge base check"])
+        (self.dir / "go-base").touch()
+        self.assertEqual(base.wait(10), 0)
+
     def test_the_exit_code_comes_back_and_a_killed_holder_frees_its_slot(self):
         done = subprocess.run(["bash", str(SCRIPT), "narrow", "--", "bash", "-c", "exit 3"],
                               env=self.env, cwd=self.dir, timeout=20)

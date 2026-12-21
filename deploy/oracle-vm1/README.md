@@ -87,9 +87,13 @@ shared in turn instead of all at once:
 
 It waits first come, first served and returns the command's exit code; a full run waits for the
 running narrow ones and holds the machine until it ends. A merge's run goes first: a run started
-in a merge's stage folder (`stage-<8 hex>`, under `merge_work_dir`) is a merge's run, and every
-other waiting run, a full one too, lets it pass
-(owner, 15 Dec 2026: "merges first"; every lane ready to merge waits for the merge's tests). The
+in a merge's stage folder (`stage-<8 hex>`, under `merge_work_dir`) or in a merge's scratch folder
+(`merge-scratch-<name>`, where lane-tests checks a merge's failures on the base) is a merge's run,
+and every other waiting run, a full one too, lets it pass
+(owner, 15 Dec 2026: "merges first"; every lane ready to merge waits for the merge's tests).
+`test-slot is-merge` exits 0 in a merge's folder: lane-tests runs a merge's two or more whole
+suites as one run on the whole machine (`test-slot full`), the CI runner's own jobs side by side,
+as in the full gate (21 Dec 2026: one after another a merge's lane took about 70 minutes). The
 number of narrow slots is per
 machine, in `test-slot.env` (installed beside it): two on Deploy, four on cleo (owner,
 11 Dec 2026). The rule for fixers and the Chief of
