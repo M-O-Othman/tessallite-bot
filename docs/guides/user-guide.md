@@ -681,10 +681,14 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
   - **Ask the Chief of Staff to try reconciling both sides again**.
   - **Keep the branch's version of every file**, or **the integration branch's**: the Chief of
     Staff completes the merge with those versions.
-  - **Send the branch back for a change**: describe the change in the chat; the Chief of Staff
-    shows it on a card to confirm. A fixer then makes only that change (the merge step's
-    `change_requested` outcome), only the change is reviewed, and the branch goes back to the
-    merge.
+  - **Send the branch back for a change**: describe the change in a reply on the card or in the
+    chat. The card stays open until the change goes to a fixer, so its other choices remain
+    available. A fixer then makes only that change (the merge step's `change_requested` outcome),
+    only the change is reviewed, and the branch goes back to the merge.
+
+A branch waiting for you at its merge always has an open card. When its card closes while the
+branch still waits (closed by hand, or answered in words that did not decide it), the same card is
+posted again.
 
 A converged branch is never given a full review again. When it moved after its review (someone
 pushed), only the new commits are reviewed. The prompt is `chief_merge` in

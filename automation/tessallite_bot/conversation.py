@@ -172,6 +172,18 @@ def open_run_cards(db: sqlite3.Connection, project: str | None = None) -> dict[i
     return cards
 
 
+def newest_run_card(db: sqlite3.Connection, run_id: int, action_types: set[str]) -> dict[str, Any] | None:
+    """The newest card, answered or not, with an option of one of ``action_types`` for this run."""
+    for row in db.execute("SELECT * FROM conversation_entries WHERE kind = 'decision' AND decision_json IS NOT NULL "
+                          "AND json_extract(details_json, '$.run_id') = ? ORDER BY id DESC", (run_id,)):
+        entry = _row(row)
+        if any((o.get("action") or {}).get("type") in action_types
+               and (o.get("action") or {}).get("run_id") == run_id
+               for o in (entry["decision"] or {}).get("options") or []):
+            return entry
+    return None
+
+
 def archived_upto(db: sqlite3.Connection, project: str | None) -> int:
     """The highest entry id archived in this view (0: nothing archived)."""
     return int(state_get(db, _archive_key(project)) or 0)
@@ -260,6 +272,11 @@ def resolve(db: sqlite3.Connection, entry_id: int, choice: str) -> dict[str, Any
     option = next((o for o in decision.get("options", []) if o.get("id") == choice), None)
     if option is None:
         raise ValueError(f"unknown choice {choice!r}")
+    if option.get("keeps_open"):
+        # the press asks for the owner's words (a merge's "Send back": the change to make): the
+        # card stays answerable until they come (21 Dec 2026: M27-14's card closed on the press,
+        # the change never came, and the lane waited with nothing to answer)
+        return option
     decision["resolved"] = {"choice": choice, "utc": _utc()}
     db.execute("UPDATE conversation_entries SET decision_json = ? WHERE id = ?",
                (json.dumps(decision, sort_keys=True, default=str), entry_id))

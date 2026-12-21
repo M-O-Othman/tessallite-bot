@@ -89,6 +89,7 @@ class LoopDriver:
                 scenario_runs.adopt_definition(self.coordinator, scenario)
         changed = self._poll()
         self._land_batches()
+        merge_owner.reshow_cards(self.coordinator)   # a merge waiting for the owner has a card to answer
         drain = service_state.drain_mode(self.coordinator.config)
         if drain == "restart":
             # a restart waits only for steps inside this service; steps that run as jobs on the

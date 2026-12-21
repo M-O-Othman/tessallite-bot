@@ -1657,7 +1657,7 @@ keep_integration_all = "Keep {target}'s version of every file"
 reconciling = "{chief} merges **{branch}** again and reconciles both sides of each file; the review of the integration branch after the merge checks the result."
 send_back = "Send {branch} back for a change"
 # after "Send back": the owner writes the change in the chat
-ask_change = "What should change on **{branch}**? Describe it in your next message and I will send it to a fixer; the merge waits for it."
+ask_change = "What should change on **{branch}**? Describe it in a reply on its card or in your next message, and I will send it to a fixer; the merge waits for it, and its card stays open until then."
 recorded = "Noted for `{file}`. {left}"
 left_some = "{count} more file(s) of **{branch}** still need your decision."
 left_none = "Every file of **{branch}** is decided; I am merging it now."

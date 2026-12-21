@@ -23,7 +23,7 @@ from . import conversation, events, loop_adapters, loop_questions, qa_ledger, sc
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["accept", "allow_owner_documents", "ask_files", "undo_owner_documents", "choose", "choose_all", "reconcile", "request_change", "change_pending", "waiting"]
+__all__ = ["accept", "allow_owner_documents", "ask_files", "undo_owner_documents", "choose", "choose_all", "reconcile", "request_change", "change_pending", "reshow_cards", "waiting"]
 
 CHANGE_OUTCOME = "change_requested"
 
@@ -48,7 +48,14 @@ def _decide(coordinator: "Coordinator", project: str, branch: str, text: str,
         text, options = plain
     if exact:
         text = text.rstrip() + "\n\n" + exact
-    _say(coordinator, project, "decision", text, decision={"options": options}, details=details)
+    _say(coordinator, project, "decision", text, decision={"options": _kept_open(options)}, details=details)
+
+
+def _kept_open(options: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """"Send back" keeps its card open: the owner describes the change next, on the card or in
+    the chat, and the card is answered when the change goes to a fixer (request_change)."""
+    return [{**o, "keeps_open": True} if (o.get("action") or {}).get("type") == "merge_change" else o
+            for o in options]
 
 
 def _note(item: dict[str, Any], chars: int) -> dict[str, str]:
@@ -286,6 +293,39 @@ def request_change(coordinator: "Coordinator", run_id: int, change: str) -> str:
         event=target, outcome=CHANGE_OUTCOME)
     _answered(coordinator, run_id, change)
     return _texts()["change_sent"].format(branch=run["subject"])
+
+
+# the actions of the cards a merge waiting for the owner posts (ask_files, _ask_owner_documents,
+# _ask_confirmation)
+CARD_ACTIONS = {"merge_reconcile", "merge_side_all", "merge_change", "merge_accept",
+                "merge_owner_documents_undo", "merge_owner_documents_allow"}
+
+
+def reshow_cards(coordinator: "Coordinator") -> list[int]:
+    """A branch waiting for the owner at its merge always has a card to answer: one whose card
+    closed while it still waits gets that card again, word for word.  Returns the runs asked again.
+    21 Dec 2026: M27-14's card closed when the owner pressed "Send back" on 20 Dec; the change never
+    came, and the lane waited a day at its merge with nothing on any page to answer."""
+    db = coordinator.db
+    with coordinator._lock:
+        rows = db.execute("SELECT id FROM scenario_runs WHERE state = 'PAUSED' "
+                          "AND json_extract(context_json, '$.merge_question') IS NOT NULL").fetchall()
+        if not rows:
+            return []
+        answerable = conversation.open_run_cards(db)
+        asked = []
+        for row in rows:
+            card = None if row["id"] in answerable else conversation.newest_run_card(db, row["id"], CARD_ACTIONS)
+            if card is None:
+                continue
+            conversation.append(db, card["project"], "decision", card["text"],
+                                decision={"options": _kept_open(card["decision"]["options"])}, details=card["details"])
+            events.record(db, "merge_owner_asked", repository=card["project"], branch=card["details"].get("branch"),
+                          run_id=row["id"], asked_again=card["id"])
+            asked.append(row["id"])
+        if asked:
+            db.commit()
+    return asked
 
 
 def waiting(coordinator: "Coordinator", project: str | None) -> list[dict[str, Any]]:

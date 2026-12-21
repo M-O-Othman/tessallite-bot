@@ -433,6 +433,40 @@ class TestDeepConflicts(LoopCase):
         self.assertIn("Restore these files", fake.fix_contexts[0]["owner_change"])
         self.assertEqual((fake.merged, self.states()["task-a"]), (["task-a"], ("DONE", "merge")))
 
+    def test_a_merge_waiting_for_the_owner_always_has_a_card_to_answer(self):
+        # 21 Dec 2026, M27-14: "Send back" closed the card at once; the owner's next message was
+        # about something else, and the lane waited a day at its merge with nothing to answer
+        from tessallite_bot import conversation
+        from tessallite_bot.web import chief_front
+        fake = OwnerDocumentsWork({"task-a": ["ready"], "loop-integration": ["waived"]})
+        self.run_driver(fake, passes=4)
+        card = self.cards()[-1]
+        chief_front.decide(self.coordinator, card["id"], "change")
+        self.assertIn("Describe it", test_loop.conversation_entries(self.coordinator)[-1]["text"])
+        self.assertIsNone(conversation.get(self.coordinator.db, card["id"])["decision"]["resolved"],
+                          "Send back keeps the card open for the change")
+        self.run_driver(fake, passes=2)
+        self.assertEqual(len(self.cards()), 1, "an open card is not asked again")
+        # a card closed while the merge still waits (as M27-14's was): asked again, word for word
+        with self.coordinator._lock:
+            conversation.close(self.coordinator.db, card["id"], "the owner wrote about something else")
+            self.coordinator.db.commit()
+        self.run_driver(fake)
+        again = self.cards()[-1]
+        self.assertNotEqual(again["id"], card["id"])
+        self.assertEqual((again["text"], again["details"]), (card["text"], card["details"]))
+        self.assertEqual([o["action"] for o in again["decision"]["options"]],
+                         [o["action"] for o in card["decision"]["options"]])
+        self.assertIsNone(again["decision"]["resolved"])
+        self.run_driver(fake, passes=2)
+        self.assertEqual(len(self.cards()), 2, "asked again once")
+        # the change described afterwards goes to a fixer and answers the card
+        merge_owner.request_change(self.coordinator, self.run["id"], "Keep lane L3 after L2.")
+        self.assertIsNotNone(conversation.get(self.coordinator.db, again["id"])["decision"]["resolved"])
+        self.run_driver(fake)
+        self.assertEqual(fake.fix_contexts[0]["owner_change"], "Keep lane L3 after L2.")
+        self.assertEqual(len(self.cards()), 2, "a run that moved on is not asked again")
+
     def test_allowing_the_change_to_the_owners_documents_merges_that_commit(self):
         fake = OwnerDocumentsWork({"loop-integration": ["waived"]})
         self.run_driver(fake, passes=4)

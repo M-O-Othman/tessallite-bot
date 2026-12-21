@@ -1,3 +1,19 @@
+## FIXED (2026-12-21): "Send back" on a merge card left the branch waiting with no card to answer
+
+M27-14 changed owner documents and its merge card offered undo, allow and send back. On 20 Dec
+the owner pressed "Send back"; `chief_front.decide` resolved the card at once and the Chief asked
+for the change in the next message. The next message was about something else, so the run stayed
+PAUSED at `merge_into_integration` with its `merge_question` and no open card: nothing on any page
+to answer, and the lane did not move for a day. The root cause: a choice that needs the owner's
+words closed the card before the words came, and the pending state lived only in the chat.
+Fix: an option marked `keeps_open` (every `merge_change` option, set in `merge_owner._decide`) does
+not resolve its card when pressed; the card is answered when the change goes to a fixer
+(`request_change`). `merge_owner.reshow_cards`, called on every loop pass, posts a waiting merge's
+newest card again, word for word, when it has no open card, whatever closed it; M27-14's card
+returns at the next restart.
+Files: `conversation.py`, `merge_owner.py`, `loop_driver.py`, `data/loop_prompts.toml`; test in
+`tests/test_merge_batch.py`.
+
 ## FIXED (2026-12-21): a merge's whole suites ran one after another, and its base checks waited behind fixers
 
 In the merge stage of 21 Dec each lane took about 70 minutes: `lane-tests` ran each changed
