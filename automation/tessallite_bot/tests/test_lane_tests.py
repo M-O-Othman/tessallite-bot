@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -26,7 +27,8 @@ class LaneTestsTest(unittest.TestCase):
                          f'echo "$1" >> {self.dir}/kinds\n'
                          'while [ "$1" != "--" ]; do shift; done; shift; exec "$@"\n')
         queue.chmod(0o755)
-        self.env = {**os.environ, "LANE_TESTS_TEST_SLOT": str(queue), "TMPDIR": str(self.dir)}
+        self.env = {**os.environ, "LANE_TESTS_TEST_SLOT": str(queue), "TMPDIR": str(self.dir),
+                    "LANE_TESTS_LOG_DIR": str(self.dir / "kept")}
 
     def run_lane_tests(self, prompt: str) -> str:
         done = subprocess.run(["bash", str(SCRIPT)], input=prompt, cwd=self.repo, env=self.env,
@@ -257,6 +259,67 @@ class LaneTestsTest(unittest.TestCase):
         self.assertEqual((self.dir / "runs").read_text().splitlines()[-1], "base --profile narrow lint | none")
         out = self.run_lane_tests(f"GATE\nBASE {self.git_lane(base_lint, gate(('x', 9), ('y', 10)))}\n")
         self.assertIn("LANE-TESTS: failed", out, "an unused import of the lane's own fails it")
+
+    # a merge's run of two suites, as the CI runner prints it: model-service passed every test over
+    # the project's time budget, query-router has a failing test
+    MIXED = ("Finished query-router: exit 1, 600.0s\nFinished model-service: exit 1, 940.0s\n"
+             "=== model-service ===\n{model}\n"
+             "FAIL: extended workflow took 940s; budget is strictly below 900s.\n"
+             "  total 940s (extended budget <900s, including setup and cleanup)\n{model_gate}\n"
+             "=== query-router ===\n=================================== FAILURES ===================================\n"
+             "__________________________ TestCte.test_old ___________________________\nold traceback\n"
+             "__________________________ test_mine[a] ___________________________\nline 1\nline 2\nE   assert 1 == 2\n"
+             "=========================== short test summary info ============================\n{router}"
+             "== 1 failed, 900 passed in 500.00s ==\n  total 600s (extended budget <900s, including setup and cleanup)\n"
+             "gate FAILED (1 blocking job(s): query-router)\n"
+             "  TIME: selected-jobs 950s (setup + checks, exit 1)\n  FAIL: selected-jobs exited 1\n"
+             "FAIL: extended workflow took 960s; budget is strictly below 900s.\n"
+             "  total 960s (extended budget <900s, including setup and cleanup)\n"
+             "gate FAILED (2 blocking job(s): selected-jobs wall-clock-budget)\n")
+    OLD = "FAILED tests/test_split.py::TestCte::test_old - AssertionError\n"
+    MINE = "FAILED tests/test_new.py::test_mine[a] - AssertionError\n"
+    TIME_ONLY = {"model": "== 1473 passed in 891.80s ==", "model_gate": "gate FAILED (1 blocking job(s): wall-clock-budget)"}
+
+    def test_a_suite_only_over_its_time_does_not_fail_a_merge_whose_other_failures_are_older(self):
+        # 22 Dec 2026, M04-02 and M12-05: refused at the merge for model-service, which passed every
+        # test in 940 s, because query-router beside it had failures the batch branch has too
+        (self.dir / "merge").touch()
+        prompt = "SUITE model-service\nSUITE query-router\nBASE {}\n"
+        head = self.MIXED.format(router=self.OLD, **self.TIME_ONLY)
+        out = self.run_lane_tests(prompt.format(self.git_lane(self.OLD, head)))
+        self.assertIn("LANE-TESTS: passed", out)
+        self.assertIn("\nOLDER: tests/test_split.py::TestCte::test_old AssertionError\n", out)
+        self.env["LANE_TESTS_RUN_SECONDS"] = "930"
+        self.assertIn("LANE-TESTS: failed", self.run_lane_tests(prompt.format(self.git_lane(self.OLD, head))),
+                      "a suite over this machine's own limit still fails")
+        self.env.pop("LANE_TESTS_RUN_SECONDS")
+        broken = self.MIXED.format(router=self.OLD, model="collection crashed", model_gate="gate FAILED (1 blocking job(s): model-service)")
+        out = self.run_lane_tests(prompt.format(self.git_lane(self.OLD, broken)))
+        self.assertIn("LANE-TESTS: failed", out, "a job that failed naming no test is still the lane's")
+        self.assertIn("    model-service: failed without naming a test\n", out)
+
+    def test_a_failed_run_says_which_failures_are_the_lanes_and_keeps_the_complete_log(self):
+        # 22 Dec 2026: the report held the last 80 lines, so lanes went back to a fixer to recover
+        # the failures and to compare each with the base
+        (self.dir / "merge").touch()
+        self.env.update(LANE_TESTS_TAIL_LINES="1", LANE_TESTS_FAILURE_LINES="2")
+        head = self.MIXED.format(router=self.OLD + self.MINE, **self.TIME_ONLY)
+        out = self.run_lane_tests("SUITE model-service\nSUITE query-router\nBASE " + self.git_lane(self.OLD, head) + "\n")
+        self.assertIn("LANE-TESTS: failed\nFAILING: tests/test_new.py\n", out)
+        self.assertIn("own failures, to fix (1):\n    tests/test_new.py::test_mine[a] AssertionError\n", out)
+        self.assertIn("not this branch's to fix (1):\n    tests/test_split.py::TestCte::test_old AssertionError\n", out)
+        self.assertIn("test_mine[a] ___________________________\nline 2\nE   assert 1 == 2\n", out)
+        self.assertNotIn("old traceback", out, "an older failure is named, not shown")
+        self.assertNotIn("CI job model-service", out, "a suite that passed over its time is not shown as failed")
+        kept = re.search(r"^  complete log: (.+)$", out, re.M).group(1)
+        self.assertEqual(Path(kept).read_text(), head)
+
+        old = Path(kept).with_name("old.log")
+        old.write_text("x")
+        os.utime(old, (0, 0))
+        out = self.run_lane_tests("SUITE query-router\n")
+        self.assertIn("old traceback", out, "with no base to compare with, every failure is shown")
+        self.assertFalse(old.exists(), "logs older than the kept days are removed")
 
 
 if __name__ == "__main__":

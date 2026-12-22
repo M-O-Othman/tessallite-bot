@@ -902,8 +902,10 @@ class LoopDriver:
 
     def _merge_stage(self, task: dict[str, Any]) -> list[dict[str, Any]]:
         """A lane's merge into the batch branch takes with it every other lane waiting at a merge
-        step at this moment: they merge together, pushed lane by lane, with one gate (owner, 6 and
-        8 Dec 2026)."""
+        step at this moment, up to ``merge_stage_lanes`` lanes: they merge together, pushed lane by
+        lane, with one gate (owner, 6 and 8 Dec 2026).  The rest wait for the next stage: a
+        lane counts as merged only when its stage ends (owner, 22 Dec 2026: a 25-lane stage held
+        finished lanes for a day)."""
         scenario = self.coordinator.config.scenarios.get(task["scenario"])
         if not scenario or not batch_branch.enabled(scenario) or task["branch"] == batch_branch.name(scenario):
             return [task]
@@ -917,9 +919,11 @@ class LoopDriver:
             return accept(candidate)
 
         stage = [task]
+        limit = int(loop_adapters.settings().get("merge_stage_lanes") or 0)   # 0: no limit
         merge_tools = {st.tool for st in scenario.steps.values() if self._adapter(st.tool) == "chief_merge"}
         for tool in sorted(merge_tools):
-            while (more := scenario_runs.claim(self.coordinator, tool, project=task["project"], accept=companion)):
+            while (not limit or len(stage) < limit) and (
+                    more := scenario_runs.claim(self.coordinator, tool, project=task["project"], accept=companion)):
                 stage.append(more)
         return stage
 

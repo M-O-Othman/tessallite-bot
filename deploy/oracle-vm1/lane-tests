@@ -30,13 +30,17 @@
 #   LANE-TESTS: passed | failed
 #   FAILING: <first failing test file>          (when failed; from the pytest summary)
 #   - <job> (<files> | whole suite | full gate): exit <code> in <seconds>s
-#   OLDER: <test or lint finding>               (each failure that fails the same way on BASE)
-#   and the last lines of each failed job's log.
+#   OLDER: <test or lint finding>               (each failure that fails the same way on BASE; when passed)
+#   and, when failed, which failures are the lane's own and which BASE has too, the lane's own
+#   failures in full (FAILURE_LINES each, FAILURES_LINES in all), the last lines of each failed
+#   job's log, and where the job's complete log is kept (LOG_DIR, for LOG_DAYS): until 22 Dec 2026
+#   the last lines alone were reported, and lanes went back to a fixer to recover the rest.
 # A run whose every failure also fails on BASE passes: those failures are older, not the lane's
 # (project rule: a base-proven failure does not become the lane's work; 15 Dec 2026, four lanes went
 # round fix and test for hours on tests/test_complex_sql_split.py and lint, both red on the base).
 # Each failing test or lint finding is run again on BASE in a separate work tree; a test in a file
-# the lane changed, or a temporary test, stays the lane's, as does a failure naming no test.
+# the lane changed, or a temporary test, stays the lane's, as does a failure naming no test.  A job
+# of a run of several that only ran over the project's time budget has not failed (see RUN_LIMIT).
 # Exits 0 when it could run the tests, whatever they found; non-zero only when it could not
 # (also when the only failures were machine faults before any test ran: LANE_TESTS_MACHINE_FAULT).
 #
@@ -44,6 +48,10 @@
 set -uo pipefail
 
 TAIL_LINES="${LANE_TESTS_TAIL_LINES:-80}"
+FAILURE_LINES="${LANE_TESTS_FAILURE_LINES:-40}"     # the last lines of one test's failure, where its error is
+FAILURES_LINES="${LANE_TESTS_FAILURES_LINES:-400}"  # of all of a job's failures together
+LOG_DIR="${LANE_TESTS_LOG_DIR:-/shared/work/$(hostname)/test-logs}"   # every bot's container sees it
+LOG_DAYS="${LANE_TESTS_LOG_DAYS:-7}"
 TEST_SLOT="${LANE_TESTS_TEST_SLOT:-/shared/bin/test-slot}"   # the queue (its own tests: a stand-in)
 # a job that failed on the machine, before any test ran, is "not run", never a failure of the
 # branch: a full disk on cleo, then the fallback's Docker without BuildKit, failed integration-work's
@@ -81,6 +89,23 @@ budget_only() {
 }
 # run_seconds LOG: the run's own time, as the CI runner measured it (its last "total <n>s")
 run_seconds() { sed -n 's/^  total \([0-9][0-9]*\)s (.*/\1/p' "$1" | tail -n 1; }
+# job_output LOG [JOB]: that job's own part of a run of several, without the whole run's result,
+# which follows the last job's; the whole log for a run of one job
+job_output() {
+  if [ -n "${2:-}" ] && grep -qx "=== $2 ===" "$1"; then
+    awk -v head="=== $2 ===" '/^=== [a-z0-9-]+ ===$/ { s = ($0 == head) } /^  TIME: selected-jobs / { s = 0 } s' "$1"
+  else cat "$1"; fi
+}
+# job_over_time_only LOG [JOB]: the job passed all its tests and only took longer than the
+# project's time budget, within this machine's limit.  22 Dec 2026, M04-02 and M12-05: in a merge's
+# run of several suites model-service passed every test in 940 s while other jobs had older
+# failures; it named no failing test, so the lane was refused for it.
+job_over_time_only() {
+  local part="$logs/job-part.log" ran
+  job_output "$1" "${2:-}" > "$part"
+  ran="$(run_seconds "$part")"
+  [ -n "$ran" ] && [ "$ran" -le "$RUN_LIMIT" ] && budget_only "$part"
+}
 KNOWN=" shared model-service query-router optimizer scheduler agent-service gateway frontend "
 
 [ -f scripts/run-like-ci.sh ] || { echo "LANE-TESTS: not run - no scripts/run-like-ci.sh in $(pwd)"; exit 3; }
@@ -124,6 +149,8 @@ case "${BASE:-}" in *[!0-9a-f]*|"") BASE="" ;; esac
 scope=""
 [ "${#temps[@]}" -gt 0 ] && scope="$(printf '%s\n' "${temps[@]}")"
 
+mine=()       # of the run just checked: the failures that are the lane's
+theirs=()     # and those BASE has too
 older=()      # the failures that fail the same way on BASE
 basetree=""   # BASE's work tree, made for the first failure to check and removed at the end
 trap '[ -z "$basetree" ] || git worktree remove --force "$basetree" >/dev/null 2>&1' EXIT
@@ -132,9 +159,7 @@ trap '[ -z "$basetree" ] || git worktree remove --force "$basetree" >/dev/null 2
 # "path::name ErrorType", vitest's "path > name") or a lint finding ("path CODE message", without the
 # line and column, which the lane's own edits move).  JOB: that job's section of a full gate's output.
 failure_ids() {
-  { if [ -n "${2:-}" ] && grep -qx "=== $2 ===" "$1"; then
-      awk -v head="=== $2 ===" '/^=== [a-z0-9-]+ ===$/ { s = ($0 == head) } s' "$1"
-    else cat "$1"; fi; } | sed 's/\x1b\[[0-9;]*m//g' | awk '
+  job_output "$1" "${2:-}" | sed 's/\x1b\[[0-9;]*m//g' | awk '
     /^(FAILED|ERROR) [^ ]+\.py/ { t = ""; if (match($0, / - [A-Za-z_][A-Za-z0-9_.]*(:|$)/)) t = " " substr($0, RSTART + 3, RLENGTH - 3)
                                    sub(/:$/, "", t); print $2 t; next }
     /^ *FAIL +([^ ]+ +)?[^ ]+\.(test|spec)\.[cm]?[jt]sx?( |$)/ { sub(/^ *FAIL +/, ""); sub(/ +[0-9.]+m?s$/, ""); print; next }
@@ -150,10 +175,20 @@ changed_by_lane() {
     awk -v f="$1" '$0 == f || substr($0, length($0) - length(f)) == "/" f { found = 1 } END { exit !found }'
 }
 
-# older_only LOG [JOB]: every failure of this run (of JOB, or of each job a full gate names as
+# failure_files JOB: the test file of each failure read from stdin, one a line: pytest's first word
+# before "::", or vitest's word ending in .test.ts (after its project)
+failure_files() {
+  awk -v vitest="$([ "$1" = frontend ] && echo 1)" '
+    !vitest { f = $1; sub(/::.*/, "", f); print f; next }
+    { for (i = 1; i <= NF; i++) if ($i ~ /\.(test|spec)\.[cm]?[jt]sx?$/) { print $i; break } }'
+}
+
+# older_only LOG [JOB]: every failure of this run (of JOB, or of each job a run of several names as
 # failed) fails the same way on BASE.  Only the failing tests run there, narrow; lint runs whole.
+# Leaves the failures sorted in ``mine`` (the lane's) and ``theirs`` (BASE has them too).
 older_only() {
-  local log="$1" jobs job ids var files f base_log found=()
+  local log="$1" jobs job ids id var files f base_log base_ids
+  mine=(); theirs=()
   [ -n "$BASE" ] || return 1
   jobs="${2:-$(sed -n 's/^Finished \([^:]*\): exit [1-9].*/\1/p' "$log")}"
   [ -n "$jobs" ] || return 1
@@ -163,35 +198,98 @@ older_only() {
     git worktree add -q -f --detach "$basetree" "$BASE" >/dev/null 2>&1 || { basetree=""; return 1; }
   fi
   for job in $jobs; do
+    ids="$(failure_ids "$log" "$job")"
+    if [ -z "$ids" ]; then
+      job_over_time_only "$log" "$job" && continue
+      mine+=("$job: failed without naming a test")   # it stays the lane's
+      continue
+    fi
     case "$job" in
       lint) var="" ;;
       frontend) var=TESSALLITE_GATE_VITEST_ARGS ;;
-      *) case "$KNOWN" in *" $job "*) var=TESSALLITE_GATE_PYTEST_PATHS ;; *) return 1 ;; esac ;;
+      *) var=TESSALLITE_GATE_PYTEST_PATHS
+         case "$KNOWN" in *" $job "*) ;; *) while IFS= read -r id; do mine+=("$id"); done <<< "$ids"; continue ;; esac ;;
     esac
-    ids="$(failure_ids "$log" "$job")"
-    [ -n "$ids" ] || return 1   # a failure that names no test or lint finding stays the lane's
     files=""
     if [ -n "$var" ]; then
-      # the test file: pytest's first word before "::", or vitest's word ending in .test.ts (after its project)
-      files="$(printf '%s\n' "$ids" | awk -v vitest="$([ "$job" = frontend ] && echo 1)" '
-        !vitest { f = $1; sub(/::.*/, "", f); print f; next }
-        { for (i = 1; i <= NF; i++) if ($i ~ /\.(test|spec)\.[cm]?[jt]sx?$/) { print $i; break } }' | sort -u | tr '\n' ' ')"
-      for f in $files; do changed_by_lane "$f" && return 1; done
+      for f in $(printf '%s\n' "$ids" | failure_files "$job" | sort -u); do
+        changed_by_lane "$f" || files+="$f "
+      done
     fi
-    base_log="$logs/base-$job.log"
-    ( cd "$basetree" && TEST_SLOT_GIT=1 TEST_SLOT_IN_RUNNER=1 "$TEST_SLOT" narrow --label "lane-tests base $job" -- \
-        env TESSALLITE_CI_CACHE_DIR="$cache" ${var:+"$var=${files% }"} TESSALLITE_GATE_SCOPE= \
-        bash scripts/run-like-ci.sh --profile narrow "$job" ) >"$base_log" 2>&1
-    [ -z "$(comm -23 <(printf '%s\n' "$ids") <(failure_ids "$base_log" "$job"))" ] || return 1
-    while IFS= read -r f; do found+=("OLDER: $f"); done <<< "$ids"
+    base_ids=""
+    if [ -z "$var" ] || [ -n "$files" ]; then
+      base_log="$logs/base-$job.log"
+      ( cd "$basetree" && TEST_SLOT_GIT=1 TEST_SLOT_IN_RUNNER=1 "$TEST_SLOT" narrow --label "lane-tests base $job" -- \
+          env TESSALLITE_CI_CACHE_DIR="$cache" ${var:+"$var=${files% }"} TESSALLITE_GATE_SCOPE= \
+          bash scripts/run-like-ci.sh --profile narrow "$job" ) >"$base_log" 2>&1
+      base_ids="$(failure_ids "$base_log" "$job")"
+    fi
+    while IFS= read -r id; do
+      f="$([ -z "$var" ] || printf '%s\n' "$id" | failure_files "$job")"
+      if printf '%s\n' "$base_ids" | grep -qxF -- "$id" && { [ -z "$var" ] || [[ " $files" == *" $f "* ]]; }; then
+        theirs+=("$id")
+      else
+        mine+=("$id")
+      fi
+    done <<< "$ids"
   done
-  older+=("${found[@]}")   # only when every failed job's failures are older
+  # a run with no older failure failed for another reason (its time, over this machine's limit)
+  [ "${#mine[@]}" -eq 0 ] && [ "${#theirs[@]}" -gt 0 ] || return 1
+  for id in "${theirs[@]}"; do older+=("OLDER: $id"); done
   return 0
+}
+
+# failures_text LOG [JOB]: the failures of a job in full, the lane's own when they are known: the
+# last FAILURE_LINES of each test's part of pytest's FAILURES and ERRORS, or vitest's Failed Tests
+failures_text() {
+  job_output "$1" "${2:-}" | sed 's/\x1b\[[0-9;]*m//g' | awk -v each="$FAILURE_LINES" -v all="$FAILURES_LINES" \
+      -v own="$(printf '%s\n' ${mine[@]+"${mine[@]}"})" '
+    BEGIN {
+      n = split(own, ids, "\n")
+      for (i = 1; i <= n; i++) if (ids[i] ~ /\.py::/) {
+        t = ids[i]; sub(/^[^ ]*\.py::/, "", t); sub(/ [A-Za-z_][A-Za-z0-9_.]*$/, "", t); gsub(/::/, ".", t); names[++known] = t
+      }
+    }
+    function put(line) { if (shown < all) print line; else left++; shown++ }
+    function flush_block(  i, from, wanted) {
+      if (size == 0) return
+      wanted = !known
+      for (i = 1; i <= known && !wanted; i++) wanted = index(block[1], names[i]) > 0
+      if (wanted) {
+        put(block[1]); from = size - each + 1; if (from < 2) from = 2
+        for (i = from; i <= size; i++) put(block[i])
+      }
+      size = 0
+    }
+    /^=+ (FAILURES|ERRORS) =+$/ { flush_block(); inside = 1; next }
+    /^=+ .* =+$/ { flush_block(); inside = 0; next }
+    /Failed (Tests|Suites) [0-9]+/ { web = 1 }
+    /^ *Test Files +[0-9]/ { web = 0 }
+    web { put($0); next }
+    inside && /^_+ .+ _+$/ { flush_block() }
+    inside { block[++size] = $0 }
+    END { flush_block(); if (left) print "(" left " more lines in the complete log)" }'
+}
+
+# keep_log LOG: a failed run's complete log, kept where every fixer and the reviewer can read it
+keep_log() {
+  local kept
+  mkdir -p "$LOG_DIR" 2>/dev/null || return 1
+  find "$LOG_DIR" -type f -mtime +"$LOG_DAYS" -delete 2>/dev/null
+  kept="$LOG_DIR/$(date -u +%Y%m%d-%H%M%S)-$$-$(basename "$1")"
+  cp "$1" "$kept" 2>/dev/null && chmod 644 "$kept" && printf '%s' "$kept"
+}
+# failed_text SHOWN LOG [JOB]: a job's failures in full, before its last lines
+failed_text() {
+  local text
+  text="$(failures_text "$2" "${3:-}")"
+  [ -z "$text" ] || tails+=("--- $1: the failures in full ---" "$text")
 }
 # run <shown name> <shown selection> <queue kind> <profile> <selection assignment or ""> [job...]
 run() {
   local name="$1" shown="$2" kind="$3" profile="$4" select="$5" log code took ran start only=""
   shift 5
+  mine=(); theirs=()
   [ $# -eq 1 ] && only="$1"   # a run of one job; a run of several names each in its own output
   log="$logs/$name.log"
   start=$(date +%s)
@@ -224,6 +322,16 @@ run() {
     lines+=("  every failure fails the same way on the base ${BASE:0:12}: older, not this lane's (OLDER lines)")
   elif [ "$code" -ne 0 ]; then
     status=failed
+    local job section shown_any="" id kept
+    if [ "${#theirs[@]}" -gt 0 ]; then
+      lines+=("  this branch's own failures, to fix (${#mine[@]}):")
+      for id in ${mine[@]+"${mine[@]}"}; do lines+=("    $id"); done
+      lines+=("  the base ${BASE:0:12} fails these the same way: older, not this branch's to fix (${#theirs[@]}):")
+      for id in "${theirs[@]}"; do lines+=("    $id"); done
+    fi
+    [ -n "$failing" ] || [ "${#mine[@]}" -eq 0 ] || failing="$(printf '%s\n' "${mine[@]}" |
+      { grep -E '\.py::|\.(test|spec)\.' || true; } | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /\.py::|\.(test|spec)\./) { sub(/::.*/, "", $i); print $i; exit } }')"
+    kept="$(keep_log "$log")" && lines+=("  complete log: $kept")
     if [ -z "$failing" ]; then
       # the first failure in a pytest summary ("short test summary info"); a FAILED line printed
       # elsewhere (a test of the CI runner's own output, a retried test) named the wrong file on
@@ -238,13 +346,16 @@ run() {
     # the full gate prints every CI job's output after the others, in a fixed order: the end of the
     # log is the last job's, which passed while the failure was in another (15 Dec 2026, M15-04:
     # query-router failed, the report showed shared's "gate passed.").  Each failed job's own end.
-    local job section shown_any=""
     for job in $(sed -n 's/^Finished \([^:]*\): exit [1-9].*/\1/p' "$log"); do
+      grep -qx "=== $job ===" "$log" || continue
+      [ -z "$(failure_ids "$log" "$job")" ] && job_over_time_only "$log" "$job" && continue   # it passed
+      failed_text "$name, CI job $job" "$log" "$job"
       section="$(awk -v head="=== $job ===" '/^=== [a-z0-9-]+ ===$/ { s = ($0 == head) } s' "$log" | tail -n "$TAIL_LINES")"
       [ -n "$section" ] || continue
       tails+=("--- $name, CI job $job: last $TAIL_LINES lines of its output ---" "$section")
       shown_any=1
     done
+    [ -n "$shown_any" ] || failed_text "$name" "$log" "$only"
     [ -n "$shown_any" ] || tails+=("--- $name: last $TAIL_LINES lines ---" "$(tail -n "$TAIL_LINES" "$log")")
   fi
 }

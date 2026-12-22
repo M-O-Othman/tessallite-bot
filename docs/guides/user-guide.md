@@ -563,11 +563,13 @@ unfinished changes are saved and applied to the next attempt's worktree. With Cl
 next attempt also continues the earlier conversation (`--resume`) when it runs on the same Bot:
 the loop gives the retry to that Bot when it is free, and the Bot is told only how to go on.
 
-**Merge stages.** When the Chief of Staff starts a merge into the batch branch, it takes every
-branch waiting at the merge step at that moment and merges them together as one stage: one after
-another in one worktree. After the Chief of Staff merges a branch, software runs the whole test
+**Merge stages.** When the Chief of Staff starts a merge into the batch branch, it takes the
+branches waiting at the merge step at that moment, up to eight (`merge_stage_lanes` in
+`data/loop_prompts.toml`; the rest wait for the next stage), and merges them together as one stage:
+one after another in one worktree. After the Chief of Staff merges a branch, software runs the whole test
 suite of every service the branch changes (`merge_suite_paths` in `data/loop_prompts.toml`) on
-the merged commit; a failure that the batch branch's tip has too does not count. Two or more
+the merged commit; a failure that the batch branch's tip has too does not count, nor does a suite
+that passes and only takes longer than the project's time budget. Two or more
 suites run together, side by side, in one run on the whole test machine, as the full gate runs its
 jobs; the merge's runs, its checks on the batch branch's tip included, go ahead of every other
 waiting test run. When the suites

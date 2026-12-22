@@ -40,6 +40,10 @@ lane_temp_test_chars = 20000
 # stage and sends it to a fixer with prompts.merge_suites_finding as its report.  A folder is
 # matched as a path prefix; an empty table runs nothing.
 merge_suite_paths = { "tessallite/shared/" = "shared", "tessallite/services/model-service/" = "model-service", "tessallite/services/query-router/" = "query-router", "tessallite/services/optimizer/" = "optimizer", "tessallite/services/scheduler/" = "scheduler", "tessallite/services/agent-service/" = "agent-service", "tessallite/services/gateway/" = "gateway", "tessallite/frontend/" = "frontend" }
+# The most lanes one merge stage takes (owner, 22 Dec 2026); the others wait for the next stage.
+# A lane counts as merged only when its stage ends: a 25-lane stage held finished lanes for a day.
+# 0: every waiting lane.
+merge_stage_lanes = 8
 max_diff_chars = 90000
 # After a fix round a branch (the integration branch too) is reviewed from the commit reviewed
 # before; the earlier review's report goes with it, up to this many characters.
@@ -621,7 +625,7 @@ stage_gate_finding = """
 # The whole suites a merge ran on the merged commit and that failed (owner, 15 Dec 2026; see
 # merge_suite_paths).  Placeholders: {number} {location} {sha} {log} {target}
 merge_suites_finding = """
-- [HIGH] F{number}: {location} - The whole suites of the services this branch changes fail when it is merged into {target} (merged commit {sha}); the tip it merged into does not fail them. Software ran them through the project's CI runner before pushing the merge; the branch was not merged. Bring the branch up to date with {target}, then fix the code (or the test, when the test is wrong) so they pass.
+- [HIGH] F{number}: {location} - The whole suites of the services this branch changes fail when it is merged into {target} (merged commit {sha}). Failures listed as older are not this branch's. Software ran them through the project's CI runner before pushing the merge; the branch was not merged. Bring the branch up to date with {target}, then fix the code (or the test, when the test is wrong) so they pass.
   Test run:
   {log}
 """

@@ -454,7 +454,11 @@ test (with its error type) or lint finding (without its line) runs again there, 
 tree of that commit. When every failure of a failed run fails the same way there, the run passes
 with an `OLDER:` line for each, and the review is told they are older failures (`tests_older` in
 `data/loop_prompts.toml`). A failure in a test file the lane changed, in a temporary test, or that
-names no test stays the lane's. The test run
+names no test stays the lane's. In a run of several jobs, one that passed its tests and only ran over
+the time budget has passed, whatever the others did. A failed run lists the branch's own failures and
+those the base has too, shows the branch's own in full (`LANE_TESTS_FAILURE_LINES`, default 40 lines a
+test, `LANE_TESTS_FAILURES_LINES`, 400 a job), and names the complete log, kept in
+`/shared/work/<host>/test-logs` for `LANE_TESTS_LOG_DAYS` (7) days, where every bot can read it. The test run
 does not take the review's place (one review at a time). Passed,
 or unable to run, the branch goes back to its review step and the review starts. Failed, the run is
 the round's report, one HIGH finding with the log, registered in the Issue Hub, and the branch goes

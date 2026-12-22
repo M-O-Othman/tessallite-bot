@@ -1,3 +1,19 @@
+## FIXED (2026-12-22): merges refused lanes that broke nothing, and failure reports were cut short
+
+A merge's whole suites run together since 21 Dec. When one service passed every test but took over
+the project's 900 s budget, and another had failures the batch branch has too, the lane was refused:
+the run was not "over time only" (tests failed) and not "older only" (the service over time named no
+failing test). M04-02 (model-service 940 s) and M12-05 (922 s) hit it. Also, a failed run's report
+held each job's last 80 lines and did not say which failures the base has too, so lanes went back to
+a fixer to recover logs and compare; and a stage took every waiting lane, so finished lanes of a
+25-lane stage were not counted as merged for a day.
+Fix: `lane-tests` checks each job of a combined run on its own, and one that only ran over the
+budget, within the machine's limit, has passed. A failed run lists the branch's own failures and
+those the base has too, shows the branch's own in full, and keeps the complete log
+(`/shared/work/<host>/test-logs`, 7 days). A merge stage takes at most `merge_stage_lanes` (8) lanes.
+Files: `deploy/oracle-vm1/lane-tests`, `loop_driver.py`, `data/loop_prompts.toml`; tests in
+`tests/test_lane_tests.py`, `tests/test_loop.py`.
+
 ## FIXED (2026-12-21): "Send back" on a merge card left the branch waiting with no card to answer
 
 M27-14 changed owner documents and its merge card offered undo, allow and send back. On 20 Dec

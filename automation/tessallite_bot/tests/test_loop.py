@@ -484,6 +484,21 @@ class TestDriverFlow(LoopCase):
         for run in (first, second):
             self.assertEqual(scenario_runs.get(self.coordinator, run)["context"]["attempts:merge"], 1)
 
+    def test_a_merge_stage_takes_a_limited_number_of_lanes(self):
+        # owner, 22 Dec 2026: finished lanes waited a day for a 25-lane stage to end
+        for n in range(5):
+            scenario_runs.enqueue(self.coordinator, "loop", "default", f"task-{n}", sha=SHA, start_event="merge")
+        driver = loop_driver.LoopDriver(self.coordinator)
+        real = loop_adapters.settings()
+        sizes = []
+        with mock.patch.object(driver, "_merge_allowed", return_value=True), \
+                mock.patch.object(loop_driver.batch_branch, "enabled", return_value=True), \
+                mock.patch.object(loop_driver.batch_branch, "name", return_value="batch"):
+            for limit in (3, 0):
+                with mock.patch.object(loop_adapters, "settings", return_value={**real, "merge_stage_lanes": limit}):
+                    sizes.append(len(driver._merge_stage(scenario_runs.claim(self.coordinator, "merger"))))
+        self.assertEqual(sizes, [3, 2], "the rest wait for the next stage; 0 takes every waiting lane")
+
     def test_a_failed_decision_is_not_retried_in_rapid_succession(self):
         scenario_runs.enqueue(self.coordinator, "loop", "default", "task-three", sha=SHA)
         calls = []
