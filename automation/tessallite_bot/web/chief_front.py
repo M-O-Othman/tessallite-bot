@@ -239,7 +239,8 @@ def respond(coordinator: "Coordinator", project: str | None, message: str, sourc
             if parsed["reply"].strip():
                 say(coordinator, project, "chief", parsed["reply"][:4000])
             # only the owner's own words can confirm a branch; the watch's report never does
-            apply(coordinator, project, parsed["actions"], words if owner else "")
+            apply(coordinator, project, parsed["actions"], words if owner else "",
+                  by=qa_ledger.OWNER if owner else qa_ledger.CHIEF)
     except Exception:
         LOG.exception("the Chief of Staff could not answer")
         say(coordinator, project, "chief", _prompts()["fallback"]["failed"])

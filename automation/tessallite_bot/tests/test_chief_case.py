@@ -149,7 +149,7 @@ class TestOwnerQuestion(ChiefCase):
         self.assertIn("Keep it", prompt)
         self.assertEqual(outcome, "needs_fix", "one owner question per review")
 
-    def test_the_owner_ends_a_stopped_lane(self):
+    def test_a_lane_that_cannot_reach_its_goal_goes_to_the_end_of_the_queue_never_out_of_it(self):
         latest = self.reviewed(HIGH, counts={"HIGH": 1})
         task = self.at_assess(latest, {"HIGH": 1})
         outcome, evidence, _ = self.decide(task, {"outcome": "stop", "reason": "the goal is not reachable"})
@@ -157,8 +157,10 @@ class TestOwnerQuestion(ChiefCase):
         self.assertTrue(evidence["owner_card"]["options"][-1]["end"])
         scenario_runs.complete(self.coordinator, task["run_id"], task["claim_token"], outcome, evidence,
                                evidence.pop("patch"))
-        loop_questions.decision_answer(self.coordinator, task["run_id"], "End it", end=True, report=latest)
-        self.assertEqual(scenario_runs.get(self.coordinator, task["run_id"])["state"], "DONE")
+        loop_questions.decision_answer(self.coordinator, task["run_id"], "Let others go first", end=True, report=latest)
+        run = scenario_runs.get(self.coordinator, task["run_id"])
+        self.assertEqual((run["state"], run["event"]), ("QUEUED", "assess"))
+        self.assertEqual(run["context"]["owner_answer"]["by"], "the owner")
 
 
     def test_choosing_the_pause_itself_still_gives_the_owner_a_card(self):

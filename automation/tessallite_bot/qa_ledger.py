@@ -19,7 +19,7 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
-__all__ = ["QA_SCHEMA", "CHIEF", "OWNER", "keep_end", "ask", "answer", "answer_run", "note", "card_posted", "work_of", "digest", "project_decisions", "card_resolved",
+__all__ = ["QA_SCHEMA", "CHIEF", "OWNER", "keep_end", "ask", "answer", "answer_run", "chief_answers_in_a_row", "note", "card_posted", "work_of", "digest", "project_decisions", "card_resolved",
            "card_closed", "card_withdrawn", "card_thread", "rows", "daily_answers", "backfill"]
 
 CHIEF, OWNER = "chief", "owner"
@@ -83,6 +83,17 @@ def answer_run(db: sqlite3.Connection, run_id: int, by: str, text: str) -> tuple
     row = db.execute("SELECT id, entry_id FROM qa_ledger WHERE run_id = ? AND state = ? ORDER BY id DESC LIMIT 1",
                      (run_id, OPEN)).fetchone()
     return (row[0], row[1]) if row and answer(db, row[0], by, text) else None
+
+
+def chief_answers_in_a_row(db: sqlite3.Connection, run_id: int) -> int:
+    """How many of a run's latest questions the Chief of Staff answered since the owner last did."""
+    count = 0
+    for row in db.execute("SELECT answered_by FROM qa_ledger WHERE run_id = ? AND state = ? "
+                          "ORDER BY answered_utc DESC, id DESC", (run_id, ANSWERED)):
+        if row[0] != CHIEF:
+            break
+        count += 1
+    return count
 
 
 def note(db: sqlite3.Connection, ledger_id: int, by: str, text: str) -> None:
@@ -175,11 +186,11 @@ def _option_words(option: dict[str, Any]) -> str:
     return str(option.get("label") or "")
 
 
-def card_resolved(db: sqlite3.Connection, entry_id: int, option: dict[str, Any]) -> None:
-    """The owner pressed one of a card's options."""
+def card_resolved(db: sqlite3.Connection, entry_id: int, option: dict[str, Any], by: str = OWNER) -> None:
+    """The owner pressed one of a card's options (or the Chief of Staff chose it from the recorded rules)."""
     lid = _by_card(db, entry_id)
     if lid:
-        answer(db, lid, OWNER, _option_words(option), choice=str(option.get("label") or ""))
+        answer(db, lid, by, _option_words(option), choice=str(option.get("label") or ""))
 
 
 def card_withdrawn(db: sqlite3.Connection, entry_id: int, why: str) -> None:

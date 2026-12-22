@@ -7,11 +7,12 @@ minutes.  Only the writes take the lock (``say``).
 """
 from __future__ import annotations
 
+import logging
 import re
 import threading
 from typing import TYPE_CHECKING, Any
 
-from .. import (change_requests, config_store, config_watch, conversation, harness_limits, loop_adapters, loop_enrol, loop_git, loop_questions,
+from .. import (change_requests, config_store, config_watch, conversation, harness_limits, loop_adapters, loop_enrol, loop_git, loop_questions, qa_ledger,
                merge_owner, routine_design, routines, scenario_runs, service_state, settings_change, team_names)
 from ..config import ConfigError
 from ..config_sections import model_value
@@ -344,10 +345,65 @@ def _settings_card(coordinator: "Coordinator", project: str | None, action: dict
         ]})
 
 
+LOG = logging.getLogger(__name__)
+
+# what the Chief of Staff may do on its own about a question that waits for the owner, when the
+# recorded rules settle it; the other actions that answer for the owner need the owner's words
+FROM_THE_RULES = {"answer_fixer_question", "choose_option", "continue_change", "retry_lane", "lane_to_end"}
+OWNER_WORDS_ONLY = {"request_branch_change", "reconcile_merge", "close_card"}
+
+
+def _from_the_rules(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> bool:
+    """The Chief of Staff answers a waiting question on its own: only from the constitution, the ways
+    of work or the owner's recorded answers, which it names, and marked as its own decision (owner,
+    22 Dec 2026).  Until then its hourly watch answered with the owner's earlier words and the
+    answer was recorded as the owner's: 20 of them, one used as the approval to change protected
+    code.  False, and the question stays with the owner, when it names no source, when the action
+    needs the owner's own words, or when its answers did not settle the same run already."""
+    kind = action.get("type")
+    if kind not in FROM_THE_RULES | OWNER_WORDS_ONLY:
+        return True   # it proposes a card or a setting, which the owner confirms
+    sources = [str(s).strip() for s in action.get("sources") or [] if str(s).strip()] \
+        if isinstance(action.get("sources"), list) else []
+    run_id = None
+    if kind in ("answer_fixer_question", "choose_option"):
+        with coordinator._lock:
+            try:
+                card = conversation.get(coordinator.db, int(action.get("card_id") or 0)) or {}
+            except (TypeError, ValueError):
+                card = {}
+        lane = loop_questions.lane_action(card) if card else None
+        if kind == "choose_option" and lane is None:
+            return False   # a merge's or a setting's card: the owner's choice
+        run_id = (lane or {}).get("run_id")
+    limit = int(loop_adapters.settings()["chief_answers_in_a_row"])
+    if kind in OWNER_WORDS_ONLY or not sources:
+        return False
+    if run_id is not None:
+        with coordinator._lock:
+            if qa_ledger.chief_answers_in_a_row(coordinator.db, int(run_id)) >= limit:
+                return False
+    action.update(by=qa_ledger.CHIEF, sources=sources)
+    what = str(action.get("branch") or "").strip() or "a waiting question"
+    say(coordinator, project, "chief", loop_adapters.settings()["chief_decision_mark"].strip().format(
+        branch=what, sources="; ".join(sources)))
+    return True
+
+
+def _with_sources(answer: str, action: dict[str, Any]) -> str:
+    return f"{answer}\n\nDecided from: {'; '.join(action['sources'])}" if action.get("by") == qa_ledger.CHIEF else answer
+
+
 def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[str, Any]],
-           message: str) -> None:
+           message: str, by: str = qa_ledger.OWNER) -> None:
+    """Carry out the Chief of Staff's actions: from the owner's own words, or (``by`` the Chief) from
+    its watch over running work."""
     for action in actions[:MAX_ACTIONS]:
         kind = action.get("type")
+        action.pop("by", None)   # who decided is software's to say, never the model's
+        if by != qa_ledger.OWNER and not _from_the_rules(coordinator, project, action):
+            LOG.info("left to the owner: %s on %s", kind, action.get("branch") or action.get("card_id"))
+            continue
         if kind == "enrol_branch":
             _enrol(coordinator, project, action, message)
         elif kind == "switch_routine":
@@ -399,8 +455,8 @@ def apply(coordinator: "Coordinator", project: str | None, actions: list[dict[st
             _continue_change(coordinator, project, action)
         elif kind == "retry_lane":
             _retry_lane(coordinator, project, action)
-        elif kind == "remove_lane":
-            _remove_lane(coordinator, project, action)
+        elif kind == "lane_to_end":
+            _lane_to_end(coordinator, project, action)
         elif kind == "close_card":
             _close_card(coordinator, project, action)
         elif kind == "choose_option":
@@ -442,6 +498,8 @@ def _fixer_answer_card(coordinator: "Coordinator", project: str | None, action: 
     question: an answer named by branch once went to an older parked question of the same
     branch instead of the decision the owner was answering (24 Nov 2026)."""
     branch, answer = str(action.get("branch") or "").strip(), str(action.get("answer") or "").strip()
+    if answer:
+        answer = _with_sources(answer, action)
     if action.get("card_id") not in (None, "") and answer:
         _answer_lane_card(coordinator, project, action, answer)
         return
@@ -460,8 +518,13 @@ def _fixer_answer_card(coordinator: "Coordinator", project: str | None, action: 
         say(coordinator, project, "chief", f"No Bot's question waits on a branch with that name (waiting: {names}). "
              "Tell me the branch and your answer.")
         return
-    _relay(coordinator, project, f"Sent your answer to the Bot on **{branch}**:", answer,
-           {"type": "answer_fixer", "run_id": waiting[branch]["run_id"], "answer": answer[:4000], "relayed": True})
+    _relay(coordinator, project, f"Sent {_whose(action)} to the Bot on **{branch}**:", answer,
+           {"type": "answer_fixer", "run_id": waiting[branch]["run_id"], "answer": answer[:4000], "relayed": True,
+            "by": action.get("by", qa_ledger.OWNER)})
+
+
+def _whose(action: dict[str, Any]) -> str:
+    return "my decision" if action.get("by") == qa_ledger.CHIEF else "your answer"
 
 
 def _answer_lane_card(coordinator: "Coordinator", project: str | None, action: dict[str, Any], answer: str) -> None:
@@ -478,10 +541,10 @@ def _answer_lane_card(coordinator: "Coordinator", project: str | None, action: d
         say(coordinator, project, "chief", "That card no longer waits for an answer.")
         return
     branch = scenario_runs.get(coordinator, int(lane["run_id"]))["subject"]
-    lane.update(answer=answer[:4000], relayed=True)
+    lane.update(answer=answer[:4000], relayed=True, by=action.get("by", qa_ledger.OWNER))
     lane.pop("waive", None)
     lane.pop("end", None)
-    if not _relay(coordinator, project, f"Sent your answer to **{branch}**:", answer, lane):
+    if not _relay(coordinator, project, f"Sent {_whose(action)} to **{branch}**:", answer, lane):
         return
     with coordinator._lock:
         if conversation.close(coordinator.db, card_id, "Answered in your own words"):
@@ -501,14 +564,18 @@ def _choose_option(coordinator: "Coordinator", project: str | None, action: dict
         if not card or card["kind"] != "decision" or card["project"] not in (project, None):
             return
         try:
-            option = conversation.resolve(coordinator.db, entry_id, str(action.get("option") or ""))
+            option = conversation.resolve(coordinator.db, entry_id, str(action.get("option") or ""),
+                                          by=action.get("by", qa_ledger.OWNER))
         except ValueError as exc:
             coordinator.db.rollback()
             say(coordinator, project, "chief", f"I could not carry out that choice: {exc}.")
             return
         coordinator.db.commit()
     try:
-        carry_out(coordinator, project, option.get("action") or {})
+        chosen = dict(option.get("action") or {})
+        if action.get("by") == qa_ledger.CHIEF:
+            chosen.update(by=qa_ledger.CHIEF, answer=_with_sources(str(chosen.get("answer") or ""), action), relayed=True)
+        carry_out(coordinator, project, chosen)
     except (ConfigError, ValueError, RuntimeError) as exc:
         say(coordinator, project, "chief", f"I could not do that: {exc}.")
 
@@ -551,15 +618,15 @@ def _retry_lane(coordinator: "Coordinator", project: str | None, action: dict[st
     say(coordinator, project, "chief", f"**{branch}** is queued again at its place and starts at its turn.")
 
 
-def _remove_lane(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
-    """The owner said in their own words to take a lane out of the queue: it goes at once."""
+def _lane_to_end(coordinator: "Coordinator", project: str | None, action: dict[str, Any]) -> None:
+    """A queued lane goes to the end of the queue; it is never dropped (owner, 22 Dec 2026)."""
     branch = str(action.get("branch") or "").strip()
     try:
-        change_requests.remove_lane(coordinator, project or "", branch)
+        change_requests.lane_to_end(coordinator, project or "", branch)
     except ConfigError as exc:
-        say(coordinator, project, "chief", f"I could not remove **{branch}**: {exc}.")
+        say(coordinator, project, "chief", f"I could not move **{branch}** to the end of the queue: {exc}.")
         return
-    say(coordinator, project, "chief", f"**{branch}** is removed from the queue. Its branch stays on the remote.")
+    say(coordinator, project, "chief", f"**{branch}** goes to the end of the queue and starts when its turn comes.")
 
 
 def _relay(coordinator: "Coordinator", project: str | None, said: str, words: str, action: dict[str, Any]) -> bool:
@@ -724,7 +791,8 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
         submit(coordinator, project, str(action["text"]))
     elif kind == "answer_fixer":
         # the owner's answer to a fixer's question: the waiting run continues with it
-        run = loop_questions.owner_answer(coordinator, int(action["run_id"]), str(action["answer"]))
+        run = loop_questions.owner_answer(coordinator, int(action["run_id"]), str(action["answer"]),
+                                          by=action.get("by", qa_ledger.OWNER))
         if action.get("relayed"):
             return   # written in the chat: the Chief is already replying to it
         say(coordinator, project, "chief",
@@ -738,8 +806,11 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
         # the owner's choice on a loop decision card: the lane ends, or the decision runs again with it
         run = loop_questions.decision_answer(coordinator, int(action["run_id"]), str(action["answer"]),
                                              waive=[str(i) for i in action.get("waive") or []],
-                                             end=bool(action.get("end")), report=action.get("report"))
+                                             end=bool(action.get("end")), report=action.get("report"),
+                                             by=action.get("by", qa_ledger.OWNER))
         texts = loop_adapters.settings()["case_file"]
+        if action.get("by") == qa_ledger.CHIEF:
+            return   # its decision is quoted in the chat already
         say(coordinator, project, "chief",
             texts["answered_end" if action.get("end") else "answered_again"].strip().format(branch=run["subject"]))
     elif kind == "merge_side":
@@ -766,8 +837,8 @@ def carry_out(coordinator: "Coordinator", project: str | None, action: dict[str,
         _continue_change(coordinator, project, action)
     elif kind == "retry_lane":
         _retry_lane(coordinator, project, action)
-    elif kind == "remove_lane":
-        _remove_lane(coordinator, project, action)
+    elif kind in ("lane_to_end", "remove_lane"):   # remove_lane: a card posted before 22 Dec 2026
+        _lane_to_end(coordinator, project, action)
     elif kind == "retry_held":
         released = scenario_runs.clear_holds(coordinator, project, action.get("branch") or None)
         # the limit has ended for every harness, so queued lane changes stopped by it start too

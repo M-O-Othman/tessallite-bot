@@ -261,7 +261,7 @@ def get(db: sqlite3.Connection, entry_id: int) -> dict[str, Any] | None:
     return _row(row) if row else None
 
 
-def resolve(db: sqlite3.Connection, entry_id: int, choice: str) -> dict[str, Any]:
+def resolve(db: sqlite3.Connection, entry_id: int, choice: str, by: str = qa_ledger.OWNER) -> dict[str, Any]:
     """Mark a decision answered with one of its option ids; refuses a second answer."""
     entry = get(db, entry_id)
     if entry is None or entry["kind"] != "decision":
@@ -280,7 +280,7 @@ def resolve(db: sqlite3.Connection, entry_id: int, choice: str) -> dict[str, Any
     decision["resolved"] = {"choice": choice, "utc": _utc()}
     db.execute("UPDATE conversation_entries SET decision_json = ? WHERE id = ?",
                (json.dumps(decision, sort_keys=True, default=str), entry_id))
-    qa_ledger.card_resolved(db, entry_id, option)
+    qa_ledger.card_resolved(db, entry_id, option, by)
     return option
 
 

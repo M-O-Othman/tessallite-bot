@@ -434,7 +434,7 @@ class TestChangeRequest(LoopCase):
             self.assertEqual(task_of("lane/a1")["state"], "BLOCKED")
             card = [e for e in conversation.entries(db, "default") if e["kind"] == "decision"][-1]
             self.assertIn("agent exited with code 1", card["text"])
-            self.assertEqual([o["action"]["type"] for o in card["decision"]["options"]], ["retry_lane", "remove_lane"])
+            self.assertEqual([o["action"]["type"] for o in card["decision"]["options"]], ["retry_lane", "lane_to_end"])
             chief_actions.carry_out(self.coordinator, "default", card["decision"]["options"][0]["action"])
             task = task_of("lane/a1")
             self.assertEqual(task["state"], "QUEUED")
@@ -443,13 +443,17 @@ class TestChangeRequest(LoopCase):
             self.assertEqual(change_requests.advance(self.coordinator), 1)
             self.assertEqual(task_of("lane/a1")["state"], "RUNNING")
 
-            # the owner takes a lane out of the queue: it never starts; a lane being made stays
-            removed = task_of("lane/a2")
+            # a lane is never dropped (owner, 22 Dec 2026): it goes behind every queued lane, also from
+            # the button of a card posted before; a lane being made stays
             with self.assertRaises(ConfigError):
-                change_requests.remove_lane(self.coordinator, "default", "lane/a1")
-            chief_actions.carry_out(self.coordinator, "default", {"type": "remove_lane", "branch": "lane/a2"})
-            self.assertEqual(task_ledger.get(db, removed["id"])["state"], "CANCELLED")
-            self.assertNotIn("lane/a2", [t["branch"] for t in change_requests._change_tasks(self.coordinator, "default")])
+                change_requests.lane_to_end(self.coordinator, "default", "lane/a1")
+            for kind in ("lane_to_end", "remove_lane"):
+                chief_actions.carry_out(self.coordinator, "default", {"type": kind, "branch": "lane/a2"})
+                moved = task_of("lane/a2")
+                self.assertEqual(moved["state"], "QUEUED")
+                self.assertEqual(moved["context"]["queue"]["order"], max(
+                    t["context"]["queue"]["order"] for t in change_requests._change_tasks(self.coordinator, "default")
+                    if t["context"].get("queue")))
 
             # a lane that cannot start is queued again after a wait too (it was BLOCKED for good)
             change_requests.queue(self.coordinator, "default", [
@@ -613,7 +617,7 @@ class TestChangeRequest(LoopCase):
             self.assertIn("Should the old layout stay?", card["text"])
             self.assertIn(pushed[:9], card["text"])
             self.assertEqual([o["action"]["type"] for o in card["decision"]["options"]],
-                             ["continue_change", "remove_lane"])
+                             ["continue_change", "lane_to_end"])
             self.assertEqual(change_requests.advance(self.coordinator), 0)   # lane/a2 waits behind it
 
             # "Go on as the fixer recommends": the lane goes on from its branch and the pushed work
@@ -706,6 +710,11 @@ class TestChangeRequest(LoopCase):
             lanes = [t for t in change_requests._change_tasks(self.coordinator, "default")]
             self.assertEqual(loop_yield.set_aside(self.coordinator, self.coordinator.config.scenarios["loop"],
                                                   "default", lanes, change_requests._stage), [])
+            # sent to the end by the owner's choice (22 Dec 2026): it waits behind the queue, not dropped
+            self.assertTrue(change_requests.run_to_end(self.coordinator, scenario_runs.get(self.coordinator, run["id"])))
+            context = scenario_runs.get(self.coordinator, run["id"])["context"]
+            self.assertEqual(context["behind_queue"]["marker"], "moved to the end")
+            self.assertEqual(task_of("lane/x1")["state"], "QUEUED")
 
     def test_only_lanes_being_made_or_fixed_hold_a_place_under_the_cap(self):
         # 3 Dec 2026: X13 and X22 waited for the owner's answer at the merge and held two places

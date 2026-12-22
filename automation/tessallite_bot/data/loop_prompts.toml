@@ -167,6 +167,13 @@ max_queue_wait_minutes = 90
 # with yield_marker, and goes on from its fix step when its turn comes (owner, 3 Dec 2026).
 # Not a round cap: its findings and branch are kept.  0 turns it off.
 yield_after_fix_rounds = 5
+# The Chief of Staff answers a waiting question on its own only from the recorded rules, marked as
+# its decision, at most this many times in a row on one lane; then the owner decides (owner,
+# 22 Dec 2026).  Placeholders: {branch} {sources}
+chief_answers_in_a_row = 2
+chief_decision_mark = "**Decision by the Chief of Staff, not by you**, on **{branch}**. Decided from: {sources}."
+# A lane moved to the end by the owner's choice (a lane is never dropped; owner, 22 Dec 2026).
+end_marker = "moved to the end"
 yield_marker = "looping"
 # When the Chief of Staff's model refuses for a provider reason (a usage limit), a decision whose
 # outcome the routine's rules fix on their own (blocking findings: the fix; none, and the step
@@ -1001,15 +1008,16 @@ decision_owner_kinds = """
 - Ask the owner now ("ask_owner") the first time a finding needs the owner: it would change the
   product's behaviour, a security contract, the governing documents or the plan, or the reviewer
   marked it as an owner decision. Do not wait for fix rounds to run out.
-- Stop the lane ("stop") when it cannot reach its goal as written; the owner decides whether it
-  ends.
+- Stop the lane ("stop") when it cannot reach its goal as written; the owner decides how it goes
+  on.  A lane is never dropped (owner, 22 Dec 2026): offer a narrower or different change that
+  still delivers the rest of its fixes, never "accept this design or lose the whole lane".
 - For either, "owner" is a card the owner reads without other context, written by the card
   rules below: {"question": "...", "what": "...", "details": "...", "recommended": "...", "options": [{"label": "short",
   "impact": "what follows", "answer": "the instruction the loop follows", "waive": ["F2"],
   "end": false}], "earlier": [42]}. Two to four options; "earlier" lists the numbers of the
   earlier owner answers the question builds on or would change (kept for the record, not shown;
   the card's words never refer back to earlier answers or work). "waive" lists findings the option waives (the owner's
-  choice); "end": true ends the lane.
+  choice); "end": true moves the lane to the end of the queue.
 
 {card_rules}
 """
@@ -1504,7 +1512,7 @@ decisions = "Earlier decisions at this step:"
 questions = "Fixers' questions and the answers they got:"
 set_aside = "Findings kept outside this branch (the next review does not count them):"
 waived = "Findings the owner waived for this review:"
-owner_answer = "The owner's answer to your question about this review (follow it):"
+owner_answer = "The answer to your question about this review, by {by} (follow it):"
 owner_elsewhere = "The owner's latest answers on other branches of this project:"
 owner_messages = "The owner's latest messages to the Chief of Staff:"
 backstop_what = """
@@ -1523,7 +1531,7 @@ narrow the change), recommended unless it would give users wrong results; or "st
 cannot reach its goal as written.  Only when one more round can clearly close them with a
 different approach may you choose the fix again, with a note that says what changes.
 """
-fallback_question = "How should this branch continue?"
+fallback_question = "The same problem on this branch survived several fix rounds. Fix it once more, accept it as it is, or let the other lanes go first?"
 fallback_details = "The open findings and each fix round are in the branch's history; each option below says what happens to them."
 fallback_recommended = "Read the findings in the branch's history; waive them only when they are not real defects."
 again_label = "Fix again"
@@ -1532,11 +1540,11 @@ again_answer = "The owner asks for one more fix round as it is."
 waive_label = "Waive and continue"
 waive_impact = "The owner waives {ids}; the branch can merge when nothing else blocks it."
 waive_answer = "The owner waives {ids} for this review."
-end_label = "End the lane"
-end_impact = "The run ends; the branch keeps its commits and is not merged."
-end_answer = "The owner ends the lane."
+end_label = "Move to the end of the queue"
+end_impact = "The other lanes go first; the branch keeps its commits and findings and goes on when its turn comes."
+end_answer = "Go on with this lane from the end of the queue, with another approach than the rounds before."
 answered_again = "Thank you. **{branch}** goes back to its decision with your answer."
-answered_end = "**{branch}** has ended as you chose; its commits stay on the branch."
+answered_end = "**{branch}** goes to the end of the queue and goes on when its turn comes."
 
 # The loop flowchart (owner, 21 Nov 2026, Q5): the owner as a box, each arrow into it named by its
 # reason, and the timing and retry settings in a Limits panel instead of on the chart.
@@ -1801,4 +1809,4 @@ Go on with this lane as you recommended at the end of your last attempt.  Where 
 owner to choose, take the option you recommended, and say so in the decisions file.
 """
 retry_label = "Try again"
-remove_label = "Remove the lane from the queue"
+end_label = "Move the lane to the end of the queue"

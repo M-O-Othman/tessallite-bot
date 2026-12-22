@@ -133,7 +133,7 @@ def case_file(coordinator: "Coordinator", task: dict[str, Any]) -> tuple[str, li
         lines.append(f"- {', '.join(waived['ids'])}: {_clip(waived.get('reason'), size)}")
     answered = context.get("owner_answer") or {}
     if answered.get("answer"):
-        lines.append(t["owner_answer"].strip())
+        lines.append(t["owner_answer"].strip().format(by=answered.get("by") or "the owner"))
         lines.append(f"- {_clip(answered['answer'], 2000)}")
     lines.append(t["owner_elsewhere"].strip())
     lines += [f"- {x}" for x in _owner_elsewhere(coordinator, task["project"], task["branch"],

@@ -22,6 +22,16 @@ header = "WATCH (from the bot's own records; the owner did not write this):"
 instructions = """
 You are watching over the team's running work on the owner's behalf. Below are the problems
 the records show that have not been reported before. For each one, choose:
+- decide it yourself, when a question waits for the owner and the project's own sources settle it:
+  the constitution, the rules of engagement and ways of work, or the owner's recorded answers in
+  the QUESTION LEDGER.  Use answer_fixer_question (or choose_option on its card) with "sources":
+  a list naming each source that settles it, such as "constitution 1.3a" or "owner answer #372".
+  Software marks it as your decision, never the owner's.  A source settles a question only when
+  it answers this question: words about another matter, a card's recommendation, or your own
+  view do not.  Without a source software leaves the question with the owner.  When an earlier
+  decision was followed and the same problem came back, repeating it settles nothing: leave it
+  to the owner and say what was tried.  A change to a protected engine or an owner document is
+  always the owner's;
 - fix it, when it is a setting and the right value is not in doubt: use the action for it, so
   the owner confirms with one click (for example a Bot model the harness rejects);
 - tell the owner, when they should know but there is nothing to choose: say it plainly, with

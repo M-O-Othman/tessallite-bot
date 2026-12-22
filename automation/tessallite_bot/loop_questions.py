@@ -21,7 +21,10 @@ if TYPE_CHECKING:
     from .coordinator import Coordinator
 
 __all__ = ["ask_chief", "ask_owner", "owner_answer", "asked", "waiting", "plain_card", "render_card",
-           "ask_decision", "decision_answer"]
+           "ask_decision", "decision_answer", "DECIDER"]
+
+DECIDER = {qa_ledger.OWNER: "the owner",
+           qa_ledger.CHIEF: "the Chief of Staff, from the recorded rules (not the owner)"}
 
 CONFIDENT = "high"
 NO_CHANGE = "none"
@@ -281,8 +284,8 @@ def ask_owner(coordinator: "Coordinator", task: dict[str, Any], bot_name: str,
         coordinator.db.commit()
 
 
-def owner_answer(coordinator: "Coordinator", run_id: int, answer: str) -> dict[str, Any]:
-    """The owner chose an answer: the waiting run is queued again with it, or, for a parked
+def owner_answer(coordinator: "Coordinator", run_id: int, answer: str, by: str = qa_ledger.OWNER) -> dict[str, Any]:
+    """The owner chose an answer (or the Chief of Staff found it in the recorded rules, ``by``): the waiting run is queued again with it, or, for a parked
     question, its fix goes on (:mod:`tessallite_bot.loop_parking`)."""
     run = scenario_runs.get(coordinator, run_id)
     asked = (run["context"].get("fixer_question") or {}).get("question", "")
@@ -292,11 +295,11 @@ def owner_answer(coordinator: "Coordinator", run_id: int, answer: str) -> dict[s
         queued = loop_parking.answer(coordinator, run, asked, answer, loop_git.remote_sha(repo, run["subject"]))
     else:
         queued = scenario_runs.requeue(coordinator, run_id, {
-            "fixer_answer": {"question": asked, "answer": answer, "by": "the owner"}})
+            "fixer_answer": {"question": asked, "answer": answer, "by": DECIDER[by]}})
     with coordinator._lock:
         events.record(coordinator.db, "fixer_answered", repository=run["project"], branch=run["subject"],
-                      scenario=run["scenario"], run_id=run_id, answer=answer, by="owner")
-        conversation.answer_run(coordinator.db, run_id, qa_ledger.OWNER, answer)   # answered in words
+                      scenario=run["scenario"], run_id=run_id, answer=answer, by=by)
+        conversation.answer_run(coordinator.db, run_id, by, answer)   # answered in words
         coordinator.db.commit()
     return queued
 
@@ -318,21 +321,22 @@ def ask_decision(coordinator: "Coordinator", task: dict[str, Any], card: dict[st
 
 
 def decision_answer(coordinator: "Coordinator", run_id: int, answer: str, *, waive: list[str] | None = None,
-                    end: bool = False, report: str | None = None) -> dict[str, Any]:
-    """The owner chose on a decision card: the lane ends, or the decision step runs again with
-    the answer (and the findings the owner waived for that report)."""
+                    end: bool = False, report: str | None = None, by: str = qa_ledger.OWNER) -> dict[str, Any]:
+    """The owner chose on a decision card (or the Chief of Staff answered it from the recorded
+    rules, ``by``): the decision step runs again with the answer (and the findings the owner
+    waived for that report), at once or, with ``end``, from the end of the queue."""
     run = scenario_runs.get(coordinator, run_id)
-    if end:
-        done = scenario_runs.finish_paused(coordinator, run_id, f"ended by the owner: {answer}")
-    else:
-        facts: dict[str, Any] = {"owner_answer": {"answer": answer, "report": report}}
-        if waive:
-            facts["owner_waived"] = {"report": report, "ids": list(waive), "reason": answer}
-        done = scenario_runs.requeue(coordinator, run_id, facts)
+    facts: dict[str, Any] = {"owner_answer": {"answer": answer, "report": report, "by": DECIDER[by]}}
+    if waive:
+        facts["owner_waived"] = {"report": report, "ids": list(waive), "reason": answer}
+    done = scenario_runs.requeue(coordinator, run_id, facts)
+    if end:   # never dropped (owner, 22 Dec 2026)
+        from . import change_requests   # change_requests imports this module
+        change_requests.run_to_end(coordinator, run)
     with coordinator._lock:
         events.record(coordinator.db, "owner_case_answer", repository=run["project"], branch=run["subject"],
                       scenario=run["scenario"], run_id=run_id, answer=answer, waive=list(waive or []),
-                      end=end, by="owner")
-        conversation.answer_run(coordinator.db, run_id, qa_ledger.OWNER, answer)
+                      end=end, by=by)
+        conversation.answer_run(coordinator.db, run_id, by, answer)
         coordinator.db.commit()
     return done

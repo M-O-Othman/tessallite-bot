@@ -353,7 +353,7 @@ starts them by itself (`change_requests.queue` and `advance`):
   includes everything merged before it;
 - only while the routine is switched on: switch it off to stop new starts.
 
-**A queued lane stays queued until it enters the loop or you remove it.** When a lane's first
+**A queued lane stays queued until it enters the loop; a lane is never dropped.** When a lane's first
 change ends without a push, the lane is never dropped (`change_requests.follow`, `[lane_queue]` in
 `data/loop_prompts.toml`):
 
@@ -363,13 +363,13 @@ change ends without a push, the lane is never dropped (`change_requests.follow`,
 - a provider limit puts the lane back in the queue at its place; it starts once a harness is free;
 - another fault (the tool failed, the lane could not start) puts it back after `retry_after_seconds`,
   and its track waits with it. After `start_faults_max` faults in a row it waits for you on a card:
-  **Try again** (back in the queue at its place) or **Remove the lane from the queue**;
+  **Try again** (back in the queue at its place) or **Move the lane to the end of the queue**;
 - a fixer that stopped on purpose (a question or a decision) or a job you stopped leaves the lane
-  waiting for you on a card: **Go on as the fixer recommends**, **Remove the lane from the queue**,
+  waiting for you on a card: **Go on as the fixer recommends**, **Move the lane to the end of the queue**,
   or answer in your own words and the Chief of Staff goes on with the lane as you say.
 
-A waiting lane holds only its own track. To take a lane out yourself, tell the Chief of Staff
-("remove lane X from the queue"); its branch stays on the remote. A pushed change that cannot
+A waiting lane holds only its own track. To let the others go first, tell the Chief of Staff
+("move lane X to the end of the queue"); a lane in the loop goes there from its own card. A pushed change that cannot
 enter its routine yet stays open and is tried again on every pass.
 
 **Running something after the queue: stages and a full review.** Say what should wait ("a full
@@ -637,6 +637,10 @@ on the controller and does not commit it; the Chief of Staff (`[planner] agent`,
   30 Oct). The Chief and the Bots run on Codex, and on the Antigravity CLI while Codex is at its
   usage limit (`[planner] fallback_agents = ["agy"]`, each Bot's `allowed_harnesses =
   ["codex", "agy"]`; owner, 1 Dec 2026, replacing Codex only of 30 Oct). Reviews stay on GPT.
+- The Chief of Staff may answer a waiting question itself when the constitution, the ways of work or
+  one of your recorded answers settles it. It names that source, and the answer is marked as its
+  decision, not yours, in the chat and on the Questions page. When no source covers the question, or
+  its answers did not settle the lane twice in a row, the question stays with you.
 - Every question the loop asks you comes as a plain, stand-alone card (owner, 30 Oct): the
   decision as one sentence, what is happening, why it matters, what it means for users, each
   choice with its impact and cost, and the Chief's recommendation. A Bot's question is written

@@ -36,13 +36,13 @@ from .models import ConfigError
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["start", "resume_change", "follow", "queue", "advance", "requeue_lane", "remove_lane"]
+__all__ = ["start", "resume_change", "follow", "queue", "advance", "requeue_lane", "lane_to_end", "run_to_end"]
 
 RECORD_ID = re.compile(r"\bBug-\d+\b")
 SOURCE = "change"
 FINISHED = {"DONE", "FAILED", "BLOCKED", "STOPPED"}
 FRONT = 1_000_000   # a ``front`` item's order is below every ordinary item's
-LANE_ACTIONS = {"continue_change", "retry_lane", "remove_lane"}   # a stopped lane's card
+LANE_ACTIONS = {"continue_change", "retry_lane", "lane_to_end", "remove_lane"}   # a stopped lane's card
 
 
 def _routine(coordinator: "Coordinator", project: str, name: str | None):
@@ -433,13 +433,13 @@ def _fault(coordinator: "Coordinator", task: dict[str, Any], reason: str, kept: 
             task_ledger.set_context(coordinator.db, task["id"], {**task["context"], "queue": facts})
             task_ledger.change(coordinator.db, task["id"], state="BLOCKED",
                                blocker=f"{reason} ({faults} attempts)"[:400],
-                               next_action="Waiting for the owner: try again or remove", actor="Chief of Staff")
+                               next_action="Waiting for the owner: try again or move to the end", actor="Chief of Staff")
             coordinator.db.commit()
         situation = cfg["fault_situation"].strip().format(branch=branch, count=faults, reason=reason,
                                                           saved=_saved_note(kept))
         _lane_card(coordinator, task["project"], branch, situation, [
             {"id": "retry", "label": cfg["retry_label"], "action": {"type": "retry_lane", "branch": branch}},
-            {"id": "remove", "label": cfg["remove_label"], "action": {"type": "remove_lane", "branch": branch}}])
+            {"id": "end", "label": cfg["end_label"], "action": {"type": "lane_to_end", "branch": branch}}])
         return
     after = datetime.now(timezone.utc) + timedelta(seconds=int(cfg["retry_after_seconds"]))
     facts["retry_after"] = after.isoformat()
@@ -474,7 +474,7 @@ def _wait_for_owner(coordinator: "Coordinator", task: dict[str, Any], said: str,
     _lane_card(coordinator, task["project"], branch, situation, [
         {"id": "go_on", "label": cfg["go_on_label"], "action": {
             "type": "continue_change", "branch": branch, "instruction": cfg["go_on_instruction"].strip()}},
-        {"id": "remove", "label": cfg["remove_label"], "action": {"type": "remove_lane", "branch": branch}}])
+        {"id": "end", "label": cfg["end_label"], "action": {"type": "lane_to_end", "branch": branch}}])
 
 
 def _lane_card(coordinator: "Coordinator", project: str, branch: str, situation: str,
@@ -803,7 +803,7 @@ def advance(coordinator: "Coordinator") -> int:
     return started
 
 
-# -- a stopped lane goes on or leaves the queue only by the owner's word ------------------------
+# -- a stopped lane goes on, now or from the end of the queue; it never leaves it ---------------
 
 def _lane_task(coordinator: "Coordinator", project: str, branch: str) -> dict[str, Any]:
     tasks = [t for t in _change_tasks(coordinator, project) if t["branch"] == branch]
@@ -829,21 +829,38 @@ def requeue_lane(coordinator: "Coordinator", project: str, branch: str) -> dict[
     return task
 
 
-def remove_lane(coordinator: "Coordinator", project: str, branch: str, by: str = "the owner") -> dict[str, Any]:
-    """Take a lane out of the queue (owner, 14 Dec 2026: a queued lane enters the loop or is
-    "explicitly removed").  Its branch stays on the remote.  Refused while its change is being
-    made, and for a lane already in its routine."""
+def lane_to_end(coordinator: "Coordinator", project: str, branch: str) -> dict[str, Any]:
+    """A queued lane goes to the end of its queue group and starts when its turn comes (owner,
+    22 Dec 2026: "lanes should never be dropped from the loop but moved to the end").  Until then a
+    lane could be removed: five were, with every other fix they carried.  Refused while its change
+    is being made, and for a lane already in its routine (``run_to_end``)."""
     task = _lane_task(coordinator, project, branch)
     if task["state"] in {"RUNNING", "ASSIGNED"}:
         raise ConfigError(f"the change on {branch} is being made; stop its job first")
     if task["state"] == "COMPLETED":
         raise ConfigError(f"{branch} is already in its routine; it is not in the queue")
+    facts = {k: v for k, v in (task["context"].get("queue") or {}).items() if k not in {"start_faults", "retry_after"}}
+    if not facts:
+        raise ConfigError(f"{branch} is not a queued lane; say how its change should go on")
+    lanes = [t for t in _change_tasks(coordinator, project)
+             if (t["context"].get("queue") or {}).get("routine") == facts["routine"]]
+    facts.update(order=loop_yield.end_order(lanes, task, _stage))
     with coordinator._lock:
-        task_ledger.change(coordinator.db, task["id"], state="CANCELLED", outcome="removed",
-                           completion=f"Removed from the queue by {by}", actor="Chief of Staff")
-        _close_lane_cards(coordinator, project, branch, "The lane was removed from the queue")
+        task_ledger.set_context(coordinator.db, task["id"], {**task["context"], "queue": facts})
+        task_ledger.change(coordinator.db, task["id"], state="QUEUED", blocker=None,
+                           progress="Moved to the end of the queue", next_action="Waiting for its turn",
+                           actor="Chief of Staff")
+        _close_lane_cards(coordinator, project, branch, "The lane was moved to the end of the queue")
         coordinator.db.commit()
     return task
+
+
+def run_to_end(coordinator: "Coordinator", run: dict[str, Any]) -> bool:
+    """A lane in the loop, waiting at a step, goes to the end of the queue with its branch, findings
+    and answers (``loop_yield.to_end``)."""
+    lanes = [t for t in _change_tasks(coordinator, run["project"])
+             if (t["context"].get("queue") or {}).get("routine") == run["scenario"]]
+    return loop_yield.to_end(coordinator, run["id"], lanes, _stage)
 
 
 def _close_lane_cards(coordinator: "Coordinator", project: str, branch: str, note: str) -> None:

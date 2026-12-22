@@ -1,3 +1,19 @@
+## FIXED (2026-12-22): the Chief of Staff answered questions in the owner's name; lanes could be dropped
+
+The hourly watch reports a lane that waited 60 minutes for the owner. The Chief then answered its card
+with the owner's earlier words, and `loop_questions` recorded every such answer as the owner's: 20
+answers between 23 Nov and 22 Dec (#70-73, 78, 79, 132, 143, 285, 386-390, 399, 401, 403, 405, 407,
+411). Every prompt then carried them as owner decisions, and #132 was used as approval to change a
+protected engine. Separately, a stopped lane's card offered only "go on" or "remove", so five lanes
+left the queue with every other fix they carried (#300, #304, #309, #311, #318).
+Fix (owner, 22 Dec): the Chief answers on its own only from the constitution, the ways of work or the
+owner's recorded answers, names the source, and software marks the answer as the Chief's, in the chat
+and the ledger (`chief_actions._from_the_rules`); with no source, for a merge's card, or after two in
+a row on one lane (`chief_answers_in_a_row`) the question stays with the owner. A lane is never
+dropped: it goes to the end of the queue (`change_requests.lane_to_end`, `run_to_end`,
+`loop_yield.to_end`).
+Tests in `tests/test_conversation.py`, `tests/test_chief_case.py`, `tests/test_work_order.py`.
+
 ## FIXED (2026-12-22): nothing landed on the integration branch for five days
 
 The batch landed only when no lane was queued, merging or waiting for the owner at the merge step

@@ -918,7 +918,45 @@ class TestReplyOnACard(ConversationCase):
             self.assertEqual(answered, [])
             with self.model_says("Noted.", {"type": "close_card", "card_id": card, "note": "Keep logarithms working"}):
                 chief_front.reply_to_card(self.coordinator, card, words, background=False)
-        self.assertEqual(answered, [(70, words, {"waive": [], "end": False, "report": "r.md"})])
+        self.assertEqual(answered, [(70, words, {"waive": [], "end": False, "report": "r.md", "by": "owner"})])
+
+    def test_the_chiefs_own_answer_names_its_source_and_is_marked_never_the_owners(self):
+        # owner, 22 Dec 2026: the hourly watch had answered 20 questions with the owner's earlier
+        # words, recorded as the owner's answers
+        def ask(run_id):
+            card = conversation.append(self.db, "default", "decision", "Refuse or support it?", decision={"options": [
+                {"id": "d1", "label": "Refuse", "action": {"type": "answer_decision", "run_id": run_id, "answer": "Refuse it"}}]})
+            self.db.commit()
+            return card
+
+        answered = []
+        def decide(coordinator, run_id, answer, **kw):
+            answered.append((run_id, kw["by"]))
+            conversation.answer_run(self.db, run_id, kw["by"], answer)
+            return {"subject": "lane/L80"}
+
+        def watch(*actions):
+            with self.model_says("Looking.", *actions):
+                chief_front.respond(self.coordinator, "default", "a lane has waited an hour", source="watch")
+
+        with mock.patch.object(chief_front.scenario_runs, "get",
+                               lambda coordinator, run_id: {"state": "PAUSED", "subject": "lane/L80"}), \
+                mock.patch.object(loop_questions, "decision_answer", decide):
+            card = ask(80)
+            answer = {"type": "answer_fixer_question", "card_id": card, "branch": "lane/L80", "answer": "Refuse it"}
+            watch(answer, {"type": "close_card", "card_id": card, "note": "done"})
+            self.assertEqual(answered, [], "without a source the question stays with the owner")
+            self.assertFalse(conversation.get(self.db, card)["decision"].get("resolved"))
+            for n in (1, 2):
+                watch({**answer, "by": "owner", "sources": ["constitution 3.2"]})
+                self.assertEqual(answered, [(80, "chief")] * n)
+                row = qa_ledger.rows(self.db)[0]
+                self.assertEqual((row["answered_by"], row["state"]), ("chief", "answered"))
+                self.assertIn("Decided from: constitution 3.2", row["answer"])
+                self.assertIn("not by you", " ".join(e["text"] for e in self.entries()))
+                answer = {**answer, "card_id": ask(80)}
+            watch({**answer, "sources": ["constitution 3.2"]})
+            self.assertEqual(len(answered), 2, "its answers did not settle the lane: the owner decides")
 
     def test_a_typed_answer_the_chief_already_passed_on_is_not_sent_twice(self):
         options = [{"id": "d1", "label": "Go on", "action": {"type": "answer_decision", "run_id": 71, "answer": "Go on"}}]

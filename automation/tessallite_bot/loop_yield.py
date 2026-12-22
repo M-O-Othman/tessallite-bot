@@ -22,7 +22,7 @@ from . import conversation, events, loop_adapters, task_ledger, yield_history
 if TYPE_CHECKING:
     from .coordinator import Coordinator
 
-__all__ = ["MARK", "KIND", "HISTORY", "behind", "fix_events_of", "set_aside_subjects", "set_aside", "release"]
+__all__ = ["MARK", "KIND", "HISTORY", "behind", "fix_events_of", "set_aside_subjects", "set_aside", "to_end", "end_order", "release"]
 
 MARK = "behind_queue"   # run context: {"task": the queue item, "rounds": n, "marker": ..., "utc": when}
 KIND = "yield"          # change task context "kind": the queue place of a set-aside run
@@ -52,7 +52,7 @@ def set_aside_subjects(coordinator: "Coordinator", scenario: str, project: str) 
             f"AND json_extract(context_json, '$.{MARK}') IS NOT NULL", (scenario, project))}
 
 
-def _end_order(lanes: list[dict[str, Any]], task: dict[str, Any], stage: Callable[[dict[str, Any]], int]) -> int:
+def end_order(lanes: list[dict[str, Any]], task: dict[str, Any], stage: Callable[[dict[str, Any]], int]) -> int:
     """The order after the last item of the task's group: front items or ordinary ones, same stage."""
     front = int(task["context"]["queue"]["order"]) < 0
     orders = [int(t["context"]["queue"]["order"]) for t in lanes
@@ -87,26 +87,11 @@ def set_aside(coordinator: "Coordinator", scenario: Any, project: str, lanes: li
             placed = [t for t in lanes if t["branch"] == run["subject"] and (t["context"].get("queue") or {})]
             if rounds < rounds_needed or not placed:
                 continue   # a branch that never came from the queue has no place in it to go back to
-            lane, now = placed[-1], _now()
             history = yield_history.build(db, run["id"], rounds, rounds_needed)
-            queue = {**lane["context"]["queue"], "order": _end_order(lanes, lane, stage), "marker": marker}
-            item = task_ledger.create(
-                db, title=f"[{marker}] {run['subject']}: back in the queue after {rounds} fix rounds",
-                project=project, owner=coordinator.config.chief.display_name, source_type="bot",
-                source_key=f"change:{KIND}:{run['id']}:{now}", branch=run["subject"],
-                instruction=lane.get("instruction") or lane["title"],
-                context={"kind": KIND, "run_id": run["id"], "routine": scenario.name, "queue": queue,
-                         "rounds": rounds, "history": history},
-                next_action="Goes on from its fix step when its turn comes")
-            context[MARK] = {"task": item["id"], "rounds": rounds, "marker": marker, "utc": now}
             context[HISTORY] = history   # the next fix prompts carry it (loop_adapters.start_fix)
-            updated = db.execute("UPDATE scenario_runs SET context_json = ?, updated_utc = ? "
-                                 "WHERE id = ? AND state = 'QUEUED'",
-                                 (json.dumps(context, sort_keys=True), now, run["id"]))
-            if updated.rowcount != 1:   # claimed meanwhile: it goes on, and its queue item is not needed
-                task_ledger.change(db, item["id"], state="CANCELLED", actor="Chief of Staff")
+            if not _place_at_end(coordinator, scenario.name, project, run, context, placed[-1], lanes, stage, marker,
+                                 f"back in the queue after {rounds} fix rounds", rounds, history):
                 continue
-            lanes.append(item)
             conversation.append(db, project, "chief",
                                 f"**Alert: {run['subject']} exceeded the maximum review rounds** ({rounds} fix rounds "
                                 f"without converging; the limit is {rounds_needed}). It goes to the back of its queue "
@@ -118,6 +103,51 @@ def set_aside(coordinator: "Coordinator", scenario: Any, project: str, lanes: li
                           rounds=rounds, limit=rounds_needed, marker=marker)
             moved.append(run["subject"])
         db.commit()
+    return moved
+
+
+def _place_at_end(coordinator: "Coordinator", routine: str, project: str, run: Any, context: dict[str, Any],
+                  lane: dict[str, Any], lanes: list[dict[str, Any]], stage: Callable[[dict[str, Any]], int],
+                  marker: str, why: str, rounds: int, history: str) -> bool:
+    """The run waits behind the queue, with a queue item at the end of its lane's group (the caller
+    holds the lock and commits); False when it was claimed meanwhile and goes on."""
+    db, now = coordinator.db, _now()
+    queue = {**lane["context"]["queue"], "order": end_order(lanes, lane, stage), "marker": marker}
+    item = task_ledger.create(
+        db, title=f"[{marker}] {run['subject']}: {why}",
+        project=project, owner=coordinator.config.chief.display_name, source_type="bot",
+        source_key=f"change:{KIND}:{run['id']}:{now}", branch=run["subject"],
+        instruction=lane.get("instruction") or lane["title"],
+        context={"kind": KIND, "run_id": run["id"], "routine": routine, "queue": queue,
+                 "rounds": rounds, "history": history},
+        next_action="Goes on from where it stopped when its turn comes")
+    context[MARK] = {"task": item["id"], "rounds": rounds, "marker": marker, "utc": now}
+    updated = db.execute("UPDATE scenario_runs SET context_json = ?, updated_utc = ? "
+                         "WHERE id = ? AND state = 'QUEUED'",
+                         (json.dumps(context, sort_keys=True), now, run["id"]))
+    if updated.rowcount != 1:   # claimed meanwhile: it goes on, and its queue item is not needed
+        task_ledger.change(db, item["id"], state="CANCELLED", actor="Chief of Staff")
+        return False
+    lanes.append(item)
+    return True
+
+
+def to_end(coordinator: "Coordinator", run_id: int, lanes: list[dict[str, Any]],
+           stage: Callable[[dict[str, Any]], int]) -> bool:
+    """A lane's waiting run goes to the end of its queue group and goes on when its turn comes
+    (owner, 22 Dec 2026: "lanes should never be dropped from the loop but moved to the end").
+    False for a branch that never came from the queue: it has no place there and only waits its turn."""
+    marker = str(loop_adapters.settings()["end_marker"])
+    with coordinator._lock:
+        run = coordinator.db.execute("SELECT id, scenario, project, subject, context_json FROM scenario_runs "
+                                     "WHERE id = ? AND state = 'QUEUED'", (run_id,)).fetchone()
+        placed = [t for t in lanes if run and t["branch"] == run["subject"] and t["context"].get("queue")]
+        context = json.loads(run["context_json"] or "{}") if run else {}
+        if not placed or behind(context):
+            return False
+        moved = _place_at_end(coordinator, run["scenario"], run["project"], run, context, placed[-1], lanes, stage,
+                              marker, "moved to the end of the queue", 0, "")
+        coordinator.db.commit()
     return moved
 
 
@@ -136,7 +166,7 @@ def release(coordinator: "Coordinator", task: dict[str, Any]) -> bool:
             db.execute("UPDATE scenario_runs SET context_json = ?, updated_utc = ? WHERE id = ?",
                        (json.dumps(context, sort_keys=True), now, run_id))
             conversation.append(db, row["project"], "chief",
-                                f"**{row['subject']}** is back from the end of the queue and goes on from its fix step.")
+                                f"**{row['subject']}** is back from the end of the queue and goes on from where it stopped.")
         task_ledger.change(db, task["id"], state="COMPLETED", outcome="resumed" if mine else "not_needed",
                            completion="Back at its fix step" if mine else "Its run no longer waits behind the queue",
                            evidence={"run_id": run_id, "run_state": row["state"] if row else None},
