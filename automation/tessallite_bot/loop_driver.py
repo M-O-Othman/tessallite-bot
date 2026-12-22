@@ -339,9 +339,10 @@ class LoopDriver:
             # a lane merges into the batch branch whatever the integration branch's state, and
             # while the batch's landing only waits in the queue (it then lands the new tip:
             # batch_branch.note_lane); not while the landing runs or waits for the owner, when
-            # the batch's tip must not move under it
+            # the batch's tip must not move under it, nor when the batch can land: it lands before
+            # the next stage starts (owner, 22 Dec 2026)
             landing = batch_branch.landing_run(self.coordinator, scenario, project)
-            return landing is None or landing["state"] == "QUEUED"
+            return (landing is None or landing["state"] == "QUEUED") and not self._can_land(scenario, project)
         if batch_branch.enabled(scenario) and self._lane_merge_running(scenario, project):
             return False   # the landing waits for a merge stage into the batch to finish
         if target in scenario_runs.active_subjects(self.coordinator, scenario.name, project):
@@ -373,6 +374,16 @@ class LoopDriver:
             self._ask_for_baseline(scenario.name, project, target)
             return False
         return self._trusted_at_tip(scenario, project, target, tip)
+
+    def _can_land(self, scenario: Any, project: str) -> bool:
+        """The batch holds a lane and the integration branch is trusted at its tip with no run of its own."""
+        target = scenario.integration_branch
+        if (not batch_branch.lanes(self.coordinator, scenario, project)
+                or not scenario_runs.trust(self.coordinator, scenario.name, project, target)["trusted"]
+                or target in scenario_runs.active_subjects(self.coordinator, scenario.name, project)):
+            return False
+        tip = self._integration_tip(project, target)
+        return tip is not None and self._trusted_at_tip(scenario, project, target, tip)
 
     def _trusted_at_tip(self, scenario: Any, project: str, target: str, tip: str) -> bool:
         """The integration branch is trusted at its tip.  A tip moved outside the loop since it was
@@ -581,26 +592,17 @@ class LoopDriver:
                         f"{int(seconds // 60)} minutes; their work goes to the other machines.")
 
     def _land_batches(self) -> None:
-        """A merge batch lands when the integration branch is trusted at its tip and no lane merge
-        into the batch is queued, running or waiting for the owner (batch_branch.py)."""
+        """A merge batch lands when the integration branch is trusted at its tip and no merge stage
+        into the batch is running (batch_branch.py)."""
         config = self.coordinator.config
         for scenario in config.scenarios.values():
             if not (scenario.enabled and batch_branch.enabled(scenario)):
                 continue
             merge_steps = {e for e, st in scenario.steps.items() if self._adapter(st.tool) == "chief_merge"}
-            # a lane being decided with an outcome that goes straight to a merge joins first
-            deciding = {e for e, st in scenario.steps.items()
-                        if self._adapter(st.tool) == "chief_of_staff" and merge_steps & set(st.outcomes.values())}
             for project in scenario.projects:
-                if not batch_branch.lanes(self.coordinator, scenario, project):
-                    continue
                 target = scenario.integration_branch
-                tip = self._integration_tip(project, target)
-                trusted = (tip is not None
-                           and target not in scenario_runs.active_subjects(self.coordinator, scenario.name, project)
-                           and self._trusted_at_tip(scenario, project, target, tip))
-                if not batch_branch.should_land(self.coordinator, scenario, project, trusted_at_tip=trusted,
-                                                merge_steps=merge_steps, deciding_steps=deciding):
+                if not batch_branch.should_land(self.coordinator, scenario, project, merge_steps=merge_steps,
+                                                trusted_at_tip=self._can_land(scenario, project)):
                     continue
                 try:
                     run = batch_branch.enqueue_landing(self.coordinator, scenario, project, sorted(merge_steps)[0])

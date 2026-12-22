@@ -585,10 +585,9 @@ whole stage to end (21 Dec 2026: lanes whose suites failed in the first hour of 
 waited all day). The branches pushed in the stage wait for its gate. Branches that become ready
 during a stage form the next stage, on top of the batch.
 
-The batch lands when the integration branch is trusted at its tip and no branch is about to join
-it: none waiting at the merge step, none being merged, none whose merge waits for you, and none
-being decided with an outcome that goes straight to the merge step. A merge that waits for you
-holds the whole batch; a branch paused at a decision for your answer does not. Landing is one
+The batch lands after each merge stage, when the integration branch is trusted at its tip, and
+before the next stage starts. Branches still waiting at the merge step, and merges that wait for
+you, do not hold it: they join the next batch. Landing is one
 step: a fast-forward of the integration branch when it did not move since the batch was cut, or
 otherwise one merge the Chief attends (only conflicts with the integration fixes made meanwhile).
 The batch branch is then deleted and one integration review covers every branch of the batch,

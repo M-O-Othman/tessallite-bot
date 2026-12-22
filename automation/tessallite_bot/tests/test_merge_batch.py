@@ -135,7 +135,7 @@ class TestBatchLanding(LoopCase):
 
     def land(self, trusted=True):
         return batch_branch.should_land(self.coordinator, self.scenario, "default", trusted_at_tip=trusted,
-                                        merge_steps={"merge"}, deciding_steps={"assess"})
+                                        merge_steps={"merge"})
 
     def test_the_batch_lands_only_on_a_trusted_integration_branch(self):
         self.assertFalse(self.land(trusted=False))
@@ -160,19 +160,29 @@ class TestBatchLanding(LoopCase):
         trust = scenario_runs.trust(self.coordinator, "loop", "default", "loop-integration")
         self.assertEqual((bool(trust["trusted"]), trust["sha"]), (True, "f" * 40))
 
-    def test_the_whole_batch_waits_for_a_lane_merge_that_waits_for_the_owner(self):
+    def test_the_batch_waits_only_for_a_merge_that_runs(self):
+        # owner, 22 Dec 2026: the batch lands after each merge stage; a queue that never emptied and
+        # one merge waiting for the owner had kept everything off the integration branch for 5 days
         run = scenario_runs.enqueue(self.coordinator, "loop", "default", "task-b", sha=SHA, start_event="merge")
-        self.assertFalse(self.land(), "a queued merge joins first")
+        self.assertTrue(self.land(), "a queued lane joins the next batch")
         self._pause(run["id"])
-        self.assertFalse(self.land(), "a merge waiting for the owner holds the whole batch")
-        self._finish(run["id"])
-        self.assertTrue(self.land())
-
-    def test_a_lane_being_decided_joins_first_but_one_paused_for_the_owner_does_not_hold_the_batch(self):
-        run = scenario_runs.enqueue(self.coordinator, "loop", "default", "task-b", sha=SHA, start_event="assess")
+        self.assertTrue(self.land(), "so does one whose merge waits for the owner")
+        self._set(run["id"], "RUNNING")
         self.assertFalse(self.land())
-        self._pause(run["id"])
-        self.assertTrue(self.land())
+
+    def test_a_batch_that_can_land_does_before_the_next_stage_starts(self):
+        scenario_runs.set_trust(self.coordinator, "loop", "default", "loop-integration",
+                                trusted=True, sha=TRUSTED, reason="test")
+        driver = loop_driver.LoopDriver(self.coordinator)
+        lane = {"scenario": "loop", "project": "default", "branch": "task-b", "run_id": 0}
+        with mock.patch.object(loop_driver.LoopDriver, "_integration_tip", lambda d, p, b: TRUSTED):
+            self.assertFalse(driver._merge_allowed(lane), "a new stage would hold the landing back again")
+            driver._land_batches()
+            self.assertIsNotNone(batch_branch.landing_run(self.coordinator, self.scenario, "default"))
+            self.assertFalse(driver._merge_allowed(lane))
+            scenario_runs.enqueue(self.coordinator, "loop", "default", "loop-integration", sha=TRUSTED,
+                                  start_event="integration_review")
+            self.assertTrue(driver._merge_allowed(lane), "it cannot land during an integration review: lanes join")
 
     def test_lanes_join_a_waiting_landing_but_not_one_that_runs(self):
         driver = loop_driver.LoopDriver(self.coordinator)
@@ -190,13 +200,11 @@ class TestBatchLanding(LoopCase):
         self.assertFalse(driver._merge_allowed(lane))
 
     def _pause(self, run_id):
-        with self.coordinator._lock:
-            self.coordinator.db.execute("UPDATE scenario_runs SET state = 'PAUSED' WHERE id = ?", (run_id,))
-            self.coordinator.db.commit()
+        self._set(run_id, "PAUSED")
 
-    def _finish(self, run_id):
+    def _set(self, run_id, state):
         with self.coordinator._lock:
-            self.coordinator.db.execute("UPDATE scenario_runs SET state = 'DONE' WHERE id = ?", (run_id,))
+            self.coordinator.db.execute("UPDATE scenario_runs SET state = ? WHERE id = ?", (state, run_id))
             self.coordinator.db.commit()
 
 

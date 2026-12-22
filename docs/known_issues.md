@@ -1,3 +1,13 @@
+## FIXED (2026-12-22): nothing landed on the integration branch for five days
+
+The batch landed only when no lane was queued, merging or waiting for the owner at the merge step
+(owner, 24 Nov: the whole batch waits). With lanes always queued, and M27-14 waiting for the owner,
+that never came: the last landing was on 17 Dec. Owner, 22 Dec: land after each merge stage.
+Fix: `batch_branch.should_land` waits only for a running merge; `loop_driver._merge_allowed` starts
+no new stage while the batch can land (`_can_land`), so the landing comes first. During an
+integration review lanes go on joining the batch.
+Files: `batch_branch.py`, `loop_driver.py`; tests in `tests/test_merge_batch.py`.
+
 ## FIXED (2026-12-22): merges refused lanes that broke nothing, and failure reports were cut short
 
 A merge's whole suites run together since 21 Dec. When one service passed every test but took over

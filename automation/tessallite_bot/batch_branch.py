@@ -8,8 +8,10 @@ work".  With ``merge_in_batches`` in a routine's policy:
   ``batch_branch_suffix`` from data/loop_prompts.toml), whatever the integration branch's trust,
   so lanes join while the integration branch is still under review or fix.  The batch branch is
   created from the integration branch's tip.  The Chief of Staff attends each merge as before;
-* the batch **lands** when the integration branch is trusted at its tip and no lane merge into
-  the batch is queued, running or waiting for the owner (the whole batch waits, owner Q2/Q3).
+* the batch **lands** when the integration branch is trusted at its tip and no merge stage into
+  the batch is running: after each merge stage (owner, 22 Dec 2026).  Lanes queued for a merge, or
+  waiting for the owner at one, join the next batch.  Until then the whole batch waited for them
+  (owner Q2/Q3), and with lanes always queued nothing landed from 17 to 22 Dec;
   One landing run merges the batch branch into the integration branch: a fast-forward when the
   integration branch did not move, otherwise a merge the Chief attends.  The batch branch is
   then deleted and one integration review covers every lane of the batch;
@@ -103,22 +105,16 @@ def landing_run(coordinator: "Coordinator", scenario: "ScenarioDefinition", proj
 
 
 def should_land(coordinator: "Coordinator", scenario: "ScenarioDefinition", project: str, *,
-                trusted_at_tip: bool, merge_steps: set[str], deciding_steps: set[str] = frozenset()) -> bool:
+                trusted_at_tip: bool, merge_steps: set[str]) -> bool:
     """The batch lands now: the integration branch is trusted at its tip, the batch holds a lane,
-    and no lane is about to join it: none at a merge step (queued, running, or waiting for the
-    owner: the whole batch waits) and none being decided with an outcome that goes straight to a
-    merge (queued or running; one paused for the owner's answer does not hold the batch)."""
+    and no lane is being merged into it."""
     if not trusted_at_tip or not lanes(coordinator, scenario, project) or landing_run(coordinator, scenario, project):
         return False
-    lane_states = (("('QUEUED','RUNNING','PAUSED')", set(merge_steps)), ("('QUEUED','RUNNING')", set(deciding_steps)))
     with coordinator._lock:
-        for states, steps in lane_states:
-            if steps and coordinator.db.execute(
-                    f"SELECT 1 FROM scenario_runs WHERE scenario = ? AND project = ? AND subject NOT IN (?, ?) "
-                    f"AND state IN {states} AND event IN ({','.join('?' * len(steps))}) LIMIT 1",
-                    (scenario.name, project, name(scenario), scenario.integration_branch, *sorted(steps))).fetchone():
-                return False
-    return True
+        return coordinator.db.execute(
+            f"SELECT 1 FROM scenario_runs WHERE scenario = ? AND project = ? AND subject NOT IN (?, ?) "
+            f"AND state = 'RUNNING' AND event IN ({','.join('?' * len(merge_steps))}) LIMIT 1",
+            (scenario.name, project, name(scenario), scenario.integration_branch, *sorted(merge_steps))).fetchone() is None
 
 
 def enqueue_landing(coordinator: "Coordinator", scenario: "ScenarioDefinition", project: str,
