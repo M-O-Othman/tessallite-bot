@@ -1,3 +1,10 @@
+## FIXED (2026-12-24): a test stack could not load its demo tenant with the shared settings
+
+`test-stack up` stopped at the demo load (Bug-15307 in the product's Issue Hub): the product loads
+the demo only through a dedicated database role, and `/srv/agents-shared/test-stack-secrets.env` on
+VM 1 did not name it. Fix: `TESSALLITE_DEMO_SOURCE_DSN` was added there for the role
+`tessallite_demo_reseed`; the product's `fast-deploy.sh` creates the role from it. No code changed.
+
 ## FIXED (2026-12-24): a test stack's smoke check used an old demo administrator password
 
 `test-stack up` ended at 7 of 10 (Bug-15330 in the product's Issue Hub): every load of the demo

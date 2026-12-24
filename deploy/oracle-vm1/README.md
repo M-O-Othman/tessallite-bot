@@ -161,7 +161,8 @@ are not wired: the stack publishes its add-in as `deploy`, which the PC cannot r
 **Test stacks.** `/shared/bin/test-stack up|seed|check|down`, run from a tessallite checkout,
 gives a test-ready product stack on Deploy with the product's own tools: it writes
 `tessallite/.env` from `/srv/agents-shared/test-stack-secrets.env` (passwords and keys, 0600, made
-once from a working stack's `.env`, never in git) plus `test-stack.env` here (HTTPS on the gateway,
+once from a working stack's `.env`, never in git; `TESSALLITE_DEMO_SOURCE_DSN` in it is the demo
+load's own database login, without which the load stops) plus `test-stack.env` here (HTTPS on the gateway,
 addresses by the name `deploy`, the shared CA in `/shared/test-stack-certs` with `deploy` on the
 certificate, the demo tenant's public seed values), deploys with `fast-deploy.sh` holding the whole
 machine, loads the demo tenant with the product's `deploy/demo-tenant/seed_demo_tenant.sh` (reseed.py as Core's scheduler),
