@@ -65,7 +65,22 @@ export_settings() {
 
 # the product's own wrapper: runs reseed.py inside Core as the scheduler (its Python has the
 # loaders); the reset acknowledgement is for this stack, which test-stack owns
-seed() { slot narrow "demo tenant" env TESSALLITE_TEST_TENANT_RESET=1 bash deploy/demo-tenant/seed_demo_tenant.sh; }
+# every seed makes a new administrator password and hands it out once, to the operator: it goes
+# straight into tessallite/.env (0600, ignored by git), where the smoke check and the tests read it.
+# It is never printed.
+seed() { slot narrow "demo tenant" bash -c '
+  set -euo pipefail
+  TESSALLITE_TEST_TENANT_RESET=1 bash deploy/demo-tenant/seed_demo_tenant.sh
+  signin="$(docker exec infra-core-1 python3 /opt/tessallite/launch.py run-as scheduler \
+      python /app/deploy/demo-tenant/demo_credentials.py --json)"
+  printf %s "$signin" | python3 -c "$1" tessallite/.env' _ '
+import json, sys
+from pathlib import Path
+signin, env = json.load(sys.stdin), Path(sys.argv[1])
+new = {"DEMO_TENANT_EMAIL": signin["email"], "DEMO_TENANT_PASSWORD": signin["password"]}
+kept = [line for line in env.read_text().splitlines() if line.partition("=")[0] not in new]
+env.write_text("\n".join(kept + [f"{key}={value}" for key, value in new.items()]) + "\n")
+'; }
 check() {
   slot narrow "smoke check" python3 deploy/fast-rebuild-deploy/smoke_check.py --env-file tessallite/.env
 }

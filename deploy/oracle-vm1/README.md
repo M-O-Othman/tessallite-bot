@@ -164,7 +164,8 @@ gives a test-ready product stack on Deploy with the product's own tools: it writ
 once from a working stack's `.env`, never in git) plus `test-stack.env` here (HTTPS on the gateway,
 addresses by the name `deploy`, the shared CA in `/shared/test-stack-certs` with `deploy` on the
 certificate, the demo tenant's public seed values), deploys with `fast-deploy.sh` holding the whole
-machine, loads the demo tenant with the product's `deploy/demo-tenant/seed_demo_tenant.sh` (reseed.py as Core's scheduler), and runs the smoke
+machine, loads the demo tenant with the product's `deploy/demo-tenant/seed_demo_tenant.sh` (reseed.py as Core's scheduler),
+puts the new administrator sign-in into `tessallite/.env` without printing it, and runs the smoke
 check against `deploy`. One stack at a time (compose project `infra`, one port set); `down`
 removes containers and volumes and keeps the images for the next deploy. Since 21 Nov 2026 (Q10
 b) the stack goes to cleo when cleo answers: each step runs there in the `tessbot-runner`

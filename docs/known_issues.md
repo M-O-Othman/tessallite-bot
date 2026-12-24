@@ -1,3 +1,13 @@
+## FIXED (2026-12-24): a test stack's smoke check used an old demo administrator password
+
+`test-stack up` ended at 7 of 10 (Bug-15330 in the product's Issue Hub): every load of the demo
+tenant makes a new administrator password, but `tessallite/.env` still held the one from the shared
+secrets, so the demo sign-in, the query and the signed-in XMLA check were refused.
+Fix: the `seed` step of `deploy/oracle-vm1/test-stack` takes the new sign-in from the product's
+one-time handoff (`deploy/demo-tenant/demo_credentials.py`) and writes it to `tessallite/.env`
+(0600, ignored by git) as `DEMO_TENANT_EMAIL` and `DEMO_TENANT_PASSWORD`, which the smoke check and
+the tests read. It is never printed.
+
 ## FIXED (2026-12-22): the Chief of Staff answered questions in the owner's name; lanes could be dropped
 
 The hourly watch reports a lane that waited 60 minutes for the owner. The Chief then answered its card
